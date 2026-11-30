@@ -363,37 +363,52 @@ static void test_plan_przejscia() {
     }
 }
 
-/* D. Analiza W^X obecnej przestrzeni jadra (symulowana z produkcyjnego zbuduj_dolne_4gib + alias HHDM). */
+/* D. Analiza W^X przestrzeni jadra (Faza 4C-S): produkcyjne zbuduj_dolne_4gib + HHDM wg flagi_hhdm_ramki, niezalezny
+ * analizator PP::analizuj (uprawnienia EFEKTYWNE: W i U jako iloczyn poziomow, NX jako suma). Kontrole negatywne:
+ * HHDM w starym ukladzie (2 MiB RW nad podkladem) -> alias wykryty; brak NX -> W+X wykryte. */
+static PP::RaportWx przestrzen_jadra(uint64_t baza, uint64_t nx, bool stary_hhdm) {
+    const OJ::Uklad u = uklad_na(baza);
+    static uint64_t pd[4][512], pt0[512], pula[8][512], pdp[512], pml4[512], hhdm_pdp[512], hhdm_pd[512], hhdm_pt[16][512];
+    std::memset(pml4, 0, sizeof pml4); std::memset(pdp, 0, sizeof pdp);
+    std::memset(hhdm_pdp, 0, sizeof hhdm_pdp); std::memset(hhdm_pd, 0, sizeof hhdm_pd); std::memset(hhdm_pt, 0, sizeof hhdm_pt);
+    Pamiec m;
+    m.tablice[0x7E000000] = pml4; m.tablice[0x7E001000] = pdp; m.tablice[0x7E002000] = pt0;
+    m.tablice[0x7E003000] = hhdm_pdp; m.tablice[0x7E004000] = hhdm_pd;
+    for (int g = 0; g < 4; ++g) m.tablice[0x7E010000 + 0x1000ULL * g] = pd[g];
+    for (int i = 0; i < 8; ++i) m.tablice[0x7E020000 + 0x1000ULL * i] = pula[i];
+    for (int i = 0; i < 16; ++i) m.tablice[0x7E030000 + 0x1000ULL * i] = hhdm_pt[i];
+    OJ::TabliceDolne4GiB t{pd, pt0, pula, 8, 0};
+    SPRAWDZ(OJ::zbuduj_dolne_4gib(u, t, [&](const uint64_t* tab) -> uint64_t {
+        if (tab == pt0) return 0x7E002000;
+        for (int i = 0; i < 8; ++i) if (tab == pula[i]) return 0x7E020000 + 0x1000ULL * i;
+        return 0;
+    }, nx));
+    pml4[0] = 0x7E001000 | 3;
+    for (int g = 0; g < 4; ++g) pdp[g] = (0x7E010000 + 0x1000ULL * g) | 3;
+    pml4[256] = 0x7E003000 | 3;
+    hhdm_pdp[0] = 0x7E004000 | 3;
+    int n = 0;
+    for (uint64_t r = baza & ~0x1FFFFFULL; r < u.pa_koniec; r += 0x200000) {
+        if (stary_hhdm) { hhdm_pd[r >> 21] = r | 0x83 | PP::PTE_NX; continue; }
+        for (uint64_t j = 0; j < 512; ++j) hhdm_pt[n][j] = (r + j * 0x1000) | OJ::flagi_hhdm_ramki(u, r + j * 0x1000, PP::PTE_NX);
+        hhdm_pd[r >> 21] = (0x7E030000 + 0x1000ULL * n) | 3;
+        ++n;
+    }
+    std::vector<PP::Lisc> bufor(1 << 20);
+    return PP::analizuj(0x7E000000, nx != 0, m, bufor.data(), bufor.size());
+}
+
 static void test_wx_przestrzeni_jadra() {
-    for (uint64_t baza : {uint64_t(0x100000), uint64_t(0x3005000)}) {
-        const OJ::Uklad u = uklad_na(baza);
-        static uint64_t pd[4][512], pt0[512], pula[8][512], pdp[512], pml4[512], hhdm_pdp[512], hhdm_pd[512];
-        std::memset(pml4, 0, sizeof pml4); std::memset(pdp, 0, sizeof pdp);
-        std::memset(hhdm_pdp, 0, sizeof hhdm_pdp); std::memset(hhdm_pd, 0, sizeof hhdm_pd);
-        Pamiec m;
-        m.tablice[0x7E000000] = pml4; m.tablice[0x7E001000] = pdp; m.tablice[0x7E002000] = pt0;
-        m.tablice[0x7E003000] = hhdm_pdp; m.tablice[0x7E004000] = hhdm_pd;
-        for (int g = 0; g < 4; ++g) m.tablice[0x7E010000 + 0x1000ULL * g] = pd[g];
-        for (int i = 0; i < 8; ++i) m.tablice[0x7E020000 + 0x1000ULL * i] = pula[i];
-        OJ::TabliceDolne4GiB t{pd, pt0, pula, 8, 0};
-        SPRAWDZ(OJ::zbuduj_dolne_4gib(u, t, [&](const uint64_t* tab) -> uint64_t {
-            if (tab == pt0) return 0x7E002000;
-            for (int i = 0; i < 8; ++i) if (tab == pula[i]) return 0x7E020000 + 0x1000ULL * i;
-            return 0;
-        }));
-        pml4[0] = 0x7E001000 | 3;
-        for (int g = 0; g < 4; ++g) pdp[g] = (0x7E010000 + 0x1000ULL * g) | 3;
-        // HHDM (jak vmm.cpp): podklad obrazu w Direct-Map jako RW+NX, strony 2 MiB tam, gdzie wyrownane.
-        pml4[256] = 0x7E003000 | 3;
-        hhdm_pdp[0] = 0x7E004000 | 3;
-        for (uint64_t r = baza & ~0x1FFFFFULL; r < u.pa_koniec; r += 0x200000) hhdm_pd[r >> 21] = r | 0x83 | PP::PTE_NX;
-        std::vector<PP::Lisc> bufor(65536);
-        const PP::RaportWx raport = PP::analizuj(0x7E000000, true, m, bufor.data(), bufor.size());
-        std::printf("  przestrzen jadra (baza 0x%llx): liscie=%llu W+X=%llu aliasy W/X=%llu user=%llu\n",
-                    (unsigned long long)baza, (unsigned long long)raport.liscie, (unsigned long long)raport.liscie_wx,
-                    (unsigned long long)raport.aliasy_wx, (unsigned long long)raport.liscie_user);
-        // Udokumentowany stan R1A/R1B: W^X jadra NIE jest egzekwowane (okno RWX + alias HHDM).
-        SPRAWDZ(raport.poprawny && raport.liscie_wx > 0 && raport.aliasy_wx > 0 && raport.liscie_user == 0);
+    for (uint64_t baza : {uint64_t(0x100000), uint64_t(0x3005000), uint64_t(0x3CA97000)}) {
+        const PP::RaportWx r = przestrzen_jadra(baza, PP::PTE_NX, false);
+        std::printf("  przestrzen jadra (baza 0x%llx, 4C-S): liscie=%llu W+X=%llu aliasy W/X=%llu user=%llu\n",
+                    (unsigned long long)baza, (unsigned long long)r.liscie, (unsigned long long)r.liscie_wx,
+                    (unsigned long long)r.aliasy_wx, (unsigned long long)r.liscie_user);
+        SPRAWDZ(r.poprawny && r.liscie_wx == 0 && r.aliasy_wx == 0 && r.liscie_user == 0);
+        const PP::RaportWx stary = przestrzen_jadra(baza, PP::PTE_NX, true);   // kontrola negatywna: alias HHDM RW
+        SPRAWDZ(stary.poprawny && stary.aliasy_wx > 0 && stary.liscie_wx == 0);
+        const PP::RaportWx bez_nx = przestrzen_jadra(baza, 0, false);          // kontrola negatywna: bez NX nie ma W^X
+        SPRAWDZ(bez_nx.poprawny && bez_nx.liscie_wx > 0);
     }
 }
 

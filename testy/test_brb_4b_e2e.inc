@@ -70,8 +70,23 @@ struct Firmware {
     EFI_BOOT_SERVICES bs{};
     EFI_LOADED_IMAGE_PROTOCOL obraz{};
     EFI_SYSTEM_TABLE* st = nullptr;
+    // Faza 4C: rejestrator wywolan uslug, ExitBootServices z prawdziwa kontrola klucza, haki scenariuszy.
+    std::vector<std::string> wywolania;
+    bool ebs_udane = false;
+    int naruszenia_po_ebs = 0;
+    int mapy = 0;
+    std::function<void(Firmware&, int)> przed_mapa;   // przed wygenerowaniem mapy nr N (1..)
+    std::function<void(Firmware&, int)> po_mapie;     // po wygenerowaniu mapy nr N (np. uniewaznienie klucza)
+    std::function<EFI_STATUS(Firmware&, int)> ebs_wynik;   // wymuszony wynik EBS nr N (0 = kontrola klucza)
+    int ebs_wywolania = 0;
+    int blad_mapy_nr = 0;   // GetMemoryMap nr N zwraca EFI_DEVICE_ERROR
+    uint64_t ebs_klucz_ostatni = 0;
 };
 Firmware* F = nullptr;
+void rej(const char* n) {
+    F->wywolania.push_back(n);
+    if (F->ebs_udane) ++F->naruszenia_po_ebs;
+}
 
 bool wolne(uint64_t a, uint64_t k) {
     for (auto& z : F->przydzialy) if (a < z.pa + z.strony * 4096 && z.pa < k) return false;
@@ -79,6 +94,7 @@ bool wolne(uint64_t a, uint64_t k) {
 }
 
 EFI_STATUS EFIAPI f_alloc(EFI_ALLOCATE_TYPE typ, EFI_MEMORY_TYPE t, UINTN strony, EFI_PHYSICAL_ADDRESS* adres) {
+    rej("AllocatePages");
     if (!adres || strony == 0 || (t != EfiLoaderData && t != EfiLoaderCode)) return EFI_INVALID_PARAMETER;
     if (typ != AllocateMaxAddress && typ != AllocateAnyPages) return EFI_INVALID_PARAMETER;
     const int n = F->przydzialy_max++;
@@ -100,6 +116,7 @@ EFI_STATUS EFIAPI f_alloc(EFI_ALLOCATE_TYPE typ, EFI_MEMORY_TYPE t, UINTN strony
 }
 
 EFI_STATUS EFIAPI f_free(EFI_PHYSICAL_ADDRESS a, UINTN strony) {
+    rej("FreePages");
     const int n = F->zwolnienia++;
     for (size_t i = 0; i < F->przydzialy.size(); ++i) {
         if (F->przydzialy[i].pa != a) continue;
@@ -134,7 +151,11 @@ std::vector<Desk> deskryptory() {
 }
 
 EFI_STATUS EFIAPI f_mapa(UINTN* rozmiar, EFI_MEMORY_DESCRIPTOR* mapa, UINTN* klucz, UINTN* krok, UINT32* wersja) {
+    rej("GetMemoryMap");
     if (!rozmiar || !klucz || !krok || !wersja) return EFI_INVALID_PARAMETER;
+    const int nr = ++F->mapy;
+    if (F->przed_mapa) F->przed_mapa(*F, nr);
+    if (F->blad_mapy_nr && nr == F->blad_mapy_nr) return EFI_DEVICE_ERROR;
     const std::vector<uint8_t> b = mapa_bajty(deskryptory(), F->krok);
     *krok = F->krok;
     *wersja = 1;
@@ -142,10 +163,26 @@ EFI_STATUS EFIAPI f_mapa(UINTN* rozmiar, EFI_MEMORY_DESCRIPTOR* mapa, UINTN* klu
     std::memcpy(mapa, b.data(), b.size());
     *rozmiar = b.size();
     *klucz = F->klucz;
+    if (F->po_mapie) F->po_mapie(*F, nr);
+    return EFI_SUCCESS;
+}
+
+// ExitBootServices: klucz musi byc RowNY biezacemu kluczowi mapy (kazda alokacja/zwolnienie go zmienia).
+EFI_STATUS EFIAPI f_ebs(EFI_HANDLE, UINTN klucz) {
+    rej("ExitBootServices");
+    const int nr = ++F->ebs_wywolania;
+    F->ebs_klucz_ostatni = klucz;
+    if (F->ebs_wynik) {
+        const EFI_STATUS w = F->ebs_wynik(*F, nr);
+        if (w != EFI_SUCCESS) return w;
+    }
+    if (klucz != F->klucz) return EFI_INVALID_PARAMETER;
+    F->ebs_udane = true;
     return EFI_SUCCESS;
 }
 
 EFI_STATUS EFIAPI f_free_pool(VOID* p) {
+    rej("FreePool");
     if (!F->pule.erase(p)) { F->zly_free_pool = true; return EFI_INVALID_PARAMETER; }
     std::free(p);
     if (F->blad_free_pool) { --F->blad_free_pool; return EFI_DEVICE_ERROR; }   // zwolnione, ale zgloszony blad
@@ -158,6 +195,7 @@ bool guid_rowny(const EFI_GUID* a, const EFI_GUID& b) { return a && std::memcmp(
 int UCHWYT_GOP = 1, UCHWYT_DYSKU = 2, SCIEZKA = 3;
 
 EFI_STATUS EFIAPI f_locate(EFI_LOCATE_SEARCH_TYPE t, const EFI_GUID* g, VOID*, UINTN* n, EFI_HANDLE** buf) {
+    rej("LocateHandleBuffer");
     if (t != ByProtocol || !guid_rowny(g, G_GOP) || !n || !buf) return EFI_INVALID_PARAMETER;
     if (F->bez_gop) return EFI_NOT_FOUND;
     auto* b = static_cast<EFI_HANDLE*>(std::malloc(sizeof(EFI_HANDLE)));
@@ -171,6 +209,7 @@ EFI_STATUS EFIAPI f_locate(EFI_LOCATE_SEARCH_TYPE t, const EFI_GUID* g, VOID*, U
 EFI_STATUS EFIAPI f_handle(EFI_HANDLE h, const EFI_GUID* g, VOID** wy);
 
 EFI_STATUS EFIAPI g_query(EFI_GRAPHICS_OUTPUT_PROTOCOL* g, UINT32 nr, UINTN* rozmiar, EFI_GRAPHICS_OUTPUT_MODE_INFORMATION** info) {
+    rej("GOP.QueryMode");
     if (g != &F->gop || nr >= F->tryby.size() || !rozmiar || !info) return EFI_INVALID_PARAMETER;
     if (F->query_blad) return EFI_DEVICE_ERROR;
     auto* i = static_cast<EFI_GRAPHICS_OUTPUT_MODE_INFORMATION*>(std::malloc(sizeof(EFI_GRAPHICS_OUTPUT_MODE_INFORMATION)));
@@ -191,6 +230,7 @@ void ustaw_tryb_modelu(uint32_t nr) {
 }
 
 EFI_STATUS EFIAPI g_set(EFI_GRAPHICS_OUTPUT_PROTOCOL* g, UINT32 nr) {
+    rej("GOP.SetMode");
     if (g != &F->gop || nr >= F->tryby.size()) return EFI_INVALID_PARAMETER;
     F->set_mode.push_back(nr);
     if (F->set_mode_blad_od >= 0 && int(F->set_mode.size()) > F->set_mode_blad_od) return EFI_DEVICE_ERROR;
@@ -201,6 +241,7 @@ EFI_STATUS EFIAPI g_set(EFI_GRAPHICS_OUTPUT_PROTOCOL* g, UINT32 nr) {
 // ---- Pliki ----
 EFI_STATUS EFIAPI p_open(EFI_FILE_PROTOCOL* t, EFI_FILE_PROTOCOL** nowy, const CHAR16* nazwa, UINT64 tryb, UINT64);
 EFI_STATUS EFIAPI p_close(EFI_FILE_PROTOCOL* t) {
+    rej("File.Close");
     auto* m = reinterpret_cast<PlikModelu*>(t);
     auto it = std::find(F->otwarte.begin(), F->otwarte.end(), m);
     if (it == F->otwarte.end()) return EFI_INVALID_PARAMETER;
@@ -210,6 +251,7 @@ EFI_STATUS EFIAPI p_close(EFI_FILE_PROTOCOL* t) {
     return EFI_SUCCESS;
 }
 EFI_STATUS EFIAPI p_read(EFI_FILE_PROTOCOL* t, UINTN* n, VOID* bufor) {
+    rej("File.Read");
     auto* m = reinterpret_cast<PlikModelu*>(t);
     if (!m->dane || !n) return EFI_INVALID_PARAMETER;
     if (F->blad_odczytu) return EFI_DEVICE_ERROR;
@@ -224,6 +266,7 @@ EFI_STATUS EFIAPI p_read(EFI_FILE_PROTOCOL* t, UINTN* n, VOID* bufor) {
     return EFI_SUCCESS;
 }
 EFI_STATUS EFIAPI p_info(EFI_FILE_PROTOCOL* t, const EFI_GUID*, UINTN* rozmiar, VOID* bufor) {
+    rej("File.GetInfo");
     auto* m = reinterpret_cast<PlikModelu*>(t);
     const uint64_t potrzeba = EFI_FILE_INFO_STALA_CZESC + (m->nazwa.size() + 1) * 2;
     if (*rozmiar < potrzeba) { *rozmiar = potrzeba; return EFI_BUFFER_TOO_SMALL; }
@@ -248,6 +291,7 @@ PlikModelu* nowy_plik() {
     return m;
 }
 EFI_STATUS EFIAPI p_open(EFI_FILE_PROTOCOL*, EFI_FILE_PROTOCOL** nowy, const CHAR16* nazwa, UINT64 tryb, UINT64) {
+    rej("File.Open");
     if (tryb != EFI_FILE_MODE_READ || !nazwa || !nowy) return EFI_INVALID_PARAMETER;
     const std::u16string n(nazwa);
     auto it = F->pliki.find(n);
@@ -259,6 +303,7 @@ EFI_STATUS EFIAPI p_open(EFI_FILE_PROTOCOL*, EFI_FILE_PROTOCOL** nowy, const CHA
     return EFI_SUCCESS;
 }
 EFI_STATUS EFIAPI s_open_volume(EFI_SIMPLE_FILE_SYSTEM_PROTOCOL*, EFI_FILE_PROTOCOL** korzen) {
+    rej("SFS.OpenVolume");
     PlikModelu* m = nowy_plik();
     m->korzen = true;
     *korzen = &m->p;
@@ -266,6 +311,7 @@ EFI_STATUS EFIAPI s_open_volume(EFI_SIMPLE_FILE_SYSTEM_PROTOCOL*, EFI_FILE_PROTO
 }
 
 EFI_STATUS EFIAPI f_handle(EFI_HANDLE h, const EFI_GUID* g, VOID** wy) {
+    rej("HandleProtocol");
     if (!wy) return EFI_INVALID_PARAMETER;
     if (h == &UCHWYT_GOP && guid_rowny(g, G_GOP)) { *wy = &F->gop; return EFI_SUCCESS; }
     if (h == &UCHWYT_GOP && guid_rowny(g, G_DP)) { *wy = &SCIEZKA; return EFI_SUCCESS; }
@@ -298,6 +344,7 @@ void przygotuj(Firmware& fw) {
     fw.bs.AllocatePages = f_alloc;
     fw.bs.FreePages = f_free;
     fw.bs.GetMemoryMap = f_mapa;
+    fw.bs.ExitBootServices = f_ebs;
     fw.bs.FreePool = f_free_pool;
     fw.bs.LocateHandleBuffer = f_locate;
     fw.bs.HandleProtocol = f_handle;
@@ -593,6 +640,42 @@ void kontrole_jadra(const StanR2& s, const RaportF4b& r) {
         KP::KontraktV1 c{};
         SPRAWDZ(weryfikuj_kontrakt_jadrem(r.kontrakt_pa, r.cr3, ocz, dk, &c).blad != BladKontraktu::Brak);
         *pml4e = stary;
+
+        // ---- straznik_zmapowany (kontrola stron straznika IST) NIEZALEZNIE od weryfikatora R2: rejestrator
+        // dostepu fizycznego dowodzi, ze ramka spoza deklarowanej puli nie jest czytana (wynik fail-closed). ----
+        struct RejFiz { uint64_t zakazana; bool czytano; uint32_t odczyty; };
+        static RejFiz rf{};
+        const DostepFizyczny df{[](void* kx, uint64_t pa, uint64_t n) -> uint8_t* {
+            auto* q = static_cast<RejFiz*>(kx);
+            ++q->odczyty;
+            if (q->zakazana && pa < q->zakazana + 4096 && q->zakazana < pa + n) q->czytano = true;
+            return wsk(pa, n);
+        }, &rf};
+        const uint64_t straznik = r.ist_pa;                    // strona 0 obszaru IST = straznik (niemapowany)
+        const uint64_t stos_ist = r.ist_pa + 0x1000;           // strona 1 = stos IST (zmapowany RW)
+        rf = RejFiz{0, false, 0};
+        SPRAWDZ(!straznik_zmapowany(df, r.cr3, pula, pula_k - pula, straznik));           // poprawna pula: niemapowany
+        SPRAWDZ(rf.odczyty >= 1 && rf.odczyty <= 4);
+        rf = RejFiz{0, false, 0};
+        SPRAWDZ(straznik_zmapowany(df, r.cr3, pula, pula_k - pula, stos_ist));            // kontrola pozytywna
+        // Pula zadeklarowana jako sam korzen: PDPT poza pula -> "zmapowany" bez odczytu PDPT.
+        uint64_t pdpt_ist = 0;
+        {
+            uint64_t e = 0;
+            std::memcpy(&e, wsk(ramki[0] + 8 * ((straznik >> 39) & 511), 8), 8);
+            pdpt_ist = e & 0x000FFFFFFFFFF000ULL;
+        }
+        SPRAWDZ(pdpt_ist != 0 && pdpt_ist != ramki[0]);
+        rf = RejFiz{pdpt_ist, false, 0};
+        SPRAWDZ(straznik_zmapowany(df, r.cr3, ramki[0], 4096, straznik));
+        SPRAWDZ(!rf.czytano && rf.odczyty == 1);                                         // tylko korzen
+        // CR3 poza pula: zero odczytow.
+        rf = RejFiz{ramki[0], false, 0};
+        SPRAWDZ(straznik_zmapowany(df, r.cr3, pula + 4096, pula_k - pula - 4096, straznik));
+        SPRAWDZ(!rf.czytano && rf.odczyty == 0);
+        // Pula pusta: zero odczytow (granica: t - pula_pa >= 0 nigdy nie przechodzi).
+        rf = RejFiz{0, false, 0};
+        SPRAWDZ(straznik_zmapowany(df, r.cr3, pula, 0, straznik) && rf.odczyty == 0);
     }
     *k = dobry;
 
@@ -846,6 +929,9 @@ void test_e2e() {
     }
 }
 
+// Faza 4C (e2e): R2 + 4B + 4C z rejestratorem uslug.
+#include "test_brb_4c_e2e.inc"
+
 void uruchom_czesci(int argc, char** argv) {
     if (argc < 11) {
         std::printf("[4B] F-H: NIE URUCHOMIONO (brak jadra R1B i symboli)\n");
@@ -866,6 +952,7 @@ void uruchom_czesci(int argc, char** argv) {
     }
     g_sym = static_cast<uint8_t*>(p);
     test_e2e();
+    test_e2e_4c();
     munmap(p, SYM_ROZMIAR);
 }
 

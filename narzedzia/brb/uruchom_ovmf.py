@@ -18,6 +18,7 @@ Wynik: .brb-build/qemu/<scenariusz>/com1.log, ekran-*.png, qemu.log, polecenie.t
 """
 import argparse
 import json
+import re
 import os
 import shutil
 import socket
@@ -64,6 +65,19 @@ class Qmp:
                 return odp
 
 
+def czekaj_na_jeden(log, teksty, limit, krok=0.5):
+    """Zwraca pierwszy z tekstow, ktory pojawil sie w logu, albo None po limicie (sekundy)."""
+    koniec = time.monotonic() + limit
+    while time.monotonic() < koniec:
+        if log.exists():
+            t = log.read_bytes().decode('latin-1')
+            for x in teksty:
+                if x in t:
+                    return x
+        time.sleep(krok)
+    return None
+
+
 def czekaj_na(log, tekst, limit, krok=0.5):
     koniec = time.monotonic() + limit
     while time.monotonic() < koniec:
@@ -89,6 +103,30 @@ def main():
                         'i po zwolnieniu zasobow R2 - porownanie NVS')
     p.add_argument('--profil', choices=('std', 'produkcja'), default='std',
                    help='produkcja: -cpu max i urzadzenia virtio jak cele run* (bez dyskow i audio)')
+    # Faza 4C: po udanym ExitBootServices nie ma powrotu do firmware - koniec testu wyznacza znacznik w COM1.
+    p.add_argument('--znacznik-konca', action='append', default=[],
+                   help='4C: tekst COM1 konczacy test (zamiast powrotu do firmware); pierwszy = oczekiwany')
+    p.add_argument('--limit-konca', type=int, default=120, help='4C: limit czasu na znacznik konca (s)')
+    p.add_argument('--zakazany-tekst', action='append', default=[], help='tekst, ktory NIE moze wystapic w COM1')
+    p.add_argument('--zrzut-przy', action='append', default=[],
+                   help='4C: TEKST=ETYKIETA - zrzut zakresow --zrzut, gdy TEKST pojawi sie w COM1')
+    p.add_argument('--nmi-przy', default='', help='4C: wstrzykniecie NMI (QMP inject-nmi) po pojawieniu sie tekstu')
+    p.add_argument('--monitor', action='append', default=[],
+                   help='4C: polecenie HMP wykonywane po znaczniku konca (wynik do monitor-N.txt)')
+    p.add_argument('--czekaj-po-znaczniku', type=float, default=0.0)
+    # Faza 4C-S: niezalezny audyt EFEKTYWNYCH uprawnien tablic stron (narzedzia/brb/audyt_tablic.py).
+    p.add_argument('--audyt', action='append', default=[], help='TEKST=ETYKIETA: audyt tablic biezacego CR3 po pojawieniu sie tekstu')
+    p.add_argument('--audyt-koniec', default='', help='ETYKIETA: audyt po znaczniku konca (i interakcji) dla probkowanych CR3')
+    p.add_argument('--audyt-probki', type=int, default=1, help='liczba probek CR3 (rozne przestrzenie procesow)')
+    p.add_argument('--audyt-procesy', type=int, default=0,
+                   help='4C-S: audyt do N zywych przestrzeni procesow z linii [VMM] przestrzen procesu CR3= (bez zniszczonych)')
+    p.add_argument('--audyt-elf', default='', help='ELF jadra (segmenty PT_LOAD -> okno VA obrazu)')
+    p.add_argument('--akcja', action='append', default=[],
+                   help='4C-S: uporzadkowane akcje po znaczniku konca: klik:X,Y | klawisz:QCODE | czekaj:S | zrzut:NAZWA')
+    p.add_argument('--klik', action='append', default=[],
+                   help='4C: X,Y (piksele ekranu 1280x720) - klikniecie tabletu QMP po znaczniku konca')
+    p.add_argument('--klawisz-po', action='append', default=[],
+                   help='4C: kod QMP klawisza wysylany po znaczniku konca (potem zrzut ekran-interakcja.png)')
     a = p.parse_args()
     if not all(c.isalnum() or c in '_-' for c in a.scenariusz):
         print('[OVMF] BLAD: niedozwolona nazwa scenariusza')
@@ -146,6 +184,36 @@ def main():
     with open(wyniki / 'qemu.log', 'w') as qlog:
         proc = subprocess.Popen(polecenie, stdout=qlog, stderr=subprocess.STDOUT)
     wynik = 1
+    segmenty = []
+    if a.audyt_elf:
+        out = subprocess.run(['x86_64-linux-gnu-readelf', '-lW', a.audyt_elf], capture_output=True, text=True).stdout
+        for nr, l in enumerate(x for x in out.splitlines() if x.strip().startswith('LOAD')):
+            pola = l.split()
+            va, memsz, flg = int(pola[2], 16), int(pola[5], 16), ''.join(pola[6:-1])
+            segmenty.append((f'seg{nr}[{flg}]', va, (va + memsz + 0xFFF) & ~0xFFF))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import audyt_tablic
+
+    def audyt(etykieta, cr3=None):
+        log = com1.read_bytes().decode('latin-1') if com1.exists() else ''
+        bazy = re.findall(r'baza fizyczna obrazu=0x([0-9A-Fa-f]+)', log)
+        baza = int(bazy[-1], 16) if bazy else (segmenty[0][1] if segmenty else None)
+        if cr3 is None and etykieta.startswith('przejscie'):
+            m = re.findall(r'4C skok: .*? CR3=0x([0-9A-Fa-f]+)', log)   # tablice przejscia BRB (przed mov cr3)
+            cr3 = int(m[-1], 16) if m else None
+        try:
+            tekst, pod = audyt_tablic.audytuj(qmp, baza, segmenty or None, cr3)
+        except Exception as e:   # bledy odczytu: raport, bez przerywania testu
+            tekst, pod = f'BLAD AUDYTU: {e}', None
+        nazwa = f'audyt-{etykieta}' + (f'-{cr3:x}' if cr3 is not None else '') + '.txt'
+        (wyniki / nazwa).write_text(tekst + '\n')
+        print(f'[OVMF] audyt {etykieta}: ' + (tekst.splitlines()[0] if tekst else '') + f' -> {wyniki / nazwa}')
+        if pod:
+            print(f'[OVMF] audyt {etykieta} podsumowanie: W+X nadzorca={pod["wx_nadzorca"]} B, W+X uzytkownik={pod["wx_uzytkownik"]} B, '
+                  f'alias kodu jadra={pod["alias_kodu_jadra"]} B, alias kodu uzytkownika={pod["alias_kodu_uzytkownika"]} B, '
+                  f'WP={pod["wp"]} NXE={pod["nxe"]} SMEP={pod["smep"]} SMAP={pod["smap"]} HHDM(obraz)={pod["hhdm_obraz"]}')
+        return pod
+
     try:
         qmp = Qmp(qmp_gniazdo)
 
@@ -166,19 +234,146 @@ def main():
             przed_r2 = '[BRB] etap R2' not in stan
             print('[OVMF] zrzut "przed" wykonany', 'PRZED etapem R2 (potwierdzone logiem)' if przed_r2 else 'PO rozpoczeciu R2 (NIEWAZNY)')
             (wyniki / 'zrzut-przed-stan.txt').write_text('przed_r2=%d\n' % przed_r2)
-            if czekaj_na(com1, '[BRB] R2: zasoby zwolnione', 240):
+            if not a.znacznik_konca and czekaj_na(com1, '[BRB] R2: zasoby zwolnione', 240):
                 zrzuc('po')
-        if not czekaj_na(com1, '[BRB] klawiatura: oczekiwanie', 240):
-            print('[OVMF] BLAD: brak kamienia milowego oczekiwania na klawisz w 120 s')
-            return 1
-        time.sleep(2)
-        print('[OVMF] zrzut ekranu:', qmp.polecenie('screendump', filename=str((wyniki / 'ekran-oczekiwanie.png').resolve()), format='png'))
-        if not bez_klawisza:
-            print('[OVMF] klawisz Enter:', qmp.polecenie('send-key', keys=[{'type': 'qcode', 'data': 'ret'}]))
-            limit = 30
-        else:
-            limit = 90
-        if czekaj_na(com1, '[BRB] zakonczenie: powrot do firmware', limit):
+        limit = 90
+        # 4C: oczekiwanie na klawisz w BRB nastepuje PO etapie jadra - przy przekazaniu sterowania nie wystepuje.
+        if not a.znacznik_konca:
+            if not czekaj_na(com1, '[BRB] klawiatura: oczekiwanie', 240):
+                print('[OVMF] BLAD: brak kamienia milowego oczekiwania na klawisz w 120 s')
+                return 1
+            time.sleep(2)
+            print('[OVMF] zrzut ekranu:', qmp.polecenie('screendump', filename=str((wyniki / 'ekran-oczekiwanie.png').resolve()), format='png'))
+            if not bez_klawisza:
+                print('[OVMF] klawisz Enter:', qmp.polecenie('send-key', keys=[{'type': 'qcode', 'data': 'ret'}]))
+                limit = 30
+
+        def ocen_teksty(log):
+            w = 0
+            for t in a.oczekiwany_tekst:
+                if t not in log:
+                    print(f'[OVMF] BLAD: brak tekstu w logu COM1: {t}')
+                    w = 1
+            for t in a.zakazany_tekst:
+                if t in log:
+                    print(f'[OVMF] BLAD: zakazany tekst w logu COM1: {t}')
+                    w = 1
+            if '!!!! X64 Exception' in log:
+                print('[OVMF] BLAD: wyjatek procesora zgloszony przez firmware')
+                w = 1
+            return w
+
+        if a.znacznik_konca:
+            # 4C: zrzuty posrednie i NMI w trakcie, potem znacznik konca albo limit czasu (TIMEOUT != zatrzymanie).
+            oczekujace = [z.split('=', 1) for z in a.zrzut_przy]
+            audyty = [z.split('=', 1) for z in a.audyt]
+            nmi = a.nmi_przy
+            koniec = time.monotonic() + a.limit_konca
+            trafiony = None
+            while time.monotonic() < koniec and trafiony is None:
+                log = com1.read_bytes().decode('latin-1') if com1.exists() else ''
+                for t, et in list(oczekujace):
+                    if t in log:
+                        zrzuc(et)
+                        oczekujace.remove([t, et])
+                for t, et in list(audyty):
+                    if t in log:
+                        qmp.polecenie('stop')
+                        qmp.s.settimeout(120)
+                        audyt(et)
+                        qmp.s.settimeout(10)
+                        qmp.polecenie('cont')
+                        audyty.remove([t, et])
+                if nmi and nmi in log:
+                    print('[OVMF] NMI:', qmp.polecenie('inject-nmi'))
+                    nmi = ''
+                for z in a.znacznik_konca:
+                    if z in log:
+                        trafiony = z
+                        break
+                if trafiony is None:
+                    time.sleep(0.5)
+            if trafiony is None:
+                print(f'[OVMF] TIMEOUT: brak znacznika konca w {a.limit_konca} s (niewyjasnione zawieszenie albo reset)')
+                print('[OVMF] zrzut ekranu:', qmp.polecenie('screendump', filename=str((wyniki / 'ekran-timeout.png').resolve()), format='png'))
+                for i, m in enumerate(a.monitor):
+                    odp = qmp.polecenie('human-monitor-command', **{'command-line': m})
+                    (wyniki / f'monitor-{i}.txt').write_text(f'# {m}\n' + str(odp.get('return', odp)))
+            else:
+                print(f'[OVMF] ZNACZNIK KONCA: {trafiony}')
+                time.sleep(a.czekaj_po_znaczniku)
+                if zakresy:
+                    zrzuc('koniec')
+                qmp.s.settimeout(120)
+                for i, m in enumerate(a.monitor):
+                    odp = qmp.polecenie('human-monitor-command', **{'command-line': m})
+                    (wyniki / f'monitor-{i}.txt').write_text(f'# {m}\n' + str(odp.get('return', odp)))
+                    print(f'[OVMF] monitor "{m}" -> {wyniki / f"monitor-{i}.txt"}')
+                qmp.s.settimeout(10)
+                print('[OVMF] zrzut ekranu:', qmp.polecenie('screendump', filename=str((wyniki / 'ekran-koniec.png').resolve()), format='png'))
+                for kl in a.klawisz_po:
+                    print(f'[OVMF] klawisz {kl}:', qmp.polecenie('send-key', keys=[{'type': 'qcode', 'data': kl}]))
+                    time.sleep(3)
+                for kl in a.klik:
+                    x, y = (int(v) for v in kl.split(','))
+                    ax, ay = x * 32767 // 1279, y * 32767 // 719
+                    ruch = [{'type': 'abs', 'data': {'axis': 'x', 'value': ax}}, {'type': 'abs', 'data': {'axis': 'y', 'value': ay}}]
+                    print(f'[OVMF] klik {x},{y}:', qmp.polecenie('input-send-event', events=ruch))
+                    time.sleep(0.5)
+                    qmp.polecenie('input-send-event', events=[{'type': 'btn', 'data': {'down': True, 'button': 'left'}}])
+                    time.sleep(0.2)
+                    qmp.polecenie('input-send-event', events=[{'type': 'btn', 'data': {'down': False, 'button': 'left'}}])
+                    time.sleep(4)
+                for ak in a.akcja:
+                    rodzaj, _, arg = ak.partition(':')
+                    if rodzaj == 'klik':
+                        x, y = (int(v) for v in arg.split(','))
+                        ruch = [{'type': 'abs', 'data': {'axis': 'x', 'value': x * 32767 // 1279}},
+                                {'type': 'abs', 'data': {'axis': 'y', 'value': y * 32767 // 719}}]
+                        qmp.polecenie('input-send-event', events=ruch)
+                        time.sleep(0.5)
+                        qmp.polecenie('input-send-event', events=[{'type': 'btn', 'data': {'down': True, 'button': 'left'}}])
+                        time.sleep(0.2)
+                        qmp.polecenie('input-send-event', events=[{'type': 'btn', 'data': {'down': False, 'button': 'left'}}])
+                        time.sleep(3)
+                    elif rodzaj == 'klawisz':
+                        qmp.polecenie('send-key', keys=[{'type': 'qcode', 'data': arg}])
+                        time.sleep(0.4)
+                    elif rodzaj == 'czekaj':
+                        time.sleep(float(arg))
+                    elif rodzaj == 'zrzut':
+                        qmp.polecenie('screendump', filename=str((wyniki / f'ekran-{arg}.png').resolve()), format='png')
+                    print(f'[OVMF] akcja {ak}')
+                if a.klawisz_po or a.klik:
+                    print('[OVMF] zrzut ekranu:', qmp.polecenie('screendump', filename=str((wyniki / 'ekran-interakcja.png').resolve()), format='png'))
+                if a.audyt_koniec:
+                    cr3s = []
+                    for _ in range(max(1, a.audyt_probki)):
+                        c = audyt_tablic.rejestry(qmp)['cr3'] & audyt_tablic.MASKA_ADRESU
+                        if c not in cr3s:
+                            cr3s.append(c)
+                        time.sleep(0.25)
+                    qmp.polecenie('stop')
+                    qmp.s.settimeout(120)
+                    print(f'[OVMF] audyt {a.audyt_koniec}: rozne CR3 w probkach: {[hex(c) for c in cr3s]}')
+                    for c in cr3s:
+                        audyt(a.audyt_koniec, c)
+                    if a.audyt_procesy:
+                        log = com1.read_bytes().decode('latin-1')
+                        utw = [int(x, 16) for x in re.findall(r'przestrzen procesu CR3=0x([0-9A-F]+)', log)]
+                        znisz = {int(x, 16) for x in re.findall(r'przestrzen procesu zniszczona CR3=0x([0-9A-F]+)', log)}
+                        zywe = [c for c in dict.fromkeys(reversed(utw)) if c not in znisz][:a.audyt_procesy]
+                        print(f'[OVMF] przestrzenie procesow: utworzone={len(utw)} zniszczone={len(znisz)} audytowane={[hex(c) for c in zywe]}')
+                        for c in zywe:
+                            audyt(a.audyt_koniec + '-proces', c)
+                    qmp.s.settimeout(10)
+                    qmp.polecenie('cont')
+                log = com1.read_bytes().decode('latin-1')
+                wynik = 0 if trafiony == a.znacznik_konca[0] else 1
+                if wynik:
+                    print(f'[OVMF] BLAD: znacznik konca inny niz oczekiwany ({a.znacznik_konca[0]})')
+                wynik |= ocen_teksty(log)
+        elif czekaj_na(com1, '[BRB] zakonczenie: powrot do firmware', limit):
             time.sleep(3)  # firmware po powrocie (menedzer rozruchu)
             print('[OVMF] zrzut ekranu:', qmp.polecenie('screendump', filename=str((wyniki / 'ekran-koniec.png').resolve()), format='png'))
             log = com1.read_bytes().decode('latin-1')
@@ -188,13 +383,7 @@ def main():
                 if oczekiwana not in log:
                     print(f'[OVMF] BLAD: brak linii "{oczekiwana}"')
                     wynik = 1
-            for t in a.oczekiwany_tekst:
-                if t not in log:
-                    print(f'[OVMF] BLAD: brak tekstu w logu COM1: {t}')
-                    wynik = 1
-            if '!!!! X64 Exception' in log:
-                print('[OVMF] BLAD: wyjatek procesora zgloszony przez firmware')
-                wynik = 1
+            wynik |= ocen_teksty(log)
         else:
             print(f'[OVMF] BLAD: brak powrotu do firmware w {limit} s')
         qmp.polecenie('quit')

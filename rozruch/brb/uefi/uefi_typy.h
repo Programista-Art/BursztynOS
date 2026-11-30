@@ -232,6 +232,9 @@ typedef EFI_STATUS (EFIAPI *EFI_LOCATE_HANDLE_BUFFER)(EFI_LOCATE_SEARCH_TYPE Sea
 
 typedef EFI_STATUS (EFIAPI *EFI_GET_MEMORY_MAP)(UINTN* MemoryMapSize, EFI_MEMORY_DESCRIPTOR* MemoryMap, UINTN* MapKey,
                                                 UINTN* DescriptorSize, UINT32* DescriptorVersion);
+/* 7.4.6: MapKey z ostatniego GetMemoryMap; EFI_INVALID_PARAMETER = klucz nieaktualny (ponowic po nowej mapie).
+ * Po pierwszej probie dozwolone wylacznie GetMemoryMap i ExitBootServices (Faza 4C). */
+typedef EFI_STATUS (EFIAPI *EFI_EXIT_BOOT_SERVICES)(EFI_HANDLE ImageHandle, UINTN MapKey);
 
 /* ---- 4.4 EFI Boot Services Table: KOMPLETNY uklad 44 wskaznikow ---- */
 typedef struct {
@@ -267,7 +270,7 @@ typedef struct {
     EFI_NIEUZYWANE      StartImage;
     EFI_NIEUZYWANE      Exit;
     EFI_NIEUZYWANE      UnloadImage;
-    EFI_NIEUZYWANE      ExitBootServices;
+    EFI_EXIT_BOOT_SERVICES ExitBootServices;
     /* Miscellaneous Services */
     EFI_NIEUZYWANE      GetNextMonotonicCount;
     EFI_STALL           Stall;

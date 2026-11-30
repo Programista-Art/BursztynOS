@@ -78,6 +78,8 @@ PlanPojemnosci planuj_pojemnosc(uint32_t deskryptory, uint64_t krok);
 BladFinalizacji finalizuj_mape(Finalizacja* f, uint64_t rozmiar, uint64_t krok, uint32_t wersja, uint64_t klucz,
                                bool po_udanym_ebs);
 bool pakiet_gotowy_do_przekazania(const Finalizacja& f, uint64_t klucz_ebs);
+// Faza 4C: po udanym ExitBootServices(klucz_ebs) - Migawka z tym samym kluczem -> KoncowaPoEbs (inaczej false).
+bool oznacz_mape_po_ebs(Finalizacja* f, uint64_t klucz_ebs);
 const char* opis_bledu_finalizacji(BladFinalizacji b);
 const char* nazwa_stanu_mapy(StanMapy s);
 

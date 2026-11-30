@@ -244,38 +244,61 @@ static bool przejdz(const Tablice& t, uint64_t va, uint64_t* pa, uint64_t* wpis)
     return true;
 }
 
-static bool zbuduj(const OJ::Uklad& u, Tablice& t, size_t pula, size_t* uzyte) {
+static bool zbuduj(const OJ::Uklad& u, Tablice& t, size_t pula, size_t* uzyte, uint64_t nx = 0) {
     std::memset(&t, 0xCC, sizeof t);   // smieci: budowniczy musi zapisac kazdy wpis
     OJ::TabliceDolne4GiB d{t.pd, t.pt0, t.pula, pula, 0};
-    const bool ok = OJ::zbuduj_dolne_4gib(u, d, [&](const uint64_t* tab) { return pa_symulowane(t, tab); });
+    const bool ok = OJ::zbuduj_dolne_4gib(u, d, [&](const uint64_t* tab) { return pa_symulowane(t, tab); }, nx);
     if (uzyte) *uzyte = d.uzyte_pt;
     return ok;
 }
 
+/* Faza 4C-S: oczekiwane flagi strony okna liczone NIEZALEZNIE z granic segmentow produkcyjnych (K_*):
+ * .boot i .rodata - tylko odczyt + NX, .text - odczyt/wykonanie, .data/.bss - zapis + NX. */
+static uint64_t flagi_okna_ocz(uint64_t va, uint64_t nx) {
+    if (va >= K_TEXT && va < K_RODATA) return 0x1;
+    if (va >= K_DATA && va < K_END) return 0x3 | nx;
+    return 0x1 | nx;
+}
+
 static void test_plan_tozsamosciowy() {
-    // Oczekiwany uklad SPRZED R1A (vmm.cpp przygotuj_mapowania_jadra), zbudowany niezaleznie od planu.
-    static Tablice t;
-    size_t uzyte = 99;
-    SPRAWDZ(zbuduj(uklad_na(0x100000), t, 8, &uzyte));
-    SPRAWDZ(uzyte == 0);   // obraz tozsamosciowy nie uzywa puli
-    bool zgodne = true;
-    for (uint64_t g = 0; g < 4; ++g) {
-        for (uint64_t i = 0; i < 512; ++i) {
-            uint64_t ocz;
-            if (g == 0 && i == 0) {
-                ocz = PA_PT0 | 0x3;
-            } else {
-                const uint64_t fiz = g * 0x40000000ULL + i * 0x200000ULL;
-                ocz = fiz | 0x3 | 0x80;
-                if (fiz == 0xFEE00000ULL || fiz == 0xFEC00000ULL) ocz |= 0x18;
+    // Obraz tozsamosciowy (MB2): regiony poza oknem jak przed R1A (strony 2 MiB, RW, + NX gdy aktywny); regiony
+    // przecinajace okno - zawsze PT 4 KiB z uprawnieniami segmentow (Faza 4C-S, bez wspolnego liscia RWX).
+    for (uint64_t nx : {uint64_t(0), uint64_t(1ULL << 63)}) {
+        static Tablice t;
+        size_t uzyte = 99;
+        SPRAWDZ(zbuduj(uklad_na(0x100000), t, 8, &uzyte, nx));
+        SPRAWDZ(uzyte == 6);   // regiony 1..6 (2..14 MiB) przecinaja okno 0x100000..0xD6F000
+        bool zgodne = true;
+        for (uint64_t g = 0; g < 4; ++g) {
+            for (uint64_t i = 0; i < 512; ++i) {
+                uint64_t ocz;
+                if (g == 0 && i == 0) {
+                    ocz = PA_PT0 | 0x3;
+                } else if (g == 0 && i >= 1 && i <= 6) {
+                    ocz = (PA_PULA + 0x1000ULL * (i - 1)) | 0x3;
+                } else {
+                    const uint64_t fiz = g * 0x40000000ULL + i * 0x200000ULL;
+                    ocz = fiz | 0x3 | 0x80 | nx;
+                    if (fiz == 0xFEE00000ULL || fiz == 0xFEC00000ULL) ocz |= 0x18;
+                }
+                if (t.pd[g][i] != ocz) zgodne = false;
             }
-            if (t.pd[g][i] != ocz) zgodne = false;
         }
+        SPRAWDZ(zgodne);
+        bool pt_zgodne = t.pt0[0] == 0;
+        for (uint64_t i = 1; i < 512; ++i) {
+            const uint64_t va = i * 0x1000;
+            const uint64_t ocz = va < K_START ? (va | 0x3 | nx) : (va | flagi_okna_ocz(va, nx));
+            if (t.pt0[i] != ocz) pt_zgodne = false;
+        }
+        for (uint64_t r = 1; r <= 6; ++r)
+            for (uint64_t j = 0; j < 512; ++j) {
+                const uint64_t va = r * 0x200000 + j * 0x1000;
+                const uint64_t ocz = va < K_END ? (va | flagi_okna_ocz(va, nx)) : (va | 0x3 | nx);
+                if (t.pula[r - 1][j] != ocz) pt_zgodne = false;
+            }
+        SPRAWDZ(pt_zgodne);
     }
-    SPRAWDZ(zgodne);
-    bool pt_zgodne = t.pt0[0] == 0;
-    for (uint64_t i = 1; i < 512; ++i) if (t.pt0[i] != ((i * 0x1000) | 0x3)) pt_zgodne = false;
-    SPRAWDZ(pt_zgodne);
 }
 
 static void test_plan_nietozsamosciowy() {
@@ -318,11 +341,20 @@ static void test_plan_nietozsamosciowy() {
         for (uint64_t i = 0; i < 512; ++i) if (t.pt0[i] & 0x4) bez_user = false;
         SPRAWDZ(bez_user);
     }
-    // Przesuniecie wyrownane do 2 MiB: regiony w calosci w oknie jako strony 2 MiB.
+    // Przesuniecie wyrownane do 2 MiB: region okna i tak jest PT 4 KiB (Faza 4C-S - uprawnienia segmentow), a strony
+    // okna dostaja uprawnienia segmentu, nie wspolne RWX.
     {
         const OJ::Uklad u = uklad_na(0x2100000);
         const OJ::PlanRegionu r = OJ::zaplanuj_region_2m(u, 0x400000);
-        SPRAWDZ(r.rodzaj == OJ::RodzajRegionu::LISC_2M && r.pa_2m == 0x2400000);
+        SPRAWDZ(r.rodzaj == OJ::RodzajRegionu::TABLICA_4K);
+        static Tablice t3;
+        SPRAWDZ(zbuduj(u, t3, 8, nullptr, 1ULL << 63));
+        uint64_t pa = 0, e = 0;
+        bool sekcje = true;
+        for (uint64_t va = K_START; va < K_END; va += 0x1000)
+            if (!przejdz(t3, va, &pa, &e) || pa != 0x2100000 + (va - K_START) || (e & (0x3 | (1ULL << 63))) != flagi_okna_ocz(va, 1ULL << 63))
+                sekcje = false;
+        SPRAWDZ(sekcje);
     }
     // Wyczerpanie puli i blad tlumaczenia tablicy: fail-closed.
     {

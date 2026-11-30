@@ -61,6 +61,13 @@ BladFinalizacji finalizuj_mape(Finalizacja* f, uint64_t rozmiar, uint64_t krok, 
     return BladFinalizacji::Brak;
 }
 
+bool oznacz_mape_po_ebs(Finalizacja* f, uint64_t klucz_ebs) {
+    // Wylacznie migawka zbudowana z mapy o kluczu, ktorym EBS sie powiodlo, staje sie mapa ostateczna.
+    if (!f || f->stan != StanMapy::Migawka || f->klucz != klucz_ebs) return false;
+    f->stan = StanMapy::KoncowaPoEbs;
+    return true;
+}
+
 bool pakiet_gotowy_do_przekazania(const Finalizacja& f, uint64_t klucz_ebs) {
     return f.stan == StanMapy::KoncowaPoEbs && f.klucz == klucz_ebs;
 }

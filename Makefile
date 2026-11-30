@@ -241,6 +241,11 @@ BURSZTYN_DIAG_FORCE_TAPETY_PIE_BASE ?=
 ifneq ($(strip $(BURSZTYN_DIAG_FORCE_TAPETY_PIE_BASE)),)
 KERNEL_CXXFLAGS += -DBURSZTYN_DIAG_FORCE_TAPETY_PIE_BASE=$(BURSZTYN_DIAG_FORCE_TAPETY_PIE_BASE)ULL
 endif
+# Faza 4C-S: WYLACZNIE wariant testowy - sondy sprzetowego egzekwowania W^X (vmm.cpp, hak w idt.cpp). Domyslnie 0.
+BURSZTYN_TEST_WX ?= 0
+ifneq ($(filter 1 yes true,$(BURSZTYN_TEST_WX)),)
+KERNEL_CXXFLAGS += -DBURSZTYN_TEST_WX=1
+endif
 BURSZTYN_DIAG_LATE_KMAP ?= 0
 ifneq ($(filter 1 yes true,$(BURSZTYN_DIAG_LATE_KMAP)),)
 KERNEL_CXXFLAGS += -DBURSZTYN_DIAG_LATE_KMAP=1
@@ -3523,6 +3528,15 @@ test-r1a-pamiec-host:
 # tablice przejscia z W^X, analiza aliasow, przyjecie kontraktu natywnego, PMM (BURSZTYN_PMM_HOST_TEST).
 R1B_JADRO ?= .brb-build/r1b/produkcyjne/system_operacyjny.bin
 R1B_JADRO_OKROJONE ?= .brb-build/r1b/produkcyjne/system_operacyjny.stripped
+# Faza 4C-S: polityka uprawnien stron jadra (W^X, aliasy HHDM/tozsamosci, mapowania dynamiczne) na kodzie
+# produkcyjnym obraz_jadra.h + niezalezny analizator PP::analizuj. Opcjonalnie ELF jadra (4C-S: utwardzony).
+R4CS_JADRO_ELF ?= .brb-build/4c-s/jadro/system_operacyjny.bin
+.PHONY: test-4cs-wx-host
+test-4cs-wx-host:
+	@mkdir -p .brb-build/4c-s
+	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) testy/test_4cs_wx_host.cpp -o .brb-build/4c-s/test-4cs-wx-host
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/4c-s/test-4cs-wx-host $(wildcard $(R4CS_JADRO_ELF))
+
 .PHONY: test-r1b-wejscie-host
 test-r1b-wejscie-host:
 	@mkdir -p .brb-build/r1b
@@ -3640,12 +3654,15 @@ BRB_ZRODLA_4B  := rozruch/brb/uefi/faza_4b.cpp rozruch/brb/wspolne/mapa_normaliz
                   rozruch/brb/wspolne/informacje_mb2.cpp rozruch/brb/wspolne/weryfikacja_informacji.cpp \
                   rozruch/brb/wspolne/acpi_rsdp.cpp rozruch/brb/wspolne/grafika_tryb.cpp \
                   rozruch/brb/wspolne/moduly_rozruchu.cpp rozruch/brb/wspolne/kontrakt_natywny.cpp \
-                  rozruch/brb/wspolne/finalizacja_mapy.cpp
+                  rozruch/brb/wspolne/finalizacja_mapy.cpp rozruch/brb/wspolne/wyjscie_uslug.cpp \
+                  rozruch/brb/wspolne/srodowisko_przejscia.cpp
 # Faza R2: metadane natywnego wejscia, elastyczne umieszczenie, rejestr zasobow, weryfikacja tablic przejscia.
 BRB_ZRODLA_R2  := rozruch/brb/uefi/ladowanie_natywne.cpp rozruch/brb/wspolne/metadane_jadra.cpp \
                   rozruch/brb/wspolne/umiejscowienie.cpp rozruch/brb/wspolne/rejestr_zasobow.cpp \
                   rozruch/brb/wspolne/weryfikacja_tablic.cpp $(BRB_ZRODLA_4B)
-BRB_ZRODLA     := rozruch/brb/uefi/efi_main.cpp rozruch/brb/uefi/program.cpp rozruch/brb/uefi/plik_jadra.cpp \
+# Faza 4C: blok przejscia (asembler: lgdt/ltr/lidt/CR3, procedury wyjatkow z in/out) - TYLKO obraz UEFI.
+BRB_ZRODLA     := rozruch/brb/uefi/efi_main.cpp rozruch/brb/uefi/przejscie_4c.cpp \
+                  rozruch/brb/uefi/program.cpp rozruch/brb/uefi/plik_jadra.cpp \
                   rozruch/brb/uefi/mapa_uefi.cpp rozruch/brb/uefi/ladowanie_jadra.cpp \
                   rozruch/brb/wspolne/pamiec_podstawowa.cpp rozruch/brb/wspolne/utf8.cpp \
                   rozruch/brb/wspolne/log_szeregowy.cpp rozruch/brb/wspolne/elf64.cpp \
@@ -3786,6 +3803,38 @@ $(BRB_4BMIN_EFI): $(BRB_4BMIN_OBIEKTY) $(BRB_LDS) Makefile
 .PHONY: brb-uefi-profil-minimalny
 brb-uefi-profil-minimalny: $(BRB_4BMIN_EFI)
 
+# Faza 4C: WARIANT DIAGNOSTYCZNY 4B (rownowaznik zaakceptowanego brb-x64.efi Fazy 4B): pakiet budowany i
+# weryfikowany, tryb GOP przywracany, powrot do firmware - bez ExitBootServices i bez skoku do jadra.
+BRB_DIAG4B_DIR      := $(BRB_BUILD)/4c/uefi-diag-4b
+BRB_DIAG4B_EFI      := $(BRB_DIAG4B_DIR)/brb-x64-diag-4b.efi
+BRB_DIAG4B_OBIEKTY  := $(patsubst rozruch/brb/%.cpp,$(BRB_DIAG4B_DIR)/obj/%.o,$(BRB_ZRODLA))
+$(BRB_DIAG4B_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_TRYB_DIAG_4B -c $< -o $@
+$(BRB_DIAG4B_EFI): $(BRB_DIAG4B_OBIEKTY) $(BRB_LDS) Makefile
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_DIAG4B_OBIEKTY)
+	@echo "[BRB] Wariant diagnostyczny 4B (bez EBS): $@"
+.PHONY: brb-uefi-diag-4b
+brb-uefi-diag-4b: $(BRB_DIAG4B_EFI)
+
+# Faza 4C: WARIANTY TESTOWE (nigdy w brb-x64.efi). BRB_4C_TEST (faza_4b.cpp, przejscie_4c.cpp):
+#  1 zatrzymanie po udanym EBS (bez przejscia), 2 prawdziwie nieaktualny MapKey przed 1. EBS + zatrzymanie po EBS,
+#  3 znacznik po przelaczeniu CR3, 4 #UD, 5 #PF strona straznika IST, 6 #GP adres niekanoniczny, 7 zapis do strony
+#  tylko do odczytu (IDT), 8 pobranie instrukcji ze strony NX (stos), 9 #DF (#GP przy nieobecnej bramce #GP),
+#  10 oczekiwanie na NMI (QMP inject-nmi), 11 udawane LA57 - odmowa przed EBS, 12 wyczerpanie limitu prob EBS.
+BRB_4C_TEST         ?= 1
+BRB_4CT_DIR         := $(BRB_BUILD)/4c/uefi-test-$(BRB_4C_TEST)
+BRB_4CT_EFI         := $(BRB_4CT_DIR)/brb-x64-test-4c-$(BRB_4C_TEST).efi
+BRB_4CT_OBIEKTY     := $(patsubst rozruch/brb/%.cpp,$(BRB_4CT_DIR)/obj/%.o,$(BRB_ZRODLA))
+$(BRB_4CT_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_TEST_4C=$(BRB_4C_TEST) -c $< -o $@
+$(BRB_4CT_EFI): $(BRB_4CT_OBIEKTY) $(BRB_LDS) Makefile
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_4CT_OBIEKTY)
+	@echo "[BRB] Wariant testowy 4C nr $(BRB_4C_TEST): $@"
+.PHONY: brb-uefi-test-4c
+brb-uefi-test-4c: $(BRB_4CT_EFI)
+
 $(BRB_HOST_DIR)/test-brb-host: testy/test_brb_host.cpp $(BRB_ZRODLA_HOSTA) $(BRB_NAGLOWKI) Makefile
 	@mkdir -p $(dir $@)
 	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -DBRB_DIAG_STARY_4A -I. testy/test_brb_host.cpp $(BRB_ZRODLA_HOSTA) -o $@
@@ -3840,8 +3889,8 @@ R4B_JADRO ?= .brb-build/r1b/produkcyjne/system_operacyjny.stripped
 R4B_JADRO_ELF ?= .brb-build/r1b/produkcyjne/system_operacyjny.bin
 R4B_SYMBOLE := __kernel_start __boot_end __text_start __text_end __rodata_start __rodata_end __data_start \
 	__kernel_dynamic_end __kernel_end
-$(BRB_HOST_DIR)/test-brb-4b: testy/test_brb_4b.cpp testy/test_brb_4b_e2e.inc testy/brb_elf_fixture.h $(BRB_ZRODLA_HOSTA) \
-		$(BRB_NAGLOWKI) jadro/mm/pmm.cpp jadro/mm/plan_przejscia.h jadro/mm/obraz_jadra.h jadro/mm/kontrakt_pamieci.h Makefile
+$(BRB_HOST_DIR)/test-brb-4b: testy/test_brb_4b.cpp testy/test_brb_4b_e2e.inc testy/test_brb_4c.inc testy/test_brb_4c_e2e.inc \
+		testy/brb_elf_fixture.h $(BRB_ZRODLA_HOSTA) $(BRB_NAGLOWKI) jadro/arch/stan_wejscia64.h jadro/mm/pmm.cpp jadro/mm/plan_przejscia.h jadro/mm/obraz_jadra.h jadro/mm/kontrakt_pamieci.h Makefile
 	@mkdir -p $(dir $@)
 	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) -DBRB_TEST_HOSTA -DBURSZTYN_PMM_HOST_TEST testy/test_brb_4b.cpp \
 		$(BRB_ZRODLA_HOSTA) jadro/mm/pmm.cpp -o $@

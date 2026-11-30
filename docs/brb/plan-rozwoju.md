@@ -76,10 +76,13 @@ metadane `BRBJADRO`), oba wejścia zbiegają się w `start_jadra`. Wariant testo
 (PA `0x2005000`, VA bez zmian) i uruchomił je do pulpitu. Produkcyjne ładowanie przez BRB (R2), `ExitBootServices`
 i przekazanie (4C) nie zostały rozpoczęte. **Faza 4A pozostaje BLOKADĄ.** W^X jądra nadal nieegzekwowane (bramka).
 
-**Stan faz (2026-11-28):** R1A — zaakceptowany fundament; R1B — zaakceptowany eksperymentalny kamień milowy
+**Stan faz (2026-11-30):** R1A — zaakceptowany fundament; R1B — zaakceptowany eksperymentalny kamień milowy
 wejścia natywnego; R2 — zaakceptowany kamień milowy elastycznego ładowania fizycznego; **Faza 4A — ROZWIĄZANA przez
-R2** w przetestowanych konfiguracjach QEMU/OVMF (pc, q35, S3); **Faza 4B — bieżąca, zrealizowana diagnostycznie,
-czeka na przegląd** (`faza-4b-informacje-rozruchowe.md`); **Faza 4C — nie rozpoczęta**; Faza 7 (BRBI) bez zmian.
+R2** w przetestowanych konfiguracjach QEMU/OVMF (pc, q35, S3); **Faza 4B — zaakceptowana** (`cb86fcf`);
+**Faza 4C — zrealizowana eksperymentalnie, czeka na przegląd** (`faza-4c-przekazanie-sterowania.md`: natywny
+rozruch przez BRB do pulpitu bez GRUB w QEMU/OVMF; W^X jądra w czasie wykonania — blokada produkcyjna);
+**Faza 4C-S (W^X jądra, aliasy fizyczne) — zrealizowana, czeka na przegląd** (`faza-4c-s-bezpieczenstwo-vmm.md`);
+**Faza 5 — nie rozpoczęta**; Faza 7 (BRBI) bez zmian.
 Architektura aktywna nie zawiera: automatycznego powrotu do stałego adresu, kopiowania po EBS, przejścia 64→32 ani
 przekazania do `_start` MB2 — celem jest `wejscie_jadra64`. Historyczny konflikt stałego adresu i jego dowody
 (`.brb-build/qemu-diag/`) są zachowane; wariant `brb-x64-diag-4a.efi` pozostaje odizolowany.

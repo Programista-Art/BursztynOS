@@ -217,7 +217,8 @@ void log_plan(LogSzeregowy& log, const PlanLadowania& p) {
 // Wlasnosc bufora pliku: zweryfikowane bajty zyja do konca ladowania i weryfikacji Fazy 4A (plik NIE jest
 // czytany ponownie), potem bufor jest zwalniany na kazdej sciezce.
 EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_LOADED_IMAGE_PROTOCOL* zaladowany,
-                         const DostepFizyczny& pamiec, Konsola& k, LogSzeregowy& log, StanProgramu& stan) {
+                         const DostepFizyczny& pamiec, Konsola& k, LogSzeregowy& log, StanProgramu& stan,
+                         EFI_HANDLE obraz, const OperacjePrzejscia* przejscie) {
     BuforJadra bufor{0, 0, 0};
     const WynikPliku wp = wczytaj_plik_jadra(bs, zaladowany->DeviceHandle, SCIEZKA_JADRA, ELF_MAKS_ROZMIAR_PLIKU, &bufor, log);
     stan.blad_pliku = wp.blad;
@@ -324,6 +325,13 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         log.linia("[BRB] 4B: PROFIL MINIMALNY (wariant diagnostyczny) - tapety.pak opcjonalny");
 #else
         KontekstF4b k4b{st, zaladowany->DeviceHandle, nullptr, 0, &r4b};   // profil produkcyjny (MODULY_DOMYSLNE)
+#endif
+        k4b.obraz = obraz;
+#if defined(BRB_TRYB_DIAG_4B)
+        (void)przejscie;   // wariant diagnostyczny 4B: pakiet weryfikowany, powrot do firmware (bez EBS)
+        log.linia("[BRB] tryb diagnostyczny 4B (BRB_TRYB_DIAG_4B): bez ExitBootServices i bez skoku do jadra");
+#else
+        k4b.przejscie = przejscie;   // Faza 4C: przekazanie sterowania (nullptr w testach bez operacji procesora)
 #endif
         const CechyProcesora cpu = odczytaj_cechy_procesora();
         // Faza 4B jako kontynuacja transakcji R2: wspolny rejestr wlasnosci i wspolne sprzatanie.
@@ -631,7 +639,7 @@ EFI_STATUS uruchom(EFI_HANDLE obraz, EFI_SYSTEM_TABLE* st, LogSzeregowy& log, co
     log.tekst("[BRB] konsola: gotowa, polskie znaki=");
     log.linia(k.transliteracja ? "transliteracja ASCII" : "tak");
 
-    s = sprawdz_jadro(bs, st, zaladowany, pamiec, k, log, stan);
+    s = sprawdz_jadro(bs, st, zaladowany, pamiec, k, log, stan, obraz, u.przejscie);
     if (EFI_ERROR(s)) return blad_kontrolowany(nullptr, log, "", "konsola: OutputString", s);
     s = ekran_stopka(k, u);
     if (EFI_ERROR(s)) return blad_kontrolowany(nullptr, log, "", "konsola: OutputString", s);

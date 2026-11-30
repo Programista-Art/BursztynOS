@@ -39,6 +39,7 @@
 #include <sys/mman.h>
 
 #include <algorithm>
+#include <csetjmp>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -646,7 +647,10 @@ void test_limit_pmm() {
 
 }  // namespace
 
-// Czesci F-H (kontrakt, PMM, finalizacja, transakcja na symulowanym UEFI) - test_brb_4b_e2e.inc.
+// Faza 4C: testy jednostkowe (maszyna stanow EBS, GDT/TSS/IDT, stan CPU, tlumaczenie VA).
+#include "test_brb_4c.inc"
+
+// Czesci F-H (kontrakt, PMM, finalizacja, transakcja na symulowanym UEFI) - test_brb_4b_e2e.inc (+ e2e 4C).
 #include "test_brb_4b_e2e.inc"
 
 int main(int argc, char** argv) {
@@ -657,6 +661,7 @@ int main(int argc, char** argv) {
     test_moduly();
     test_mbi();
     test_limit_pmm();
+    t4c::test_4c_jednostkowe();
     uruchom_czesci_e2e(argc, argv);
     std::printf("BRB 4B: sprawdzenia=%d bledy=%d\n", g_ok + g_bledy, g_bledy);
     return g_bledy ? 1 : 0;

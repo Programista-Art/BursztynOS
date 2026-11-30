@@ -85,7 +85,153 @@ MUTANTY = [
         ("rozruch/brb/wspolne/weryfikacja_informacji.cpp",
          "            if (kon <= a) return blad(B::MapaNiepoprawna, 0, a);   // brak postepu: nie powinno wystapic\n", ""),
         ("rozruch/brb/wspolne/weryfikacja_informacji.cpp", "            if (kon <= a) return blad(B::MapaNiepoprawna, 0, a);\n", "")]),
+    # ---- Faza 4C (2026-11-30) ----
+    ("M17-straznik-bez-kontroli-puli", "rozruch/brb/uefi/faza_4b.cpp",
+     "        if (t < pula_pa || t - pula_pa >= pula_bajty) return true;\n", ""),
+    ("M18-EBS-z-nieaktualnym-kluczem", "rozruch/brb/wspolne/wyjscie_uslug.cpp",
+     "const uint64_t se = u.zakoncz_uslugi(u.kontekst, klucz);",
+     "static uint64_t pierwszy = 0; if (i == 0) pierwszy = klucz; const uint64_t se = u.zakoncz_uslugi(u.kontekst, pierwszy);"),
+    ("M19-brak-przebudowy-przy-ponowieniu", "rozruch/brb/wspolne/wyjscie_uslug.cpp",
+     "if (!u.przebuduj(u.kontekst, rozmiar, krok, wersja, klucz, &w.szczegol))",
+     "if (i == 0 && !u.przebuduj(u.kontekst, rozmiar, krok, wersja, klucz, &w.szczegol))"),
+    ("M20-FreePages-po-pierwszej-probie", "rozruch/brb/uefi/faza_4b.cpp",
+     "                log.linia(\"[BRB] 4C: BLAD TERMINALNY",
+     "                s.bs->FreePages(r->kontrakt_pa, 1);\n                log.linia(\"[BRB] 4C: BLAD TERMINALNY"),
+    ("M21-usluga-po-udanym-EBS", "rozruch/brb/uefi/faza_4b.cpp",
+     "                c4.mapa_ostateczna = oznacz_mape_po_ebs(&f, c4.ebs.klucz);",
+     "                c4.mapa_ostateczna = oznacz_mape_po_ebs(&f, c4.ebs.klucz);\n                s.bs->FreePages(r->bufor_mapy_pa, 1);"),
+    ("M22-brak-rezerwacji-kodu-przejscia", "rozruch/brb/uefi/faza_4b.cpp",
+     "        zasob(rr.kod_pa, R2_STRONY_KODU * STRONA, KP::RODZAJ_ODZYSKIWALNY_ROZRUCHU, KP::ZYCIE_DO_PRZELACZENIA_CR3, 0);\n", ""),
+    ("M23-zly-adres-wejscia", "rozruch/brb/uefi/faza_4b.cpp",
+     "        c4.wejscie_va = r2.meta->wejscie64;", "        c4.wejscie_va = r2.meta->wejscie64 + 0x10;"),
+    ("M24-zly-wskaznik-kontraktu", "rozruch/brb/uefi/faza_4b.cpp",
+     "            p.kontrakt = r->kontrakt_pa;", "            p.kontrakt = r->kontrakt_pa + 8;"),
+    ("M25-CR3-firmware-zamiast-przejscia", "rozruch/brb/uefi/faza_4b.cpp",
+     "            p.cr3 = r->cr3;", "            p.cr3 = c4.stan_przed.cr3;"),
+    ("M26-IDT-zapisywalna-w-przejsciu", "rozruch/brb/uefi/faza_4b.cpp",
+     "        dodaj_t(r->idt_pa, STRONA, PlanPrzejscia::KLASA_TYLKO_ODCZYT, ZASOB_TYLKO_ODCZYT);",
+     "        dodaj_t(r->idt_pa, STRONA, PlanPrzejscia::KLASA_DANE, ZASOB_DANE);"),
+    ("M27-zwolnienie-IST-przed-oknem", "rozruch/brb/uefi/faza_4b.cpp",
+     "        c4.ebs = zakoncz_uslugi_rozruchowe(u);",
+     "        s.bs->FreePages(r->ist_pa, F4B_STRONY_IST);\n        c4.ebs = zakoncz_uslugi_rozruchowe(u);"),
+    ("M28-licznik-finalizacji-bez-zerowania", "rozruch/brb/uefi/faza_4b.cpp",
+     "        f.proby = 0;\n", ""),
+    ("M29-bramka-IDT-DPL3", "rozruch/brb/wspolne/srodowisko_przejscia.cpp",
+     "constexpr uint8_t ATRYBUT_BRAMKI = 0x8E;", "constexpr uint8_t ATRYBUT_BRAMKI = 0xEE;"),
+    ("M30-IST-DF-zly-indeks", "rozruch/brb/wspolne/srodowisko_przejscia.cpp",
+     "    if (wektor == 8) return IST_DF;", "    if (wektor == 8) return IST_INNE;"),
 ]
+
+# ---- Faza 4C-S: polityka uprawnien stron jadra (jadro/mm/obraz_jadra.h). Zestaw testow: 4C-S, R1A, R1B (host). ----
+OJ = "jadro/mm/obraz_jadra.h"
+MUTANTY_4CS = [
+    ("kontrola", OJ, "namespace ObrazJadra {", "namespace ObrazJadra {"),
+    ("S1-dane-jadra-bez-NX", OJ, "((up & WYKONANIE) ? 0ULL : flaga_nx)", "0ULL"),
+    ("S2-kod-jadra-zapisywalny", OJ, "((up & ZAPIS) ? PTE_W : 0ULL) | ((up & WYKONANIE)", "PTE_W | ((up & WYKONANIE)"),
+    ("S3-HHDM-zapisywalny-nad-kodem", OJ,
+     "return PTE_P | (ramka_dopuszcza_zapis(u, pa) ? PTE_W : 0ULL) | flaga_nx;\n}", "return PTE_P | PTE_W | flaga_nx;\n}"),
+    ("S4-zapisywalny-alias-rodata", OJ,
+     "return s ? (s->uprawnienia & MASKA_UPRAWNIEN) : ODCZYT;", "return s ? ((s->uprawnienia | (s->uprawnienia & WYKONANIE ? 0 : ZAPIS)) & MASKA_UPRAWNIEN) : ODCZYT;"),
+    ("S5-brak-strony-straznika-NULL", OJ,
+     "    if (va < ROZMIAR_STRONY_4K) return {RodzajStrony::BRAK_NULL, 0};\n", ""),
+    ("S6-wspolny-lisc-2M-nad-oknem", OJ,
+     "    if (va_2m != 0 && region_przecina(va_2m, u.va_poczatek, u.va_koniec)) return {RodzajRegionu::TABLICA_4K, 0};\n", ""),
+    ("S7-zla-translacja-fizyczna", OJ,
+     "return {RodzajStrony::OKNO_OBRAZU, u.pa_poczatek + (va - u.va_poczatek)};",
+     "return {RodzajStrony::OKNO_OBRAZU, u.pa_poczatek + (va - u.va_poczatek) + ROZMIAR_STRONY_4K};"),
+    ("S8-mapowanie-dynamiczne-nadzorcy-wykonywalne", OJ, "    if (!user) *flagi |= flaga_nx;\n", ""),
+    ("S9-brak-kontroli-ramek-przy-mapowaniu", OJ,
+     "        if (!u || !ramka_dopuszcza_zapis(*u, pa)) return false;\n", ""),
+    ("S10-tozsamosc-wykonywalna", OJ,
+     "return PTE_P | (ramka_dopuszcza_zapis(u, p.pa) ? PTE_W : 0ULL) | flaga_nx | flagi_mmio_apic(p.pa);",
+     "return PTE_P | (ramka_dopuszcza_zapis(u, p.pa) ? PTE_W : 0ULL) | flagi_mmio_apic(p.pa);"),
+    ("S11-lisc-2M-bez-NX", OJ, "PTE_P | PTE_W | PDE_PS | flaga_nx | flagi_mmio_apic(plan.pa_2m);", "PTE_P | PTE_W | PDE_PS | flagi_mmio_apic(plan.pa_2m);"),
+    ("S12-brak-planu-PGE-w-przejsciu", "rozruch/brb/wspolne/srodowisko_przejscia.cpp",
+     "    p.przelacz_pge = (s.cr4 & CR4_PGE) != 0;", "    p.przelacz_pge = false;"),
+]
+CELE_4CS = ["test-4cs-wx-host", "test-r1a-pamiec-host", "test-r1b-wejscie-host"]
+CELE_4CS_BRB = ["test-brb-4b"]   # S12 (plan TLB w przejsciu BRB) testuje test-brb-4b
+
+
+def polecenia_celu(cel):
+    """Polecenia make -n -B celu: (kompilacje, uruchomienia). Wynik kompilacji i jego uruchomienie - WZGLEDNE
+    (kopia mutanta w katalogu tymczasowym, nigdy plik drzewa roboczego); pliki danych .brb-build - bezwzgledne."""
+    out = subprocess.run(["make", "-n", "-B", cel], cwd=R, capture_output=True, text=True).stdout.replace("\\\n", " ")
+    linie = [l.strip() for l in out.splitlines() if l.strip()]
+    wyjscia = []
+    for l in linie:
+        m = re.search(r"-o (\S+)", l) if l.startswith("g++") else None
+        if m:
+            wyjscia.append(m.group(1))
+    komp, uruch = [], []
+    for l in linie:
+        if l.startswith(("mkdir", "python3", "@")):
+            continue
+        for w in wyjscia:   # wynik kompilacji: znacznik sciezki wzglednej (./), wylaczony z zamiany ponizej
+            l = l.replace(w, "./" + w)
+        l = re.sub(r"(?<![\w/])\.brb-build/", R + "/.brb-build/", l)
+        if l.startswith("g++"):
+            m = re.search(r"-o (\S+)", l)
+            l = l.replace("-Werror", "-w")
+            l = re.sub(r" -I(?!\.(\s|$))(\S+)", lambda mm: " -I" + (mm.group(2) if mm.group(2).startswith("/") else os.path.join(R, mm.group(2))), l)
+            komp.append((l, m.group(1)))
+        else:
+            uruch.append(l)
+    for l, w in komp:
+        assert w.startswith("./") and R not in w, "wynik kompilacji musi byc wzgledny: " + w
+    return komp, uruch
+
+
+def uruchom_mutant_4cs(nazwa, podmiany, cele, limit, praca):
+    d = tempfile.mkdtemp(prefix=nazwa + "-", dir=praca)
+    log = []
+    try:
+        for kat in ("rozruch/brb", "jadro/mm", "jadro/arch"):
+            shutil.copytree(os.path.join(R, kat), os.path.join(d, kat))
+        os.makedirs(os.path.join(d, "testy"))
+        for p in ("test_4cs_wx_host.cpp", "test_r1a_pamiec_host.cpp", "test_r1b_wejscie_host.cpp", "brb_elf_fixture.h",
+                  "test_brb_4b.cpp", "test_brb_4b_e2e.inc", "test_brb_4c.inc", "test_brb_4c_e2e.inc"):
+            shutil.copy2(os.path.join(R, "testy", p), os.path.join(d, "testy", p))
+        for plik, stary, nowy in podmiany:
+            cel = os.path.join(d, plik)
+            tekst = open(cel).read()
+            if tekst.count(stary) != 1:
+                return "INFRASTRUKTURA", "wzorzec w %s wystepuje %d razy" % (plik, tekst.count(stary))
+            open(cel, "w").write(tekst.replace(stary, nowy))
+        env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1", UBSAN_OPTIONS="halt_on_error=1")
+        fail = 0
+        san = False
+        for c in cele:
+            komp, uruch = polecenia_celu(c)
+            for linia, wyjscie in komp:
+                os.makedirs(os.path.join(d, os.path.dirname(wyjscie) or "."), exist_ok=True)
+                k = subprocess.run(linia, shell=True, cwd=d, capture_output=True, text=True)
+                if k.returncode != 0:
+                    return "KOMPILACJA", c + ": " + "; ".join([x for x in k.stderr.splitlines() if "error" in x][:2])
+            for linia in uruch:
+                p = subprocess.Popen(linia, shell=True, cwd=d, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     env=env, start_new_session=True)
+                try:
+                    wyj, _ = p.communicate(timeout=limit)
+                except subprocess.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.communicate()
+                    return "TIMEOUT", c
+                t = wyj.decode(errors="replace")
+                log.append(t)
+                fail += sum(1 for l in t.splitlines() if l.startswith("FAIL"))
+                san |= bool(SAN.search(t))
+                if p.returncode != 0 and not fail and not SAN.search(t):
+                    return "INFRASTRUKTURA", c + ": kod %d bez FAIL" % p.returncode
+        open(os.path.join(praca, nazwa + ".log"), "w").write("\n".join(log))
+        if san:
+            return "WYKRYTY_SANITIZER", "FAIL %d" % fail
+        if fail:
+            return "WYKRYTY_ASERCJA", "%d FAIL" % fail
+        return "PRZEZYL", ""
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
 
 SAN = re.compile(r"ERROR: AddressSanitizer|runtime error:|ERROR: LeakSanitizer|UndefinedBehaviorSanitizer")
 
@@ -138,7 +284,7 @@ def uruchom_mutant(nazwa, podmiany, cmd, args, limit, praca):
         for kat in ("rozruch/brb", "jadro/mm", "jadro/arch"):
             shutil.copytree(os.path.join(R, kat), os.path.join(d, kat))
         os.makedirs(os.path.join(d, "testy"))
-        for p in ("test_brb_4b.cpp", "test_brb_4b_e2e.inc", "brb_elf_fixture.h"):
+        for p in ("test_brb_4b.cpp", "test_brb_4b_e2e.inc", "test_brb_4c.inc", "test_brb_4c_e2e.inc", "brb_elf_fixture.h"):
             shutil.copy2(os.path.join(R, "testy", p), os.path.join(d, "testy", p))
         for plik, stary, nowy in podmiany:
             cel = os.path.join(d, plik)
@@ -181,6 +327,7 @@ def main():
     ap.add_argument("--tylko", default="")
     ap.add_argument("--limit", type=int, default=600)
     ap.add_argument("--raport", default="")
+    ap.add_argument("--zestaw", choices=("4b", "4cs"), default="4b")
     a = ap.parse_args()
     wybrane = [m for m in MUTANTY if m[0] == "kontrola" or not a.tylko or m[0].split("-")[0] in a.tylko.split(",")]
     znacznik = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -191,15 +338,23 @@ def main():
     os.makedirs(praca, exist_ok=True)
     sha_jadra = sha(JADRO)
     drzewo = drzewo_sha()
-    cmd = polecenie_kompilacji()
-    args = argumenty_testu()
+    if a.zestaw == "4cs":
+        wybrane = [m for m in MUTANTY_4CS if m[0] == "kontrola" or not a.tylko or m[0].split("-")[0] in a.tylko.split(",")]
+        cmd = args = None
+    else:
+        cmd = polecenie_kompilacji()
+        args = argumenty_testu()
     linie = ["# BRB 4B mutanty %s; limit %d s; jadro %s (dowiazania: %d)" % (
         znacznik, a.limit, sha_jadra, os.stat(JADRO).st_nlink)]
     print(linie[0], flush=True)
     for m in wybrane:
         nazwa = m[0]
         podmiany = m[1] if isinstance(m[1], list) else [(m[1], m[2], m[3])]
-        klasa, opis = uruchom_mutant(nazwa, podmiany, cmd, args, a.limit, praca)
+        if a.zestaw == "4cs":
+            cele = CELE_4CS_BRB if podmiany[0][0].startswith("rozruch/") else CELE_4CS
+            klasa, opis = uruchom_mutant_4cs(nazwa, podmiany, cele, a.limit, praca)
+        else:
+            klasa, opis = uruchom_mutant(nazwa, podmiany, cmd, args, a.limit, praca)
         linie.append("%s: %s %s" % (nazwa, klasa, opis))
         print(linie[-1], flush=True)
         if nazwa == "kontrola" and klasa != "PRZEZYL":

@@ -216,7 +216,7 @@ uint64_t st_hhdm_pdp[512];
 alignas(4096)
 uint64_t st_hhdm_pd[4][512];
 
-constexpr size_t MAKS_CZESCIOWYCH_PT_HHDM = 12;
+constexpr size_t MAKS_CZESCIOWYCH_PT_HHDM = 24;   // Faza 4C-S: + regiony podkladu obrazu (HHDM 4 KiB wg uprawnien)
 
 alignas(4096)
 uint64_t st_hhdm_pt[MAKS_CZESCIOWYCH_PT_HHDM][512];
@@ -1309,7 +1309,14 @@ static bool mapuj_strone_wewnetrznie(
         flagi &
         MASKA_FLAG_LISCIA_4K;
 
-    if (user && (flagi_liscia & PTE_WRITE) && nx_aktywny) flagi_liscia |= PTE_NX;
+    /*
+     * Faza 4C-S - centralna polityka mapowan dynamicznych (obraz_jadra.h: zastosuj_polityke_mapowania): nadzorca
+     * zawsze NX, uzytkownik W => NX, brak zapisywalnego mapowania ramek kodu / danych tylko do odczytu jadra.
+     */
+    if (!ObrazJadra::zastosuj_polityke_mapowania(ObrazJadraAktywny(), user, adres_fizyczny, &flagi_liscia,
+                                                 nx_aktywny ? PTE_NX : 0ULL)) {
+        return false;
+    }
 
     /*
      * ZmapujStrone oznacza utworzenie aktywnego mapowania.
@@ -1982,7 +1989,8 @@ static bool przygotuj_mapowania_jadra() {
     if (!ObrazJadra::zbuduj_dolne_4gib(
             *uklad,
             tablice,
-            [](const uint64_t* tabela) { return pa_tabeli_statycznej(tabela); })) {
+            [](const uint64_t* tabela) { return pa_tabeli_statycznej(tabela); },
+            nx_aktywny ? PTE_NX : 0ULL)) {
         return false;
     }
 
@@ -2016,7 +2024,16 @@ static bool przygotuj_mapowania_jadra() {
                 i *
                     ROZMIAR_STRONY_2M;
 
-            if (CzyZakresWMapowaniuFizycznym(
+            /*
+             * Faza 4C-S: region 2 MiB przecinajacy podklad obrazu jadra jest zawsze mapowany stronami 4 KiB -
+             * ramki kodu i danych tylko do odczytu dostaja w HHDM mapowanie bez prawa zapisu (brak zapisywalnego
+             * aliasu ramek wykonywalnych), ramki danych zapisywalnych - RW; wszystko z NX.
+             */
+            const bool region_obrazu =
+                fiz < uklad->pa_koniec && uklad->pa_poczatek < fiz + ROZMIAR_STRONY_2M;
+
+            if (!region_obrazu &&
+                CzyZakresWMapowaniuFizycznym(
                     fiz,
                     ROZMIAR_STRONY_2M)) {
 
@@ -2053,7 +2070,7 @@ static bool przygotuj_mapowania_jadra() {
 
                 st_hhdm_pt[uzyte_pt_hhdm][j] =
                     (strona & MASKA_ADRESU_4K) |
-                    flagi_hhdm_liscia;
+                    ObrazJadra::flagi_hhdm_ramki(*uklad, strona, nx_aktywny ? PTE_NX : 0ULL);
 
                 pt_ma_wpis = true;
                 znaleziono_ram = true;
@@ -2478,6 +2495,15 @@ void* UtworzPrzestrzenAdresowaProcesu() {
         zniszcz_hierarchie_procesu(nowe_pml4, 4);
         return nullptr;
     }
+    if (nowe_pml4) {
+        /* Faza 4C-S: identyfikacja przestrzeni dla zewnetrznego audytu tablic (PA korzenia; bez danych procesu). */
+        const uint64_t pa = fizyczny_adres_tabeli(nowe_pml4);
+        char b[56] = "[VMM] przestrzen procesu CR3=0x";
+        for (int i = 0; i < 16; ++i) b[31 + i] = "0123456789ABCDEF"[(pa >> (60 - 4 * i)) & 0xF];
+        b[47] = '\n';
+        b[48] = 0;
+        SerialLog(b);
+    }
 
     return nowe_pml4;
 }
@@ -2564,6 +2590,13 @@ extern "C" void ZniszczPrzestrzenAdresowaProcesu(
             do_zniszczenia,
             &fiz)) {
         return;
+    }
+    {   /* Faza 4C-S: przestrzen wycofana z audytu (tablice zaraz zostana zwolnione). */
+        char b[64] = "[VMM] przestrzen procesu zniszczona CR3=0x";   // 42 znaki + 16 cyfr + NUL
+        for (int k = 0; k < 16; ++k) b[42 + k] = "0123456789ABCDEF"[(fiz >> (60 - 4 * k)) & 0xF];
+        b[58] = 0;
+        SerialLog(b);
+        SerialLog("\n");
     }
 
     if (!tabela_fizyczna_bezposrednio_dostepna(
@@ -3037,5 +3070,139 @@ extern "C" void VmmSamotestSynchronizacji() {
     // Przebieg 1: pozostaja trwale PDP/PD/PT okna testowego (baza + zywe procesy) - informacyjnie. Przebieg 2: zero.
     st_ok_if(przebieg == 1 ? roznica <= 16 : roznica == 0, "T7 bilans ramek PMM (przebieg 2 = brak wyciekow)");
     st_log(st_bledy == 0 ? "WYNIK: PASS (wszystkie sprawdzenia)" : "WYNIK: FAIL");
+}
+#endif
+
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
+/* =========================================================================
+ * FAZA 4C-S - WYLACZNIE WARIANT TESTOWY (BURSZTYN_TEST_WX=1): sondy sprzetowego egzekwowania W^X.
+ * Kazda sonda zapisuje adres powrotu (etykieta za instrukcja), wykonuje jeden dostep, a hak w idt.cpp
+ * (vmm_sonda_obsluz) rejestruje wektor/kod bledu/CR2 i wznawia od etykiety. Cele zapisu sa obiektami
+ * OFIARNYMI (sonda_wx_ofiara w .text, sonda_ro w .rodata) - zawodna ochrona nie nadpisze kodu produkcyjnego.
+ * Cele skoku zawieraja `jmp *%rax` (powrot do etykiety) - brak wyjatku = FAIL, nie zawieszenie.
+ * ========================================================================= */
+#include "heap.h"
+namespace {
+struct Sonda { volatile bool aktywna, trafiona; volatile uint64_t powrot, wektor, kod, cr2, rip; };
+Sonda g_sonda;
+__attribute__((noinline)) int sonda_wx_ofiara() { asm volatile(""); return 0x4C53; }
+__attribute__((section(".rodata.sonda_wx"), used)) alignas(4096) const uint8_t sonda_ro[4096] = {1};
+alignas(16) uint8_t sonda_dane[16] = {0xFF, 0xE0};   // jmp *%rax
+int g_sondy_ok = 0, g_sondy_bledy = 0;
+
+void sonda_log(const char* nazwa, uint64_t ocz_wektor, uint64_t ocz_kod, uint64_t ocz_cr2) {
+    char b[360];
+    const char* h = "0123456789ABCDEF";
+    size_t n = 0;
+    auto t = [&](const char* x) { while (*x && n + 1 < sizeof b) b[n++] = *x++; };
+    auto x = [&](uint64_t v) { t("0x"); for (int i = 15; i >= 0 && n + 1 < sizeof b; --i) b[n++] = h[(v >> (4 * i)) & 15]; };
+    const bool ok = g_sonda.trafiona && g_sonda.wektor == ocz_wektor && g_sonda.kod == ocz_kod && g_sonda.cr2 == ocz_cr2;
+    t("[SONDA-WX] "); t(nazwa); t(": trafiona="); t(g_sonda.trafiona ? "1" : "0");
+    t(" wektor="); x(g_sonda.wektor); t(" kod="); x(g_sonda.kod); t(" CR2="); x(g_sonda.cr2);
+    t(" oczekiwane wektor="); x(ocz_wektor); t(" kod="); x(ocz_kod); t(" CR2="); x(ocz_cr2);
+    t(ok ? " WYNIK=OK\n" : " WYNIK=FAIL\n");
+    b[n] = 0;
+    SerialLog(b);
+    if (ok) ++g_sondy_ok; else ++g_sondy_bledy;
+}
+void uzbroj() { g_sonda.trafiona = false; g_sonda.wektor = g_sonda.kod = g_sonda.cr2 = 0; g_sonda.aktywna = true; }
+void zapis(uint64_t a) {
+    uzbroj();
+    asm volatile("leaq 1f(%%rip), %%rax\n movq %%rax, %0\n movb $0x90, (%1)\n 1:\n"
+                 : "=m"(g_sonda.powrot) : "r"(a) : "rax", "memory");
+    g_sonda.aktywna = false;
+}
+void odczyt(uint64_t a) {
+    uzbroj();
+    asm volatile("leaq 1f(%%rip), %%rax\n movq %%rax, %0\n movb (%1), %%cl\n 1:\n"
+                 : "=m"(g_sonda.powrot) : "r"(a) : "rax", "rcx", "memory");
+    g_sonda.aktywna = false;
+}
+void skok(uint64_t a) {
+    uzbroj();
+    asm volatile("leaq 1f(%%rip), %%rax\n movq %%rax, %0\n jmp *%1\n 1:\n"
+                 : "=m"(g_sonda.powrot) : "r"(a) : "rax", "memory");
+    g_sonda.aktywna = false;
+}
+} // namespace
+
+extern "C" bool vmm_sonda_obsluz(uint64_t wektor, uint64_t kod, uint64_t* rip, uint64_t cr2) {
+    if (!g_sonda.aktywna || !rip || (wektor != 14 && wektor != 13)) return false;
+    g_sonda.wektor = wektor;
+    g_sonda.kod = kod;
+    g_sonda.cr2 = cr2;
+    g_sonda.rip = *rip;
+    g_sonda.trafiona = true;
+    g_sonda.aktywna = false;
+    *rip = g_sonda.powrot;
+    return true;
+}
+
+extern "C" void vmm_test_sondy_wx() {
+    SerialLog("[SONDA-WX] start: sprzetowe egzekwowanie W^X po inicjalizacji VMM\n");
+    // 0. Kontrola: wykonanie kodu jadra (.text) dziala.
+    g_sonda.trafiona = false;
+    const int v = sonda_wx_ofiara();
+    SerialLog(v == 0x4C53 ? "[SONDA-WX] wykonanie .text: WYNIK=OK\n" : "[SONDA-WX] wykonanie .text: WYNIK=FAIL\n");
+    if (v == 0x4C53) ++g_sondy_ok; else ++g_sondy_bledy;
+    const uint64_t kod = reinterpret_cast<uint64_t>(&sonda_wx_ofiara);
+    // 1. Zapis do strony kodu jadra (RX): #PF, P=1 W=1 -> kod 0x3.
+    zapis(kod);
+    sonda_log("zapis do .text", 14, 0x3, kod);
+    // 2. Zapis przez alias HHDM ramki kodu jadra.
+    uint64_t pa = 0;
+    const ObrazJadra::Uklad* uk = ObrazJadraAktywny();
+    if (uk && kod >= uk->va_poczatek && kod < uk->va_koniec) {
+        pa = uk->pa_poczatek + (kod - uk->va_poczatek);   // podklad z kontraktu (PA != VA)
+        const uint64_t hhdm = BAZA_MAPOWANIA_FIZYCZNEGO + pa;
+        zapis(hhdm);
+        sonda_log("zapis przez HHDM do ramki .text", 14, 0x3, hhdm);
+    } else {
+        SerialLog("[SONDA-WX] zapis przez HHDM do ramki .text: brak PA WYNIK=FAIL\n");
+        ++g_sondy_bledy;
+    }
+    // 3. Zapis do .rodata.
+    const uint64_t ro = reinterpret_cast<uint64_t>(&sonda_ro[0]);
+    zapis(ro);
+    sonda_log("zapis do .rodata", 14, 0x3, ro);
+    // 4. Wykonanie z .data (RW+NX): #PF, P=1 I/D=1 -> kod 0x11.
+    const uint64_t dane = reinterpret_cast<uint64_t>(&sonda_dane[0]);
+    skok(dane);
+    sonda_log("wykonanie z .data", 14, 0x11, dane);
+    // 5. Wykonanie ze sterty jadra.
+    uint8_t* sterta = static_cast<uint8_t*>(kmalloc(64));
+    if (sterta) {
+        sterta[0] = 0xFF; sterta[1] = 0xE0;
+        skok(reinterpret_cast<uint64_t>(sterta));
+        sonda_log("wykonanie ze sterty", 14, 0x11, reinterpret_cast<uint64_t>(sterta));
+    }
+    // 6. Wykonanie ze stosu jadra.
+    alignas(16) volatile uint8_t stos[16] = {0xFF, 0xE0};
+    skok(reinterpret_cast<uint64_t>(&stos[0]));
+    sonda_log("wykonanie ze stosu", 14, 0x11, reinterpret_cast<uint64_t>(&stos[0]));
+    // 7. Strona NULL i niezmapowany adres kanoniczny: #PF, P=0 -> kod 0.
+    odczyt(0);
+    sonda_log("odczyt strony NULL", 14, 0x0, 0);
+    odczyt(0x0000700000000000ULL);
+    sonda_log("odczyt niezmapowanego VA", 14, 0x0, 0x0000700000000000ULL);
+    // 8. Wykonanie przez HHDM (RW+NX) ramki danych obrazu (sonda_dane: jmp *%rax).
+    if (uk && dane >= uk->va_poczatek && dane < uk->va_koniec) {
+        const uint64_t h = BAZA_MAPOWANIA_FIZYCZNEGO + uk->pa_poczatek + (dane - uk->va_poczatek);
+        skok(h);
+        sonda_log("wykonanie przez HHDM", 14, 0x11, h);
+    } else {
+        SerialLog("[SONDA-WX] wykonanie przez HHDM: brak PA WYNIK=FAIL\n");
+        ++g_sondy_bledy;
+    }
+    char b[96] = "[SONDA-WX] KONIEC ok=";
+    size_t n = 21;
+    auto d = [&](int z) { char c[12]; int k = 0; do { c[k++] = char('0' + z % 10); z /= 10; } while (z); while (k) b[n++] = c[--k]; };
+    d(g_sondy_ok);
+    const char* s = " bledy=";
+    while (*s) b[n++] = *s++;
+    d(g_sondy_bledy);
+    b[n++] = '\n';
+    b[n] = 0;
+    SerialLog(b);
 }
 #endif

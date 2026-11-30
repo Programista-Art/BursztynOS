@@ -820,6 +820,9 @@ void UstawWpisIDT(uint8_t wektor,
  * ========================================================================= */
 
 #include "virtio_input_activation_diag.h"
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
+extern "C" bool vmm_sonda_obsluz(uint64_t, uint64_t, uint64_t*, uint64_t);
+#endif
 extern "C" uint64_t WspolnaObslugaPrzerwan(
     uint64_t rsp) {
 
@@ -837,6 +840,14 @@ extern "C" uint64_t WspolnaObslugaPrzerwan(
         wektor64 == 14 || wektor64 == 8 ? odczytaj_cr2() : 0);
 #endif
 
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
+    {   // Faza 4C-S, wylacznie wariant testowy: sonda W^X (vmm.cpp) - rejestracja i wznowienie od etykiety.
+        if (wektor64 < 32 && vmm_sonda_obsluz(wektor64, stan->kod_bledu, &stan->adres_powrotu,
+                                              wektor64 == 14 ? odczytaj_cr2() : 0)) {
+            return rsp;
+        }
+    }
+#endif
     if (wektor64 < 32) {
         const bool active_user=wielozadaniowosc_aktywna&&scheduler_pid_uzytkownika(aktualny_pid)&&
             __atomic_load_n(&tablica_procesow[aktualny_pid].stan,__ATOMIC_ACQUIRE)==PROCES_GOTOWY;

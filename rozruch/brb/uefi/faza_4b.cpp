@@ -2,11 +2,13 @@
 
 #include "mapa_uefi.h"
 #include "../wspolne/pamiec_podstawowa.h"
+#include "../../../jadro/arch/metadane_jadra.h"
 #include "../../../jadro/mm/plan_przejscia.h"
 
 namespace brb {
 
 namespace KP = KontraktPamieci;
+static_assert(FINALIZACJA_MAKS_PROB >= EBS_MAKS_PROB, "kazda proba EBS wymaga przebudowy mapy");
 
 namespace {
 
@@ -48,23 +50,6 @@ const uint8_t* czytaj_opisane(void* k, uint64_t pa, uint64_t n) {
 const uint8_t* czytaj_kontrakt(void* k, uint64_t pa, uint64_t n) {
     auto* p = static_cast<const DostepFizyczny*>(k);
     return p->wskaznik(p->kontekst, pa, n);
-}
-
-// Czy VA jest zmapowany w tablicach (spacer 4-poziomowy przez pule R2) - kontrola stron straznika. Ramka tablicy
-// spoza puli [pula_pa, +pula_bajty) NIE jest czytana: wynik "zmapowany" (fail-closed - straznik niepotwierdzony).
-bool zmapowany(const DostepFizyczny& d, uint64_t cr3, uint64_t pula_pa, uint64_t pula_bajty, uint64_t va) {
-    uint64_t t = cr3 & 0x000FFFFFFFFFF000ULL;
-    for (int poziom = 4; poziom >= 1; --poziom) {
-        if (t < pula_pa || t - pula_pa >= pula_bajty) return true;
-        const uint8_t* tab = d.wskaznik(d.kontekst, t, STRONA);
-        if (!tab) return false;
-        uint64_t e = 0;
-        brb_memcpy(&e, tab + 8 * ((va >> (12 + 9 * (poziom - 1))) & 511), 8);
-        if (!(e & 1)) return false;
-        if (poziom > 1 && (e & (1ULL << 7))) return true;
-        t = e & 0x000FFFFFFFFFF000ULL;
-    }
-    return true;
 }
 
 struct Stan4b {
@@ -704,6 +689,10 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
     }
 
     // ---- 9. Weryfikacja: tablice, straznicy, kontrakt (kod jadra), MBI (niezaleznie), spojnosc ----
+    // Dziennik weryfikatora przelaczalny: w krytycznym oknie EBS (4C) - wyciszony (zadnych operacji poza pamiecia
+    // BRB miedzy GetMemoryMap a ExitBootServices).
+    LogSzeregowy cichy;
+    LogSzeregowy* lw = &log;
     auto weryfikuj_pakiet = [&](const char* etykieta) {
         if (!s.ok()) return;
         r->etap = EtapF4b::Weryfikacja;
@@ -717,13 +706,13 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
         r->blad_tablic = weryfikuj_tablice_przejscia(o, dt, &r->tablice);
         if (r->blad_tablic != BladTablic::Brak) {
             r->adres_bledu = r->tablice.adres_bledu;
-            log.tekst("[BRB] 4B tablice: weryfikator: ");
-            log.linia(opis_bledu_tablic(r->blad_tablic));
+            lw->tekst("[BRB] 4B tablice: weryfikator: ");
+            lw->linia(opis_bledu_tablic(r->blad_tablic));
             s.porazka(BladF4b::WeryfikacjaTablic, EFI_ABORTED);
             return;
         }
         for (uint32_t i = 0; i < 3; ++i) {
-            if (zmapowany(pam, r->cr3, rr.pula_pa, R2_RAMKI_PULI * STRONA, r->ist_pa + 2 * i * STRONA)) {
+            if (straznik_zmapowany(pam, r->cr3, rr.pula_pa, R2_RAMKI_PULI * STRONA, r->ist_pa + 2 * i * STRONA)) {
                 r->adres_bledu = r->ist_pa + 2 * i * STRONA;
                 s.porazka(BladF4b::Straznik, EFI_ABORTED);
                 return;
@@ -736,10 +725,10 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
         r->blad_kontraktu_jadra = wk.blad_jadra;
         if (wk.blad != BladKontraktu::Brak) {
             r->adres_bledu = wk.adres;
-            log.tekst("[BRB] 4B kontrakt: kod jadra odrzucil: ");
-            log.tekst(opis_bledu_kontraktu(wk.blad));
-            log.tekst(" / ");
-            log.linia(KP::opis_bledu(wk.blad_jadra));
+            lw->tekst("[BRB] 4B kontrakt: kod jadra odrzucil: ");
+            lw->tekst(opis_bledu_kontraktu(wk.blad));
+            lw->tekst(" / ");
+            lw->linia(KP::opis_bledu(wk.blad_jadra));
             s.porazka(BladF4b::WeryfikacjaKontraktu, EFI_ABORTED);
             return;
         }
@@ -766,8 +755,8 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
         r->blad_weryfikacji_informacji = weryfikuj_informacje(mbi, pojemnosc_mbi, oi, &r->weryfikacja);
         if (r->blad_weryfikacji_informacji != BladWeryfikacjiInformacji::Brak) {
             r->adres_bledu = r->weryfikacja.adres_bledu;
-            log.tekst("[BRB] 4B MBI: niezalezny weryfikator: ");
-            log.linia(opis_bledu_weryfikacji_informacji(r->blad_weryfikacji_informacji));
+            lw->tekst("[BRB] 4B MBI: niezalezny weryfikator: ");
+            lw->linia(opis_bledu_weryfikacji_informacji(r->blad_weryfikacji_informacji));
             s.porazka(BladF4b::WeryfikacjaInformacji, EFI_ABORTED);
             return;
         }
@@ -804,27 +793,27 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
             s.porazka(BladF4b::SpojnoscPakietu, EFI_ABORTED);
             return;
         }
-        log.tekst("[BRB] 4B weryfikacja (");
-        log.tekst(etykieta);
-        log.tekst("): tablice OK (liscie=");
-        log.dziesietnie(r->tablice.liscie);
-        log.tekst(" zasoby=");
-        log.dziesietnie(r->tablice.strony_zasobow);
-        log.tekst(" W+X=0 U=0, straznicy IST niemapowani), kontrakt przyjety kodem jadra (przyjmij_kontrakt_natywny,");
-        log.tekst(" klasyfikacja RAM, tozsamosc po VMM), MBI niezaleznie: tagi=");
-        log.dziesietnie(r->weryfikacja.tagi);
-        log.tekst(" deskryptory_fw=");
-        log.dziesietnie(r->weryfikacja.deskryptory_sprawdzone);
-        log.tekst(" bajty=");
-        log.dziesietnie(r->weryfikacja.bajty_porownane_z_firmware);
-        log.linia(", spojnosc kontrakt/MBI/rejestr OK");
+        lw->tekst("[BRB] 4B weryfikacja (");
+        lw->tekst(etykieta);
+        lw->tekst("): tablice OK (liscie=");
+        lw->dziesietnie(r->tablice.liscie);
+        lw->tekst(" zasoby=");
+        lw->dziesietnie(r->tablice.strony_zasobow);
+        lw->tekst(" W+X=0 U=0, straznicy IST niemapowani), kontrakt przyjety kodem jadra (przyjmij_kontrakt_natywny,");
+        lw->tekst(" klasyfikacja RAM, tozsamosc po VMM), MBI niezaleznie: tagi=");
+        lw->dziesietnie(r->weryfikacja.tagi);
+        lw->tekst(" deskryptory_fw=");
+        lw->dziesietnie(r->weryfikacja.deskryptory_sprawdzone);
+        lw->tekst(" bajty=");
+        lw->dziesietnie(r->weryfikacja.bajty_porownane_z_firmware);
+        lw->linia(", spojnosc kontrakt/MBI/rejestr OK");
     };
     weryfikuj_pakiet("migawka 1");
 
     // ---- 10. Finalizacja mapy bez alokacji (proba w trybie 4B = MIGAWKA), ponowna weryfikacja ----
+    Finalizacja f{};
     if (s.ok()) {
         r->etap = EtapF4b::Finalizacja;
-        Finalizacja f{};
         f.bufor_firmware = bufor_fw;
         f.pojemnosc_firmware = r->bufor_mapy_bajty;
         f.mapa = pk->mapa;
@@ -875,7 +864,387 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
     }
 #endif
 
-    // ---- 11. Przywrocenie trybu GOP (zawsze) ----
+    // ==== 4C: PRZEKAZANIE STEROWANIA (tylko gdy KontekstF4b.przejscie != nullptr) ====
+    // Etap A (przed oknem, uslugi firmware dostepne): stan CPU, blok przejscia, GDT/TSS/IDT, wejscie jadra,
+    // dostepnosc zasobow pod OBYDWOMA CR3. Kazdy blad tutaj = powrot przez zwykle wycofanie 4B/R2.
+    RaportF4c& c4 = r->f4c;
+    const OperacjePrzejscia* op = k->przejscie;
+    OczekiwaniaSrodowiska os{};
+    if (s.ok() && op) {
+        c4.wlaczone = true;
+        r->etap = EtapF4b::Gotowe;
+        log.linia("[BRB] etap 4C: przekazanie sterowania - ExitBootServices, przejscie procesora, wejscie jadra");
+        // A1. Stan procesora.
+        c4.stan_przed = op->stan(op->kontekst);
+#if defined(BRB_TEST_4C) && BRB_TEST_4C == 11
+        c4.stan_przed.cr4 |= 1ULL << 12;   // TYLKO test: udawane aktywne LA57 - odmowa przed EBS
+#endif
+        c4.blad_procesora = ocen_stan_przed_przejsciem(c4.stan_przed, r2.cpu->nx, &c4.plan);
+        log.tekst("[BRB] 4C CPU: CR0=");
+        log.hex(c4.stan_przed.cr0);
+        log.tekst(" CR3(firmware)=");
+        log.hex(c4.stan_przed.cr3);
+        log.tekst(" CR4=");
+        log.hex(c4.stan_przed.cr4);
+        log.tekst(" EFER=");
+        log.hex(c4.stan_przed.efer);
+        log.tekst(" CS=");
+        log.hex(c4.stan_przed.cs);
+        log.tekst(" plan: NXE=");
+        log.dziesietnie(c4.plan.ustaw_nxe);
+        log.tekst(" PCIDE->0=");
+        log.dziesietnie(c4.plan.wyczysc_pcide);
+        log.tekst(" PGE-flush=");
+        log.dziesietnie(c4.plan.przelacz_pge);
+        log.tekst(" WP=");
+        log.dziesietnie(c4.plan.ustaw_wp);
+        log.tekst(" ocena=");
+        log.linia(opis_bledu_procesora(c4.blad_procesora));
+        if (c4.blad_procesora != BladProcesora::Brak) s.porazka(BladF4b::Procesor, EFI_UNSUPPORTED);
+    }
+    if (s.ok() && op) {
+        // A2. Blok przejscia -> strona kod-przejscia; GDT/TSS i IDT -> strony 4B; niezalezny dekoder.
+        uint8_t* kod = pam.wskaznik(pam.kontekst, rr.kod_pa, R2_STRONY_KODU * STRONA);
+        uint8_t* desk = pam.wskaznik(pam.kontekst, r->deskryptory_pa, STRONA);
+        uint8_t* idt = pam.wskaznik(pam.kontekst, r->idt_pa, STRONA);
+        os.deskryptory_pa = r->deskryptory_pa;
+        os.idt_pa = r->idt_pa;
+        for (uint32_t i = 0; i < 3; ++i) os.ist_szczyty[i] = r->ist_pa + (2 * i + 2) * STRONA;   // szczyty stron 1, 3, 5
+        uint64_t wejscie_bloku = 0;
+        if (!kod || !desk || !idt || !op->kopiuj_blok(op->kontekst, kod, rr.kod_pa, R2_STRONY_KODU * STRONA, &os, &wejscie_bloku) ||
+            !buduj_deskryptory(desk, os) || !buduj_idt(idt, os)) {
+            c4.blad_srodowiska = BladSrodowiska::BrakDanych;
+            s.porazka(BladF4b::Srodowisko, EFI_ABORTED);
+        } else {
+            c4.blok_pa = wejscie_bloku;
+            c4.blad_srodowiska = weryfikuj_srodowisko(desk, idt, os, &c4.wektor_bledu);
+            log.tekst("[BRB] 4C srodowisko: blok przejscia ");
+            log.hex(rr.kod_pa);
+            log.tekst(" wejscie_bloku=");
+            log.hex(wejscie_bloku);
+            log.tekst(" GDT/TSS ");
+            log.hex(r->deskryptory_pa);
+            log.tekst(" IDT ");
+            log.hex(r->idt_pa);
+            log.tekst(" IST1/2/3 szczyty ");
+            log.hex(os.ist_szczyty[0]);
+            log.znak('/');
+            log.hex(os.ist_szczyty[1]);
+            log.znak('/');
+            log.hex(os.ist_szczyty[2]);
+            log.tekst(" dekoder: ");
+            log.linia(opis_bledu_srodowiska(c4.blad_srodowiska));
+            if (c4.blad_srodowiska != BladSrodowiska::Brak) s.porazka(BladF4b::Srodowisko, EFI_ABORTED);
+#if defined(BRB_TEST_4C) && BRB_TEST_4C == 9
+            if (s.ok()) idt[16 * 13 + 5] &= 0x7F;   // TYLKO test #DF: bramka #GP nieobecna (po weryfikacji) -> #NP -> #DF
+#endif
+        }
+    }
+    // A3. Dostepnosc: pod CR3 firmware (tozsamosc) i pod CR3 tablic przejscia (ramki tylko z puli R2).
+    struct CzytnikPuli { const DostepFizyczny* pam; uint64_t pula, bajty; };
+    CzytnikPuli cp{&pam, rr.pula_pa, R2_RAMKI_PULI * STRONA};
+    const DostepTablic dt_pula{[](void* c, uint64_t pa) -> const uint64_t* {
+        auto* q = static_cast<CzytnikPuli*>(c);
+        if (pa < q->pula || pa - q->pula >= q->bajty || (pa & (STRONA - 1))) return nullptr;   // ramka spoza puli: bez odczytu
+        return reinterpret_cast<const uint64_t*>(q->pam->wskaznik(q->pam->kontekst, pa, STRONA));
+    }, &cp};
+    const DostepTablic dt_fw{[](void* c, uint64_t pa) -> const uint64_t* {
+        auto* p = static_cast<const DostepFizyczny*>(c);
+        return reinterpret_cast<const uint64_t*>(p->wskaznik(p->kontekst, pa & ~(STRONA - 1), STRONA));
+    }, const_cast<DostepFizyczny*>(&pam)};
+    struct Wymog { uint64_t pa, dl; bool zapis, wykonanie, zakaz_zapisu, zakaz_wykonania; };
+    const Wymog wymogi[] = {
+        {rr.kod_pa, R2_STRONY_KODU * STRONA, false, true, true, false},
+        {r->deskryptory_pa, STRONA, true, false, false, true},
+        {r->idt_pa, STRONA, false, false, true, true},
+        {r->ist_pa + STRONA, STRONA, true, false, false, true},
+        {r->ist_pa + 3 * STRONA, STRONA, true, false, false, true},
+        {r->ist_pa + 5 * STRONA, STRONA, true, false, false, true},
+        {rr.stos_pa, R2_STRONY_STOSU * STRONA, true, false, false, true},
+        {r->kontrakt_pa, STRONA, false, false, true, true},
+    };
+    // Zwraca 0 albo pierwszy adres niespelniajacy wymogu. przejscia = tablice BRB (scisle W^X), inaczej firmware.
+    auto sprawdz_dostepnosc = [&](bool przejscia) -> uint64_t {
+        const bool nxe_fw = (c4.stan_przed.efer >> 11) & 1;
+        for (const Wymog& w : wymogi) {
+            for (uint64_t off = 0; off < w.dl; off += STRONA) {   // <= 4 strony na zasob
+                const uint64_t a = w.pa + off;
+                const WynikTlumaczenia wt = przejscia
+                    ? tlumacz_va(dt_pula, r->cr3, a, r2.cpu->nx, r2.cpu->bity_fizyczne)
+                    : tlumacz_va(dt_fw, c4.stan_przed.cr3, a, nxe_fw, r2.cpu->bity_fizyczne);
+                if (!wt.obecna || wt.pa != a || (wt.uzytkownik && przejscia)) return a;
+                if ((w.zapis && !wt.zapis) || (w.wykonanie && !wt.wykonanie)) return a;
+                if (przejscia && ((w.zakaz_zapisu && wt.zapis) || (w.zakaz_wykonania && wt.wykonanie))) return a;
+            }
+        }
+        return 0;
+    };
+    if (s.ok() && op) {
+        c4.niedostepny_adres = sprawdz_dostepnosc(true);
+        uint64_t fw = 0;
+        if (!c4.niedostepny_adres) fw = c4.niedostepny_adres = sprawdz_dostepnosc(false);
+        log.tekst("[BRB] 4C dostepnosc: kod/GDT/IDT/IST/stos/kontrakt pod CR3 przejscia (W^X) i pod CR3 firmware: ");
+        if (c4.niedostepny_adres) {
+            log.tekst(fw ? "BLAD pod CR3 firmware adres=" : "BLAD pod CR3 przejscia adres=");
+            log.hex(c4.niedostepny_adres);
+            log.linia("");
+            s.porazka(BladF4b::DostepnoscPrzejscia, EFI_ABORTED);
+        } else {
+            log.linia("OK");
+        }
+    }
+    if (s.ok() && op) {
+        // A4. Wejscie jadra z metadanych BRBJADRO (bez stalego adresu): VA -> podklad, wykonywalne, bez zapisu.
+        c4.wejscie_va = r2.meta->wejscie64;
+        const WynikTlumaczenia we = tlumacz_va(dt_pula, r->cr3, c4.wejscie_va, r2.cpu->nx, r2.cpu->bity_fizyczne);
+        const uint64_t ocz = uklad.pa_poczatek + (c4.wejscie_va - uklad.va_poczatek);
+        c4.wejscie_pa = we.pa;
+        log.tekst("[BRB] 4C wejscie_jadra64: VA=");
+        log.hex(c4.wejscie_va);
+        log.tekst(" -> PA=");
+        log.hex(we.pa);
+        log.tekst(" (oczekiwane ");
+        log.hex(ocz);
+        log.tekst(") X=");
+        log.dziesietnie(we.wykonanie);
+        log.tekst(" W=");
+        log.dziesietnie(we.zapis);
+        log.tekst(" U=");
+        log.dziesietnie(we.uzytkownik);
+        log.linia("");
+        if (c4.wejscie_va < uklad.va_poczatek || c4.wejscie_va >= uklad.va_koniec || !we.obecna || we.pa != ocz ||
+            !we.wykonanie || we.zapis || we.uzytkownik)
+            s.porazka(BladF4b::WejscieJadra, EFI_ABORTED);
+    }
+
+    // Etap B: krytyczne okno. Miedzy GetMemoryMap a ExitBootServices wylacznie przebudowa i weryfikacja w pamieci
+    // BRB (bez logowania, alokacji, plikow, protokolow, zmian trybu, zwalniania).
+    if (s.ok() && op) {
+        auto przebuduj_l = [&](uint64_t rozmiar, uint64_t krok, uint32_t wersja, uint64_t klucz, uint32_t* sz) -> bool {
+            const BladFinalizacji b = finalizuj_mape(&f, rozmiar, krok, wersja, klucz, /*po_udanym_ebs=*/false);
+            *sz = uint32_t(b);
+            r->blad_finalizacji = b;
+            r->proby_finalizacji = f.proby;
+            if (b != BladFinalizacji::Brak) return false;
+            pk->mapa = f.mapa;
+            pk->rozmiar_mapy = rozmiar;
+            pk->klucz = klucz;
+            pk->krok = krok;
+            r->informacje = f.uklad;
+            r->zakresy_ram_mb2 = f.uklad.zakresy_ram;
+            return true;
+        };
+        auto weryfikuj_l = [&](uint32_t* sz) -> bool {
+            lw = &cichy;
+            weryfikuj_pakiet("okno EBS");
+            lw = &log;
+            *sz = uint32_t(s.blad);
+            return s.ok();
+        };
+        struct Okno {
+            EFI_BOOT_SERVICES* bs;
+            EFI_HANDLE obraz;
+            uint8_t* bufor;
+            uint64_t pojemnosc;
+            decltype(przebuduj_l)* pb;
+            decltype(weryfikuj_l)* wf;
+            uint32_t pobrania;
+        };
+        Okno okno{s.bs, k->obraz, bufor_fw, r->bufor_mapy_bajty, &przebuduj_l, &weryfikuj_l, 0};
+        // Limit finalizacji (FINALIZACJA_MAKS_PROB = EBS_MAKS_PROB) liczony od poczatku sekwencji przekazania -
+        // proba migawki 4B (krok 10) nie moze zuzywac prob okna EBS (wykryte wariantem 4C nr 12).
+        f.proby = 0;
+        const UslugiWyjscia u{
+            [](void* kx, uint64_t* rozmiar, uint64_t* klucz, uint64_t* krok, uint32_t* wersja) -> uint64_t {
+                auto* o = static_cast<Okno*>(kx);
+                UINTN rz = UINTN(o->pojemnosc), kl = 0, kr = 0;
+                UINT32 w = 0;
+                const EFI_STATUS st = o->bs->GetMemoryMap(&rz, reinterpret_cast<EFI_MEMORY_DESCRIPTOR*>(o->bufor), &kl, &kr, &w);
+                ++o->pobrania;
+#if defined(BRB_TEST_4C) && BRB_TEST_4C == 2
+                if (st == EFI_SUCCESS && o->pobrania == 1) {
+                    // TYLKO test: prawdziwe uniewaznienie klucza PRZED pierwszym EBS (zmiana mapy przez firmware).
+                    EFI_PHYSICAL_ADDRESS a = 0;
+                    if (!EFI_ERROR(o->bs->AllocatePages(AllocateAnyPages, EfiLoaderData, 1, &a))) o->bs->FreePages(a, 1);
+                }
+#endif
+                *rozmiar = rz; *klucz = kl; *krok = kr; *wersja = w;
+                return st;
+            },
+            [](void* kx, uint64_t klucz) -> uint64_t {
+                auto* o = static_cast<Okno*>(kx);
+#if defined(BRB_TEST_4C) && BRB_TEST_4C == 12
+                klucz ^= 0x5A5AULL;   // TYLKO test: zawsze nieaktualny klucz - wyczerpanie limitu prob
+#endif
+                return o->bs->ExitBootServices(o->obraz, UINTN(klucz));
+            },
+            [](void* kx, uint64_t rz, uint64_t kr, uint32_t w, uint64_t kl, uint32_t* sz) -> bool {
+                return (*static_cast<Okno*>(kx)->pb)(rz, kr, w, kl, sz);
+            },
+            [](void* kx, uint32_t* sz) -> bool { return (*static_cast<Okno*>(kx)->wf)(sz); },
+            &okno};
+        c4.ebs = zakoncz_uslugi_rozruchowe(u);
+        // ---- Od tej chwili, jesli proby_ebs > 0: ZADNYCH uslug firmware (logowanie tylko przez port COM1) ----
+        log.tekst("[BRB] 4C ExitBootServices: stan=");
+        log.tekst(nazwa_stanu_wyjscia(c4.ebs.stan));
+        log.tekst(" proby_ebs=");
+        log.dziesietnie(c4.ebs.proby_ebs);
+        log.tekst(" pobrania_mapy=");
+        log.dziesietnie(c4.ebs.pobrania_mapy);
+        log.tekst(" odrzucenia_klucza=");
+        log.dziesietnie(c4.ebs.odrzucenia_klucza);
+        log.tekst(" klucz=");
+        log.hex(c4.ebs.klucz);
+        log.tekst(" mapa=");
+        log.dziesietnie(c4.ebs.rozmiar);
+        log.tekst(" B krok=");
+        log.dziesietnie(c4.ebs.krok);
+        log.tekst(" blad=");
+        log.tekst(opis_bledu_wyjscia(c4.ebs.blad));
+        log.tekst(" status=");
+        log.hex(c4.ebs.status);
+        log.linia("");
+        if (c4.ebs.stan == StanWyjscia::PrzedEbs) {
+            if (s.ok()) s.porazka(BladF4b::ExitBootServices, EFI_ERROR(c4.ebs.status) ? c4.ebs.status : EFI_ABORTED);
+        } else {
+            // Po pierwszej probie EBS: brak powrotu do firmware niezaleznie od wyniku.
+            bool ok = c4.ebs.stan == StanWyjscia::UslugiZakonczone;
+            if (ok) {
+                c4.mapa_ostateczna = oznacz_mape_po_ebs(&f, c4.ebs.klucz);
+                r->stan_mapy = f.stan;
+                r->gotowy_do_przekazania = pakiet_gotowy_do_przekazania(f, c4.ebs.klucz);
+                // Ponowna weryfikacja pakietu, srodowiska i dostepnosci - wylacznie pamiec (bez uslug rozruchowych).
+                weryfikuj_pakiet("po EBS - mapa ostateczna");
+                c4.weryfikacja_po_ebs = s.ok();
+                const uint8_t* desk = pam.wskaznik(pam.kontekst, r->deskryptory_pa, STRONA);
+                const uint8_t* idt = pam.wskaznik(pam.kontekst, r->idt_pa, STRONA);
+                uint32_t wb = 0;
+                BladSrodowiska bs2 = weryfikuj_srodowisko(desk, idt, os, &wb);
+#if defined(BRB_TEST_4C) && BRB_TEST_4C == 9
+                if (bs2 == BladSrodowiska::BramkaNieobecna && wb == 13) bs2 = BladSrodowiska::Brak;   // celowo wylaczona
+#endif
+                const uint64_t nd = sprawdz_dostepnosc(true) | sprawdz_dostepnosc(false);
+                log.tekst("[BRB] 4C po EBS: mapa=");
+                log.tekst(nazwa_stanu_mapy(f.stan));
+                log.tekst(" gotowy_do_przekazania=");
+                log.tekst(r->gotowy_do_przekazania ? "TAK" : "NIE");
+                log.tekst(" MBI=");
+                log.dziesietnie(r->informacje.rozmiar);
+                log.tekst(" B tag6=");
+                log.dziesietnie(r->informacje.rozmiar_mapy);
+                log.tekst(" B wpisy_RAM=");
+                log.dziesietnie(r->informacje.zakresy_ram);
+                log.tekst(" weryfikacja=");
+                log.tekst(c4.weryfikacja_po_ebs ? "OK" : "BLAD");
+                log.tekst(" srodowisko=");
+                log.tekst(opis_bledu_srodowiska(bs2));
+                log.tekst(" dostepnosc=");
+                log.linia(nd ? "BLAD" : "OK");
+                ok = c4.mapa_ostateczna && r->gotowy_do_przekazania && c4.weryfikacja_po_ebs &&
+                     bs2 == BladSrodowiska::Brak && nd == 0;
+            }
+#if defined(BRB_TEST_4C) && (BRB_TEST_4C == 1 || BRB_TEST_4C == 2)
+            if (ok) {
+                log.linia("[BRB-4C] TEST: ExitBootServices udane, pakiet zweryfikowany po EBS - zatrzymanie (bez jadra)");
+                c4.zatrzymano_terminalnie = true;
+                op->zatrzymaj(op->kontekst);
+                return EFI_ABORTED;   // nieosiagalne w UEFI
+            }
+#endif
+            if (!ok) {
+                log.linia("[BRB] 4C: BLAD TERMINALNY po probie ExitBootServices - zatrzymanie procesora (bez powrotu do firmware)");
+                c4.zatrzymano_terminalnie = true;
+                op->zatrzymaj(op->kontekst);
+                return EFI_ABORTED;   // nieosiagalne w UEFI
+            }
+#if defined(BRB_TEST_4C) && BRB_TEST_4C == 13
+            {   // TYLKO test: po EBS (bez firmware) stan wymagajacy pelnego planu rejestrow - CR4.PGE = 1, CR4.PCIDE = 1
+                // (gdy CPUID.01H:ECX.PCID[17]; CR3[11:0] = 0, wiec dozwolone - SDM 4.10.1), CR0.WP = 0. Przejscie musi
+                // wykonac PCIDE->0, PGE 1->0->1 i WP->1, inaczej jadro odrzuci stan (StanWejscia64::waliduj_stan).
+                uint64_t cr0 = 0, cr4 = 0;
+                uint32_t ea = 1, eb = 0, ec = 0, ed = 0;
+                asm volatile("cpuid" : "+a"(ea), "=b"(eb), "=c"(ec), "=d"(ed) : "c"(0U));
+                asm volatile("mov %%cr4, %0" : "=r"(cr4));
+                cr4 |= 1ULL << 7;
+                if ((ec >> 17) & 1) cr4 |= 1ULL << 17;
+                asm volatile("mov %0, %%cr4" : : "r"(cr4) : "memory");
+                asm volatile("mov %%cr0, %0" : "=r"(cr0));
+                cr0 &= ~(1ULL << 16);
+                asm volatile("mov %0, %%cr0" : : "r"(cr0) : "memory");
+                c4.stan_przed = op->stan(op->kontekst);
+                c4.blad_procesora = ocen_stan_przed_przejsciem(c4.stan_przed, r2.cpu->nx, &c4.plan);
+                log.tekst("[BRB-4C] TEST 13: CR0=");
+                log.hex(c4.stan_przed.cr0);
+                log.tekst(" CR4=");
+                log.hex(c4.stan_przed.cr4);
+                log.tekst(" plan: NXE=");
+                log.dziesietnie(c4.plan.ustaw_nxe);
+                log.tekst(" PCIDE->0=");
+                log.dziesietnie(c4.plan.wyczysc_pcide);
+                log.tekst(" PGE-flush=");
+                log.dziesietnie(c4.plan.przelacz_pge);
+                log.tekst(" WP=");
+                log.dziesietnie(c4.plan.ustaw_wp);
+                log.linia("");
+                if (c4.blad_procesora != BladProcesora::Brak) {
+                    c4.zatrzymano_terminalnie = true;
+                    op->zatrzymaj(op->kontekst);
+                    return EFI_ABORTED;
+                }
+            }
+#endif
+            // Etap C: przejscie. GOP pozostaje w trybie wybranym dla jadra (bez przywracania).
+            ParametryPrzejscia& p = c4.parametry;
+            brb_memset(&p, 0, sizeof(p));
+            p.gdtr[0] = uint8_t(GDT_LIMIT);
+            p.gdtr[1] = uint8_t(GDT_LIMIT >> 8);
+            p.idtr[0] = uint8_t(IDT_LIMIT);
+            p.idtr[1] = uint8_t(IDT_LIMIT >> 8);
+            for (int i = 0; i < 8; ++i) {
+                p.gdtr[2 + i] = uint8_t(r->deskryptory_pa >> (8 * i));
+                p.idtr[2 + i] = uint8_t(r->idt_pa >> (8 * i));
+            }
+            p.cr3 = r->cr3;
+            p.rsp = rr.stos_pa + R2_STRONY_STOSU * STRONA;
+            p.wejscie = c4.wejscie_va;
+            p.kontrakt = r->kontrakt_pa;
+            p.magic = MetadaneJadra::MAGIC_WEJSCIA_NATYWNEGO;
+            p.flagi = (c4.plan.ustaw_nxe ? PRZEJSCIE_NXE : 0) | (c4.plan.wyczysc_pcide ? PRZEJSCIE_PCIDE : 0) |
+                      (c4.plan.przelacz_pge ? PRZEJSCIE_PGE : 0) | (c4.plan.ustaw_wp ? PRZEJSCIE_WP : 0);
+#if defined(BRB_TEST_4C)
+            // TYLKO warianty diagnostyczne: akcja po przelaczeniu CR3 (zamiast skoku do jadra).
+            if (BRB_TEST_4C == 3) p.test = 1;
+            if (BRB_TEST_4C == 4) p.test = 2;
+            if (BRB_TEST_4C == 5) { p.test = 3; p.test_adres = r->ist_pa; }               // straznik IST (niemapowany)
+            if (BRB_TEST_4C == 6) p.test = 4;
+            if (BRB_TEST_4C == 7) { p.test = 5; p.test_adres = r->idt_pa; }               // IDT: tylko do odczytu
+            if (BRB_TEST_4C == 8) { p.test = 6; p.test_adres = rr.stos_pa; }              // stos: RW + NX
+            if (BRB_TEST_4C == 9) p.test = 7;
+            if (BRB_TEST_4C == 10) p.test = 8;
+#endif
+            log.tekst("[BRB] 4C skok: wejscie_jadra64 VA=");
+            log.hex(p.wejscie);
+            log.tekst(" RDI(magic)=");
+            log.hex(p.magic);
+            log.tekst(" RSI(kontrakt)=");
+            log.hex(p.kontrakt);
+            log.tekst(" RSP=");
+            log.hex(p.rsp);
+            log.tekst(" CR3=");
+            log.hex(p.cr3);
+            log.tekst(" flagi=");
+            log.hex(p.flagi);
+            log.tekst(" test=");
+            log.dziesietnie(p.test);
+            log.linia("");
+            c4.przekazano = true;
+            op->wykonaj(op->kontekst, c4.blok_pa, &p);
+            op->zatrzymaj(op->kontekst);   // nieosiagalne
+            return EFI_ABORTED;
+        }
+    }
+
+    // ---- 11. Przywrocenie trybu GOP (4B diagnostycznie: zawsze; 4C: tylko przy wycofaniu przed EBS) ----
     przywroc_tryb(s);
     if (s.ok()) {
         r->etap = EtapF4b::Gotowe;
@@ -884,6 +1253,23 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
     r->blad = s.blad;
     r->status = s.status;
     return s.ok() ? EFI_SUCCESS : (EFI_ERROR(s.status) ? s.status : EFI_ABORTED);
+}
+
+// Czy VA jest zmapowany w tablicach (spacer 4-poziomowy przez pule R2) - kontrola stron straznika. Ramka tablicy
+// spoza puli [pula_pa, +pula_bajty) NIE jest czytana: wynik "zmapowany" (fail-closed - straznik niepotwierdzony).
+bool straznik_zmapowany(const DostepFizyczny& d, uint64_t cr3, uint64_t pula_pa, uint64_t pula_bajty, uint64_t va) {
+    uint64_t t = cr3 & 0x000FFFFFFFFFF000ULL;
+    for (int poziom = 4; poziom >= 1; --poziom) {
+        if (t < pula_pa || t - pula_pa >= pula_bajty) return true;
+        const uint8_t* tab = d.wskaznik(d.kontekst, t, STRONA);
+        if (!tab) return false;
+        uint64_t e = 0;
+        brb_memcpy(&e, tab + 8 * ((va >> (12 + 9 * (poziom - 1))) & 511), 8);
+        if (!(e & 1)) return false;
+        if (poziom > 1 && (e & (1ULL << 7))) return true;
+        t = e & 0x000FFFFFFFFFF000ULL;
+    }
+    return true;
 }
 
 const char* opis_bledu_f4b(BladF4b b) {
@@ -911,6 +1297,11 @@ const char* opis_bledu_f4b(BladF4b b) {
         case BladF4b::Finalizacja: return "finalizacja mapy";
         case BladF4b::PrzywrocenieTrybu: return "przywrocenie trybu GOP";
         case BladF4b::TestowyBladPozny: return "testowy blad pozny";
+        case BladF4b::Procesor: return "stan procesora nieobslugiwany w przejsciu 4C";
+        case BladF4b::Srodowisko: return "srodowisko GDT/TSS/IDT/blok przejscia";
+        case BladF4b::DostepnoscPrzejscia: return "zasob przejscia niedostepny pod CR3 firmware albo przejscia";
+        case BladF4b::WejscieJadra: return "wejscie_jadra64 nie tlumaczy sie na wykonywalny podklad";
+        case BladF4b::ExitBootServices: return "ExitBootServices: blad przed pierwsza proba";
     }
     return "?";
 }

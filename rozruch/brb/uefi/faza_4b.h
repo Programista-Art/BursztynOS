@@ -31,10 +31,13 @@
 #include "../wspolne/mapa_normalizowana.h"
 #include "../wspolne/moduly_rozruchu.h"
 #include "../wspolne/weryfikacja_informacji.h"
+#include "../wspolne/srodowisko_przejscia.h"
+#include "../wspolne/wyjscie_uslug.h"
+#include "przejscie_4c.h"
 
 namespace brb {
 
-constexpr UINTN F4B_STRONY_IST = 6;        // [straznik, stos #DF, straznik, stos NMI, straznik, stos #MC]
+constexpr UINTN F4B_STRONY_IST = 6;        // [straznik, stos IST1 #DF, straznik, stos IST2 NMI, straznik, stos IST3 reszta]
 constexpr uint32_t F4B_MAKS_TRYBOW = 128;  // limit enumeracji trybow GOP
 
 enum class EtapF4b : uint8_t {
@@ -65,6 +68,38 @@ enum class BladF4b : uint8_t {   // BRB-E8nn (nn = wartosc)
     Finalizacja = 20,
     PrzywrocenieTrybu = 21,
     TestowyBladPozny = 22,    // wylacznie wariant testowy 13
+    // Faza 4C (przekazanie sterowania). Bledy 23..27 wystepuja PRZED pierwsza proba EBS - wycofanie i powrot.
+    Procesor = 23,            // stan procesora nieobslugiwany (LA57, CET, NX, tryb) - szczegol: blad_procesora
+    Srodowisko = 24,          // GDT/TSS/IDT/blok przejscia - szczegol: blad_srodowiska
+    DostepnoscPrzejscia = 25, // zasob przejscia niedostepny pod CR3 firmware albo pod CR3 tablic przejscia
+    WejscieJadra = 26,        // VA wejscie_jadra64 nie tlumaczy sie na podklad / nie jest wykonywalny
+    ExitBootServices = 27,    // maszyna stanow EBS zakonczona bledem PRZED pierwsza proba EBS
+};
+
+// Operacje procesora Fazy 4C (UEFI: przejscie_4c.cpp przez efi_main.cpp; testy hosta: rejestrator).
+struct OperacjePrzejscia {
+    StanProcesora (*stan)(void* k);
+    bool (*kopiuj_blok)(void* k, uint8_t* cel, uint64_t pa, uint64_t pojemnosc, OczekiwaniaSrodowiska* o, uint64_t* wejscie_pa);
+    void (*wykonaj)(void* k, uint64_t wejscie_pa, const ParametryPrzejscia* p);   // UEFI: nie wraca
+    void (*zatrzymaj)(void* k);                                                   // UEFI: nie wraca
+    void* kontekst;
+};
+
+struct RaportF4c {
+    bool wlaczone;
+    WynikWyjscia ebs;
+    BladProcesora blad_procesora;
+    BladSrodowiska blad_srodowiska;
+    uint32_t wektor_bledu;
+    StanProcesora stan_przed;
+    PlanRejestrow plan;
+    uint64_t wejscie_va, wejscie_pa, blok_pa, rozmiar_bloku;
+    uint64_t niedostepny_adres;    // DostepnoscPrzejscia: pierwszy adres niespelniajacy wymagan
+    bool mapa_ostateczna;          // KoncowaPoEbs z kluczem udanego EBS
+    bool weryfikacja_po_ebs;
+    bool przekazano;               // host: wykonaj() wywolane (UEFI: nigdy nie wraca)
+    bool zatrzymano_terminalnie;
+    ParametryPrzejscia parametry;
 };
 
 struct RaportF4b {
@@ -117,8 +152,9 @@ struct RaportF4b {
     RaportWeryfikacjiInformacji weryfikacja;
     // Finalizacja.
     StanMapy stan_mapy;
-    bool gotowy_do_przekazania;   // zawsze false w 4B
+    bool gotowy_do_przekazania;   // 4B: zawsze false; 4C: true dopiero po udanym EBS (mapa ostateczna)
     uint32_t proby_finalizacji;
+    RaportF4c f4c;
 };
 
 struct KontekstF4b {
@@ -127,11 +163,16 @@ struct KontekstF4b {
     const OpisModulu* moduly;     // domyslnie MODULY_DOMYSLNE
     uint32_t liczba_modulow;
     RaportF4b* raport;
+    EFI_HANDLE obraz = nullptr;                  // ImageHandle (ExitBootServices)
+    const OperacjePrzejscia* przejscie = nullptr; // nullptr = diagnostyczne 4B (powrot do firmware)
 };
 
 // hidden: adres funkcji pobierany w program.cpp - bez GOT (dozwolone tylko relokacje RIP-wzgledne, BRB-OBJ).
 __attribute__((visibility("hidden"))) EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& stan);
 const char* opis_bledu_f4b(BladF4b b);
+// Kontrola strony straznika: czy VA jest zmapowany w tablicach przejscia. Ramka tablicy spoza puli
+// [pula_pa, pula_pa + pula_bajty) NIE jest czytana - wynik "zmapowany" (fail-closed). Niezalezna od weryfikatora R2.
+bool straznik_zmapowany(const DostepFizyczny& d, uint64_t cr3, uint64_t pula_pa, uint64_t pula_bajty, uint64_t va);
 
 }  // namespace brb
 

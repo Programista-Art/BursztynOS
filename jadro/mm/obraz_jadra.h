@@ -296,9 +296,12 @@ struct PlanRegionu {
 
 inline bool region_przecina(uint64_t r, uint64_t p, uint64_t k) { return r < k && p < r + ROZMIAR_STRONY_2M; }
 
-/* `va_2m` - poczatek regionu 2 MiB ponizej 4 GiB (wyrownany). */
+/* `va_2m` - poczatek regionu 2 MiB ponizej 4 GiB (wyrownany).
+ * Faza 4C-S: region przecinajacy okno obrazu jest ZAWSZE tablica 4 KiB - segmenty maja rozne uprawnienia
+ * (.text RX, .rodata R, .data/.bss RW), wiec wspolny lisc 2 MiB naruszalby W^X (takze dla obrazu tozsamosciowego MB2). */
 inline PlanRegionu zaplanuj_region_2m(const Uklad& u, uint64_t va_2m) {
-    const bool szczegolny = va_2m == 0 || region_przecina(va_2m, u.va_poczatek, u.va_koniec) ||
+    if (va_2m != 0 && region_przecina(va_2m, u.va_poczatek, u.va_koniec)) return {RodzajRegionu::TABLICA_4K, 0};
+    const bool szczegolny = va_2m == 0 ||
                             (!tozsamosciowy(u) && region_przecina(va_2m, u.pa_poczatek, u.pa_koniec));
     if (!szczegolny) return {RodzajRegionu::LISC_2M, va_2m};
 
@@ -318,6 +321,73 @@ inline PlanRegionu zaplanuj_region_2m(const Uklad& u, uint64_t va_2m) {
 inline uint64_t flagi_mmio_apic(uint64_t pa) {
     const uint64_t r = pa & ~(ROZMIAR_STRONY_2M - 1ULL);
     return (r == LAPIC_MMIO || r == IOAPIC_MMIO) ? (PTE_PWT | PTE_PCD) : 0ULL;
+}
+
+/* ------------------------------------------------------------------------------------------------------------
+ * Faza 4C-S: polityka uprawnien stron jadra (W^X w czasie wykonania, ochrona aliasow fizycznych).
+ *   - okno obrazu: uprawnienia segmentu (zwalidowanego: kontrakt natywny albo symbole linkera MB2) - zapis tylko
+ *     dla segmentu ZAPIS, wykonanie tylko dla segmentu WYKONANIE (segment nigdy nie ma obu - SEGMENT_ZAPIS_I_WYKONANIE),
+ *   - tozsamosc (RAM, MMIO, ACPI < 4 GiB) i HHDM: zawsze NX; zapis z wyjatkiem ramek podkladu obrazu nalezacych do
+ *     segmentu bez ZAPIS (kod, dane tylko do odczytu) - zadna ramka wykonywalna nie ma zapisywalnego aliasu,
+ *   - `flaga_nx` = bit 63 (PTE_NX), gdy EFER.NXE aktywne, inaczej 0 (bez NX bit 63 jest zarezerwowany).
+ * ---------------------------------------------------------------------------------------------------------- */
+inline constexpr uint64_t PTE_NX_BIT = 1ULL << 63;
+
+inline const Segment* segment_dla_va(const Uklad& u, uint64_t va) {
+    if (!u.poprawny) return nullptr;
+    for (uint32_t i = 0; i < u.liczba_segmentow && i < MAKS_SEGMENTOW; ++i) {
+        const Segment& s = u.segmenty[i];
+        if (va >= s.va && va - s.va < s.rozmiar) return &s;
+    }
+    return nullptr;
+}
+
+/* Uprawnienia ramki fizycznej `pa` nalezacej do podkladu obrazu (0 = ramka spoza podkladu albo spoza segmentu). */
+inline uint32_t uprawnienia_ramki_obrazu(const Uklad& u, uint64_t pa) {
+    if (!u.poprawny || pa < u.pa_poczatek || pa >= u.pa_koniec) return 0;
+    const Segment* s = segment_dla_va(u, u.va_poczatek + (pa - u.pa_poczatek));
+    return s ? (s->uprawnienia & MASKA_UPRAWNIEN) : ODCZYT;   // luka w podkladzie: tylko odczyt
+}
+
+/* Czy ramka (4 KiB pod `pa`) moze miec mapowanie z prawem zapisu w jakiejkolwiek przestrzeni. */
+inline bool ramka_dopuszcza_zapis(const Uklad& u, uint64_t pa) {
+    if (!u.poprawny || pa < u.pa_poczatek || pa >= u.pa_koniec) return true;
+    return (uprawnienia_ramki_obrazu(u, pa) & ZAPIS) != 0;
+}
+
+/* Flagi liscia 4 KiB planu bazowego (bez adresu). */
+inline uint64_t flagi_strony_bazowej(const Uklad& u, const PlanStrony& p, uint64_t va, uint64_t flaga_nx) {
+    if (p.rodzaj == RodzajStrony::OKNO_OBRAZU) {
+        const Segment* s = segment_dla_va(u, va);
+        const uint32_t up = s ? s->uprawnienia : ODCZYT;
+        return PTE_P | ((up & ZAPIS) ? PTE_W : 0ULL) | ((up & WYKONANIE) ? 0ULL : flaga_nx);
+    }
+    // Tozsamosc: nigdy wykonywalna; bez zapisu dla ramek obrazu tylko do odczytu (alias tozsamosciowy MB2 = okno).
+    return PTE_P | (ramka_dopuszcza_zapis(u, p.pa) ? PTE_W : 0ULL) | flaga_nx | flagi_mmio_apic(p.pa);
+}
+
+/*
+ * Centralna polityka mapowan dynamicznych (vmm.cpp: mapuj_strone_wewnetrznie - KAZDE mapowanie po inicjalizacji):
+ *  - nadzorca: zawsze NX (kod jadra wylacznie w oknie obrazu z inicjalizacji; wywolujacy nie moze tego zmienic),
+ *  - uzytkownik: zapis => NX (W^X przestrzeni uzytkownika),
+ *  - zapis do ramki podkladu obrazu z segmentu bez ZAPIS (kod, dane tylko do odczytu) => odmowa (false),
+ *    w KAZDEJ przestrzeni (jadra, procesu, okna tymczasowe) - brak zapisywalnego aliasu kodu jadra,
+ *  - brak aktywnego ukladu obrazu przy mapowaniu z zapisem => odmowa (fail-closed).
+ * `flagi` - flagi liscia 4 KiB (bez adresu); `flaga_nx` = PTE_NX_BIT przy EFER.NXE, inaczej 0.
+ */
+inline bool zastosuj_polityke_mapowania(const Uklad* u, bool user, uint64_t pa, uint64_t* flagi, uint64_t flaga_nx) {
+    if (!flagi) return false;
+    if (user && (*flagi & PTE_W)) *flagi |= flaga_nx;
+    if (!user) *flagi |= flaga_nx;
+    if (*flagi & PTE_W) {
+        if (!u || !ramka_dopuszcza_zapis(*u, pa)) return false;
+    }
+    return true;
+}
+
+/* Flagi liscia HHDM dla ramki 4 KiB `pa`: zawsze NX, zapis wg ramka_dopuszcza_zapis. */
+inline uint64_t flagi_hhdm_ramki(const Uklad& u, uint64_t pa, uint64_t flaga_nx) {
+    return PTE_P | (ramka_dopuszcza_zapis(u, pa) ? PTE_W : 0ULL) | flaga_nx;
 }
 
 /*
@@ -360,7 +430,7 @@ struct TabliceDolne4GiB {
  * Wpisy PD -> PDP i PML4 tworzy wywolujacy (vmm.cpp), tez przez pa_tabeli.
  */
 template <class PaTabeli>
-inline bool zbuduj_dolne_4gib(const Uklad& u, TabliceDolne4GiB& t, PaTabeli pa_tabeli) {
+inline bool zbuduj_dolne_4gib(const Uklad& u, TabliceDolne4GiB& t, PaTabeli pa_tabeli, uint64_t flaga_nx = 0) {
     if (!u.poprawny || !t.pd || !t.pt_pierwsze_2m) return false;
     t.uzyte_pt = 0;
     for (uint64_t g = 0; g < 4; ++g) {
@@ -372,7 +442,8 @@ inline bool zbuduj_dolne_4gib(const Uklad& u, TabliceDolne4GiB& t, PaTabeli pa_t
                 continue;
             }
             if (plan.rodzaj == RodzajRegionu::LISC_2M) {
-                t.pd[g][i] = (plan.pa_2m & MASKA_ADRESU_2M) | PTE_P | PTE_W | PDE_PS | flagi_mmio_apic(plan.pa_2m);
+                // Lisc 2 MiB wylacznie dla tozsamosci poza oknem i poza podkladem obrazu: RW + NX.
+                t.pd[g][i] = (plan.pa_2m & MASKA_ADRESU_2M) | PTE_P | PTE_W | PDE_PS | flaga_nx | flagi_mmio_apic(plan.pa_2m);
                 continue;
             }
             uint64_t* pt = nullptr;
@@ -384,7 +455,8 @@ inline bool zbuduj_dolne_4gib(const Uklad& u, TabliceDolne4GiB& t, PaTabeli pa_t
             }
             for (uint64_t j = 0; j < 512; ++j) {
                 const PlanStrony p = zaplanuj_strone_bazowa(u, r + j * ROZMIAR_STRONY_4K);
-                pt[j] = strona_obecna(p) ? ((p.pa & MASKA_ADRESU_4K) | PTE_P | PTE_W | flagi_mmio_apic(p.pa)) : 0ULL;
+                const uint64_t va = r + j * ROZMIAR_STRONY_4K;
+                pt[j] = strona_obecna(p) ? ((p.pa & MASKA_ADRESU_4K) | flagi_strony_bazowej(u, p, va, flaga_nx)) : 0ULL;
             }
             const uint64_t pa_pt = pa_tabeli(static_cast<const uint64_t*>(pt));
             if (pa_pt == 0 || (pa_pt & (ROZMIAR_STRONY_4K - 1ULL)) != 0) return false;

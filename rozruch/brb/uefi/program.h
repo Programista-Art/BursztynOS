@@ -49,11 +49,15 @@ WynikWalidacji waliduj_firmware(EFI_HANDLE obraz, const EFI_SYSTEM_TABLE* st);
 const char* opis_bledu_firmware(BladFirmware blad);   // ASCII, do logu
 const char* nazwa_statusu(EFI_STATUS status);          // ASCII, np. "EFI_TIMEOUT"
 
+struct OperacjePrzejscia;   // faza_4b.h (Faza 4C)
+
 struct Ustawienia {
     UINT32 limit_czasu_s;        // czas oczekiwania na klawisz (zdarzenie zegara)
     UINT32 krok_awaryjny_ms;     // krok Stall w trybie awaryjnym (gdy zdarzenia niedostepne)
     UINT32 czekanie_bez_klawiatury_s;
     bool polskie_znaki_konsoli;  // false: transliteracja ASCII na konsoli firmware (patrz program.cpp)
+    // Faza 4C: operacje procesora (tylko efi_main.cpp - build UEFI). nullptr = bez przekazania sterowania.
+    const OperacjePrzejscia* przejscie = nullptr;
 };
 constexpr Ustawienia USTAWIENIA_DOMYSLNE{60, 100, 5, false};
 

@@ -114,6 +114,18 @@ to cel późniejszych faz (sekcja 5).
 - Ramka tablicy stron nie-liściowa (PML4/PDPT/PD/PT) jest czytana wyłącznie po sprawdzeniu, że cała strona należy do
   zarejestrowanej puli tablic / zakresu `TABLICE_STRON_ROZRUCHU`; w razie wątpliwości wynik fail-closed (faza-4b §19).
 
+### 3.4. Reguły Fazy 4C (`faza-4c-przekazanie-sterowania.md`)
+
+- Między GetMemoryMap a ExitBootServices wyłącznie praca w pamięci BRB; po pierwszej próbie EBS tylko GetMemoryMap/
+  ExitBootServices (≤ 4 próby); po udanym EBS żadnej usługi rozruchowej; błąd po próbie = zatrzymanie terminalne.
+- Kod przejścia i procedury wyjątków wyłącznie w stronie kod-przejscia (w kontrakcie); IDT/TSS/IST BRB aktywne do
+  inicjalizacji GDT/IDT jądra; zasoby zarezerwowane przez PMM jądra na stałe.
+- Przejście egzekwuje W^X sprzętowo (WP, NXE); jądro po VMM — od Fazy 4C-S TAK (`faza-4c-s-bezpieczenstwo-vmm.md`):
+  `.text` RX, `.rodata` R+NX, dane/sterta/stosy/tożsamość/HHDM NX, brak zapisywalnego aliasu ramek kodu i `.rodata`,
+  centralna polityka mapowań dynamicznych. Ograniczenia: DMA (brak IOMMU), zapisywalny alias nadzorcy ramek kodu
+  użytkownika, okres startowy legacy boot.S bez W^X.
+- LA57 / CET aktywne → odmowa przed EBS (brak bezpiecznego przejścia bez wyłączenia stronicowania / shadow stack).
+
 ## 4. Odporność na awarie (fail-safe)
 
 | Awaria | Zachowanie BRB |

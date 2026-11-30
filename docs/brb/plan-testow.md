@@ -146,6 +146,16 @@ Zasoby hosta: jeden QEMU naraz, partie 2–3 testów (zalecenia z wcześniejszyc
 | T-4B-OVMF | `uruchom_ovmf.py --wolumin .brb-build/4b/woluminy/prod` pc 2G (`--profil produkcja`) i q35 1G, S3 | pakiet zweryfikowany, mapa = MIGAWKA, tryb GOP przywrócony, 0 zasobów po — **PASS** |
 | T-4B-NVS | `--zrzut` 5 zakresów NVS przed etapem R2 i po zwolnieniu | 0 zmienionych bajtów — **PASS** (pc i q35) |
 | T-4B-BLEDY | warianty `BRB_4B_TEST=1,3–11,13,14,15`, `BRB_R2_TEST=3`, woluminy bez/uszkodzone `tapety.pak` | kody `BRB-E8nn`/`E617`, pełne wycofanie — **PASS** |
+| T-4C-HOST | `make test-brb-4b` (jednostkowe + e2e 4C: rejestrator usług, EBS z kontrolą klucza, 17 scenariuszy) | tylko GetMemoryMap/EBS w oknie, 0 wywołań po EBS, stan R1B, PMM jądra — **PASS (719/0)** |
+| T-4C-MUT | `mutanty_4b.py` M17–M30 (stary klucz, brak przebudowy, usługi po EBS, własność, wejście, kontrakt, CR3, W^X, czas życia) | wszystkie wykryte asercjami — **PASS** |
+| T-4C-WAR | `make brb-uefi-test-4c BRB_4C_TEST=1..12` (OVMF q35 1G, S3) | EBS, nieaktualny klucz, znacznik po CR3, #UD/#PF/#GP/#DF/NMI w procedurach BRB, LA57, limit prób — **PASS** |
+| T-4C-BOOT | normalny `brb-x64.efi`, pc 2G i q35 1G (profil produkcyjny), profil minimalny | pulpit bez GRUB, PA ≠ VA (3 bazy), kamienie milowe, menu Start — **PASS** |
+| T-4C-NVS | zrzuty NVS: przed R2 / po przygotowaniu / po przejściu / pulpit | 0 zmienionych bajtów (pc, q35) — **PASS** |
+| T-4C-WX | `info tlb` + `analiza_wx.py` po VMM | W^X jądra w czasie wykonania NIE egzekwowane — blokada produkcyjna (pomiar) |
+| T-4CS-HOST | `make test-4cs-wx-host` (+ R1A, R1B) | polityka uprawnień i aliasów na kodzie produkcyjnym `obraz_jadra.h`, analiza efektywna — **PASS (124/0)** |
+| T-4CS-AUDYT | `uruchom_ovmf.py --audyt* --audyt-procesy` (`audyt_tablic.py`, uprawnienia efektywne) | W+X nadzorcy 0 B, alias kodu jądra 0 B: przejście, po VMM, po planiście, pulpit, żywe procesy (pc 2G, q35 1G, minimalny, GRUB BIOS) — **PASS** |
+| T-4CS-SONDY | jądro `BURSZTYN_TEST_WX=1` przez BRB | 10 sond: zapis .text/HHDM/.rodata, wykonanie .data/sterta/stos/HHDM, NULL, niezmapowany — **PASS (10/10)** |
+| T-4CS-MUT | `mutanty_4b.py --zestaw 4cs` | S1–S12 wykryte asercjami — **PASS** |
 | T-R2-NATYW (przyszły, obowiązkowy) | jądro **produkcyjne** uruchomione **przez BRB** z PA ≠ VA | kamienie milowe do pulpitu, zrzut NVS = 0 zmienionych bajtów przypisanych BRB/jądru — **NIE URUCHOMIONO** (wymaga 4B/4C) |
 
 ## 5. Sprzęt fizyczny

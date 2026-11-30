@@ -1101,3 +1101,18 @@ mapy, liczący wywołania w oknie i sprawdzający brak alokacji; w OVMF — kami
 Uruchamianie: `make brb-uefi`, `make test-brb-host`, `make brb-uefi-test-konflikt [BRB_KONFLIKT_STRONA=0x…]`,
 `test-brb-elf --zapisz-syntetyczne <plik>`, `przygotuj_woluminy.py <efi> <jadro> <katalog> [syntetyczne]`,
 `uruchom_ovmf.py --scenariusz … --wolumin … [--maszyna pc,hpet=on --pamiec 2G] [--wylacz-s3]`.
+
+## 19. Faza 4C — przekazanie sterowania (skrót)
+
+Szczegóły: `faza-4c-przekazanie-sterowania.md`. Po pełnej weryfikacji pakietu 4B: ocena stanu CPU, kopia bloku
+przejścia do strony kod-przejscia, GDT/TSS/IDT BRB, kontrola dostępności pod CR3 firmware i przejścia, ograniczona
+maszyna stanów ExitBootServices (≤ 4 próby, przebudowa mapy/MBI/kontraktu w każdej iteracji), mapa ostateczna =
+mapa udanego EBS, przejście (lgdt/ltr/lidt, NXE, CR3, PCIDE/PGE/WP) i `jmp` do `wejscie_jadra64` z RDI = magic,
+RSI = kontrakt. Wariant diagnostyczny bez EBS: `make brb-uefi-diag-4b`; warianty testowe: `make brb-uefi-test-4c`.
+
+## 20. Faza 4C-S — uprawnienia stron jądra po VMM (skrót)
+
+Szczegóły: `faza-4c-s-bezpieczenstwo-vmm.md`. VMM jądra (`jadro/mm/vmm.cpp`, plan w `jadro/mm/obraz_jadra.h`)
+zachowuje uprawnienia segmentów ELF z kontraktu natywnego BRB (albo z symboli linkera dla MB2): okno obrazu w
+stronach 4 KiB (`.text` RX, `.rodata` R+NX, dane RW+NX), tożsamość i HHDM z NX, HHDM nad ramkami kodu/`.rodata`
+bez zapisu, każde mapowanie dynamiczne przez `zastosuj_polityke_mapowania`. BRB bez zmian (EFI `11c626b0…`).

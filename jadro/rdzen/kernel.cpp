@@ -2876,6 +2876,9 @@ const KontraktPamieci::KontraktV1* g_kontrakt_natywny = nullptr;
 }
 
 [[noreturn]] static void start_jadra(uint64_t multiboot_info_ptr);
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
+extern "C" void vmm_test_sondy_wx();
+#endif
 
 #if defined(BURSZTYN_TEST_WEJSCIE64) && BURSZTYN_TEST_WEJSCIE64
 extern "C" void r1b_uprzaz_testowa(uint64_t multiboot_magic, uint64_t multiboot_info_ptr);
@@ -3107,6 +3110,9 @@ extern "C" [[noreturn]] void kernel_main_natywny(const KontraktPamieci::Kontrakt
 
     wypisz_log(
         "[HEAP] Sterta jadra 16 MiB gotowa.");
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
+    vmm_test_sondy_wx();   // Faza 4C-S, wylacznie wariant testowy: sondy sprzetowego W^X (vmm.cpp)
+#endif
 
     if (!stos_jadra_inicjalizuj()) {
         zatrzymaj_start(
