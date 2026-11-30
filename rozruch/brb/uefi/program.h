@@ -12,6 +12,7 @@
 
 #include "ladowanie_jadra.h"
 #include "ladowanie_natywne.h"
+#include "faza_4b.h"
 #include "plik_jadra.h"
 #include "uefi_typy.h"
 #include "../wspolne/elf64.h"
@@ -84,6 +85,8 @@ struct StanProgramu {                       // do diagnostyki i testow
     EtapR2 etap_r2 = EtapR2::Start;
     UINT64 baza_r2 = 0;
     UINT32 bledy_sprzatania_r2 = 0;
+    BladF4b blad_4b = BladF4b::Brak;          // Faza 4B (kontynuacja R2)
+    EtapF4b etap_4b = EtapF4b::Start;
 };
 
 // Kontrola, czy obraz zostal poprawnie zaladowany i zrelokowany: adres kodu BRB w [ImageBase, +ImageSize)

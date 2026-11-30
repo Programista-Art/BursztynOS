@@ -26,6 +26,7 @@
 #include "../wspolne/rejestr_zasobow.h"
 #include "../wspolne/umiejscowienie.h"
 #include "../wspolne/weryfikacja_tablic.h"
+#include "../../../jadro/mm/obraz_jadra.h"
 
 namespace brb {
 
@@ -66,6 +67,7 @@ enum class BladR2 : uint8_t {
     WeryfikacjaTablic,        // niezalezna weryfikacja tablic (szczegol: blad_tablic)
     NakladanieNaNvs,          // przydzial nachodzi na ACPI NVS w migawce (nie powinno sie zdarzyc)
     SprzatanieNieudane,       // FreePages zwrocil blad (zasob porzucony)
+    Kontynuacja,              // kontynuacja (Faza 4B) zwrocila blad - zasoby zwolnione przez R2
 };
 
 constexpr UINTN R2_RAMKI_PULI = 64;           // pula tablic przejscia (256 KiB)
@@ -95,9 +97,32 @@ struct RaportR2 {
     RejestrZasobow rejestr;
 };
 
+/*
+ * Faza 4B: kontynuacja wywolywana PO zweryfikowaniu obrazu i tablic R2 oraz kontroli NVS, a PRZED sprzataniem.
+ * Dostaje zywy stan (rejestr wlasnosci, uklad obrazu, plan przesuniety) i moze przydzielac kolejne zasoby WYLACZNIE
+ * przez rejestr - zwalnia je wspolne sprzatanie R2 (takze po bledzie kontynuacji). Kontynuacja nie zwalnia
+ * zasobow z rejestru sama.
+ */
+struct StanR2 {
+    EFI_BOOT_SERVICES* bs;
+    const DostepFizyczny* pamiec;
+    const PlanLadowania* plan_p;
+    const ObrazJadra::Uklad* uklad;
+    const WymaganiaObrazu* wymagania;
+    const MetadaneWejscia* meta;
+    const CechyProcesora* cpu;
+    RaportR2* raport;
+    LogSzeregowy* log;
+};
+typedef EFI_STATUS (*KontynuacjaR2)(void* kontekst, const StanR2& stan);
+
 EFI_STATUS faza_r2_zaladuj_natywnie(EFI_BOOT_SERVICES* bs, const EFI_LOADED_IMAGE_PROTOCOL* obraz, const BuforJadra& bufor,
                                     const PlanLadowania& plan, const MetadaneWejscia& meta, const CechyProcesora& cpu,
-                                    const DostepFizyczny& pamiec, LogSzeregowy& log, RaportR2* raport);
+                                    const DostepFizyczny& pamiec, LogSzeregowy& log, RaportR2* raport,
+                                    KontynuacjaR2 dalej = nullptr, void* kontekst_dalej = nullptr);
+// Przydzial < 4 GiB (AllocateMaxAddress) z rejestracja; kolizja = natychmiastowe zwolnienie (wspolne R2/4B).
+EFI_STATUS przydziel_zasob(EFI_BOOT_SERVICES* bs, RejestrZasobow* rej, EFI_MEMORY_TYPE typ, UINTN strony, RodzajZasobu rodzaj,
+                           uint64_t* adres, LogSzeregowy& log, bool* kolizja);
 const char* opis_bledu_r2(BladR2 b);
 // CPUID (NX, LM, MAXPHYADDR) i odczyt CR4.LA57 (w buildzie hostowym CR4 nie jest czytany).
 CechyProcesora odczytaj_cechy_procesora();

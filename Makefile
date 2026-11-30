@@ -3635,10 +3635,16 @@ BRB_EFI        := $(BRB_UEFI_DIR)/brb-x64.efi
 BRB_EFI_DEBUG  := $(BRB_UEFI_DIR)/brb-x64.debug.efi
 BRB_OBJDUMP    := $(CROSS)objdump
 BRB_LDS        := rozruch/brb/uefi/brb_uefi.ld
+# Faza 4B: normalizacja mapy, MBI (format zgodny z MB2), GOP, ACPI, moduly, kontrakt natywny, finalizacja mapy.
+BRB_ZRODLA_4B  := rozruch/brb/uefi/faza_4b.cpp rozruch/brb/wspolne/mapa_normalizowana.cpp \
+                  rozruch/brb/wspolne/informacje_mb2.cpp rozruch/brb/wspolne/weryfikacja_informacji.cpp \
+                  rozruch/brb/wspolne/acpi_rsdp.cpp rozruch/brb/wspolne/grafika_tryb.cpp \
+                  rozruch/brb/wspolne/moduly_rozruchu.cpp rozruch/brb/wspolne/kontrakt_natywny.cpp \
+                  rozruch/brb/wspolne/finalizacja_mapy.cpp
 # Faza R2: metadane natywnego wejscia, elastyczne umieszczenie, rejestr zasobow, weryfikacja tablic przejscia.
 BRB_ZRODLA_R2  := rozruch/brb/uefi/ladowanie_natywne.cpp rozruch/brb/wspolne/metadane_jadra.cpp \
                   rozruch/brb/wspolne/umiejscowienie.cpp rozruch/brb/wspolne/rejestr_zasobow.cpp \
-                  rozruch/brb/wspolne/weryfikacja_tablic.cpp
+                  rozruch/brb/wspolne/weryfikacja_tablic.cpp $(BRB_ZRODLA_4B)
 BRB_ZRODLA     := rozruch/brb/uefi/efi_main.cpp rozruch/brb/uefi/program.cpp rozruch/brb/uefi/plik_jadra.cpp \
                   rozruch/brb/uefi/mapa_uefi.cpp rozruch/brb/uefi/ladowanie_jadra.cpp \
                   rozruch/brb/wspolne/pamiec_podstawowa.cpp rozruch/brb/wspolne/utf8.cpp \
@@ -3748,6 +3754,38 @@ $(BRB_R2T_EFI): $(BRB_R2T_OBIEKTY) $(BRB_LDS) Makefile
 	@echo "[BRB] Wariant testowy R2 nr $(BRB_R2_TEST): $@"
 brb-uefi-test-r2: $(BRB_R2T_EFI)
 
+# Faza 4B: WARIANTY TESTOWE ze wstrzykiwaniem bledow (nigdy w brb-x64.efi). BRB_4B_TEST (faza_4b.cpp):
+#  1 brak wymaganego modulu, 3 odmowa przydzialu modulu (prawdziwa odmowa firmware), 4 GOP tylko XBGR8888,
+#  5 bufor ramki za maly, 6 RSDP z bledna suma (lokalna kopia), 7 brak wpisow ACPI, 8 wyczerpanie pojemnosci mapy,
+#  9 odmowa przydzialu strony kontraktu, 10 kontrakt uszkodzony po zapisie, 11 kolizja tozsamosci z oknem VA,
+#  13 blad pozny po pelnej weryfikacji (wycofanie), 14 TABLICE w kontrakcie tylko korzen CR3 (PDPT/PD/PT bez
+#  wlasnosci), 15 FreePages w sprzataniu zglasza blad (raport porzucenia, brak deklaracji pelnego sprzatania).
+BRB_4B_TEST         ?= 1
+BRB_4BT_DIR         := $(BRB_BUILD)/4b/uefi-test-$(BRB_4B_TEST)
+BRB_4BT_EFI         := $(BRB_4BT_DIR)/brb-x64-test-4b-$(BRB_4B_TEST).efi
+BRB_4BT_OBIEKTY     := $(patsubst rozruch/brb/%.cpp,$(BRB_4BT_DIR)/obj/%.o,$(BRB_ZRODLA))
+$(BRB_4BT_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_TEST_4B=$(BRB_4B_TEST) -c $< -o $@
+$(BRB_4BT_EFI): $(BRB_4BT_OBIEKTY) $(BRB_LDS) Makefile
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_4BT_OBIEKTY)
+	@echo "[BRB] Wariant testowy 4B nr $(BRB_4B_TEST): $@"
+.PHONY: brb-uefi-test-4b
+brb-uefi-test-4b: $(BRB_4BT_EFI)
+
+# Faza 4B: wariant diagnostyczny PROFIL MINIMALNY (tapety.pak opcjonalny; jadro startuje bez niego).
+BRB_4BMIN_DIR       := $(BRB_BUILD)/4b/uefi-profil-minimalny
+BRB_4BMIN_EFI       := $(BRB_4BMIN_DIR)/brb-x64-profil-minimalny.efi
+BRB_4BMIN_OBIEKTY   := $(patsubst rozruch/brb/%.cpp,$(BRB_4BMIN_DIR)/obj/%.o,$(BRB_ZRODLA))
+$(BRB_4BMIN_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_PROFIL_MINIMALNY -c $< -o $@
+$(BRB_4BMIN_EFI): $(BRB_4BMIN_OBIEKTY) $(BRB_LDS) Makefile
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_4BMIN_OBIEKTY)
+	@echo "[BRB] Wariant diagnostyczny 4B - profil minimalny: $@"
+.PHONY: brb-uefi-profil-minimalny
+brb-uefi-profil-minimalny: $(BRB_4BMIN_EFI)
+
 $(BRB_HOST_DIR)/test-brb-host: testy/test_brb_host.cpp $(BRB_ZRODLA_HOSTA) $(BRB_NAGLOWKI) Makefile
 	@mkdir -p $(dir $@)
 	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -DBRB_DIAG_STARY_4A -I. testy/test_brb_host.cpp $(BRB_ZRODLA_HOSTA) -o $@
@@ -3795,6 +3833,22 @@ $(BRB_HOST_DIR)/test-brb-r2: testy/test_brb_r2.cpp testy/brb_elf_fixture.h $(BRB
 .PHONY: test-brb-r2
 test-brb-r2: $(BRB_HOST_DIR)/test-brb-r2
 	$(BRB_HOST_DIR)/test-brb-r2 $(wildcard $(R2_JADRO))
+
+# Faza 4B: normalizacja mapy, GOP, ACPI, moduly, MBI + niezalezny weryfikator, kontrakt kodem jadra, produkcyjny PMM
+# (BURSZTYN_PMM_HOST_TEST), finalizacja mapy, transakcja R2+4B na symulowanym UEFI. ASan/UBSan, -Werror.
+R4B_JADRO ?= .brb-build/r1b/produkcyjne/system_operacyjny.stripped
+R4B_JADRO_ELF ?= .brb-build/r1b/produkcyjne/system_operacyjny.bin
+R4B_SYMBOLE := __kernel_start __boot_end __text_start __text_end __rodata_start __rodata_end __data_start \
+	__kernel_dynamic_end __kernel_end
+$(BRB_HOST_DIR)/test-brb-4b: testy/test_brb_4b.cpp testy/test_brb_4b_e2e.inc testy/brb_elf_fixture.h $(BRB_ZRODLA_HOSTA) \
+		$(BRB_NAGLOWKI) jadro/mm/pmm.cpp jadro/mm/plan_przejscia.h jadro/mm/obraz_jadra.h jadro/mm/kontrakt_pamieci.h Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) -DBRB_TEST_HOSTA -DBURSZTYN_PMM_HOST_TEST testy/test_brb_4b.cpp \
+		$(BRB_ZRODLA_HOSTA) jadro/mm/pmm.cpp -o $@
+.PHONY: test-brb-4b
+test-brb-4b: $(BRB_HOST_DIR)/test-brb-4b
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-4b \
+		$(if $(wildcard $(R4B_JADRO_ELF)),$(R4B_JADRO) $(foreach s,$(R4B_SYMBOLE),$$($(NM) $(R4B_JADRO_ELF) | awk '$$3=="$(s)"{print $$1}')))
 
 brb-jadro-testowe:
 	@test -f "$(BRB_JADRO_ZRODLO)" || { echo "[BRB] BLAD: brak jadra zrodlowego $(BRB_JADRO_ZRODLO) (podaj BRB_JADRO_ZRODLO=...)"; exit 1; }

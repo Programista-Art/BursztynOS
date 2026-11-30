@@ -216,8 +216,8 @@ void log_plan(LogSzeregowy& log, const PlanLadowania& p) {
 // Zwraca blad KONSOLI (przerywa program); wynik dotyczacy jadra trafia do stan.status_jadra.
 // Wlasnosc bufora pliku: zweryfikowane bajty zyja do konca ladowania i weryfikacji Fazy 4A (plik NIE jest
 // czytany ponownie), potem bufor jest zwalniany na kazdej sciezce.
-EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, const EFI_LOADED_IMAGE_PROTOCOL* zaladowany, const DostepFizyczny& pamiec,
-                         Konsola& k, LogSzeregowy& log, StanProgramu& stan) {
+EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_LOADED_IMAGE_PROTOCOL* zaladowany,
+                         const DostepFizyczny& pamiec, Konsola& k, LogSzeregowy& log, StanProgramu& stan) {
     BuforJadra bufor{0, 0, 0};
     const WynikPliku wp = wczytaj_plik_jadra(bs, zaladowany->DeviceHandle, SCIEZKA_JADRA, ELF_MAKS_ROZMIAR_PLIKU, &bufor, log);
     stan.blad_pliku = wp.blad;
@@ -317,8 +317,18 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, const EFI_LOADED_IMAGE_PROTOCOL*
         log.hex(plan.wejscie_wirtualne);
         log.linia(" NIE jest uzywane przez sciezke natywna");
         RaportR2 r2;
+        RaportF4b r4b;
+        brb_memset(&r4b, 0, sizeof(r4b));
+#ifdef BRB_PROFIL_MINIMALNY
+        KontekstF4b k4b{st, zaladowany->DeviceHandle, MODULY_MINIMALNE, LICZBA_MODULOW_MINIMALNYCH, &r4b};
+        log.linia("[BRB] 4B: PROFIL MINIMALNY (wariant diagnostyczny) - tapety.pak opcjonalny");
+#else
+        KontekstF4b k4b{st, zaladowany->DeviceHandle, nullptr, 0, &r4b};   // profil produkcyjny (MODULY_DOMYSLNE)
+#endif
         const CechyProcesora cpu = odczytaj_cechy_procesora();
-        const EFI_STATUS s2 = faza_r2_zaladuj_natywnie(bs, zaladowany, bufor, plan, meta, cpu, pamiec, log, &r2);
+        // Faza 4B jako kontynuacja transakcji R2: wspolny rejestr wlasnosci i wspolne sprzatanie.
+        const EFI_STATUS s2 = faza_r2_zaladuj_natywnie(bs, zaladowany, bufor, plan, meta, cpu, pamiec, log, &r2,
+                                                       faza_4b_kontynuacja, &k4b);
         zwolnij_bufor();
         stan.status_r2 = s2;
         stan.blad_r2 = r2.blad;
@@ -326,13 +336,18 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, const EFI_LOADED_IMAGE_PROTOCOL*
         stan.baza_r2 = r2.umiejscowienie.baza;
         stan.bledy_sprzatania_r2 = r2.bledy_sprzatania;
         stan.status_jadra = s2;
+        stan.blad_4b = r4b.blad;
+        stan.etap_4b = r4b.etap;
         Tekst l2;
-        if (r2.blad != BladR2::Brak) {
+        if (r2.blad == BladR2::Kontynuacja && r4b.blad != BladF4b::Brak) {
+            l2.dodaj("Błąd fazy 4B (BRB-E8").dziesietnie(uint32_t(r4b.blad) / 10).dziesietnie(uint32_t(r4b.blad) % 10)
+                .dodaj("): ").dodaj(opis_bledu_f4b(r4b.blad)).dodaj(". Wszystkie zasoby zwolnione.");
+        } else if (r2.blad != BladR2::Brak) {
             l2.dodaj("Błąd fazy R2 (BRB-E6").dziesietnie(uint32_t(r2.blad) / 10).dziesietnie(uint32_t(r2.blad) % 10)
                 .dodaj("): ").dodaj(opis_bledu_r2(r2.blad)).dodaj(".");
         } else {
-            l2.dodaj("Faza R2: jądro załadowane pod adres fizyczny ").hex(r2.umiejscowienie.baza)
-                .dodaj(", zweryfikowane, tablice przejścia sprawdzone; pamięć zwolniona.");
+            l2.dodaj("Faza 4B: jądro pod adresem fizycznym ").hex(r2.umiejscowienie.baza)
+                .dodaj(", informacje rozruchu i kontrakt zweryfikowane (mapa = migawka); pamięć zwolniona.");
         }
         s = wypisz(k, l2.b);
         if (EFI_ERROR(s)) return s;
@@ -616,7 +631,7 @@ EFI_STATUS uruchom(EFI_HANDLE obraz, EFI_SYSTEM_TABLE* st, LogSzeregowy& log, co
     log.tekst("[BRB] konsola: gotowa, polskie znaki=");
     log.linia(k.transliteracja ? "transliteracja ASCII" : "tak");
 
-    s = sprawdz_jadro(bs, zaladowany, pamiec, k, log, stan);
+    s = sprawdz_jadro(bs, st, zaladowany, pamiec, k, log, stan);
     if (EFI_ERROR(s)) return blad_kontrolowany(nullptr, log, "", "konsola: OutputString", s);
     s = ekran_stopka(k, u);
     if (EFI_ERROR(s)) return blad_kontrolowany(nullptr, log, "", "konsola: OutputString", s);

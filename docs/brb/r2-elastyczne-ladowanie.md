@@ -1,6 +1,6 @@
 # BRB — Faza R2: elastyczne umieszczenie fizyczne jądra, własność pamięci i tablice przejścia
 
-Stan: **zrealizowana, czeka na przegląd właściciela (2026-11-28).** Gałąź `feature/bootloader`, baza `6dc0fdd` (R1B).
+Stan: **ZAAKCEPTOWANA jako kamień milowy elastycznego ładowania fizycznego (2026-11-28, commit `66b7eef`).** Faza 4A: ROZWIĄZANA przez R2 w przetestowanym środowisku (QEMU + OVMF 2024.02, pc i q35, S3). Nie oznacza zgodności ze sprzętem fizycznym ani uruchomienia jądra przez BRB. Gałąź `feature/bootloader`, baza `6dc0fdd` (R1B).
 Faza R2 jest **diagnostyczna**: BRB ładuje i weryfikuje jądro pod adres wybrany przez firmware, buduje i niezależnie
 weryfikuje tablice przejścia, po czym **zwalnia wszystkie zasoby i wraca do firmware**. Nie ma `ExitBootServices`,
 skoku do jądra, zmian CR0/CR3/CR4/EFER, GDT/IDT, informacji rozruchu (4B) ani przekazania (4C).

@@ -76,7 +76,15 @@ metadane `BRBJADRO`), oba wejścia zbiegają się w `start_jadra`. Wariant testo
 (PA `0x2005000`, VA bez zmian) i uruchomił je do pulpitu. Produkcyjne ładowanie przez BRB (R2), `ExitBootServices`
 i przekazanie (4C) nie zostały rozpoczęte. **Faza 4A pozostaje BLOKADĄ.** W^X jądra nadal nieegzekwowane (bramka).
 
-**Faza R2 (2026-11-28): zrealizowana, czeka na przegląd** (`r2-elastyczne-ladowanie.md`). BRB wykrywa wejście
+**Stan faz (2026-11-28):** R1A — zaakceptowany fundament; R1B — zaakceptowany eksperymentalny kamień milowy
+wejścia natywnego; R2 — zaakceptowany kamień milowy elastycznego ładowania fizycznego; **Faza 4A — ROZWIĄZANA przez
+R2** w przetestowanych konfiguracjach QEMU/OVMF (pc, q35, S3); **Faza 4B — bieżąca, zrealizowana diagnostycznie,
+czeka na przegląd** (`faza-4b-informacje-rozruchowe.md`); **Faza 4C — nie rozpoczęta**; Faza 7 (BRBI) bez zmian.
+Architektura aktywna nie zawiera: automatycznego powrotu do stałego adresu, kopiowania po EBS, przejścia 64→32 ani
+przekazania do `_start` MB2 — celem jest `wejscie_jadra64`. Historyczny konflikt stałego adresu i jego dowody
+(`.brb-build/qemu-diag/`) są zachowane; wariant `brb-x64-diag-4a.efi` pozostaje odizolowany.
+
+**Faza R2 (2026-11-28): zrealizowana i zaakceptowana** (`r2-elastyczne-ladowanie.md`). BRB wykrywa wejście
 natywne z metadanych, przydziela podkład przez `AllocateMaxAddress` (< 4 GiB, `EfiLoaderData`), ładuje i weryfikuje
 produkcyjne jądro R1B pod bazę wybraną przez firmware (PA ≠ VA), buduje i niezależnie weryfikuje tablice przejścia
 (nieaktywne), zwalnia wszystkie zasoby i wraca do firmware. OVMF z S3 (pc i q35): 3 różne bazy, 0 zmian w ACPI NVS.

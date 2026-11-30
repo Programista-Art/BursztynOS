@@ -56,6 +56,15 @@ WynikMapy pobierz_migawke_mapy(EFI_BOOT_SERVICES* bs, MigawkaMapy* migawka);
 EFI_STATUS zwolnij_migawke_mapy(EFI_BOOT_SERVICES* bs, MigawkaMapy* migawka);
 const char* opis_bledu_pobrania_mapy(BladPobraniaMapy b);
 
+/*
+ * Faza 4B (wzorzec dla 4C): bez alokacji. Zapytanie o rozmiar (bufor 0 B) oraz pobranie mapy do bufora
+ * WSTEPNIE przydzielonego przez wywolujacego. Za maly bufor -> BladFirmware z EFI_BUFFER_TOO_SMALL (bez ponowien
+ * z alokacja - planowanie pojemnosci jest zadaniem wywolujacego). Wynik: surowe bajty + widok zwalidowany.
+ */
+WynikMapy zapytaj_o_rozmiar_mapy(EFI_BOOT_SERVICES* bs, UINTN* rozmiar, UINTN* krok);
+WynikMapy pobierz_mape_do_bufora(EFI_BOOT_SERVICES* bs, UINT8* bufor, UINTN pojemnosc, UINTN* rozmiar, UINTN* klucz,
+                                 UINTN* krok, UINT32* wersja, WidokMapy* widok);
+
 }  // namespace brb
 
 #endif

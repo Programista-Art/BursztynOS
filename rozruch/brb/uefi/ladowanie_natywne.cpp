@@ -19,7 +19,13 @@ struct KontekstZwalniania {
 
 bool zwolnij_strony(void* ctx, uint64_t adres, uint64_t strony) {
     auto* k = static_cast<KontekstZwalniania*>(ctx);
+#if defined(BRB_TEST_4B) && BRB_TEST_4B == 15
+    // TYLKO test: pierwsze zwolnienie w sprzataniu zglasza blad (strony NIE zwalniane - porzucone jak przy awarii).
+    static bool wstrzykniety = false;
+    const EFI_STATUS s = !wstrzykniety ? (wstrzykniety = true, EFI_DEVICE_ERROR) : k->bs->FreePages(adres, UINTN(strony));
+#else
     const EFI_STATUS s = k->bs->FreePages(adres, UINTN(strony));
+#endif
     if (EFI_ERROR(s)) {
         k->log->tekst("[BRB] R2 sprzatanie: FreePages ");
         k->log->hex(adres);
@@ -156,6 +162,15 @@ EFI_STATUS przydziel(EFI_BOOT_SERVICES* bs, RejestrZasobow* rej, EFI_MEMORY_TYPE
     return EFI_SUCCESS;
 }
 
+}  // namespace
+
+EFI_STATUS przydziel_zasob(EFI_BOOT_SERVICES* bs, RejestrZasobow* rej, EFI_MEMORY_TYPE typ, UINTN strony, RodzajZasobu rodzaj,
+                           uint64_t* adres, LogSzeregowy& log, bool* kolizja) {
+    return przydziel(bs, rej, typ, strony, rodzaj, adres, log, kolizja);
+}
+
+namespace {
+
 uint32_t prawa_elf_na_obraz(uint32_t prawa) {
     uint32_t u = 0;
     if (prawa & ELF_PF_R) u |= ObrazJadra::ODCZYT;
@@ -233,13 +248,15 @@ const char* opis_bledu_r2(BladR2 b) {
         case BladR2::WeryfikacjaTablic: return "niezalezna weryfikacja tablic przejscia nieudana";
         case BladR2::NakladanieNaNvs: return "wlasny przydzial nachodzi na ACPI NVS";
         case BladR2::SprzatanieNieudane: return "zwolnienie zasobow nieudane";
+        case BladR2::Kontynuacja: return "faza 4B zakonczona bledem (zasoby wycofane)";
     }
     return "nieznany blad fazy R2";
 }
 
 EFI_STATUS faza_r2_zaladuj_natywnie(EFI_BOOT_SERVICES* bs, const EFI_LOADED_IMAGE_PROTOCOL* obraz, const BuforJadra& bufor,
                                     const PlanLadowania& plan, const MetadaneWejscia& meta, const CechyProcesora& cpu,
-                                    const DostepFizyczny& pamiec, LogSzeregowy& log, RaportR2* r) {
+                                    const DostepFizyczny& pamiec, LogSzeregowy& log, RaportR2* r, KontynuacjaR2 dalej,
+                                    void* kontekst_dalej) {
     if (!r) return EFI_INVALID_PARAMETER;
     brb_memset(r, 0, sizeof(*r));
     r->ladowanie.segment_bledu = -1;
@@ -459,6 +476,7 @@ EFI_STATUS faza_r2_zaladuj_natywnie(EFI_BOOT_SERVICES* bs, const EFI_LOADED_IMAG
     }
 
     // ---- Tablice przejscia (PlanPrzejscia z R1B) i niezalezna weryfikacja ----
+    ObrazJadra::Uklad uklad{};
     if (blad == BladR2::Brak) {
         ObrazJadra::Segment seg[ObrazJadra::MAKS_SEGMENTOW];
         brb_memset(seg, 0, sizeof(seg));
@@ -473,7 +491,6 @@ EFI_STATUS faza_r2_zaladuj_natywnie(EFI_BOOT_SERVICES* bs, const EFI_LOADED_IMAG
             seg[i] = ObrazJadra::Segment{poczatek, nastepny - poczatek, (s.adres_wirtualny - poczatek) + s.rozmiar_w_pamieci,
                                          prawa_elf_na_obraz(s.prawa), 0};
         }
-        ObrazJadra::Uklad uklad{};
         if (!ok || ObrazJadra::zbuduj_uklad(wym.baza_wirtualna, wym.rozmiar, baza, seg, n, &uklad) != ObrazJadra::BladUkladu::OK) {
             porazka(BladR2::UkladObrazu, EFI_LOAD_ERROR);
         } else {
@@ -545,6 +562,13 @@ EFI_STATUS faza_r2_zaladuj_natywnie(EFI_BOOT_SERVICES* bs, const EFI_LOADED_IMAG
         if (wm.blad != BladPobraniaMapy::Brak) porazka(BladR2::MapaPamieci, wm.status);
         else if (kolizja) porazka(BladR2::NakladanieNaNvs, EFI_ABORTED);
         else log.linia("[BRB] R2: zaden wlasny przydzial nie nachodzi na ACPI NVS");
+    }
+
+    // ---- Kontynuacja (Faza 4B) na zywych zasobach; sprzatanie ponizej obejmuje takze jej zasoby ----
+    if (blad == BladR2::Brak && dalej) {
+        const StanR2 st{bs, &pamiec, &plan_p, &uklad, &wym, &meta, &cpu, r, &log};
+        const EFI_STATUS sd = dalej(kontekst_dalej, st);
+        if (EFI_ERROR(sd)) porazka(BladR2::Kontynuacja, sd);
     }
 
     // ---- Zwolnienie wszystkiego (R2 nie przekazuje sterowania) ----

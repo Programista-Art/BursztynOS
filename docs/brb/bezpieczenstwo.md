@@ -97,6 +97,23 @@ to cel późniejszych faz (sekcja 5).
   ale **nieaktywne**: W^X jądra nie jest w R2 egzekwowane i pozostaje blokadą produkcyjną.
 - Wstrzykiwanie błędów tylko w wariantach `BRB_TEST_R2`; normalny EFI bez kodu testowego.
 
+### 3.3. Reguły Fazy 4B (informacje rozruchu, `faza-4b-informacje-rozruchowe.md`)
+
+- Deskryptory firmware nie są modyfikowane; normalizacja nigdy nie uznaje nieznanego typu, runtime, NVS, MMIO ani
+  RAM z `EFI_MEMORY_RUNTIME` za RAM; BootServices są RAM-em dopiero po udanym EBS (4C).
+- Każdy zasób przejmowany przez jądro leży w całości na `EfiLoader*`, żaden na NVS (`BRB-E808`); framebuffer i ACPI
+  są zewnętrzne — nigdy `FreePages`; BRB nie zapisuje bufora ramki ani tabel ACPI.
+- RSDP czytany tylko w zakresie opisanym mapą, suma rozszerzona po pełnym `Length`; kopia, nie relokacja.
+- Moduły: tylko wolumin BRB, tylko odczyt, limity rozmiaru i liczby, < 4 GiB, poza cieniem okna VA.
+- MBI w formacie zgodnym z MB2 bez tagu 20 i bez nazwy GRUB; brak obcinania adresów do 32 bitów.
+- Kontrakt i tablice weryfikowane kodem jądra (`przyjmij_kontrakt_natywny`) oraz niezależnymi weryfikatorami; mapa
+  w 4B jest wyłącznie migawką — pakiet nie jest „gotowy do przekazania” bez EBS z tym samym kluczem.
+- Tablice przejścia nieaktywne: **W^X w czasie wykonania nadal nieegzekwowane** (blokada produkcyjna).
+- Każda pętla zależna od danych wejściowych ma udokumentowany niezmiennik postępu albo ograniczenie liczby iteracji;
+  brak postępu jest wykrywany jawnie (błąd deterministyczny), nie przez wcześniejszą kontrolę (faza-4b §18).
+- Ramka tablicy stron nie-liściowa (PML4/PDPT/PD/PT) jest czytana wyłącznie po sprawdzeniu, że cała strona należy do
+  zarejestrowanej puli tablic / zakresu `TABLICE_STRON_ROZRUCHU`; w razie wątpliwości wynik fail-closed (faza-4b §19).
+
 ## 4. Odporność na awarie (fail-safe)
 
 | Awaria | Zachowanie BRB |

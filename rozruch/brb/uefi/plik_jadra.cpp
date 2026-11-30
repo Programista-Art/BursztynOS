@@ -95,7 +95,7 @@ void zwolnij_bufor_jadra(EFI_BOOT_SERVICES* bs, BuforJadra* b) {
 }
 
 WynikPliku wczytaj_plik_jadra(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, const CHAR16* sciezka, UINT64 maks,
-                              BuforJadra* wy, LogSzeregowy& log) {
+                              BuforJadra* wy, LogSzeregowy& log, UINT64 maks_adres) {
     if (!bs || !wy || !sciezka || !bs->AllocatePages || !bs->FreePages)
         return wynik(EFI_INVALID_PARAMETER, BladPliku::ZlyProtokol);
     *wy = BuforJadra{0, 0, 0};
@@ -149,7 +149,12 @@ WynikPliku wczytaj_plik_jadra(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, cons
         UINT64 zaokraglony;
         if (!wyrownaj_w_gore(info.rozmiar, ELF_STRONA, &zaokraglony)) { w = wynik(EFI_BAD_BUFFER_SIZE, BladPliku::ZaDuzyPlik); break; }
         strony = UINTN(zaokraglony / ELF_STRONA);
-        s = bs->AllocatePages(AllocateAnyPages, EfiLoaderData, strony, &adres);
+        if (maks_adres) {
+            adres = maks_adres;   // Faza 4B: moduly < 4 GiB (pola 32-bit tagu MB2 typu 3)
+            s = bs->AllocatePages(AllocateMaxAddress, EfiLoaderData, strony, &adres);
+        } else {
+            s = bs->AllocatePages(AllocateAnyPages, EfiLoaderData, strony, &adres);
+        }
         if (EFI_ERROR(s) || adres == 0) {
             adres = 0;
             w = wynik(EFI_ERROR(s) ? s : EFI_OUT_OF_RESOURCES, BladPliku::Alokacja);

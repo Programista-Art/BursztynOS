@@ -38,7 +38,7 @@ BladRejestru rejestr_dodaj(RejestrZasobow* r, uint64_t adres, uint64_t strony, R
     if (r->liczba >= REJESTR_MAKS) return BladRejestru::Pelny;
     const BladRejestru b = rejestr_sprawdz(*r, adres, strony, kolizja);
     if (b != BladRejestru::Brak) return b;
-    r->wpisy[r->liczba++] = WpisZasobu{adres, strony, rodzaj, chroniony, !chroniony, false};
+    r->wpisy[r->liczba++] = WpisZasobu{adres, strony, rodzaj, chroniony, !chroniony, false, MapowanieZasobu::Niemapowany};
     return BladRejestru::Brak;
 }
 
@@ -86,6 +86,41 @@ const char* nazwa_zasobu(RodzajZasobu r) {
         case RodzajZasobu::KodPrzejscia: return "kod-przejscia";
         case RodzajZasobu::InformacjeRozruchu: return "informacje-rozruchu";
         case RodzajZasobu::TestowyStraznik: return "testowy-straznik";
+        case RodzajZasobu::KontraktNatywny: return "kontrakt-natywny";
+        case RodzajZasobu::Deskryptory: return "gdt-tss";
+        case RodzajZasobu::TablicaIdt: return "idt";
+        case RodzajZasobu::StosyIst: return "stosy-ist";
+        case RodzajZasobu::BuforMapyFirmware: return "bufor-mapy-firmware";
+        case RodzajZasobu::ObszarRoboczy: return "obszar-roboczy";
+        case RodzajZasobu::ModulRozruchu: return "modul-rozruchu";
+        case RodzajZasobu::Framebuffer: return "framebuffer(zewn.)";
+        case RodzajZasobu::TabliceAcpi: return "rsdp-acpi(zewn.)";
+    }
+    return "?";
+}
+
+bool rejestr_ustaw_mapowanie(RejestrZasobow* r, uint64_t adres, MapowanieZasobu m) {
+    if (!r) return false;
+    const int32_t i = rejestr_znajdz(*r, adres);
+    if (i < 0) return false;
+    r->wpisy[i].mapowanie = m;
+    return true;
+}
+
+int32_t rejestr_znajdz(const RejestrZasobow& r, uint64_t adres) {
+    for (uint32_t i = 0; i < r.liczba && i < REJESTR_MAKS; ++i)
+        if (r.wpisy[i].adres == adres && (r.wpisy[i].wlasny || r.wpisy[i].chroniony)) return int32_t(i);
+    return -1;
+}
+
+const char* nazwa_mapowania(MapowanieZasobu m) {
+    switch (m) {
+        case MapowanieZasobu::Niemapowany: return "niemapowany";
+        case MapowanieZasobu::OknoJadra: return "okno-jadra";
+        case MapowanieZasobu::TozsamoscR: return "tozsamosc-R";
+        case MapowanieZasobu::TozsamoscRW: return "tozsamosc-RW";
+        case MapowanieZasobu::TozsamoscRX: return "tozsamosc-RX";
+        case MapowanieZasobu::PoVmm: return "po-VMM";
     }
     return "?";
 }

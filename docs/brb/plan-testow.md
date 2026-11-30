@@ -141,6 +141,11 @@ Zasoby hosta: jeden QEMU naraz, partie 2–3 testów (zalecenia z wcześniejszyc
 | T-R2-OVMF | `uruchom_ovmf.py --wolumin .brb-build/r2/woluminy/prod` pc 2G (`--profil produkcja`) i q35 1G, S3 włączone | sukces, PA ≠ VA, ≥ 2 bazy, weryfikacja obrazu i tablic, 0 zasobów po — **PASS** |
 | T-R2-NVS | `--zrzut PA:DŁ` (QMP `pmemsave`, tylko zakresy NVS z logu BRB, zatrzymana maszyna) przed etapem R2 i po zwolnieniu | 0 zmienionych bajtów — **PASS** (5 zakresów, 2052 KiB) |
 | T-R2-BLEDY | warianty `BRB_R2_TEST=1..5`, woluminy z błędnymi metadanymi/jądrami | kody `BRB-E6xx`/`E7xx`, 0 zasobów, brak próby stałego adresu — **PASS** |
+| T-4B-HOST | `make test-brb-4b` (ASan/UBSan, jądro R1B + symbole nm, produkcyjny `pmm.cpp`) | normalizacja, GOP, ACPI, moduły, MBI + niezależny weryfikator (704 mutacje bajtowe, 0 przepuszczonych), kontrakt kodem jądra, adapter MB2 jądra, PMM, finalizacja, transakcja R2+4B na symulowanym UEFI (odmowa każdego z 14 przydziałów, 19 scenariuszy błędów) — **PASS (452)**: w tym terminacja pętli zasobów własnych (§18), własność PDPT/PD/PT z rejestratorem odczytów (§19) |
+| T-4B-MUT | `python3 narzedzia/brb/mutanty_4b.py` (16 mutantów + kontrola, limit 600 s, klasy wyników) | kontrola PASS; M1–M13, M15, M16 wykryte asercjami; M14 równoważny (uzasadnienie §20) — **PASS** |
+| T-4B-OVMF | `uruchom_ovmf.py --wolumin .brb-build/4b/woluminy/prod` pc 2G (`--profil produkcja`) i q35 1G, S3 | pakiet zweryfikowany, mapa = MIGAWKA, tryb GOP przywrócony, 0 zasobów po — **PASS** |
+| T-4B-NVS | `--zrzut` 5 zakresów NVS przed etapem R2 i po zwolnieniu | 0 zmienionych bajtów — **PASS** (pc i q35) |
+| T-4B-BLEDY | warianty `BRB_4B_TEST=1,3–11,13,14,15`, `BRB_R2_TEST=3`, woluminy bez/uszkodzone `tapety.pak` | kody `BRB-E8nn`/`E617`, pełne wycofanie — **PASS** |
 | T-R2-NATYW (przyszły, obowiązkowy) | jądro **produkcyjne** uruchomione **przez BRB** z PA ≠ VA | kamienie milowe do pulpitu, zrzut NVS = 0 zmienionych bajtów przypisanych BRB/jądru — **NIE URUCHOMIONO** (wymaga 4B/4C) |
 
 ## 5. Sprzęt fizyczny

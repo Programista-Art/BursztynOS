@@ -224,6 +224,12 @@ typedef struct {
 #define EFI_MEMORY_CPU_CRYPTO    0x0000000000080000ull
 #define EFI_MEMORY_RUNTIME       0x8000000000000000ull
 
+/* 7.2 FreePool, 7.3 LocateHandleBuffer (Faza 4B). */
+typedef EFI_STATUS (EFIAPI *EFI_FREE_POOL)(VOID* Buffer);
+typedef enum { AllHandles = 0, ByRegisterNotify = 1, ByProtocol = 2 } EFI_LOCATE_SEARCH_TYPE;
+typedef EFI_STATUS (EFIAPI *EFI_LOCATE_HANDLE_BUFFER)(EFI_LOCATE_SEARCH_TYPE SearchType, const EFI_GUID* Protocol,
+                                                      VOID* SearchKey, UINTN* NoHandles, EFI_HANDLE** Buffer);
+
 typedef EFI_STATUS (EFIAPI *EFI_GET_MEMORY_MAP)(UINTN* MemoryMapSize, EFI_MEMORY_DESCRIPTOR* MemoryMap, UINTN* MapKey,
                                                 UINTN* DescriptorSize, UINT32* DescriptorVersion);
 
@@ -238,7 +244,7 @@ typedef struct {
     EFI_FREE_PAGES      FreePages;
     EFI_GET_MEMORY_MAP  GetMemoryMap;
     EFI_NIEUZYWANE      AllocatePool;
-    EFI_NIEUZYWANE      FreePool;
+    EFI_FREE_POOL       FreePool;            /* Faza 4B: bufory zwracane przez LocateHandleBuffer/QueryMode */
     /* Event & Timer Services */
     EFI_CREATE_EVENT    CreateEvent;
     EFI_SET_TIMER       SetTimer;
@@ -275,7 +281,7 @@ typedef struct {
     EFI_NIEUZYWANE      OpenProtocolInformation;
     /* Library Services */
     EFI_NIEUZYWANE      ProtocolsPerHandle;
-    EFI_NIEUZYWANE      LocateHandleBuffer;
+    EFI_LOCATE_HANDLE_BUFFER LocateHandleBuffer;   /* Faza 4B: uchwyty GOP */
     EFI_NIEUZYWANE      LocateProtocol;
     EFI_NIEUZYWANE      InstallMultipleProtocolInterfaces;
     EFI_NIEUZYWANE      UninstallMultipleProtocolInterfaces;
@@ -301,8 +307,47 @@ typedef struct {
     VOID*                            RuntimeServices;      /* nieuzywane w Fazie 2 */
     EFI_BOOT_SERVICES*               BootServices;
     UINTN                            NumberOfTableEntries;
-    VOID*                            ConfigurationTable;   /* nieuzywane w Fazie 2 */
+    VOID*                            ConfigurationTable;   /* Faza 4B: EFI_CONFIGURATION_TABLE[] (RSDP) */
 } EFI_SYSTEM_TABLE;
+
+/* ---- 4.6 EFI Configuration Table ---- */
+typedef struct {
+    EFI_GUID VendorGuid;
+    VOID*    VendorTable;
+} EFI_CONFIGURATION_TABLE;
+
+/* ---- 12.9 Graphics Output Protocol (Faza 4B) ---- */
+#define EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID \
+    { 0x9042A9DEu, 0x23DCu, 0x4A38u, { 0x96, 0xFB, 0x7A, 0xDE, 0xD0, 0x80, 0x51, 0x6A } }
+#define EFI_DEVICE_PATH_PROTOCOL_GUID \
+    { 0x09576E91u, 0x6D3Fu, 0x11D2u, { 0x8E, 0x39, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B } }
+typedef struct { UINT32 RedMask, GreenMask, BlueMask, ReservedMask; } EFI_PIXEL_BITMASK;
+typedef struct {
+    UINT32            Version;
+    UINT32            HorizontalResolution;
+    UINT32            VerticalResolution;
+    UINT32            PixelFormat;          /* EFI_GRAPHICS_PIXEL_FORMAT (enum 32-bit) */
+    EFI_PIXEL_BITMASK PixelInformation;
+    UINT32            PixelsPerScanLine;
+} EFI_GRAPHICS_OUTPUT_MODE_INFORMATION;
+typedef struct {
+    UINT32                                MaxMode;
+    UINT32                                Mode;
+    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION* Info;
+    UINTN                                 SizeOfInfo;
+    EFI_PHYSICAL_ADDRESS                  FrameBufferBase;
+    UINTN                                 FrameBufferSize;
+} EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE;
+struct EFI_GRAPHICS_OUTPUT_PROTOCOL;
+typedef EFI_STATUS (EFIAPI *EFI_GOP_QUERY_MODE)(EFI_GRAPHICS_OUTPUT_PROTOCOL* This, UINT32 ModeNumber, UINTN* SizeOfInfo,
+                                                EFI_GRAPHICS_OUTPUT_MODE_INFORMATION** Info);
+typedef EFI_STATUS (EFIAPI *EFI_GOP_SET_MODE)(EFI_GRAPHICS_OUTPUT_PROTOCOL* This, UINT32 ModeNumber);
+struct EFI_GRAPHICS_OUTPUT_PROTOCOL {
+    EFI_GOP_QUERY_MODE                 QueryMode;
+    EFI_GOP_SET_MODE                   SetMode;
+    EFI_NIEUZYWANE                     Blt;     /* BRB nie rysuje po buforze ramki w 4B */
+    EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE* Mode;
+};
 
 /* ---- 9.1 EFI Loaded Image Protocol ---- */
 #define EFI_LOADED_IMAGE_PROTOCOL_GUID \
@@ -440,6 +485,15 @@ static_assert(offsetof(EFI_SYSTEM_TABLE, BootServices) == 0x60, "ST.BootServices
 static_assert(offsetof(EFI_SYSTEM_TABLE, NumberOfTableEntries) == 0x68, "ST.NumberOfTableEntries");
 static_assert(offsetof(EFI_SYSTEM_TABLE, ConfigurationTable) == 0x70, "ST.ConfigurationTable");
 
+static_assert(sizeof(EFI_CONFIGURATION_TABLE) == 24, "EFI_CONFIGURATION_TABLE");
+static_assert(sizeof(EFI_GRAPHICS_OUTPUT_MODE_INFORMATION) == 36, "GOP_MODE_INFORMATION");
+static_assert(offsetof(EFI_GRAPHICS_OUTPUT_MODE_INFORMATION, PixelsPerScanLine) == 32, "GOP.PixelsPerScanLine");
+static_assert(offsetof(EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE, FrameBufferBase) == 24, "GOP_MODE.FrameBufferBase");
+static_assert(sizeof(EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE) == 40, "GOP_MODE");
+static_assert(offsetof(EFI_GRAPHICS_OUTPUT_PROTOCOL, Mode) == 24, "GOP.Mode");
+static_assert(offsetof(EFI_BOOT_SERVICES, FreePool) == 0x48, "BS.FreePool");
+static_assert(offsetof(EFI_BOOT_SERVICES, LocateHandleBuffer) == 0x138, "BS.LocateHandleBuffer");
+static_assert(sizeof(EFI_LOCATE_SEARCH_TYPE) == 4, "EFI_LOCATE_SEARCH_TYPE = 32 bity");
 static_assert(sizeof(EFI_BOOT_SERVICES) == 24 + 44 * 8, "EFI_BOOT_SERVICES: naglowek + 44 wskazniki");
 static_assert(offsetof(EFI_BOOT_SERVICES, RaiseTPL) == 0x18, "BS.RaiseTPL");
 static_assert(offsetof(EFI_BOOT_SERVICES, AllocatePages) == 0x28, "BS.AllocatePages");

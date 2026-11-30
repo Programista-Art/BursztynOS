@@ -99,7 +99,7 @@ def main():
         print('[OVMF] BLAD: wolumin testowy musi lezec w .brb-build/ (albo w scratchpadzie sesji)')
         return 2
     pliki = sorted(str(x.relative_to(wolumin)) for x in wolumin.rglob('*') if x.is_file())
-    dozwolone = {'EFI/BOOT/BOOTX64.EFI', 'boot/system_operacyjny.bin'}
+    dozwolone = {'EFI/BOOT/BOOTX64.EFI', 'boot/system_operacyjny.bin', 'boot/tapety.pak', 'boot/test8k.bmp'}   # 4B: moduly
     if 'EFI/BOOT/BOOTX64.EFI' not in pliki or not set(pliki) <= dozwolone:
         print(f'[OVMF] BLAD: wolumin moze zawierac wylacznie {sorted(dozwolone)}, jest: {pliki}')
         return 2

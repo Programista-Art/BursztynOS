@@ -212,6 +212,9 @@ Po EBS, przed kopiowaniem czegokolwiek, BRB przełącza `CR3`, GDT i `RSP` na te
 
 ## 8. ACPI i SMBIOS z tabeli konfiguracji
 
+> **[AKTYWNE — Faza 4B]** Implementacja RSDP: `faza-4b-informacje-rozruchowe.md` §8 (SMBIOS — brak konsumenta, nie
+> zaimplementowano). Mapa pamięci i format informacji: tamże §3, §5, §13.
+
 - Przeszukanie `SystemTable->ConfigurationTable[0..NumberOfTableEntries)` (limit 256 wpisów).
 - Pierwszeństwo `EFI_ACPI_20_TABLE_GUID` (8868E871-E4F1-11D3-BC22-0080C73C8881), potem `ACPI_TABLE_GUID`
   (EB9D2D30-2D88-11D3-9A16-0090273FC14D).

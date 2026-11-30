@@ -92,4 +92,31 @@ WynikMapy pobierz_migawke_mapy(EFI_BOOT_SERVICES* bs, MigawkaMapy* m) {
     return wynik(EFI_LOAD_ERROR, BladPobraniaMapy::ZaDuzoProb);
 }
 
+WynikMapy zapytaj_o_rozmiar_mapy(EFI_BOOT_SERVICES* bs, UINTN* rozmiar, UINTN* krok) {
+    if (!bs || !bs->GetMemoryMap || !rozmiar || !krok) return wynik(EFI_INVALID_PARAMETER, BladPobraniaMapy::BrakFunkcji);
+    UINTN r = 0, k = 0, d = 0;
+    UINT32 w = 0;
+    const EFI_STATUS s = bs->GetMemoryMap(&r, nullptr, &k, &d, &w);
+    if (s != EFI_BUFFER_TOO_SMALL) return wynik(s, BladPobraniaMapy::NieoczekiwanyStatus);
+    if (r == 0 || d < MAPA_MIN_ROZMIAR_DESKRYPTORA || d > MAPA_MAKS_ROZMIAR_DESKRYPTORA || r > MAPA_MAKS_BUFOR)
+        return wynik(EFI_BAD_BUFFER_SIZE, BladPobraniaMapy::ZlyRozmiarZgloszony);
+    *rozmiar = r;
+    *krok = d;
+    return wynik(EFI_SUCCESS, BladPobraniaMapy::Brak);
+}
+
+WynikMapy pobierz_mape_do_bufora(EFI_BOOT_SERVICES* bs, UINT8* bufor, UINTN pojemnosc, UINTN* rozmiar, UINTN* klucz,
+                                 UINTN* krok, UINT32* wersja, WidokMapy* widok) {
+    if (!bs || !bs->GetMemoryMap || !bufor || !rozmiar || !klucz || !krok || !wersja || !widok)
+        return wynik(EFI_INVALID_PARAMETER, BladPobraniaMapy::BrakFunkcji);
+    UINTN r = pojemnosc;
+    const EFI_STATUS s = bs->GetMemoryMap(&r, reinterpret_cast<EFI_MEMORY_DESCRIPTOR*>(bufor), klucz, krok, wersja);
+    if (EFI_ERROR(s)) return wynik(s, BladPobraniaMapy::BladFirmware);
+    if (r > pojemnosc) return wynik(EFI_BAD_BUFFER_SIZE, BladPobraniaMapy::Niespojnosc);
+    *rozmiar = r;
+    const BladMapy b = waliduj_mape(bufor, r, *krok, *wersja, widok, nullptr);
+    if (b != BladMapy::Brak) return wynik(EFI_LOAD_ERROR, BladPobraniaMapy::Walidacja, b);
+    return wynik(EFI_SUCCESS, BladPobraniaMapy::Brak);
+}
+
 }  // namespace brb

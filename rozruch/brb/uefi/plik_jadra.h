@@ -54,8 +54,9 @@ struct WynikPliku {
     UINT32 odczyty;               // liczba wywolan Read (diagnostyka)
 };
 
+// maks_adres != 0: bufor przez AllocateMaxAddress (ostatni dozwolony bajt), inaczej AllocateAnyPages (jadro).
 WynikPliku wczytaj_plik_jadra(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, const CHAR16* sciezka, UINT64 maks_rozmiar,
-                              BuforJadra* wynik, LogSzeregowy& log);
+                              BuforJadra* wynik, LogSzeregowy& log, UINT64 maks_adres = 0);
 void zwolnij_bufor_jadra(EFI_BOOT_SERVICES* bs, BuforJadra* bufor);
 const char* opis_bledu_pliku(BladPliku blad);
 
