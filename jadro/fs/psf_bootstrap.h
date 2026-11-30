@@ -57,6 +57,7 @@ static const char* const KATALOGI_SYSTEMOWE[] = {
         "/programy/test_dzwieku.cebula",
         "/programy/diagnostyka.cebula",
         "/programy/menedzer_zadan.cebula",
+        "/programy/tarcza.cebula",
         "/programy/kalendarz.cebula",
         "/programy/grajek.cebula",
         "/programy/pcm440.cebula",

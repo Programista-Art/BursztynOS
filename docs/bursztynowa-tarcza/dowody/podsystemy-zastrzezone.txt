@@ -1,0 +1,2 @@
+Polecenie: git diff --exit-code HEAD -- jadro/mm jadro/arch jadro/fs/loader.cpp jadro/bws/scheduler.cpp jadro/bws/bezpieczenstwo.cpp *.ld
+Kod wyjścia: 0

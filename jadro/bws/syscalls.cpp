@@ -1,3 +1,6 @@
+#include "pzb_domeny.h"
+#include "pzb_polityka_api.h"
+#include "tarcza.h"
 #include "pcm_jadro_api.h"
 #include "uklad_procesu.h"
 #include "app_identity.h"
@@ -787,7 +790,7 @@ bool proces_moze_modyfikowac_sciezke(
     const bool ma_ustawienia =
         !instalator_tryb() && proces_ma_prawo(proces, PRAWO_USTAWIENIA_APLIKACJI);
     if (!ma_zapisz && !ma_ustawienia) {
-
+        Tarcza::rejestruj(proces,Tarcza::PLIKI);
         return false;
     }
 
@@ -796,7 +799,7 @@ bool proces_moze_modyfikowac_sciezke(
      */
     if (proces.poziom_zaufania >= PZB_UZYTKOWNIK &&
         (!sciezka_kanoniczna(sciezka) || sciezka_chroniona(sciezka))) {
-
+        Tarcza::rejestruj(proces,Tarcza::ZASOB_CHRONIONY);
         return false;
     }
 
@@ -809,6 +812,7 @@ bool proces_moze_modyfikowac_sciezke(
         const UstawieniaAplikacji::Decyzja d = UstawieniaAplikacji::ocen(
             proces.sciezka_pliku, sciezka, ma_zapisz, ma_ustawienia);
         if (d == UstawieniaAplikacji::Decyzja::Odmow) {
+            Tarcza::rejestruj(proces,ma_zapisz?Tarcza::ZASOB_CHRONIONY:Tarcza::PLIKI);
             return false;
         }
     } else if (!ma_zapisz) {
@@ -826,7 +830,9 @@ bool poziom_pliku_pozwala_modyfikowac(
     if (!pobierz_metadane_tworu(sciezka, &meta)) return false;
     /* Stare BSP2 nie maja etykiety: zachowuja dotychczasowa polityke
      * prawa PRAWO_PLIKI_ZAPISZ i ochrony drzew systemowych. */
-    return !meta.pzb_dostepny || proces.poziom_zaufania <= meta.poziom_pzb;
+    const bool ok=!meta.pzb_dostepny || proces.poziom_zaufania <= meta.poziom_pzb;
+    if(!ok)Tarcza::rejestruj(proces,Tarcza::ZASOB_CHRONIONY);
+    return ok;
 }
 
 bool pobierz_rodzica_sciezki(
@@ -1213,7 +1219,7 @@ __attribute__((noinline)) uint64_t bws_czytaj_plik(
     }
 
     if(!proces_ma_prawo(proces,PRAWO_PLIKI_CZYTAJ)&&
-       !(proces_ma_prawo(proces,PRAWO_GUI)&&BSF::trusted_asset(sciezka,false)&&arg3<=2*1024*1024))return 0;
+       !(proces_ma_prawo(proces,PRAWO_GUI)&&BSF::trusted_asset(sciezka,false)&&arg3<=2*1024*1024)){Tarcza::rejestruj(proces,Tarcza::PLIKI);return 0;}
 
     if (arg3 >
         MAX_PLIK_BSP2_BWS) {
@@ -1321,7 +1327,7 @@ __attribute__((noinline)) uint64_t bws_wylistuj_katalog(
     }
 
     if(!proces_ma_prawo(proces,PRAWO_PLIKI_CZYTAJ)&&
-       !(proces_ma_prawo(proces,PRAWO_GUI)&&BSF::trusted_asset(sciezka,true)&&arg3<=BSF::DirectoryBytes))return 0;
+       !(proces_ma_prawo(proces,PRAWO_GUI)&&BSF::trusted_asset(sciezka,true)&&arg3<=BSF::DirectoryBytes)){Tarcza::rejestruj(proces,Tarcza::PLIKI);return 0;}
 
     if (arg2 == 0 ||
         arg3 == 0 ||
@@ -1836,9 +1842,9 @@ __attribute__((noinline)) uint64_t bws_uruchom_impl(
     uint8_t& kod
 ) {
     kod = uruchamianie::BLAD_UPRAWNIENIE;
-    if (!proces_ma_prawo(
-            rodzic,
-            PRAWO_URUCHOM_PROGRAM)) {
+    const bool zwykly_start = proces_ma_prawo(rodzic, PRAWO_URUCHOM_PROGRAM);
+    if (!zwykly_start && !uruchamianie::ustawienia_uprawnione_do_tarczy(
+            rodzic.poziom_zaufania, znane_prawa(rodzic), rodzic.sciezka_pliku)) {
 
         return 0;
     }
@@ -1851,6 +1857,13 @@ __attribute__((noinline)) uint64_t bws_uruchom_impl(
             arg1,
             sciezka)) {
 
+        return 0;
+    }
+
+    const bool start_tarczy = uruchamianie::ustawienia_moga_otworzyc_tarcze(
+        rodzic.poziom_zaufania, znane_prawa(rodzic), rodzic.sciezka_pliku, sciezka);
+    if (!zwykly_start && (!start_tarczy || arg2 != 0)) {
+        kod = uruchamianie::BLAD_UPRAWNIENIE;
         return 0;
     }
 
@@ -1926,8 +1939,8 @@ __attribute__((noinline)) uint64_t bws_uruchom_impl(
     const auto* aplikacja_systemowa =
         uruchamianie::znajdz_aplikacje_systemowa(sciezka);
     const bool delegowane = aplikacja_systemowa &&
-        uruchamianie::rodzic_moze_delegowac(
-            rodzic.poziom_zaufania, znane_prawa(rodzic));
+        (uruchamianie::rodzic_moze_delegowac(
+            rodzic.poziom_zaufania, znane_prawa(rodzic)) || start_tarczy);
     // Tozsamosc systemowa (SHA-256 w jadrze / podpis release) wymagana ZAWSZE, takze
     // od zaufanego rodzica (Menedzer Okien) - podmieniony plik nie dostaje praw aplikacji.
     const bool wymagaj_wbudowanego = delegowane ||
@@ -1982,6 +1995,7 @@ __attribute__((noinline)) uint64_t bws_uruchom_impl(
     if (arg2 != 0) {
         const int istniejacy = loader_przekaz_argument_uruchomionemu(
             sciezka, argument);
+        if (istniejacy == -2) { Tarcza::rejestruj(rodzic,Tarcza::DELEGACJA);kod=uruchamianie::BLAD_UPRAWNIENIE;return 0; }
         if (istniejacy > 0) {
             kod = uruchamianie::BLAD_BRAK;
             bws_zdarzenie zdarzenie{};
@@ -3099,7 +3113,7 @@ __attribute__((noinline)) uint64_t bws_rozmiar_pliku(
 ) {
     char sciezka[MAX_SCIEZKA_PLIKU_BWS] = {};
     if (!pobierz_sciezke_pliku(arg1, sciezka)) return 0;
-    if(!proces_ma_prawo(proces,PRAWO_PLIKI_CZYTAJ)&&!(proces_ma_prawo(proces,PRAWO_GUI)&&BSF::trusted_asset(sciezka)))return 0;
+    if(!proces_ma_prawo(proces,PRAWO_PLIKI_CZYTAJ)&&!(proces_ma_prawo(proces,PRAWO_GUI)&&BSF::trusted_asset(sciezka))){Tarcza::rejestruj(proces,Tarcza::PLIKI);return 0;}
     psf_metadane meta{};
     if (!pobierz_metadane_tworu(sciezka, &meta) || meta.typ != TYP_PLIK) return 0;
     /* +1 zachowuje 0 jako blad i pozwala reprezentowac pusty plik. */
@@ -3203,7 +3217,7 @@ __attribute__((noinline)) uint64_t bws_czytaj_fragment_pliku(
     uint64_t end = 0;
     if (__builtin_add_overflow(offset, (uint64_t)len, &end)) return 0;
     if(!proces_ma_prawo(proces,PRAWO_PLIKI_CZYTAJ) &&
-       !(proces_ma_prawo(proces,PRAWO_GUI)&&BSF::trusted_asset(sciezka)&&end<=BSF::MaxFontFile))return 0;
+       !(proces_ma_prawo(proces,PRAWO_GUI)&&BSF::trusted_asset(sciezka)&&end<=BSF::MaxFontFile)){Tarcza::rejestruj(proces,Tarcza::PLIKI);return 0;}
 
     /*
      * PSF nie moze pisac bezposrednio do bufora Ring 3:
@@ -3315,6 +3329,12 @@ extern "C" void inicjalizuj_syscalls() {
  * GLOWNY DISPATCHER BWS
  * ========================================================================= */
 
+Tarcza::Dziennik Tarcza::dziennik;
+void Tarcza::rejestruj(const proces_t& p,uint32_t kategoria){
+    dziennik.dodaj(static_cast<uint32_t>(p.pid),scheduler_generacja_procesu(static_cast<int>(p.pid)),
+        p.poziom_zaufania,static_cast<uint32_t>(g_ostatni_bws),kategoria);
+}
+
 static uint64_t obsluga_wywolan_systemowych_impl(
     uint64_t nr_funkcji,
     uint64_t arg1,
@@ -3342,6 +3362,46 @@ static uint64_t obsluga_wywolan_systemowych_impl(
     proces_t& proces =
         *proces_ptr;
 
+    if (nr_funkcji != BWS_SOCKET_CLOSE && Tarcza::sieciowy(nr_funkcji) && !proces_ma_prawo(proces, PRAWO_SIEC)) {
+        Tarcza::dziennik.dodaj(static_cast<uint32_t>(proces.pid),
+            scheduler_generacja_procesu(aktualny_pid), proces.poziom_zaufania,
+            static_cast<uint32_t>(nr_funkcji),
+            (PzbDomeny::tabela.proces({uint32_t(proces.pid),scheduler_generacja_procesu(aktualny_pid)}) &&
+             (PzbDomeny::tabela.ograniczenia({uint32_t(proces.pid),scheduler_generacja_procesu(aktualny_pid)})&PRAWO_SIEC))
+                ? Tarcza::JAWNE_OGRANICZENIE : Tarcza::SIEC);
+        return 0;
+    }
+    if (nr_funkcji == BWS_PZB_POLITYKA_MIGAWKA) {
+        if(!Tarcza::uprawniony(proces.uprawnienia,proces.poziom_zaufania)){Tarcza::rejestruj(proces,Tarcza::INSPEKCJA);return Tarcza::BRAK_UPRAWNIEN;}
+        if(arg3!=PzbPolityka::WERSJA)return Tarcza::ZLA_WERSJA;
+        if(!arg1||arg2<sizeof(PzbPolityka::Migawka))return Tarcza::ZLY_BUFOR;
+        static PzbPolityka::Migawka m;m={};m.wersja=PzbPolityka::WERSJA;
+        for(uint32_t pid=1;pid<PzbPolityka::MAKS;++pid){
+            PzbDomeny::Tozsamosc t{pid,scheduler_generacja_procesu(pid)};
+            const auto* p=PzbDomeny::tabela.proces(t);if(!p)continue;
+            const int stan=__atomic_load_n(&tablica_procesow[pid].stan,__ATOMIC_ACQUIRE);
+            if(stan==PROCES_PUSTY || stan==PROCES_ZABLOKOWANY || stan==PROCES_KONCZACY)continue;
+            const auto* d=PzbDomeny::tabela.domena(p->domena);if(!d)continue;
+            m.wpisy[m.liczba++]={pid,d->czlonkowie,t.generacja,d->id,p->bazowe,p->wlasne,p->dziedziczone,d->ograniczenia,PzbDomeny::tabela.efektywne(t)};
+        }
+        return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1),&m,sizeof m)?Tarcza::OK:Tarcza::ZLY_BUFOR;
+    }
+    if (nr_funkcji == BWS_IPC_ODBIERZ_TOZSAMOSC)
+        return bws_nowoczesne_obsluz(nr_funkcji,&proces,arg1,arg2,arg3,arg4);
+    if (nr_funkcji == BWS_TARCZA_ZDARZENIA) {
+        if (!Tarcza::uprawniony(proces.uprawnienia, proces.poziom_zaufania)) {
+            Tarcza::dziennik.dodaj(static_cast<uint32_t>(proces.pid),
+                scheduler_generacja_procesu(aktualny_pid), proces.poziom_zaufania,
+                BWS_TARCZA_ZDARZENIA, Tarcza::INSPEKCJA);
+            return Tarcza::BRAK_UPRAWNIEN;
+        }
+        if (arg3 != Tarcza::WERSJA) return Tarcza::ZLA_WERSJA;
+        if (!arg1 || arg2 < sizeof(Tarcza::Migawka)) return Tarcza::ZLY_BUFOR;
+        static Tarcza::Migawka odp;
+        Tarcza::dziennik.pobierz(odp);
+        return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1), &odp, sizeof(odp))
+            ? Tarcza::OK : Tarcza::ZLY_BUFOR;
+    }
     if(nr_funkcji==BWS_GUI_TYTUL_ALFA){
         if(!proces_ma_prawo(proces,PRAWO_GUI))return 0;
         int w=gorne_i32(arg1),h=dolne_i32(arg1);if(w<0||h<0||w>512||h>128)return 0;

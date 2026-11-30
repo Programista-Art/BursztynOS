@@ -1,0 +1,1 @@
+PASS: rzeczywisty BWS 112 autoryzowany, bledne wskazniki; ograniczenie_od_startu=False; runtime=False; dziecko i wnuk, siec i pliki, smierc rodzica. Brak dowodu pelnej izolacji IPC.

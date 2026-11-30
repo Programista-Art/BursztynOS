@@ -1,0 +1,6 @@
+g++ -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_host.cpp -o .tarcza-test/host
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/host
+PASS: autoryzacja, tabela, kategorie, milion odmow, generacje; 47224125 ns / milion; bufor 2072 B
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Ijadro/bws testy/test_uruchamianie_polityka.cpp -o .bsf-test/launchpolicy
+UBSAN_OPTIONS=halt_on_error=1 .bsf-test/launchpolicy
+uruchamianie_polityka: 68 checks, 0 failures

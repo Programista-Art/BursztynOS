@@ -1,0 +1,226 @@
+g++ -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_host.cpp -o .tarcza-test/host
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/host
+PASS: autoryzacja, tabela, kategorie, milion odmow, generacje; 48156264 ns / milion; bufor 2072 B
+g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Ijadro/bws testy/test_uruchamianie_polityka.cpp -o .bsf-test/launchpolicy
+UBSAN_OPTIONS=halt_on_error=1 .bsf-test/launchpolicy
+uruchamianie_polityka: 68 checks, 0 failures
+g++ -std=c++17 -O1 -g -Wall -Wextra -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_menedzer_zadan_host.cpp -o .bsf-test/menedzer-zadan
+In file included from testy/../bursztyn_ui/bursztyn_ui.h:25,
+                 from testy/bursztyn_ui_host_fixture.h:280,
+                 from testy/test_menedzer_zadan_host.cpp:13:
+testy/../bursztyn_ui/pole_wielowierszowe.h: In member function ‘size_t BursztynUI::PoleWielowierszowe::granica_utf8(size_t) const’:
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |         ^~
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:40: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |                                        ^~~~~
+testy/test_menedzer_zadan_host.cpp: In function ‘void okno_cases()’:
+testy/test_menedzer_zadan_host.cpp:914:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+  914 |     for (int i = 0; i < HISTORIA + 10; ++i) { przebieg(i); KontekstRysowania c; o->rysuj(c, false); }
+      |                     ~~^~~~~~~~~~~~~~~
+testy/test_menedzer_zadan_host.cpp: In function ‘void wydajnosc_urzadzen_cases()’:
+testy/test_menedzer_zadan_host.cpp:1216:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+ 1216 |     for (int i = 0; i < HISTORIA + 3; ++i) { j.uplyw(1000000000ULL, {}); o->odswiez(); rysuj(*o); }
+      |                     ~~^~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘virtual void BursztynUI::OknoDialogowe::zbuduj_interfejs(int, int)’ at testy/../bursztyn_ui/okno_dialogowe.h:782:60:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In file included from testy/../bursztyn_ui/bursztyn_ui.h:61:
+testy/../bursztyn_ui/okno_dialogowe.h: In member function ‘virtual void BursztynUI::OknoDialogowe::zbuduj_interfejs(int, int)’:
+testy/../bursztyn_ui/okno_dialogowe.h:782:60: note: returned from ‘void* operator new(size_t)’
+  782 |             Przycisk* btn = new Przycisk(sloty_[i].etykieta);
+      |                                                            ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::pokaz_info(const char*, const char*, BursztynUI::TypDialogu)’ at testy/../programy/menedzer_zadan/okno.h:519:83:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In file included from testy/../programy/menedzer_zadan/menedzer_zadan.cpp:9,
+                 from testy/test_menedzer_zadan_host.cpp:45:
+testy/../programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::pokaz_info(const char*, const char*, BursztynUI::TypDialogu)’:
+testy/../programy/menedzer_zadan/okno.h:519:83: note: returned from ‘void* operator new(size_t)’
+  519 |         dlg_info_ = new OknoDialogowe(tytul, tresc, PrzyciskiDialogu::TylkoOk, typ);
+      |                                                                                   ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::OknoDialogowe* MenedzerZadan::OknoMenedzera::dialog(BursztynUI::OknoDialogowe*&, BursztynUI::PrzyciskiDialogu, BursztynUI::TypDialogu)’ at testy/../programy/menedzer_zadan/okno.h:514:61,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::pytanie(const char*, const char*, bool)’ at testy/../programy/menedzer_zadan/okno.h:523:34:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::OknoDialogowe* MenedzerZadan::OknoMenedzera::dialog(BursztynUI::OknoDialogowe*&, BursztynUI::PrzyciskiDialogu, BursztynUI::TypDialogu)’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::pytanie(const char*, const char*, bool)’ at testy/../programy/menedzer_zadan/okno.h:523:34:
+testy/../programy/menedzer_zadan/okno.h:514:61: note: returned from ‘void* operator new(size_t)’
+  514 |         if (!d) d = new OknoDialogowe("", "", przyciski, typ);
+      |                                                             ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::PasekInformacyjny; Args = {BursztynUI::TypKomunikatu, const char (&)[29]}]’ at testy/../bursztyn_ui/panel_dokowany.h:53:16,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:131:48:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In file included from testy/../bursztyn_ui/bursztyn_ui.h:59:
+In member function ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::PasekInformacyjny; Args = {BursztynUI::TypKomunikatu, const char (&)[29]}]’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:131:48:
+testy/../bursztyn_ui/panel_dokowany.h:53:16: note: returned from ‘void* operator new(size_t)’
+   53 |         T* k = new T(args...);
+      |                ^~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Karty; Args = {}]’ at testy/../bursztyn_ui/panel_dokowany.h:53:16,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:139:40:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Karty; Args = {}]’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:139:40:
+testy/../bursztyn_ui/panel_dokowany.h:53:16: note: returned from ‘void* operator new(size_t)’
+   53 |         T* k = new T(args...);
+      |                ^~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Etykieta; Args = {const char (&)[1]}]’ at testy/../bursztyn_ui/panel_dokowany.h:53:16,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:154:52:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Etykieta; Args = {const char (&)[1]}]’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:154:52:
+testy/../bursztyn_ui/panel_dokowany.h:53:16: note: returned from ‘void* operator new(size_t)’
+   53 |         T* k = new T(args...);
+      |                ^~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Etykieta; Args = {const char (&)[1]}]’ at testy/../bursztyn_ui/panel_dokowany.h:53:16,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:156:48:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Etykieta; Args = {const char (&)[1]}]’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:156:48:
+testy/../bursztyn_ui/panel_dokowany.h:53:16: note: returned from ‘void* operator new(size_t)’
+   53 |         T* k = new T(args...);
+      |                ^~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Etykieta; Args = {const char (&)[43]}]’ at testy/../bursztyn_ui/panel_dokowany.h:53:16,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:159:47:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Etykieta; Args = {const char (&)[43]}]’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:159:47:
+testy/../bursztyn_ui/panel_dokowany.h:53:16: note: returned from ‘void* operator new(size_t)’
+   53 |         T* k = new T(args...);
+      |                ^~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::TabelaWirtualna; Args = {}]’ at testy/../bursztyn_ui/panel_dokowany.h:53:16,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:161:51:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::TabelaWirtualna; Args = {}]’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:161:51:
+testy/../bursztyn_ui/panel_dokowany.h:53:16: note: returned from ‘void* operator new(size_t)’
+   53 |         T* k = new T(args...);
+      |                ^~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::ListaWyboru; Args = {}]’ at testy/../bursztyn_ui/panel_dokowany.h:53:16,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:178:42:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::ListaWyboru; Args = {}]’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:178:42:
+testy/../bursztyn_ui/panel_dokowany.h:53:16: note: returned from ‘void* operator new(size_t)’
+   53 |         T* k = new T(args...);
+      |                ^~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Etykieta; Args = {const char (&)[9]}]’ at testy/../bursztyn_ui/panel_dokowany.h:53:16,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:194:50:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Etykieta; Args = {const char (&)[9]}]’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:194:50:
+testy/../bursztyn_ui/panel_dokowany.h:53:16: note: returned from ‘void* operator new(size_t)’
+   53 |         T* k = new T(args...);
+      |                ^~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::TabelaWirtualna; Args = {}]’ at testy/../bursztyn_ui/panel_dokowany.h:53:16,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:196:53:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::TabelaWirtualna; Args = {}]’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:196:53:
+testy/../bursztyn_ui/panel_dokowany.h:53:16: note: returned from ‘void* operator new(size_t)’
+   53 |         T* k = new T(args...);
+      |                ^~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Wykres; Args = {BursztynUI::TypWykresu}]’ at testy/../bursztyn_ui/panel_dokowany.h:53:16,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:203:39:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...) [with T = BursztynUI::Wykres; Args = {BursztynUI::TypWykresu}]’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:203:39:
+testy/../bursztyn_ui/panel_dokowany.h:53:16: note: returned from ‘void* operator new(size_t)’
+   53 |         T* k = new T(args...);
+      |                ^~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:136:44:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+testy/../programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::init()’:
+testy/../programy/menedzer_zadan/okno.h:136:42: note: returned from ‘void* operator new(size_t)’
+  136 |         cpu_ = new Etykieta("Procesor: —"); ram_ = new Etykieta("Pamięć: —");
+      |                                          ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:136:82:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+testy/../programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::init()’:
+testy/../programy/menedzer_zadan/okno.h:136:76: note: returned from ‘void* operator new(size_t)’
+  136 |         cpu_ = new Etykieta("Procesor: —"); ram_ = new Etykieta("Pamięć: —");
+      |                                                                            ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:146:48:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+testy/../programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::init()’:
+testy/../programy/menedzer_zadan/okno.h:146:46: note: returned from ‘void* operator new(size_t)’
+  146 |         odswiez_btn_ = new Przycisk("Odśwież");
+      |                                              ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:147:55:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+testy/../programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::init()’:
+testy/../programy/menedzer_zadan/okno.h:147:54: note: returned from ‘void* operator new(size_t)’
+  147 |         zakoncz_btn_ = new Przycisk("Zakończ zadanie");
+      |                                                      ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘void MenedzerZadan::OknoMenedzera::init()’ at testy/../programy/menedzer_zadan/okno.h:148:32:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+testy/../programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::init()’:
+testy/../programy/menedzer_zadan/okno.h:148:32: note: returned from ‘void* operator new(size_t)’
+  148 |         stan_ = new Etykieta("");
+      |                                ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘void menedzer_zadan_entry()’ at testy/../programy/menedzer_zadan/menedzer_zadan.cpp:22:37:
+testy/test_menedzer_zadan_host.cpp:40:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   40 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+testy/../programy/menedzer_zadan/menedzer_zadan.cpp: In function ‘void menedzer_zadan_entry()’:
+testy/../programy/menedzer_zadan/menedzer_zadan.cpp:22:37: note: returned from ‘void* operator new(size_t)’
+   22 |     auto* okno = new MenedzerZadan::OknoMenedzera;
+      |                                     ^~~~~~~~~~~~~
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/menedzer-zadan
+FAIL test_menedzer_zadan_host.cpp:230: BWS_PROCESY_MIGAWKA == 103 && BWS_PROCES_ZAKONCZ == 104 && BWS_URZADZENIA_TELEMETRIA == 105 && BWS_PROCESY_IO == 106 && BWS_PIERWSZY_WOLNY == 112 && BWS_INFORMACJA_MAGAZYNU == 111
+Aborted
+make: *** [Makefile:2739: test-menedzer-zadan-host] Error 134

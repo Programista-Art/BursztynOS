@@ -162,7 +162,11 @@ enum BwsNumer : uint64_t {
     /* 110 = BWS_PCM (jadro/bws/pcm_api.h). 111: (bufor*, rozmiar, wersja) informacja o systemie plikow:
      * trwaly dysk czy RAM, pojemnosc, wolne miejsce, wolne wezly, limity (jadro/bws/bws_magazyn.h). */
     BWS_INFORMACJA_MAGAZYNU = 111,
-    BWS_PIERWSZY_WOLNY = 112
+    /* (bufor*, rozmiar, wersja=1): Tarcza::Migawka, tylko prawo inspekcji i PZB <=3. */
+    BWS_TARCZA_ZDARZENIA = 112,
+    BWS_PZB_POLITYKA_MIGAWKA = 113,
+    BWS_IPC_ODBIERZ_TOZSAMOSC = 114,
+    BWS_PIERWSZY_WOLNY = 115
 };
 
 /* Additive ABI for buffers above 4 GiB. Arguments 1..3 retain BWS29/30

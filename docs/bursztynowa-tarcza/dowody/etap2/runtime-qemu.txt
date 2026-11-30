@@ -1,0 +1,2 @@
+PASS: aktywne TCP przed cofnieciem, odmowa wysylki po cofnieciu, inny proces odzyskal zasob; serwer odebral tylko przed
+PASS: rzeczywisty BWS 112 autoryzowany, bledne wskazniki; domeny=False; dziecko i wnuk, siec i pliki, smierc rodzica. Brak dowodu pelnej izolacji IPC.

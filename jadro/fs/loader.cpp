@@ -1,3 +1,4 @@
+#include "pzb_domeny.h"
 /*
  * Bursztyn OS - loader programow .bur
  *
@@ -596,6 +597,7 @@ static int zarezerwuj_slot_procesu(
             __ATOMIC_RELEASE
         );
         /* Nowa tozsamosc (pid, generacja) i licznik CPU od zera - Menedzer zadan (BWS 103/104). */
+        PzbDomeny::usun(pid);
         scheduler_nowy_proces_w_slocie(pid);
     }
 
@@ -614,6 +616,7 @@ static void zwolnij_rezerwacje_procesu(
 
     proces_t& proces = tablica_procesow[pid];
 
+    PzbDomeny::usun(pid);
     wyzeruj_znane_pola_procesu(proces);
     argument_startowy_procesu[pid][0] = '\0';
 
@@ -1194,6 +1197,14 @@ static bool uruchom_program_z_pliku_impl(
         return false;
     }
 
+#ifndef BURSZTYN_LOADER_HOST_TEST
+    if (!PzbDomeny::inicjalizuj(pid, flagi_praw, bzl_poziom)) {
+        proba.obraz.blad = "no-policy-domain";
+        zwolnij_rezerwacje_procesu(pid);
+        return false;
+    }
+#endif
+
     /*
      * ASLR stosu: losujemy przesuniecie w dol od RING3_STACK_TOP.
      * Sol zawiera pid, wiec dwa procesy nigdy nie dostana identycznego
@@ -1591,7 +1602,11 @@ static bool uruchom_program_z_pliku_impl(
     proces.poziom_zaufania =
         bzl_poziom;
     proces.uprawnienia =
+#ifndef BURSZTYN_LOADER_HOST_TEST
+        PzbDomeny::efektywne(pid);
+#else
         flagi_praw;
+#endif
     proces.przestrzen_adresowa =
         pml4_procesu;
     proces.kernel_rsp =
@@ -1735,6 +1750,11 @@ extern "C" int loader_przekaz_argument_uruchomionemu(
         if (proces.stan == PROCES_PUSTY || proces.stan == PROCES_KONCZACY)
             continue;
         if (takie_same_sciezki(proces.sciezka_pliku, sciezka_pliku)) {
+            if (aktualny_pid>0 && !PzbDomeny::tabela.przekazanie_argumentu(
+                    {static_cast<uint32_t>(aktualny_pid),scheduler_generacja_procesu(aktualny_pid)},
+                    {static_cast<uint32_t>(pid),scheduler_generacja_procesu(pid)})) {
+                znaleziony = -2; break;
+            }
             (void)kopiuj_argument_startowy(
                 argument_startowy_procesu[pid], kopia);
             znaleziony = pid;

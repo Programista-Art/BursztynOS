@@ -1,0 +1,2 @@
+git diff --exit-code HEAD -- jadro/mm jadro/arch *.ld jadro/bws/scheduler.cpp jadro/bws/bezpieczenstwo.cpp narzedzia/instalator boot
+Kod: 0

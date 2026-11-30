@@ -1,0 +1,816 @@
+diff --git a/.gitignore b/.gitignore
+index 921c889..93e2948 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -128,3 +128,6 @@ jadro/siec/tls_test_ca.generated.h
+ # --- Grajek: ikony przeskalowane przy budowaniu (narzedzia/przygotuj_zasoby_grajka.py) ---
+ /grajek_zasoby/
+ /.importer-test/
++
++# Bursztynowa Tarcza: binaria, narzedzia hosta i obrazy jednorazowe
++/.tarcza-test/
+diff --git a/Makefile b/Makefile
+index 8663695..089a74b 100644
+--- a/Makefile
++++ b/Makefile
+@@ -568,6 +568,7 @@ OBJS := entropia.o instalator.o instalator_blob.o storage_format.o blokowy.o ekr
+ 	ikona_app_tapety_blob.o \
+ 	ikona_app_ustawienia_ekranu_blob.o \
+ 	ikona_app_menedzer_zadan_blob.o \
++	ikona_app_tarcza_blob.o \
+ 	ikona_app_kalendarz_blob.o \
+ 	ikona_app_grajek_blob.o \
+ 	grajek_zasoby_blob.o \
+@@ -593,6 +594,7 @@ OBJS := entropia.o instalator.o instalator_blob.o storage_format.o blokowy.o ekr
+ 	test_dzwieku_blob.o \
+ 	diagnostyka_systemu.o diagnostyka_systemu_bws.o diagnostyka_systemu_boot.o diagnostyka_blob.o \
+ 	menedzer_zadan_blob.o \
++	tarcza_blob.o \
+ 	kalendarz_blob.o \
+ 	grajek_blob.o \
+ 	pcm440_blob.o pcm660_blob.o \
+@@ -3132,7 +3134,7 @@ test-local-suite:
+ 	@printf '%s\n' '$(BUR_FORMAT)' > $@.tmp
+ 	@cmp -s $@.tmp $@ || mv $@.tmp $@
+ 	@rm -f $@.tmp
+-aktualizacje_tmp.o bsf_bitmap.o bsf_core.o bsf_runtime.o bsf_terminal.o btp_ring3.o bursztyn_gui_base.o bursztyn_gui_minimal_base.o demo_ui_tmp.o diagnostyka_tmp.o ekran_format_ring3.o ekran_tmp.o eksplorator_tmp.o fpu_probe_tmp.o husarz_worker_tmp.o ikona_png_ring3.o image_png_ring3.o image_ring3.o instalator_tmp.o kalkulator_tmp.o kontrolki2_tmp.o kontrolki3tmp.o kontrolki4tmp.o menedzer_okien_tmp.o menedzer_zadan_tmp.o kalendarz_tmp.o grajek_tmp.o grajek_mp3_tmp.o notatnik_tmp.o przegladarka_obrazow_tmp.o przegladarka_tmp.o repro_tmp.o ring3_ssp.o shell_tmp.o snake_tmp.o okno_informacyjne_tmp.o tapety_tmp.o test_dzwieku_tmp.o test_tmp.o ustawienia_tmp.o: .bur-format-config
++aktualizacje_tmp.o bsf_bitmap.o bsf_core.o bsf_runtime.o bsf_terminal.o btp_ring3.o bursztyn_gui_base.o bursztyn_gui_minimal_base.o demo_ui_tmp.o diagnostyka_tmp.o ekran_format_ring3.o ekran_tmp.o eksplorator_tmp.o fpu_probe_tmp.o husarz_worker_tmp.o ikona_png_ring3.o image_png_ring3.o image_ring3.o instalator_tmp.o kalkulator_tmp.o kontrolki2_tmp.o kontrolki3tmp.o kontrolki4tmp.o menedzer_okien_tmp.o menedzer_zadan_tmp.o tarcza_tmp.o kalendarz_tmp.o grajek_tmp.o grajek_mp3_tmp.o notatnik_tmp.o przegladarka_obrazow_tmp.o przegladarka_tmp.o repro_tmp.o ring3_ssp.o shell_tmp.o snake_tmp.o okno_informacyjne_tmp.o tapety_tmp.o test_dzwieku_tmp.o test_tmp.o ustawienia_tmp.o: .bur-format-config
+ bur-v1:
+ 	$(MAKE) BUR_FORMAT=1 all ustawienia_blob.o
+ bur-v2:
+@@ -3399,7 +3401,7 @@ test-window-geometry-host:
+ 
+ # Tozsamosc aplikacji systemowych: SHA-256 plikow .bur zbudowanych razem z jadrem.
+ SKROTY_SYSTEMOWE_H := jadro/fs/skroty_systemowe.generated.h
+-SKROTY_SYSTEMOWE_APPS := ustawienia_blob.o diagnostyka_blob.o test_dzwieku_blob.o aktualizacje_blob.o ekran_blob.o przegladarka_obrazow_blob.o okno_informacyjne_blob.o menedzer_zadan_blob.o
++SKROTY_SYSTEMOWE_APPS := tarcza_blob.o ustawienia_blob.o diagnostyka_blob.o test_dzwieku_blob.o aktualizacje_blob.o ekran_blob.o przegladarka_obrazow_blob.o okno_informacyjne_blob.o menedzer_zadan_blob.o
+ $(SKROTY_SYSTEMOWE_H): $(SKROTY_SYSTEMOWE_APPS) narzedzia/generuj_skroty_systemowe.py
+ 	$(PYTHON) narzedzia/generuj_skroty_systemowe.py $@ \
+ 		/programy/ustawienia.cebula/ustawienia.bur=ustawienia.bin \
+@@ -3409,7 +3411,8 @@ $(SKROTY_SYSTEMOWE_H): $(SKROTY_SYSTEMOWE_APPS) narzedzia/generuj_skroty_systemo
+ 		/programy/ekran.cebula/ekran.bur=ekran.bin \
+ 		/programy/przegladarka-obrazow.cebula/przegladarka-obrazow.bur=przegladarka_obrazow.bin \
+ 		/programy/okno-informacyjne.cebula/okno-informacyjne.bur=okno_informacyjne.bin \
+-		/programy/menedzer_zadan.cebula/menedzer_zadan.bur=menedzer_zadan.bin
++		/programy/menedzer_zadan.cebula/menedzer_zadan.bur=menedzer_zadan.bin \
++		/programy/tarcza.cebula/tarcza.bur=tarcza.bin
+ # Kursor zmiany rozmiaru: opcjonalne ikonki/kursor_rozciagania.png (brak pliku nie psuje budowania).
+ KURSOR_ROZCIAGANIA_H := jadro/gui/kursor_rozciagania.generated.h
+ KURSOR_ROZCIAGANIA_PNG := ikonki/kursor.png ikonki/kursor_rozciagania.png ikonki/kursorrozciagania.png
+@@ -3559,3 +3562,24 @@ pcm%_blob.o: pcm%_tmp.o bursztyn_gui.o programy/kalendarz/kalendarz_linker.ld
+ 	$(PYTHON) narzedzia/kompresuj_blob.py pcm$*.bin pcm$*.bin.bz
+ 	$(LD) -r -b binary pcm$*.bin.bz -o $@
+ pcm440_tmp.o pcm660_tmp.o: .bur-format-config
++
++# Tarcza uzywa istniejacego skryptu aplikacji; bez zmian ukladu pamieci.
++tarcza_tmp.o: programy/tarcza/tarcza.cpp programy/tarcza/okno.h programy/menedzer_zadan/model.h jadro/bws/tarcza.h $(wildcard bursztyn_ui/*.h)
++	$(CXX) $(RING3_FLAGS) -Os -fstack-usage -c $< -o $@
++tarcza_blob.o: tarcza_tmp.o bursztyn_gui.o programy/menedzer_zadan/menedzer_zadan_linker.ld
++	$(LD) $(BUR_ORPHANS) -T $(call bur_linker,programy/menedzer_zadan/menedzer_zadan_linker.ld) $(RING3_LDFLAGS) tarcza_tmp.o bursztyn_gui.o -o tarcza.elf
++	$(BUR_CONVERT) tarcza.elf tarcza.bin
++	$(PYTHON) narzedzia/kompresuj_blob.py tarcza.bin tarcza.bin.bz
++	$(LD) -r -b binary tarcza.bin.bz -o $@
++ikona_app_tarcza_blob.o: ikonki/app_tarcza.png
++	$(LD) -r -b binary $< -o $@
++.PHONY: test-tarcza-host
++test-tarcza-host:
++	@mkdir -p .tarcza-test
++	g++ -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_host.cpp -o .tarcza-test/host
++	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/host
++.PHONY: test-tarcza-ui-host
++test-tarcza-ui-host:
++	@mkdir -p .tarcza-test
++	g++ $(HOST_INCLUDES) -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_ui_host.cpp -o .tarcza-test/ui
++	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/ui
+diff --git a/biblioteki/mbedtls/library/Makefile b/biblioteki/mbedtls/library/Makefile
+deleted file mode 100644
+index b011e88..0000000
+--- a/biblioteki/mbedtls/library/Makefile
++++ /dev/null
+@@ -1,302 +0,0 @@
+-
+-# Also see "include/mbedtls/config.h"
+-
+-CFLAGS	?= -O2
+-WARNING_CFLAGS ?=  -Wall -Wextra -Wformat=2 -Wno-format-nonliteral
+-LDFLAGS ?=
+-
+-# Include ../include for public headers and . for private headers.
+-# Note that . needs to be included explicitly for the sake of library
+-# files that are not in the /library directory (which currently means
+-# under /3rdparty).
+-LOCAL_CFLAGS = $(WARNING_CFLAGS) -I. -I../include -D_FILE_OFFSET_BITS=64
+-LOCAL_LDFLAGS =
+-
+-ifdef DEBUG
+-LOCAL_CFLAGS += -g3
+-endif
+-
+-# MicroBlaze specific options:
+-# CFLAGS += -mno-xl-soft-mul -mxl-barrel-shift
+-
+-# To compile on Plan9:
+-# CFLAGS += -D_BSD_EXTENSION
+-
+-# if were running on Windows build for Windows
+-ifdef WINDOWS
+-WINDOWS_BUILD=1
+-else ifeq ($(shell uname -s),Darwin)
+-ifeq ($(AR),ar)
+-APPLE_BUILD ?= 1
+-endif
+-endif
+-
+-# To compile as a shared library:
+-ifdef SHARED
+-# all code is position-indep with mingw, avoid warning about useless flag
+-ifndef WINDOWS_BUILD
+-LOCAL_CFLAGS += -fPIC -fpic
+-endif
+-endif
+-
+-SOEXT_TLS=so.14
+-SOEXT_X509=so.1
+-SOEXT_CRYPTO=so.7
+-
+-# Set AR_DASH= (empty string) to use an ar implementation that does not accept
+-# the - prefix for command line options (e.g. llvm-ar)
+-AR_DASH ?= -
+-
+-ARFLAGS = $(AR_DASH)src
+-ifdef APPLE_BUILD
+-ifneq ($(APPLE_BUILD),0)
+-ARFLAGS = $(AR_DASH)Src
+-RLFLAGS = -no_warning_for_no_symbols -c
+-RL ?= ranlib
+-endif
+-endif
+-
+-DLEXT ?= so
+-ifdef WINDOWS_BUILD
+-# Windows shared library extension:
+-DLEXT = dll
+-else ifdef APPLE_BUILD
+-ifneq ($(APPLE_BUILD),0)
+-# Mac OS X shared library extension:
+-DLEXT = dylib
+-endif
+-endif
+-
+-OBJS_CRYPTO= \
+-	     aes.o \
+-	     aesni.o \
+-	     arc4.o \
+-	     aria.o \
+-	     asn1parse.o \
+-	     asn1write.o \
+-	     base64.o \
+-	     bignum.o \
+-	     blowfish.o \
+-	     camellia.o \
+-	     ccm.o \
+-	     chacha20.o \
+-	     chachapoly.o \
+-	     cipher.o \
+-	     cipher_wrap.o \
+-	     cmac.o \
+-	     constant_time.o \
+-	     ctr_drbg.o \
+-	     des.o \
+-	     dhm.o \
+-	     ecdh.o \
+-	     ecdsa.o \
+-	     ecjpake.o \
+-	     ecp.o \
+-	     ecp_curves.o \
+-	     entropy.o \
+-	     entropy_poll.o \
+-	     error.o \
+-	     gcm.o \
+-	     havege.o \
+-	     hkdf.o \
+-	     hmac_drbg.o \
+-	     md.o \
+-	     md2.o \
+-	     md4.o \
+-	     md5.o \
+-	     memory_buffer_alloc.o \
+-	     mps_reader.o \
+-	     mps_trace.o \
+-	     nist_kw.o \
+-	     oid.o \
+-	     padlock.o \
+-	     pem.o \
+-	     pk.o \
+-	     pk_wrap.o \
+-	     pkcs12.o \
+-	     pkcs5.o \
+-	     pkparse.o \
+-	     pkwrite.o \
+-	     platform.o \
+-	     platform_util.o \
+-	     poly1305.o \
+-	     psa_crypto.o \
+-	     psa_crypto_aead.o \
+-	     psa_crypto_cipher.o \
+-	     psa_crypto_client.o \
+-	     psa_crypto_driver_wrappers.o \
+-	     psa_crypto_ecp.o \
+-	     psa_crypto_hash.o \
+-	     psa_crypto_mac.o \
+-	     psa_crypto_rsa.o \
+-	     psa_crypto_se.o \
+-	     psa_crypto_slot_management.o \
+-	     psa_crypto_storage.o \
+-	     psa_its_file.o \
+-	     ripemd160.o \
+-	     rsa.o \
+-	     rsa_internal.o \
+-	     sha1.o \
+-	     sha256.o \
+-	     sha512.o \
+-	     threading.o \
+-	     timing.o \
+-	     version.o \
+-	     version_features.o \
+-	     xtea.o \
+-	     # This line is intentionally left blank
+-
+-include ../3rdparty/Makefile.inc
+-LOCAL_CFLAGS+=$(THIRDPARTY_INCLUDES)
+-OBJS_CRYPTO+=$(THIRDPARTY_CRYPTO_OBJECTS)
+-
+-OBJS_X509= \
+-	   certs.o \
+-	   pkcs11.o \
+-	   x509.o \
+-	   x509_create.o \
+-	   x509_crl.o \
+-	   x509_crt.o \
+-	   x509_csr.o \
+-	   x509write_crt.o \
+-	   x509write_csr.o \
+-	   # This line is intentionally left blank
+-
+-OBJS_TLS= \
+-	  debug.o \
+-	  net_sockets.o \
+-	  ssl_cache.o \
+-	  ssl_ciphersuites.o \
+-	  ssl_cli.o \
+-	  ssl_cookie.o \
+-	  ssl_msg.o \
+-	  ssl_srv.o \
+-	  ssl_ticket.o \
+-	  ssl_tls.o \
+-	  ssl_tls13_keys.o \
+-	  # This line is intentionally left blank
+-
+-.SILENT:
+-
+-.PHONY: all static shared clean
+-
+-ifndef SHARED
+-all: static
+-else
+-all: shared static
+-endif
+-
+-ifdef TEST_TIMING_ALT_IMPL
+-OBJS_CRYPTO += external_timing_for_test.o
+-external_timing_for_test.o: ../tests/src/external_timing/external_timing_for_test.c
+-	echo "  CC    $<"
+-	$(CC) $(LOCAL_CFLAGS) $(CFLAGS) -o $@ -c $<
+-endif
+-
+-static: libmbedcrypto.a libmbedx509.a libmbedtls.a
+-	cd ../tests && echo "This is a seedfile that contains 64 bytes (65 on Windows)......" > seedfile
+-
+-shared: libmbedcrypto.$(DLEXT) libmbedx509.$(DLEXT) libmbedtls.$(DLEXT)
+-
+-# Windows builds under Mingw can fail if make tries to create archives in the same
+-# directory at the same time - see https://bugs.launchpad.net/gcc-arm-embedded/+bug/1848002.
+-# This forces builds of the .a files to be serialised.
+-ifdef WINDOWS
+-libmbedtls.a: | libmbedx509.a
+-libmbedx509.a: | libmbedcrypto.a
+-endif
+-
+-# tls
+-libmbedtls.a: $(OBJS_TLS)
+-	echo "  AR    $@"
+-	$(AR) $(ARFLAGS) $@ $(OBJS_TLS)
+-ifdef APPLE_BUILD
+-ifneq ($(APPLE_BUILD),0)
+-	echo "  RL    $@"
+-	$(RL) $(RLFLAGS) $@
+-endif
+-endif
+-
+-libmbedtls.$(SOEXT_TLS): $(OBJS_TLS) libmbedx509.so
+-	echo "  LD    $@"
+-	$(CC) -shared -Wl,-soname,$@ -o $@ $(OBJS_TLS) -L. -lmbedx509 -lmbedcrypto $(LOCAL_LDFLAGS) $(LDFLAGS)
+-
+-libmbedtls.so: libmbedtls.$(SOEXT_TLS)
+-	echo "  LN    $@ -> $<"
+-	ln -sf $< $@
+-
+-libmbedtls.dylib: $(OBJS_TLS) libmbedx509.dylib
+-	echo "  LD    $@"
+-	$(CC) -dynamiclib -o $@ $(OBJS_TLS) -L. -lmbedx509 -lmbedcrypto $(LOCAL_LDFLAGS) $(LDFLAGS)
+-
+-libmbedtls.dll: $(OBJS_TLS) libmbedx509.dll
+-	echo "  LD    $@"
+-	$(CC) -shared -Wl,-soname,$@ -Wl,--out-implib,$@.a -o $@ $(OBJS_TLS) -lws2_32 -lwinmm -lgdi32 -L. -lmbedx509 -lmbedcrypto -static-libgcc $(LOCAL_LDFLAGS) $(LDFLAGS)
+-
+-# x509
+-libmbedx509.a: $(OBJS_X509)
+-	echo "  AR    $@"
+-	$(AR) $(ARFLAGS) $@ $(OBJS_X509)
+-ifdef APPLE_BUILD
+-ifneq ($(APPLE_BUILD),0)
+-	echo "  RL    $@"
+-	$(RL) $(RLFLAGS) $@
+-endif
+-endif
+-
+-libmbedx509.$(SOEXT_X509): $(OBJS_X509) libmbedcrypto.so
+-	echo "  LD    $@"
+-	$(CC) -shared -Wl,-soname,$@ -o $@ $(OBJS_X509) -L. -lmbedcrypto $(LOCAL_LDFLAGS) $(LDFLAGS)
+-
+-libmbedx509.so: libmbedx509.$(SOEXT_X509)
+-	echo "  LN    $@ -> $<"
+-	ln -sf $< $@
+-
+-libmbedx509.dylib: $(OBJS_X509) libmbedcrypto.dylib
+-	echo "  LD    $@"
+-	$(CC) -dynamiclib -o $@ $(OBJS_X509) -L. -lmbedcrypto  $(LOCAL_LDFLAGS) $(LDFLAGS)
+-
+-libmbedx509.dll: $(OBJS_X509) libmbedcrypto.dll
+-	echo "  LD    $@"
+-	$(CC) -shared -Wl,-soname,$@ -Wl,--out-implib,$@.a -o $@ $(OBJS_X509) -lws2_32 -lwinmm -lgdi32 -L. -lmbedcrypto -static-libgcc $(LOCAL_LDFLAGS) $(LDFLAGS)
+-
+-# crypto
+-libmbedcrypto.a: $(OBJS_CRYPTO)
+-	echo "  AR    $@"
+-	$(AR) $(ARFLAGS) $@ $(OBJS_CRYPTO)
+-ifdef APPLE_BUILD
+-ifneq ($(APPLE_BUILD),0)
+-	echo "  RL    $@"
+-	$(RL) $(RLFLAGS) $@
+-endif
+-endif
+-
+-libmbedcrypto.$(SOEXT_CRYPTO): $(OBJS_CRYPTO)
+-	echo "  LD    $@"
+-	$(CC) -shared -Wl,-soname,$@ -o $@ $(OBJS_CRYPTO) $(LOCAL_LDFLAGS) $(LDFLAGS)
+-
+-libmbedcrypto.so: libmbedcrypto.$(SOEXT_CRYPTO)
+-	echo "  LN    $@ -> $<"
+-	ln -sf $< $@
+-
+-libmbedcrypto.dylib: $(OBJS_CRYPTO)
+-	echo "  LD    $@"
+-	$(CC) -dynamiclib -o $@ $(OBJS_CRYPTO) $(LOCAL_LDFLAGS) $(LDFLAGS)
+-
+-libmbedcrypto.dll: $(OBJS_CRYPTO)
+-	echo "  LD    $@"
+-	$(CC) -shared -Wl,-soname,$@ -Wl,--out-implib,$@.a -o $@ $(OBJS_CRYPTO) -lws2_32 -lwinmm -lgdi32 -static-libgcc $(LOCAL_LDFLAGS) $(LDFLAGS)
+-
+-.c.o:
+-	echo "  CC    $<"
+-	$(CC) $(LOCAL_CFLAGS) $(CFLAGS) -o $@ -c $<
+-
+-clean:
+-ifndef WINDOWS
+-	rm -f *.o libmbed*
+-	rm -f $(THIRDPARTY_CRYPTO_OBJECTS)
+-else
+-	if exist *.o del /Q /F *.o
+-	if exist libmbed* del /Q /F libmbed*
+-	del /Q /F del_errors_out_if_the_file_list_is_empty_but_not_if_a_file_does_not_exist $(subst /,\,$(THIRDPARTY_CRYPTO_OBJECTS))
+-endif
+diff --git a/jadro/bws/bws_api.h b/jadro/bws/bws_api.h
+index 9b2ccac..9b76039 100644
+--- a/jadro/bws/bws_api.h
++++ b/jadro/bws/bws_api.h
+@@ -162,7 +162,9 @@ enum BwsNumer : uint64_t {
+     /* 110 = BWS_PCM (jadro/bws/pcm_api.h). 111: (bufor*, rozmiar, wersja) informacja o systemie plikow:
+      * trwaly dysk czy RAM, pojemnosc, wolne miejsce, wolne wezly, limity (jadro/bws/bws_magazyn.h). */
+     BWS_INFORMACJA_MAGAZYNU = 111,
+-    BWS_PIERWSZY_WOLNY = 112
++    /* (bufor*, rozmiar, wersja=1): Tarcza::Migawka, tylko prawo inspekcji i PZB <=3. */
++    BWS_TARCZA_ZDARZENIA = 112,
++    BWS_PIERWSZY_WOLNY = 113
+ };
+ 
+ /* Additive ABI for buffers above 4 GiB. Arguments 1..3 retain BWS29/30
+diff --git a/jadro/bws/bws_nowoczesne.cpp b/jadro/bws/bws_nowoczesne.cpp
+index 2c1dac7..5fa83f6 100644
+--- a/jadro/bws/bws_nowoczesne.cpp
++++ b/jadro/bws/bws_nowoczesne.cpp
+@@ -27,6 +27,7 @@
+ #include "bws_hda_diag.h"
+ #include "bws_procesy.h"
+ #include "procesy_migawka.h"
++#include "tarcza.h"
+ #include "urzadzenia_migawka.h"
+ #include "rozliczanie_io.h"
+ #include "blokowy.h"
+@@ -1127,7 +1128,8 @@ bool zmierz_pamiec(int pid, const SchedulerSlotMigawki& slot, PamiecProcesu::Wyn
+ }
+ 
+ uint64_t procesy_migawka(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t wersja) {
+-    if (!wolno_zarzadzac_procesami_v2(p)) return BWS_MIGAWKA_BRAK_UPRAWNIEN;
++    if (!wolno_zarzadzac_procesami_v2(p) && !Tarcza::uprawniony(p.uprawnienia, p.poziom_zaufania))
++        return BWS_MIGAWKA_BRAK_UPRAWNIEN;
+     if (wersja != BWS_PROCESY_V2_ABI) return BWS_MIGAWKA_ZLA_WERSJA;
+     uint32_t pojemnosc = 0;
+     if (bufor == 0 || !ProcesyMigawka::pojemnosc_bufora(rozmiar, &pojemnosc)) return BWS_MIGAWKA_ZLY_BUFOR;
+@@ -1182,7 +1184,7 @@ uint64_t procesy_migawka(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t
+         if (wm) w.flagi |= BWS_PROC_MENEDZER_OKIEN;
+         const ProcesyMigawka::Cel cel{pid, s.stan, s.poziom, wm};
+         w.ochrona = ProcesyMigawka::ochrona(wywolujacy, p.poziom_zaufania, cel, PZB_ZAUFANE);
+-        if (w.ochrona == BWS_OCHRONA_BRAK) w.flagi |= BWS_PROC_MOZNA_ZAKONCZYC;
++        if (wolno_zarzadzac_procesami_v2(p) && w.ochrona == BWS_OCHRONA_BRAK) w.flagi |= BWS_PROC_MOZNA_ZAKONCZYC;
+         if (pid == 0) continue;                            // pamiec jadra nie jest przypisywana PID 0
+         PamiecProcesu::Wynik pam{};
+         if (s.stan != PROCES_ZABLOKOWANY && zmierz_pamiec(pid, s, &pam)) {
+diff --git a/jadro/bws/pzb.h b/jadro/bws/pzb.h
+index 26a1804..ea93101 100644
+--- a/jadro/bws/pzb.h
++++ b/jadro/bws/pzb.h
+@@ -84,6 +84,10 @@
+ /*
+  * Brak praw.
+  */
++/* Odczyt BWS 103 i 112, bez prawa modyfikacji/konczenia procesow.
++ * Tylko tabela uwierzytelnionych aplikacji systemowych, nigdy manifest. */
++#define PRAWO_INSPEKCJA_BEZPIECZENSTWA (UINT64_C(1) << 11)
++
+ #define PRAWA_BRAK UINT64_C(0)
+ 
+ /*
+@@ -104,7 +108,8 @@
+      PRAWO_DEBUG           | \
+      PRAWO_USTAWIENIA_APLIKACJI | \
+      PRAWO_OKNO_PODRZEDNE | \
+-     PRAWO_ZARZADZANIE_PROCESAMI)
++     PRAWO_ZARZADZANIE_PROCESAMI | \
++     PRAWO_INSPEKCJA_BEZPIECZENSTWA)
+ 
+ /*
+  * Prawa o szczegolnie wysokim ryzyku.
+@@ -116,7 +121,8 @@
+     (PRAWO_SYSTEM_CONFIG | \
+      PRAWO_STEROWNIK     | \
+      PRAWO_DEBUG         | \
+-     PRAWO_ZARZADZANIE_PROCESAMI)
++     PRAWO_ZARZADZANIE_PROCESAMI | \
++     PRAWO_INSPEKCJA_BEZPIECZENSTWA)
+ 
+ /* =========================================================================
+  * 3. STALE DESKRYPTORA PROCESU
+diff --git a/jadro/bws/syscalls.cpp b/jadro/bws/syscalls.cpp
+index 55b7ecd..f133228 100644
+--- a/jadro/bws/syscalls.cpp
++++ b/jadro/bws/syscalls.cpp
+@@ -1,3 +1,4 @@
++#include "tarcza.h"
+ #include "pcm_jadro_api.h"
+ #include "uklad_procesu.h"
+ #include "app_identity.h"
+@@ -1836,9 +1837,9 @@ __attribute__((noinline)) uint64_t bws_uruchom_impl(
+     uint8_t& kod
+ ) {
+     kod = uruchamianie::BLAD_UPRAWNIENIE;
+-    if (!proces_ma_prawo(
+-            rodzic,
+-            PRAWO_URUCHOM_PROGRAM)) {
++    const bool zwykly_start = proces_ma_prawo(rodzic, PRAWO_URUCHOM_PROGRAM);
++    if (!zwykly_start && !uruchamianie::ustawienia_uprawnione_do_tarczy(
++            rodzic.poziom_zaufania, znane_prawa(rodzic), rodzic.sciezka_pliku)) {
+ 
+         return 0;
+     }
+@@ -1854,6 +1855,13 @@ __attribute__((noinline)) uint64_t bws_uruchom_impl(
+         return 0;
+     }
+ 
++    const bool start_tarczy = uruchamianie::ustawienia_moga_otworzyc_tarcze(
++        rodzic.poziom_zaufania, znane_prawa(rodzic), rodzic.sciezka_pliku, sciezka);
++    if (!zwykly_start && (!start_tarczy || arg2 != 0)) {
++        kod = uruchamianie::BLAD_UPRAWNIENIE;
++        return 0;
++    }
++
+     char argument[MAX_SCIEZKA_PLIKU_BWS] = {};
+     if (arg2 != 0 && !pobierz_sciezke_pliku(arg2, argument)) return 0;
+ 
+@@ -1926,8 +1934,8 @@ __attribute__((noinline)) uint64_t bws_uruchom_impl(
+     const auto* aplikacja_systemowa =
+         uruchamianie::znajdz_aplikacje_systemowa(sciezka);
+     const bool delegowane = aplikacja_systemowa &&
+-        uruchamianie::rodzic_moze_delegowac(
+-            rodzic.poziom_zaufania, znane_prawa(rodzic));
++        (uruchamianie::rodzic_moze_delegowac(
++            rodzic.poziom_zaufania, znane_prawa(rodzic)) || start_tarczy);
+     // Tozsamosc systemowa (SHA-256 w jadrze / podpis release) wymagana ZAWSZE, takze
+     // od zaufanego rodzica (Menedzer Okien) - podmieniony plik nie dostaje praw aplikacji.
+     const bool wymagaj_wbudowanego = delegowane ||
+@@ -3315,6 +3323,8 @@ extern "C" void inicjalizuj_syscalls() {
+  * GLOWNY DISPATCHER BWS
+  * ========================================================================= */
+ 
++static Tarcza::Dziennik tarcza_dziennik;
++
+ static uint64_t obsluga_wywolan_systemowych_impl(
+     uint64_t nr_funkcji,
+     uint64_t arg1,
+@@ -3342,6 +3352,26 @@ static uint64_t obsluga_wywolan_systemowych_impl(
+     proces_t& proces =
+         *proces_ptr;
+ 
++    if (Tarcza::sieciowy(nr_funkcji) && !proces_ma_prawo(proces, PRAWO_SIEC)) {
++        tarcza_dziennik.dodaj(static_cast<uint32_t>(proces.pid),
++            scheduler_generacja_procesu(aktualny_pid), proces.poziom_zaufania,
++            static_cast<uint32_t>(nr_funkcji), Tarcza::SIEC);
++        return 0;
++    }
++    if (nr_funkcji == BWS_TARCZA_ZDARZENIA) {
++        if (!Tarcza::uprawniony(proces.uprawnienia, proces.poziom_zaufania)) {
++            tarcza_dziennik.dodaj(static_cast<uint32_t>(proces.pid),
++                scheduler_generacja_procesu(aktualny_pid), proces.poziom_zaufania,
++                BWS_TARCZA_ZDARZENIA, Tarcza::INSPEKCJA);
++            return Tarcza::BRAK_UPRAWNIEN;
++        }
++        if (arg3 != Tarcza::WERSJA) return Tarcza::ZLA_WERSJA;
++        if (!arg1 || arg2 < sizeof(Tarcza::Migawka)) return Tarcza::ZLY_BUFOR;
++        static Tarcza::Migawka odp;
++        tarcza_dziennik.pobierz(odp);
++        return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1), &odp, sizeof(odp))
++            ? Tarcza::OK : Tarcza::ZLY_BUFOR;
++    }
+     if(nr_funkcji==BWS_GUI_TYTUL_ALFA){
+         if(!proces_ma_prawo(proces,PRAWO_GUI))return 0;
+         int w=gorne_i32(arg1),h=dolne_i32(arg1);if(w<0||h<0||w>512||h>128)return 0;
+diff --git a/jadro/bws/uruchamianie_polityka.h b/jadro/bws/uruchamianie_polityka.h
+index 1a551fc..7c77f66 100644
+--- a/jadro/bws/uruchamianie_polityka.h
++++ b/jadro/bws/uruchamianie_polityka.h
+@@ -29,6 +29,8 @@ struct AplikacjaSystemowa {
+ };
+ 
+ inline constexpr AplikacjaSystemowa kAplikacjeSystemowe[] = {
++    {"/programy/tarcza.cebula/tarcza.bur", PZB_ZAUFANE,
++     PRAWO_GUI | PRAWO_PLIKI_CZYTAJ | PRAWO_INSPEKCJA_BEZPIECZENSTWA},
+     {"/programy/ustawienia.cebula/ustawienia.bur", PZB_ZAUFANE,
+      PRAWO_GUI | PRAWO_PLIKI_CZYTAJ | PRAWO_PLIKI_ZAPISZ | PRAWO_SYSTEM_CONFIG},
+     {"/programy/diagnostyka.cebula/diagnostyka.bur", PZB_ZAUFANE,
+@@ -64,6 +66,18 @@ constexpr bool rodzic_moze_delegowac(uint8_t poziom_rodzica, uint64_t prawa_rodz
+            (prawa_rodzica & PRAWO_URUCHOM_PROGRAM) != 0;
+ }
+ 
++/* Waska delegacja Ustawienia -> Tarcza, bez ogolnego prawa uruchamiania.
++ * Obie aplikacje sa ladowane przez istniejaca weryfikacje obrazu systemowego. */
++constexpr bool ustawienia_uprawnione_do_tarczy(uint8_t poziom, uint64_t prawa, const char* obraz) {
++    return poziom <= PZB_ZAUFANE && (prawa & PRAWO_SYSTEM_CONFIG) &&
++        rowne(obraz, "/programy/ustawienia.cebula/ustawienia.bur");
++}
++constexpr bool ustawienia_moga_otworzyc_tarcze(uint8_t poziom, uint64_t prawa,
++                                             const char* obraz, const char* cel) {
++    return ustawienia_uprawnione_do_tarczy(poziom, prawa, obraz) &&
++        rowne(cel, "/programy/tarcza.cebula/tarcza.bur");
++}
++
+ /* Kody przyczyn odmowy/niepowodzenia widoczne dla Ring 3 (bezpieczne:
+  * zadnych adresow ani danych kryptograficznych). 0 = brak bledu. */
+ enum KodBledu : uint8_t {
+diff --git a/jadro/fs/psf_bootstrap.h b/jadro/fs/psf_bootstrap.h
+index 5318eb2..d91eed7 100644
+--- a/jadro/fs/psf_bootstrap.h
++++ b/jadro/fs/psf_bootstrap.h
+@@ -57,6 +57,7 @@ static const char* const KATALOGI_SYSTEMOWE[] = {
+         "/programy/test_dzwieku.cebula",
+         "/programy/diagnostyka.cebula",
+         "/programy/menedzer_zadan.cebula",
++        "/programy/tarcza.cebula",
+         "/programy/kalendarz.cebula",
+         "/programy/grajek.cebula",
+         "/programy/pcm440.cebula",
+diff --git a/jadro/gui/app_identity.h b/jadro/gui/app_identity.h
+index e1d20dc..26581c8 100644
+--- a/jadro/gui/app_identity.h
++++ b/jadro/gui/app_identity.h
+@@ -9,6 +9,7 @@ namespace AppIdentity {
+ // Executable paths are the loader's stable singleton keys, never translated titles.
+ inline constexpr char Settings[]="/programy/ustawienia.cebula/ustawienia.bur";
+ inline constexpr char DisplaySettings[]="/programy/ekran.cebula/ekran.bur";
++inline constexpr char Shield[]="/programy/tarcza.cebula/tarcza.bur";
+ inline constexpr char TaskManager[]="/programy/menedzer_zadan.cebula/menedzer_zadan.bur";
+ inline constexpr char Calendar[]="/programy/kalendarz.cebula/kalendarz.bur";
+ inline constexpr char MusicPlayer[]="/programy/grajek.cebula/grajek.bur";
+diff --git a/jadro/gui/desktop_entries.h b/jadro/gui/desktop_entries.h
+index 921066f..a7e6c0f 100644
+--- a/jadro/gui/desktop_entries.h
++++ b/jadro/gui/desktop_entries.h
+@@ -21,7 +21,8 @@ enum class TypIkonyAplikacji : uint8_t {
+     TestDzwieku,
+     Diagnostyka,
+     UstawieniaEkranu,
+-    MenedzerZadan
++    MenedzerZadan,
++    Tarcza
+ };
+ 
+ struct Launcher {
+@@ -54,6 +55,7 @@ inline constexpr Launcher Launchers[]={
+     {"Ustawienia ekranu","/programy/ekran.cebula/ekran.bur","Ustawienia ekranu",TypIkonyAplikacji::UstawieniaEkranu,"ustawienia-ekranu","/ikonki/app_ustawienia_ekranu.png"},
+     // Dopisany za "ustawienia-ekranu" z tego samego powodu: zapisane pozycje pozostalych skrotow sie nie zmieniaja.
+     {"Menedżer zadań","/programy/menedzer_zadan.cebula/menedzer_zadan.bur","Menedżer zadań",TypIkonyAplikacji::MenedzerZadan,"menedzer-zadan","/ikonki/app_menedzer_zadan.png"},
++    {"Bursztynowa Tarcza","/programy/tarcza.cebula/tarcza.bur","Bursztynowa Tarcza",TypIkonyAplikacji::Tarcza,"tarcza","/ikonki/app_tarcza.png"},
+ };
+ inline constexpr int Count=sizeof(Launchers)/sizeof(Launchers[0]);
+ // Logical UI budget, independent of grid capacity and filesystem limits.
+diff --git a/jadro/gui/start_menu_model.h b/jadro/gui/start_menu_model.h
+index 3a88ee3..c997501 100644
+--- a/jadro/gui/start_menu_model.h
++++ b/jadro/gui/start_menu_model.h
+@@ -3,6 +3,7 @@
+ namespace StartMenu {
+ struct App {const char* name;const char* alias;int action;const char* icon_png;};
+ inline constexpr App apps[]={
++ {"Bursztynowa Tarcza","bezpieczeństwo PZB uprawnienia",25,"/ikonki/app_tarcza.png"},
+  {"Powłoka Bursztyna","terminal shell",0,"/ikonki/app_shell.png"},
+  {"Eksplorator Plików","pliki foldery",1,"/ikonki/app_eksplorator.png"},
+  {"Notatnik","tekst",2,"/ikonki/app_notatnik.png"},
+diff --git a/jadro/rdzen/kernel.cpp b/jadro/rdzen/kernel.cpp
+index 97bfd4d..03e0630 100644
+--- a/jadro/rdzen/kernel.cpp
++++ b/jadro/rdzen/kernel.cpp
+@@ -275,6 +275,8 @@ extern "C" uint8_t _binary_aktualizacje_bin_bz_start[];
+ extern "C" uint8_t _binary_aktualizacje_bin_bz_end[];
+ 
+ extern "C" uint8_t _binary_diagnostyka_bin_bz_start[],_binary_diagnostyka_bin_bz_end[];
++extern "C" uint8_t _binary_tarcza_bin_bz_start[],_binary_tarcza_bin_bz_end[];
++extern "C" uint8_t _binary_ikonki_app_tarcza_png_start[],_binary_ikonki_app_tarcza_png_end[];
+ extern "C" uint8_t _binary_menedzer_zadan_bin_bz_start[],_binary_menedzer_zadan_bin_bz_end[];
+ extern "C" uint8_t _binary_kalendarz_bin_bz_start[],_binary_kalendarz_bin_bz_end[];
+ extern "C" uint8_t _binary_grajek_bin_bz_start[],_binary_grajek_bin_bz_end[];
+@@ -1658,6 +1660,13 @@ void instaluj_wbudowane_programy() {
+ 
+     /* Prawa NIE pochodza z manifestu: jadro nadaje je z tabeli aplikacji systemowych (uruchamianie_polityka.h)
+      * po weryfikacji wbudowanej sumy SHA-256; manifest opisuje tylko paczke. */
++    static const char MANIFEST_TARCZA[] =
++        "nazwa = \"Bursztynowa Tarcza\"\n"
++        "autor = \"Bursztyn OS\"\n"
++        "wersja = \"1.0\"\n"
++        "poziom_zaufania = 3\n"
++        "plik_startowy = \"tarcza.bur\"\n"
++        "uprawnienia = [\"okna\", \"pliki_czytaj\"]\n";
+     static const char MANIFEST_MENEDZER_ZADAN[] =
+         "nazwa = \"Menedżer zadań\"\n"
+         "autor = \"Bursztyn OS\"\n"
+@@ -1769,6 +1778,7 @@ void instaluj_wbudowane_programy() {
+         {"/ikonki/app_shell.png",_binary_ikonki_app_shell_png_start,_binary_ikonki_app_shell_png_end},
+         {"/ikonki/app_tapety.png",_binary_ikonki_app_tapety_png_start,_binary_ikonki_app_tapety_png_end},
+         {"/ikonki/app_ustawienia_ekranu.png",_binary_ikonki_app_ustawienia_ekranu_png_start,_binary_ikonki_app_ustawienia_ekranu_png_end},
++        {"/ikonki/app_tarcza.png",_binary_ikonki_app_tarcza_png_start,_binary_ikonki_app_tarcza_png_end},
+         {"/ikonki/app_menedzer_zadan.png",_binary_ikonki_app_menedzer_zadan_png_start,_binary_ikonki_app_menedzer_zadan_png_end},
+         {"/ikonki/app_kalendarz.png",_binary_ikonki_app_kalendarz_png_start,_binary_ikonki_app_kalendarz_png_end},
+         {"/ikonki/app_grajek.png",_binary_ikonki_app_grajek_png_start,_binary_ikonki_app_grajek_png_end},
+@@ -2309,6 +2319,12 @@ void instaluj_wbudowane_programy() {
+             DIAG_APP_PATH,_binary_diagnostyka_bin_bz_start,_binary_diagnostyka_bin_bz_end))
+         wypisz_log("[DIAG] Nie udało się zainstalować Diagnostyki systemu");
+ 
++    if (!instaluj_paczke("/programy/tarcza.cebula/opis.aplikacji",MANIFEST_TARCZA,
++            AppIdentity::Shield,_binary_tarcza_bin_bz_start,_binary_tarcza_bin_bz_end)) {
++        wypisz_log("[TARCZA] Nie udało się zainstalować Bursztynowej Tarczy.");
++        if (scisla_instalacja) pliki_instalacja_ok = false;
++    }
++
+     if (!instaluj_paczke("/programy/menedzer_zadan.cebula/opis.aplikacji",MANIFEST_MENEDZER_ZADAN,
+             AppIdentity::TaskManager,_binary_menedzer_zadan_bin_bz_start,_binary_menedzer_zadan_bin_bz_end)) {
+         wypisz_log("[MENEDZER-ZADAN] Nie udalo sie zainstalowac Menedzera zadan.");
+diff --git a/programy/menedzer_okien/menedzer_okien.cpp b/programy/menedzer_okien/menedzer_okien.cpp
+index 9af0481..39f5470 100644
+--- a/programy/menedzer_okien/menedzer_okien.cpp
++++ b/programy/menedzer_okien/menedzer_okien.cpp
+@@ -2766,6 +2766,10 @@ void rysuj_ikone_aplikacji(const AplikacjaPulpitu& aplikacja) {
+             rysuj_fragment_ikony(x,y,20,36,8,5,motyw_kolor(MOTYW_KOLOR_RAMKA));
+             rysuj_fragment_ikony(x,y,14,41,20,3,motyw_kolor(MOTYW_KOLOR_RAMKA));
+             break;
++        case TypIkonyAplikacji::Tarcza:
++            for(int row=0;row<36;++row){int half=row<20?18:18-(row-20);
++                rysuj_fragment_ikony(x,y,24-half,6+row,half*2,1,motyw_kolor(MOTYW_KOLOR_AKCENT));}
++            break;
+         case TypIkonyAplikacji::MenedzerZadan:
+             // Zapas na brak PNG: okno z wykresem aktywnosci i slupkami pamieci w kolorach motywu.
+             rysuj_fragment_ikony(x,y,3,6,42,36,motyw_kolor(MOTYW_KOLOR_RAMKA));
+@@ -3103,6 +3107,9 @@ void obsluz_element_menu(int item_index) {
+         case 21:
+             uruchom_lub_aktywuj(SCIEZKA_SNAKE,"Snake");
+             break;
++        case 25:
++            uruchom_lub_aktywuj(AppIdentity::Shield, "Bursztynowa Tarcza");
++            break;
+         case 22:
+             uruchom_lub_aktywuj(AppIdentity::TaskManager, "Menedżer zadań");
+             break;
+diff --git a/programy/ustawienia/system_ui.h b/programy/ustawienia/system_ui.h
+index 4a497b6..f0f84c4 100644
+--- a/programy/ustawienia/system_ui.h
++++ b/programy/ustawienia/system_ui.h
+@@ -8,6 +8,7 @@ class SystemPage : public WidokPrzewijany {
+ public:
+     Panel* content;
+     Etykieta* title;
++    Przycisk* tarcza;
+     Etykieta* sections[SystemIdentity::PropertyCount]{};
+     Etykieta* labels[SystemIdentity::PropertyCount]{};
+     Etykieta* values[SystemIdentity::PropertyCount]{};
+@@ -15,6 +16,11 @@ public:
+         ustaw_grubosc_ramki(0);
+         ustaw_tryb_paska_poziomego(TrybPaskaPrzewijania::Nigdy);
+         content=&dodaj<Panel>();content->ustaw_uklad_automatyczny(false);content->ustaw_wypelnienie({0,0,0,0});
++        tarcza=&content->dodaj<Przycisk>("Otwórz Bursztynową Tarczę");
++        tarcza->przy_kliknieciu([](Przycisk* b,void*){
++            if(!uruchom_program_uzytkownika("/programy/tarcza.cebula/tarcza.bur"))
++                b->ustaw_tekst("Nie uruchomiono Tarczy — spróbuj ponownie");
++        },nullptr);
+         title=&content->dodaj<Etykieta>(SystemIdentity::Name);
+         title->ustaw_wypelnienie({0,0,0,0});title->ustaw_skale_czcionki(2);
+         for(size_t i=0;i<SystemIdentity::PropertyCount;++i){
+@@ -36,6 +42,7 @@ public:
+         int value_x=stacked?0:label_width+gap,value_w=w-value_x;
+         int y=2*line;
+         title->rozmiesc({0,0,w,y});
++        y+=gap;tarcza->rozmiesc({0,y,w,line+24*s});y+=line+24*s+gap;
+         for(size_t i=0;i<SystemIdentity::PropertyCount;++i){
+             if(sections[i]){y+=gap;sections[i]->rozmiesc({0,y,w,line});y+=line+gap/2;}
+             int lh=labels[i]->zmierz({stacked?w:label_width,4096*s}).wysokosc;
+diff --git a/testy/test_bws_abuse_qemu.py b/testy/test_bws_abuse_qemu.py
+index 26a55a0..49b427a 100644
+--- a/testy/test_bws_abuse_qemu.py
++++ b/testy/test_bws_abuse_qemu.py
+@@ -211,6 +211,16 @@ extern "C" __attribute__((noreturn)) void _start() {
+     log_s("[BWS-ABUSE-QEMU] 4/6 Odrzucanie przepelnien rozmiarow (sterta/blit): OK\n");
+ 
+     /* 5. Egzekwowanie PZB i PRAWO_* dla operacji systemowych z PZB_UZYTKOWNIK */
++    // Tarcza: autoryzacja poprzedza walidacje bufora i wersji.
++    CHECK_BWS(bws_wywolaj(BWS_TARCZA_ZDARZENIA, 0, 0, 1, 0) == 2,
++              "Nieuprawniony odczyt dziennika Tarczy");
++    CHECK_BWS(bws_wywolaj(BWS_TARCZA_ZDARZENIA, 0xFFFFFFFF80000000ULL, ~0ULL, ~0ULL, 0) == 2,
++              "Nieuprawniony odczyt Tarczy z blednym buforem");
++    CHECK_BWS(bws_wywolaj(BWS_PROCESY_MIGAWKA, 0, 0, 2, 0) == 2,
++              "Nieuprawniona inspekcja procesow");
++    for (unsigned i=0;i<10000;++i)
++        CHECK_BWS(bws_wywolaj(BWS_TARCZA_ZDARZENIA, 0, 0, 1, 0) == 2,
++                  "Pelny dziennik zmienil decyzje autoryzacji");
+     uint8_t process_list[2048] = {};
+     CHECK_BWS(bws_wywolaj(BWS_PROCESY_LISTA, reinterpret_cast<uint64_t>(process_list), 1, 0, 0) == 0,
+               "Unprivileged process enumerated privileged process metadata");
+diff --git a/testy/test_menedzer_zadan_host.cpp b/testy/test_menedzer_zadan_host.cpp
+index e7ed001..455565d 100644
+--- a/testy/test_menedzer_zadan_host.cpp
++++ b/testy/test_menedzer_zadan_host.cpp
+@@ -228,7 +228,7 @@ static void pamiec_procesu() {
+ static void abi_i_polityka() {
+     using namespace ProcesyMigawka;
+     CHECK(BWS_PROCESY_MIGAWKA == 103 && BWS_PROCES_ZAKONCZ == 104 && BWS_URZADZENIA_TELEMETRIA == 105 &&
+-          BWS_PROCESY_IO == 106 && BWS_PIERWSZY_WOLNY == 112 && BWS_INFORMACJA_MAGAZYNU == 111);
++          BWS_PROCESY_IO == 106 && BWS_TARCZA_ZDARZENIA == 112 && BWS_PIERWSZY_WOLNY == 113 && BWS_INFORMACJA_MAGAZYNU == 111);
+     uint32_t n = 99;
+     CHECK(!pojemnosc_bufora(0, &n));
+     CHECK(!pojemnosc_bufora(sizeof(BwsProcesyNaglowek) - 1, &n));
+@@ -700,7 +700,8 @@ static void rejestracja() {
+     static const char* const poprzednie[] = {"notatnik", "kalkulator", "husarz", "testy-systemu", "snake", "eksplorator",
+         "obrazy", "demo-ui", "kontrolki2", "kontrolki3", "aktualizacje", "ustawienia", "kontrolki4", "test-dzwieku",
+         "diagnostyka-systemu", "ustawienia-ekranu"};
+-    CHECK(Count == 17);
++    CHECK(Count == 18);
++    CHECK(!std::strcmp(Launchers[17].id, "tarcza") && !std::strcmp(Launchers[17].path, AppIdentity::Shield));
+     for (int i = 0; i < 16; ++i) CHECK(!std::strcmp(Launchers[i].id, poprzednie[i]));
+     const Launcher& l = Launchers[16];
+     CHECK(!std::strcmp(l.name, "Menedżer zadań") && !std::strcmp(l.title, "Menedżer zadań"));
+diff --git a/testy/test_uruchamianie_polityka.cpp b/testy/test_uruchamianie_polityka.cpp
+index 167d475..f95857d 100644
+--- a/testy/test_uruchamianie_polityka.cpp
++++ b/testy/test_uruchamianie_polityka.cpp
+@@ -18,12 +18,14 @@ int main(){
+     for(const auto& l:DesktopEntries::Launchers){
+         const auto* a=znajdz_aplikacje_systemowa(l.path);
+         // PRAWO_ZARZADZANIE_PROCESAMI (uprzywilejowane) wolno nadac wylacznie Menedzerowi zadan.
+-        const uint64_t dozwolone=PRAWO_SYSTEM_CONFIG|(AppIdentity::equal(AppIdentity::TaskManager,l.path)?PRAWO_ZARZADZANIE_PROCESAMI:0);
++        const uint64_t dozwolone=(AppIdentity::equal(AppIdentity::Shield,l.path)?PRAWO_INSPEKCJA_BEZPIECZENSTWA:0)|PRAWO_SYSTEM_CONFIG|(AppIdentity::equal(AppIdentity::TaskManager,l.path)?PRAWO_ZARZADZANIE_PROCESAMI:0);
+         if(a){++elevated;CHECK(a->poziom<PZB_UZYTKOWNIK);CHECK(!(a->prawa&PRAWA_UPRZYWILEJOWANE&~dozwolone));}
+     }
+-    CHECK(elevated==5);   // Ustawienia, Diagnostyka, Test dzwieku, Aktualizacje, Menedzer zadan
++    CHECK(elevated==6);   // Ustawienia, Diagnostyka, Test dzwieku, Aktualizacje, Menedzer zadan
+     for(const auto& a:kAplikacjeSystemowe)
+         CHECK(!(a.prawa&PRAWO_ZARZADZANIE_PROCESAMI)||AppIdentity::equal(AppIdentity::TaskManager,a.sciezka));
++    for(const auto& a:kAplikacjeSystemowe)
++        CHECK(!(a.prawa&PRAWO_INSPEKCJA_BEZPIECZENSTWA)||AppIdentity::equal(AppIdentity::Shield,a.sciezka));
+     CHECK(znajdz_aplikacje_systemowa("/programy/ustawienia.cebula/ustawienia.bur")!=nullptr);
+     CHECK(znajdz_aplikacje_systemowa("/programy/kalkulator.cebula/kalkulator.bur")==nullptr);
+     // Hostile lookalikes are NOT recognised (exact match only).

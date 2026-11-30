@@ -211,6 +211,18 @@ extern "C" __attribute__((noreturn)) void _start() {
     log_s("[BWS-ABUSE-QEMU] 4/6 Odrzucanie przepelnien rozmiarow (sterta/blit): OK\n");
 
     /* 5. Egzekwowanie PZB i PRAWO_* dla operacji systemowych z PZB_UZYTKOWNIK */
+    CHECK_BWS(bws_wywolaj(BWS_PZB_POLITYKA_MIGAWKA, 0xFFFFFFFF80000000ULL, ~0ULL, 1, 0) == 2,
+              "Nieuprawniona inspekcja domen PZB");
+    // Tarcza: autoryzacja poprzedza walidacje bufora i wersji.
+    CHECK_BWS(bws_wywolaj(BWS_TARCZA_ZDARZENIA, 0, 0, 1, 0) == 2,
+              "Nieuprawniony odczyt dziennika Tarczy");
+    CHECK_BWS(bws_wywolaj(BWS_TARCZA_ZDARZENIA, 0xFFFFFFFF80000000ULL, ~0ULL, ~0ULL, 0) == 2,
+              "Nieuprawniony odczyt Tarczy z blednym buforem");
+    CHECK_BWS(bws_wywolaj(BWS_PROCESY_MIGAWKA, 0, 0, 2, 0) == 2,
+              "Nieuprawniona inspekcja procesow");
+    for (unsigned i=0;i<10000;++i)
+        CHECK_BWS(bws_wywolaj(BWS_TARCZA_ZDARZENIA, 0, 0, 1, 0) == 2,
+                  "Pelny dziennik zmienil decyzje autoryzacji");
     uint8_t process_list[2048] = {};
     CHECK_BWS(bws_wywolaj(BWS_PROCESY_LISTA, reinterpret_cast<uint64_t>(process_list), 1, 0, 0) == 0,
               "Unprivileged process enumerated privileged process metadata");
@@ -246,7 +258,7 @@ extern "C" __attribute__((noreturn)) void _start() {
     )
 
     common_flags = [
-        "x86_64-linux-gnu-g++",
+        "x86_64-linux-gnu-g++-13",
         "-std=gnu++17", "-O2", "-ffreestanding",
         "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
         "-mcmodel=large", "-mno-red-zone", "-mno-mmx", "-mno-sse", "-mno-sse2",
@@ -310,7 +322,7 @@ extern "C" __attribute__((noreturn)) void _start() {
             objs.append(o)
 
     run_cmd([
-        "x86_64-linux-gnu-g++",
+        "x86_64-linux-gnu-g++-13",
         "-T", "jadro/arch/linker.ld", "-nostdlib", "-no-pie", "-static",
         "-Wl,-z,noexecstack", "-Wl,-z,max-page-size=0x1000", "-Wl,--build-id=none",
         "-o", str(kernel_elf),

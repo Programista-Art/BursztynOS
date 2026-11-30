@@ -1,0 +1,3 @@
+a1102ee94f8eca515576ea4f0e65dc3c399f92cc1406773a2bece1faa77626e5  system_operacyjny.bin
+e83b3a3cf468174aae76a53247ed8cf4e9ccdb8ca2b7008ae3a1d386ca6ed0d0  tarcza.bin
+1b85e61917b53a21495e7b2844d3517d191f3e57191405fff45e248911317cea  .tarcza-test/tarcza-diagnostic.iso

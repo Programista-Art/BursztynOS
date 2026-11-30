@@ -1,0 +1,26 @@
+[
+  {
+    "pakiet": "libisofs6t64",
+    "plik": ".tarcza-test/tools/libisofs6t64_1.5.6.pl01-1.1ubuntu3_amd64.deb",
+    "sha256": "7e5d7acadca70f38f0719975fec209e62aae70cf30069b5d7a6dff695a6e726d",
+    "zgodny_z_metadanymi_apt": true
+  },
+  {
+    "pakiet": "libburn4t64",
+    "plik": ".tarcza-test/tools/libburn4t64_1.5.6-1.2build1_amd64.deb",
+    "sha256": "0c5f7bbfcee112b956857866e4d20393b7e97e3cee441be61d62e15315d20f32",
+    "zgodny_z_metadanymi_apt": true
+  },
+  {
+    "pakiet": "libisoburn1t64",
+    "plik": ".tarcza-test/tools/libisoburn1t64_1%3a1.5.6-1.1ubuntu4_amd64.deb",
+    "sha256": "8f81bc8a4edd5a0eb52e0d0a29594e523bf5ed895f59dd7eb4c757f4cbbf8f7c",
+    "zgodny_z_metadanymi_apt": true
+  },
+  {
+    "pakiet": "xorriso",
+    "plik": ".tarcza-test/tools/xorriso_1%3a1.5.6-1.1ubuntu4_amd64.deb",
+    "sha256": "4a9b22ddc478abd087910bbb1381bd7f612b96dc646b59f162cfa1ebafc62622",
+    "zgodny_z_metadanymi_apt": true
+  }
+]

@@ -1,0 +1,26 @@
+ .gitignore                                 |   3 +
+ Makefile                                   | 379 ++++++++++++++++-------------
+ biblioteki/mbedtls/library/Makefile        | 302 -----------------------
+ jadro/bws/bws_api.h                        |   6 +-
+ jadro/bws/bws_nowoczesne.cpp               |  62 ++++-
+ jadro/bws/bws_nowoczesne.h                 |   8 +
+ jadro/bws/pzb.h                            |  10 +-
+ jadro/bws/syscalls.cpp                     |  84 ++++++-
+ jadro/bws/uruchamianie_polityka.h          |  14 ++
+ jadro/fs/loader.cpp                        |  20 ++
+ jadro/fs/psf_bootstrap.h                   |   1 +
+ jadro/gui/app_identity.h                   |   1 +
+ jadro/gui/desktop_entries.h                |   4 +-
+ jadro/gui/start_menu_model.h               |   1 +
+ jadro/rdzen/kernel.cpp                     |  16 ++
+ programy/menedzer_okien/menedzer_okien.cpp |   7 +
+ programy/ustawienia/layout.h               |  15 +-
+ programy/ustawienia/system_ui.h            |  10 +
+ programy/ustawienia/ustawienia.cpp         |   4 +
+ testy/test_bws_abuse_qemu.py               |  16 +-
+ testy/test_hda_bws_isolation.cpp           |   2 +-
+ testy/test_menedzer_zadan_host.cpp         |   5 +-
+ testy/test_system_binary_protection.cpp    |  47 +---
+ testy/test_uruchamianie_polityka.cpp       |   6 +-
+ testy/test_zasobnik_host.cpp               |   2 +-
+ 25 files changed, 473 insertions(+), 552 deletions(-)

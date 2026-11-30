@@ -1,0 +1,3 @@
+6b778992922b9526437437712e7ab24577ffd0b40de996c70f50e03bdb049f6d  system_operacyjny.bin
+3db4a611b5f7bb5ae492cc73f1238aaa9a64940a1b4fbd28777b482585751862  tarcza.bin
+2e4acbd807f699efb52beae0572f9fb2a582fb87f41d32ddab8b4afb095ca7c0  .tarcza-test/etap2/gui-diagnostic.iso

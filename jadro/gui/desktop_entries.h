@@ -21,7 +21,8 @@ enum class TypIkonyAplikacji : uint8_t {
     TestDzwieku,
     Diagnostyka,
     UstawieniaEkranu,
-    MenedzerZadan
+    MenedzerZadan,
+    Tarcza
 };
 
 struct Launcher {
@@ -54,6 +55,7 @@ inline constexpr Launcher Launchers[]={
     {"Ustawienia ekranu","/programy/ekran.cebula/ekran.bur","Ustawienia ekranu",TypIkonyAplikacji::UstawieniaEkranu,"ustawienia-ekranu","/ikonki/app_ustawienia_ekranu.png"},
     // Dopisany za "ustawienia-ekranu" z tego samego powodu: zapisane pozycje pozostalych skrotow sie nie zmieniaja.
     {"Menedżer zadań","/programy/menedzer_zadan.cebula/menedzer_zadan.bur","Menedżer zadań",TypIkonyAplikacji::MenedzerZadan,"menedzer-zadan","/ikonki/app_menedzer_zadan.png"},
+    {"Bursztynowa Tarcza","/programy/tarcza.cebula/tarcza.bur","Bursztynowa Tarcza",TypIkonyAplikacji::Tarcza,"tarcza","/ikonki/app_tarcza.png"},
 };
 inline constexpr int Count=sizeof(Launchers)/sizeof(Launchers[0]);
 // Logical UI budget, independent of grid capacity and filesystem limits.

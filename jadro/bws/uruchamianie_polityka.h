@@ -29,6 +29,8 @@ struct AplikacjaSystemowa {
 };
 
 inline constexpr AplikacjaSystemowa kAplikacjeSystemowe[] = {
+    {"/programy/tarcza.cebula/tarcza.bur", PZB_ZAUFANE,
+     PRAWO_GUI | PRAWO_PLIKI_CZYTAJ | PRAWO_INSPEKCJA_BEZPIECZENSTWA},
     {"/programy/ustawienia.cebula/ustawienia.bur", PZB_ZAUFANE,
      PRAWO_GUI | PRAWO_PLIKI_CZYTAJ | PRAWO_PLIKI_ZAPISZ | PRAWO_SYSTEM_CONFIG},
     {"/programy/diagnostyka.cebula/diagnostyka.bur", PZB_ZAUFANE,
@@ -62,6 +64,18 @@ constexpr const AplikacjaSystemowa* znajdz_aplikacje_systemowa(const char* sciez
 constexpr bool rodzic_moze_delegowac(uint8_t poziom_rodzica, uint64_t prawa_rodzica) {
     return poziom_rodzica <= PZB_UZYTKOWNIK &&
            (prawa_rodzica & PRAWO_URUCHOM_PROGRAM) != 0;
+}
+
+/* Waska delegacja Ustawienia -> Tarcza, bez ogolnego prawa uruchamiania.
+ * Obie aplikacje sa ladowane przez istniejaca weryfikacje obrazu systemowego. */
+constexpr bool ustawienia_uprawnione_do_tarczy(uint8_t poziom, uint64_t prawa, const char* obraz) {
+    return poziom <= PZB_ZAUFANE && (prawa & PRAWO_SYSTEM_CONFIG) &&
+        rowne(obraz, "/programy/ustawienia.cebula/ustawienia.bur");
+}
+constexpr bool ustawienia_moga_otworzyc_tarcze(uint8_t poziom, uint64_t prawa,
+                                             const char* obraz, const char* cel) {
+    return ustawienia_uprawnione_do_tarczy(poziom, prawa, obraz) &&
+        rowne(cel, "/programy/tarcza.cebula/tarcza.bur");
 }
 
 /* Kody przyczyn odmowy/niepowodzenia widoczne dla Ring 3 (bezpieczne:

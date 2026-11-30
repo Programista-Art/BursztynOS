@@ -128,3 +128,6 @@ jadro/siec/tls_test_ca.generated.h
 # --- Grajek: ikony przeskalowane przy budowaniu (narzedzia/przygotuj_zasoby_grajka.py) ---
 /grajek_zasoby/
 /.importer-test/
+
+# Bursztynowa Tarcza: binaria, narzedzia hosta i obrazy jednorazowe
+/.tarcza-test/

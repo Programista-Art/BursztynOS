@@ -84,6 +84,10 @@
 /*
  * Brak praw.
  */
+/* Odczyt BWS 103 i 112, bez prawa modyfikacji/konczenia procesow.
+ * Tylko tabela uwierzytelnionych aplikacji systemowych, nigdy manifest. */
+#define PRAWO_INSPEKCJA_BEZPIECZENSTWA (UINT64_C(1) << 11)
+
 #define PRAWA_BRAK UINT64_C(0)
 
 /*
@@ -104,7 +108,8 @@
      PRAWO_DEBUG           | \
      PRAWO_USTAWIENIA_APLIKACJI | \
      PRAWO_OKNO_PODRZEDNE | \
-     PRAWO_ZARZADZANIE_PROCESAMI)
+     PRAWO_ZARZADZANIE_PROCESAMI | \
+     PRAWO_INSPEKCJA_BEZPIECZENSTWA)
 
 /*
  * Prawa o szczegolnie wysokim ryzyku.
@@ -116,7 +121,8 @@
     (PRAWO_SYSTEM_CONFIG | \
      PRAWO_STEROWNIK     | \
      PRAWO_DEBUG         | \
-     PRAWO_ZARZADZANIE_PROCESAMI)
+     PRAWO_ZARZADZANIE_PROCESAMI | \
+     PRAWO_INSPEKCJA_BEZPIECZENSTWA)
 
 /* =========================================================================
  * 3. STALE DESKRYPTORA PROCESU

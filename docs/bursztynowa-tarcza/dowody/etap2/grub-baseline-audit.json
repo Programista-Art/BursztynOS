@@ -1,0 +1,318 @@
+{
+  "inventory": [
+    {
+      "path": "boot/grub/x86_64-efi/gcry_hwfeatures.mod",
+      "size": 2112,
+      "sha256": "11a91f8a15e54b65257dc872acbc944f71f9e6295cbb5e9b3b190256c4474299",
+      "type": "ELF 64-bit LSB relocatable, x86-64, version 1 (SYSV), not stripped",
+      "magic": "7f454c46020101000000000000000000",
+      "executable": true,
+      "compression": null
+    },
+    {
+      "path": "boot/grub/x86_64-efi/pubkey.mod",
+      "size": 56776,
+      "sha256": "3d2ef613b6efc2216ebebf3e02a64da75e989ecf61d14eae2d5a2f1868f79362",
+      "type": "ELF 64-bit LSB relocatable, x86-64, version 1 (SYSV), not stripped",
+      "magic": "7f454c46020101000000000000000000",
+      "executable": true,
+      "compression": null
+    },
+    {
+      "path": "boot/installer/BOOTX64.EFI",
+      "size": 4456448,
+      "sha256": "3adf8203fb81d1fe9b793a0738db896d85197ead1076d4990e8755f38a3c1b19",
+      "type": "PE32+ executable for EFI (application), x86-64 (stripped to external PDB), 4 sections",
+      "magic": "4d5a90000300000004000000ffff0000",
+      "executable": true,
+      "compression": null
+    }
+  ],
+  "findings": [
+    {
+      "path": "boot/grub/x86_64-efi/gcry_hwfeatures.mod",
+      "kind": "source-path",
+      "offset": 600,
+      "fingerprint": "6be2ff4c458a3a3b"
+    },
+    {
+      "path": "boot/grub/x86_64-efi/pubkey.mod",
+      "kind": "source-path",
+      "offset": 33045,
+      "fingerprint": "d3dbb089a254c28e"
+    },
+    {
+      "path": "boot/installer/BOOTX64.EFI",
+      "kind": "source-path",
+      "offset": 1839152,
+      "fingerprint": "6be2ff4c458a3a3b"
+    },
+    {
+      "path": "boot/installer/BOOTX64.EFI",
+      "kind": "source-path",
+      "offset": 3488493,
+      "fingerprint": "d3dbb089a254c28e"
+    }
+  ],
+  "string_baseline": [
+    {
+      "path": "boot/grub/x86_64-efi/gcry_hwfeatures.mod",
+      "strings": 26,
+      "source_extensions": 1,
+      "paths": 1,
+      "likely_identifiers": 0,
+      "debug_test_assert": 0,
+      "private_repo": 0,
+      "elf": {
+        "type": 1,
+        "sections": [
+          {
+            "name": "",
+            "type": 0,
+            "flags": 0,
+            "size": 0,
+            "offset": 0,
+            "entries": 0
+          },
+          {
+            "name": ".text",
+            "type": 1,
+            "flags": 6,
+            "size": 454,
+            "offset": 64,
+            "entries": 0
+          },
+          {
+            "name": ".rela.text",
+            "type": 4,
+            "flags": 64,
+            "size": 288,
+            "offset": 952,
+            "entries": 12
+          },
+          {
+            "name": ".data",
+            "type": 1,
+            "flags": 3,
+            "size": 0,
+            "offset": 518,
+            "entries": 0
+          },
+          {
+            "name": ".bss",
+            "type": 8,
+            "flags": 3,
+            "size": 5,
+            "offset": 520,
+            "entries": 0
+          },
+          {
+            "name": ".rodata.str1.1",
+            "type": 1,
+            "flags": 50,
+            "size": 98,
+            "offset": 520,
+            "entries": 98
+          },
+          {
+            "name": ".module_license",
+            "type": 1,
+            "flags": 2,
+            "size": 15,
+            "offset": 624,
+            "entries": 0
+          },
+          {
+            "name": ".moddeps",
+            "type": 1,
+            "flags": 0,
+            "size": 7,
+            "offset": 639,
+            "entries": 0
+          },
+          {
+            "name": ".modname",
+            "type": 1,
+            "flags": 0,
+            "size": 16,
+            "offset": 646,
+            "entries": 0
+          },
+          {
+            "name": ".symtab",
+            "type": 2,
+            "flags": 0,
+            "size": 192,
+            "offset": 664,
+            "entries": 8
+          },
+          {
+            "name": ".strtab",
+            "type": 3,
+            "flags": 0,
+            "size": 96,
+            "offset": 856,
+            "entries": 0
+          },
+          {
+            "name": ".shstrtab",
+            "type": 3,
+            "flags": 0,
+            "size": 98,
+            "offset": 1240,
+            "entries": 0
+          }
+        ],
+        "symbols": 8,
+        "debug_bytes": 0
+      },
+      "pe": null
+    },
+    {
+      "path": "boot/grub/x86_64-efi/pubkey.mod",
+      "strings": 329,
+      "source_extensions": 3,
+      "paths": 1,
+      "likely_identifiers": 0,
+      "debug_test_assert": 0,
+      "private_repo": 0,
+      "elf": {
+        "type": 1,
+        "sections": [
+          {
+            "name": "",
+            "type": 0,
+            "flags": 0,
+            "size": 0,
+            "offset": 0,
+            "entries": 0
+          },
+          {
+            "name": ".text",
+            "type": 1,
+            "flags": 6,
+            "size": 30745,
+            "offset": 64,
+            "entries": 0
+          },
+          {
+            "name": ".rela.text",
+            "type": 4,
+            "flags": 64,
+            "size": 15768,
+            "offset": 38200,
+            "entries": 657
+          },
+          {
+            "name": ".rodata",
+            "type": 1,
+            "flags": 2,
+            "size": 1479,
+            "offset": 30816,
+            "entries": 0
+          },
+          {
+            "name": ".rela.rodata",
+            "type": 4,
+            "flags": 64,
+            "size": 1800,
+            "offset": 53968,
+            "entries": 75
+          },
+          {
+            "name": ".data",
+            "type": 1,
+            "flags": 3,
+            "size": 3,
+            "offset": 32295,
+            "entries": 0
+          },
+          {
+            "name": ".bss",
+            "type": 8,
+            "flags": 3,
+            "size": 0,
+            "offset": 32298,
+            "entries": 0
+          },
+          {
+            "name": ".rodata.str1.1",
+            "type": 1,
+            "flags": 50,
+            "size": 790,
+            "offset": 32298,
+            "entries": 790
+          },
+          {
+            "name": ".module_license",
+            "type": 1,
+            "flags": 2,
+            "size": 15,
+            "offset": 33088,
+            "entries": 0
+          },
+          {
+            "name": ".moddeps",
+            "type": 1,
+            "flags": 0,
+            "size": 11,
+            "offset": 33103,
+            "entries": 0
+          },
+          {
+            "name": ".modname",
+            "type": 1,
+            "flags": 0,
+            "size": 7,
+            "offset": 33114,
+            "entries": 0
+          },
+          {
+            "name": ".symtab",
+            "type": 2,
+            "flags": 0,
+            "size": 2880,
+            "offset": 33128,
+            "entries": 120
+          },
+          {
+            "name": ".strtab",
+            "type": 3,
+            "flags": 0,
+            "size": 2188,
+            "offset": 36008,
+            "entries": 0
+          },
+          {
+            "name": ".shstrtab",
+            "type": 3,
+            "flags": 0,
+            "size": 111,
+            "offset": 55768,
+            "entries": 0
+          }
+        ],
+        "symbols": 120,
+        "debug_bytes": 0
+      },
+      "pe": null
+    },
+    {
+      "path": "boot/installer/BOOTX64.EFI",
+      "strings": 35996,
+      "source_extensions": 179,
+      "paths": 2,
+      "likely_identifiers": 6,
+      "debug_test_assert": 2,
+      "private_repo": 0,
+      "elf": null,
+      "pe": {
+        "symbols": 0,
+        "symbol_offset": 0,
+        "debug_rva": 0,
+        "debug_bytes": 0
+      }
+    }
+  ],
+  "artifact_sha256": null
+}

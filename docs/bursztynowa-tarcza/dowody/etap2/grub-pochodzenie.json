@@ -1,0 +1,16 @@
+[
+  {
+    "plik": "/usr/lib/grub/x86_64-efi/gcry_hwfeatures.mod",
+    "sha256": "11a91f8a15e54b65257dc872acbc944f71f9e6295cbb5e9b3b190256c4474299",
+    "sciezki": [
+      "/src/hwfeatures.c"
+    ]
+  },
+  {
+    "plik": "/usr/lib/grub/x86_64-efi/pubkey.mod",
+    "sha256": "3d2ef613b6efc2216ebebf3e02a64da75e989ecf61d14eae2d5a2f1868f79362",
+    "sciezki": [
+      "/src/sexp.c"
+    ]
+  }
+]

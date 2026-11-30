@@ -1,0 +1,1296 @@
+{
+  "galaz": "feature/tarcza",
+  "commit": "ba62305cb9f65027736c1264fcd281fd59cd98a2",
+  "zakres": "Wszystkie zmienione/usunięte pliki śledzone oraz wszystkie nieignorowane pliki nieśledzone. Ignorowane: ignorowane.jsonl.gz; metadata bez SHA. Sam inwentarz nie ma własnej sumy.",
+  "liczba_zmienionych_sledzonych": 25,
+  "liczba_niesledzonych": 127,
+  "liczba_ignorowanych": 1547,
+  "pliki": [
+    {
+      "plik": ".gitignore",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 2783,
+      "sha256": "5f42c034cc39b385c39d0b66a20f58513c78d9ca764de51fe8b8366be1d16cb0",
+      "sha256_poczatkowe": "5f42c034cc39b385c39d0b66a20f58513c78d9ca764de51fe8b8366be1d16cb0",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "Makefile",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 183942,
+      "sha256": "81e80b0a7603ff63f5a7c8701a206f8ee0bf9ea83ab0a7bdd794b6d76cc26afe",
+      "sha256_poczatkowe": "96fbf8ec75271e3afd396b2f5ce0e80ace19d45e19f69989aac8adab2725ec1b",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/Makefile",
+      "git": " D",
+      "istnieje": false,
+      "sha256_poczatkowe": null,
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "jadro/bws/bws_api.h",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 7028,
+      "sha256": "b336383e0029e042041de298751362930406802a1d375cfdd18e190f67ff142e",
+      "sha256_poczatkowe": "1d9080d4fc3b5abf13dabb8f987182095dad90aa61ef9c9c10707b156f899cf2",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "jadro/bws/bws_nowoczesne.cpp",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 97248,
+      "sha256": "62a16f4c170e38d7545b9948dbcdaae3d29380e8482711532bab42205f09cf88",
+      "sha256_poczatkowe": "d259a01ad6be33e2c87db7290c86e881b292a22234baf00092395c7976199798",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "jadro/bws/bws_nowoczesne.h",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 3304,
+      "sha256": "a4d65d5b06379867c460888b2707531cc504c2b6d6bbe3e061bed6a09d59262a",
+      "sha256_poczatkowe": "8913c528c941449e36bb49f7d0fcc5560d54afb78e03c633701a1f5166cebfbe",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "jadro/bws/pzb.h",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 13972,
+      "sha256": "9cb7878e4b23708e2c45977c4261f61e132ebcb5fd2c5bf7fef455a8f5239f41",
+      "sha256_poczatkowe": "9cb7878e4b23708e2c45977c4261f61e132ebcb5fd2c5bf7fef455a8f5239f41",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "jadro/bws/syscalls.cpp",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 131928,
+      "sha256": "4bfd8fc8dda7db2bf9229848718a2da8dfebaacd4f674bacb972542f9d8420a4",
+      "sha256_poczatkowe": "2300c9ff5f21013224c99687e2fc33262d71312927e072d3e398c4d850500749",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "jadro/bws/uruchamianie_polityka.h",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 7085,
+      "sha256": "e25d02229f49fcde5f55c6ed2e02c1582f5c8b48bf3e36e05c317fd995c79a39",
+      "sha256_poczatkowe": "e25d02229f49fcde5f55c6ed2e02c1582f5c8b48bf3e36e05c317fd995c79a39",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "jadro/fs/loader.cpp",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 67719,
+      "sha256": "5d18d9a7b463b445a95d2bb5bb46f3f10f2f9a130a0a7cbeb117afaa34de76c4",
+      "sha256_poczatkowe": "20f515ebc7a070fbcb8842505f690a08d1f253db2000d24040ba0603ef02792e",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "jadro/fs/psf_bootstrap.h",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 7346,
+      "sha256": "cdd46d39c7b41a06dd7fb2a9173fb8407a216eabbfd05a742757615a7d97dc12",
+      "sha256_poczatkowe": "cdd46d39c7b41a06dd7fb2a9173fb8407a216eabbfd05a742757615a7d97dc12",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "jadro/gui/app_identity.h",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 1145,
+      "sha256": "bde60309a87126cb165bf8f6e12e8d859694a8cf243d1abc8a43f948d949dc20",
+      "sha256_poczatkowe": "bde60309a87126cb165bf8f6e12e8d859694a8cf243d1abc8a43f948d949dc20",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "jadro/gui/desktop_entries.h",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 4490,
+      "sha256": "13ce3d4b4e12fa7cc7ef926058ba8fdc21add9410b6a952724b65124df53c75a",
+      "sha256_poczatkowe": "13ce3d4b4e12fa7cc7ef926058ba8fdc21add9410b6a952724b65124df53c75a",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "jadro/gui/start_menu_model.h",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 3782,
+      "sha256": "bdaa2da42158904fd357472293358b9a7c3a41f3ca7ae1f68aba6c7fcbfc6510",
+      "sha256_poczatkowe": "bdaa2da42158904fd357472293358b9a7c3a41f3ca7ae1f68aba6c7fcbfc6510",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "jadro/rdzen/kernel.cpp",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 152917,
+      "sha256": "fb012fe766967e00bec018e060c5365430124dc732ec41a6f3839509c9ef0cd8",
+      "sha256_poczatkowe": "fb012fe766967e00bec018e060c5365430124dc732ec41a6f3839509c9ef0cd8",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "programy/menedzer_okien/menedzer_okien.cpp",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 155706,
+      "sha256": "a977cc10d76ebb6d7d1ad33117c9c2c0d2d700462a3ce14c0b454a353361bbd5",
+      "sha256_poczatkowe": "a977cc10d76ebb6d7d1ad33117c9c2c0d2d700462a3ce14c0b454a353361bbd5",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "programy/ustawienia/layout.h",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 8142,
+      "sha256": "a4dd8aa38713d627269108db8859cbfb6a5cfda5dcef45a8b968e971daeefc10",
+      "sha256_poczatkowe": "a2dc9cc1bd2e305e04a29a493ff9e8c913717d6f24a0b88a0d60c1b678e83e48",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "programy/ustawienia/system_ui.h",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 3030,
+      "sha256": "a092b14d5f6eed177d4506ed0806c9ed34f927f6128cb0d75095b1a836bb1872",
+      "sha256_poczatkowe": "fb9c4dd104fd728095d4c7e075b71e31f37a08f4e9cbb1e299b87096d127053c",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "programy/ustawienia/ustawienia.cpp",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 19830,
+      "sha256": "bdbfb041fef2e35668bbd6d3f78ac2981f667d8a77ec92816837d8f088b20fe7",
+      "sha256_poczatkowe": "6e79954dd526f58d1e298c0cd58f80eaa40a2dd21354e70afb2ac28ea6da8bcf",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "testy/test_bws_abuse_qemu.py",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 17561,
+      "sha256": "4ea734265ddb91c9ee017dd7359a112c32eb8b50746f05cc0582f4e27e28aab0",
+      "sha256_poczatkowe": "881b4f99becb109fc05f750f13c911ffded0382d1aa0cad1a385578f93b61644",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "testy/test_hda_bws_isolation.cpp",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 9126,
+      "sha256": "cbdb395f95aeaf99c382711ae031e69f4ef93753bed9adabd00db6f3955e214a",
+      "sha256_poczatkowe": "857a3f6b26a3bc20c7f7e977d924ebeab10d05a6229885cf614a072b9358c361",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "testy/test_menedzer_zadan_host.cpp",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 104815,
+      "sha256": "c609eb73518a8a34733af3a772cc7c23bd32ac8b89538722028ff06ea3f2f527",
+      "sha256_poczatkowe": "16fb1a4ccffcdeab3263a927a00b8340defd7404795099d91b5d4fce8906ec4f",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "testy/test_system_binary_protection.cpp",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 8362,
+      "sha256": "713c8e3b3ce49e9b9b7c72f4d720ee36e77ced76ef2a48e6284db55898984a69",
+      "sha256_poczatkowe": "5c9b2595e548301732f65c72961596de363ef7dfead522a76de7fd2f3746d821",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "testy/test_uruchamianie_polityka.cpp",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 4000,
+      "sha256": "6223300485fb597d5263ee19cb6fc6c092be0314fe52f9045bd97de90569e9c5",
+      "sha256_poczatkowe": "6223300485fb597d5263ee19cb6fc6c092be0314fe52f9045bd97de90569e9c5",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "testy/test_zasobnik_host.cpp",
+      "git": " M",
+      "istnieje": true,
+      "rozmiar": 42283,
+      "sha256": "4a02556a84b8d0e5df2046b5798b56b1d88a6c2fcc295596f8506eeffad2cc8d",
+      "sha256_poczatkowe": "acd5f56502a41fe4088642fb493fc722016cd8ae5821b68abd40073e4b503afc",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/architektura.md",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 16965,
+      "sha256": "13fc1088d7ca72daf048bcdadc660929545cce06b5c419e95c095d76f69e9950",
+      "sha256_poczatkowe": "c1e87df3798c367d15dfb130175696555e812efad9dc149a5fa9ed2573101995",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/audyt.md",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 11032,
+      "sha256": "63799a993c61a1a6650e820e6f4db2878bfd7e88d455216899a83f683588f28d",
+      "sha256_poczatkowe": "b574716c3d2be609de4866be635fbf7ed8abc743f87b221b96adf80bda5ebdf3",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/01-pulpit.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 363221,
+      "sha256": "ab0729cee9b2c55ce7861d94f22fa7ebec85316c92546c6f377184af572c719e",
+      "sha256_poczatkowe": "ab0729cee9b2c55ce7861d94f22fa7ebec85316c92546c6f377184af572c719e",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/02-tarcza.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 321713,
+      "sha256": "231a41a39c3407a56a00e6996cfe5698cdbf4aa65fcb8316c0ab94d187575ba9",
+      "sha256_poczatkowe": "231a41a39c3407a56a00e6996cfe5698cdbf4aa65fcb8316c0ab94d187575ba9",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/03-aplikacje.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 314485,
+      "sha256": "e8409a609283afcffbb4ae7589ff44c0971134e66ca82bbdb811f778d9e7b1cf",
+      "sha256_poczatkowe": "e8409a609283afcffbb4ae7589ff44c0971134e66ca82bbdb811f778d9e7b1cf",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/04-uprawnienia.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 374314,
+      "sha256": "ebd975e8e3299a2a3562da705ca8ed800910e9ea51f6496f1459597c4faab4b6",
+      "sha256_poczatkowe": "ebd975e8e3299a2a3562da705ca8ed800910e9ea51f6496f1459597c4faab4b6",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/05-szczegoly.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 327913,
+      "sha256": "a0f30e0cf9c2f7409e1af018a78cf27f2f109ec038f62a91f94ff19af4823c16",
+      "sha256_poczatkowe": "a0f30e0cf9c2f7409e1af018a78cf27f2f109ec038f62a91f94ff19af4823c16",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/06-zdarzenia.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 308791,
+      "sha256": "c47a6d581c90d3f5a8c006a81869611f98f14579a135bbb3cb705d13c1e1a9b7",
+      "sha256_poczatkowe": "c47a6d581c90d3f5a8c006a81869611f98f14579a135bbb3cb705d13c1e1a9b7",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/07-rozmiar.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 368398,
+      "sha256": "f4b0826ffff19efca814ea95a55c8925b7d0bb66c38e5d4ada76cd795134b1d6",
+      "sha256_poczatkowe": "f4b0826ffff19efca814ea95a55c8925b7d0bb66c38e5d4ada76cd795134b1d6",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/08-ustawienia.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 347720,
+      "sha256": "189ef615a8771bf608bc066828c7933637851ccba0e0297e5dfa6992c43658c6",
+      "sha256_poczatkowe": "189ef615a8771bf608bc066828c7933637851ccba0e0297e5dfa6992c43658c6",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/09-tarcza-z-ustawien.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 323576,
+      "sha256": "6278b2cf817dee43af339328facbe417072d32c3c0152cf05a0cc6794fc8e927",
+      "sha256_poczatkowe": "6278b2cf817dee43af339328facbe417072d32c3c0152cf05a0cc6794fc8e927",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/10-zmiana-rozmiaru.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 327700,
+      "sha256": "c284c5fd7a171bbabfe5708b3e39a9fe44eb702a90264e642fbecb82f7439ce2",
+      "sha256_poczatkowe": "c284c5fd7a171bbabfe5708b3e39a9fe44eb702a90264e642fbecb82f7439ce2",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/11-ponowne-otwarcie.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 323877,
+      "sha256": "33d98d76e820f67d0eeb88cb55e0bc784404b6496e7d89e0813ee08b691bdbae",
+      "sha256_poczatkowe": "33d98d76e820f67d0eeb88cb55e0bc784404b6496e7d89e0813ee08b691bdbae",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/build-koncowy.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 10199,
+      "sha256": "aa8eb9902fcdb32fe2b4e1912c61f97a4686fa97526f65a4eda3d7a1509373f9",
+      "sha256_poczatkowe": "aa8eb9902fcdb32fe2b4e1912c61f97a4686fa97526f65a4eda3d7a1509373f9",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/bws-qemu.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 221,
+      "sha256": "0fa06c26e95cbe71d97ee10c9becd7ed3f8a3cd348bd007f46494b29cf42659f",
+      "sha256_poczatkowe": "0fa06c26e95cbe71d97ee10c9becd7ed3f8a3cd348bd007f46494b29cf42659f",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/bws-serial.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 5451,
+      "sha256": "94dcba25f8073e03282c1b0815a983ca39824071b3da312453b5e4746fed1bb7",
+      "sha256_poczatkowe": "94dcba25f8073e03282c1b0815a983ca39824071b3da312453b5e4746fed1bb7",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/baseline-dziedziczenie.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 176,
+      "sha256": "f1d9feda93ca409f648692c20bb2a420104d545ef26276c8b247486cee8eb7ff",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/build-abi.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 67635,
+      "sha256": "3b30f853e07649c8ce2834f7ebc00a352212555553277443c7589f32a4ccfbd6",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/build-domeny.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 19191,
+      "sha256": "e80fc804e4be429464d16270a7bc54316f1deb3b51f9cf0046a359503e37f2bd",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/build-final.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 8847,
+      "sha256": "9820f098860d67dd98ec89a4671405edb0e109d1b1a1ce8cf3fa6f9eefeec9af",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/build-gui-koncowy.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 12107,
+      "sha256": "1ce8201d11e28b8b9698f44d1d689cd41a6c6f20c66baf8969d8f64ade08d548",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/build-koncowy.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 8144,
+      "sha256": "48cfab3310db731cc938cb611907be643470482e39e559e787cc28b4e4f3a39a",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/build-logi.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 6161,
+      "sha256": "5dccb879bab9e3a4326bb86f902c0297fc082d3406552597cfbcfdc92a5605f9",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/build-poczatkowy.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 199776,
+      "sha256": "d0aac5856937688d75f6da8296982f9ae610a6f45f67937e19e6b6c9e6146b9b",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/build-pomiar.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 12038,
+      "sha256": "cc58f727518addeb62c98c5370acc8fbba6db550ef567f4e1c70bc37ff248366",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/build-ui.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 17959,
+      "sha256": "a9a61a6a1c3d60d3b1c9a13345765d1046053401b53b9a29820d686ab313ec8a",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/bws-qemu.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 221,
+      "sha256": "0fa06c26e95cbe71d97ee10c9becd7ed3f8a3cd348bd007f46494b29cf42659f",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/domeny-ipc-serial.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 5073,
+      "sha256": "5f3503dba3da26c9f79f524136366f6063855fba66db567cd9b766a003a4223f",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/domeny-qemu-ipc.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 150,
+      "sha256": "02e9deb1652ecebb84e93728be7a29fc3aa0a0aa93e7931d9ade4328cc922900",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/domeny-qemu.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 150,
+      "sha256": "02e9deb1652ecebb84e93728be7a29fc3aa0a0aa93e7931d9ade4328cc922900",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/fs-host-koncowy.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 1471,
+      "sha256": "6731b7acb4858f327886846ab2d7aca5a281f5a84d74af79e2909d45daee0aec",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/fs-host.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 2520,
+      "sha256": "bb6c8fb4bb01bb6d700214332d72b41d55f9c7d986b130627ef2e17723ce0260",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/git-diff-check.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/git-diff-stat.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 1430,
+      "sha256": "bb509069def24b7b07b44310033fe93993f029e5699024e88df84d96bc04fa1b",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/git-status.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 7499,
+      "sha256": "ec5d2a36c51ec2e1f760bfbe247194fb00d71a3282c677385ec7eceb354935f5",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/grub-baseline-audit.json",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 7601,
+      "sha256": "e424650d093e64a99a3f4283dbfc8371e4d2f8dda03eda6fe5c093b93f81b2db",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/grub-baseline.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 98,
+      "sha256": "0517b2c84d55a5427551131e59ca302df4e94e320f467d0690ffc5d3bef12358",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/grub-pochodzenie.json",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 387,
+      "sha256": "d91ca8a9637329ff8cefc7293da8388a88cccc59643c070a22b663c4e4d885fc",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-01-pulpit.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 363515,
+      "sha256": "e0a77f82c63940a86e19968cf067b3520ff24dd98a271a9624c03d419d2aca7d",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-02-tarcza.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 324163,
+      "sha256": "6c6383142374ee9547c89727200b40e02b7abcc7e10a31c5f19d924333fe04ac",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-03-aplikacje.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 315543,
+      "sha256": "e415aeb6da577cdd00d1d3530df558527f380f2881c4fb71c586ed8a10d4ec6c",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-04-uprawnienia.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 351610,
+      "sha256": "3ebd5a2d5801015056daa3a35c3e419094ca2d81d8ec315c521b3da0533ab14f",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-05-szczegoly.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 326466,
+      "sha256": "f95f617c58770ec0bfc2f2074c48866f308a057f58686436ae6b39fd933cf572",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-06-zdarzenia.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 310774,
+      "sha256": "1c2591fdad583adba139ba87060fdedc3af099aa246a6344e0d1f35052222e73",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-08-ustawienia.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 350111,
+      "sha256": "68669da5e0736915074f45c2a592701a4cc1720c4651e6782a49509aeedd2aa5",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-08b-bezpieczenstwo.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 311847,
+      "sha256": "4ff980b4732d1cad4dfcd7b5cba20b66905876b0bac15396d6c438fc022b42f7",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-09-tarcza-z-ustawien.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 325289,
+      "sha256": "51f959b23f2a1af24ca382303c89909b0b76b077c9e558c737de917ac8bfe28e",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-10-zmiana-rozmiaru.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 327892,
+      "sha256": "65f1b5be7899593e335e0579c8a398ca2bc389e0e99aa93bdb47a5dedcefeab4",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-11-ponowne-otwarcie.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 325586,
+      "sha256": "421b3c6d96cfe9afaafd183f63970b7ee6c7f79650583d84748b00c024b0873a",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-bezpieczenstwo.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 329,
+      "sha256": "6829b1024af58a4c496548c4f59d8ec4d3cf3eb7b9cf43399de6937dd1849f4f",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-final.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 330,
+      "sha256": "105a86d9825949bcd7549690157fe8a19ec9d336cc7a98048328c7f7f128b3ab",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-qemu.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 329,
+      "sha256": "720a36b4cda8bfac7e0636ca495de5b6286d9b198e3961227fbb3ac58c4f41bb",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/gui-serial.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 20935,
+      "sha256": "bbbb44448eadc18b0632ad8d9384cacafb9341ccf80b1f1d68920d25017ef7c0",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/hda-regresja.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 1017,
+      "sha256": "985dd18dd502f48b2c0fb6a940e20851fa7b85391ba9b06b46220701bb57352e",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/ignorowane.jsonl.gz",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 28407,
+      "sha256": "d23cf70f741babed502f33f24d8886d9e5a2b3881d7c3d9f3a4db3d9b6e8c393",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/initial-status.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 798,
+      "sha256": "4d0de0e877140e1b7d6b1f9b48b801a9f1e91826f9ed10568bad2e6fe05877b9",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/inwentarz-koncowy.json",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": null,
+      "sha256": null,
+      "uwaga": "Sam inwentarz: pominięto rozmiar i sumę, aby uniknąć odwołania do własnej zawartości.",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/iso-diagnostyczne.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 673,
+      "sha256": "89f85d26bca9c835fb6daa614d18af3f49a99bba0bfff3460fa7eb049fc14841",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/iso-produkcja-audit.json",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 937444,
+      "sha256": "86127a0c41171839fea6e606da99ce3591ac7a133252f05609a1eb13a4fb19f8",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/iso-produkcja-final.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 9636,
+      "sha256": "ac65ed444e7498d10089e3344bb67747819d54e2f4868df3f60f2679c8fb84fe",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/iso-produkcja-koncowy.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 9891,
+      "sha256": "de67b6b1595abefcd2f4d0068f30c325631e1ce6a2ffe4a30fb7259559270f2c",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/iso-produkcja.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 16500,
+      "sha256": "301ec9ede7cfdb88cb7dac929d12cceaf528c9793596648273cf933111268098",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/mutacje-domeny.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 298,
+      "sha256": "f0cc809edc3ca5769a1de5c291f252feb4d94b2f8dd9cb21a4184b762600bae8",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/mutacje-koncowe.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 532,
+      "sha256": "b1e3d0848b4e3f757922bcea2c2be942337237ad71c643c8c3d6426ba6a0076d",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/narzedzia-lokalne-apt.json",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 930,
+      "sha256": "d2a81bc6c59e5e5577a401b8706a527ac66accc06d4e777ab9a49f0476acfa5a",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/narzedzia.json",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 3577,
+      "sha256": "f73e7046c481193055b490787206ddf46eecbbe99f7af5f937a3e2c0c1081b76",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/poczatkowy.diff",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 36230,
+      "sha256": "a6176fdd2c286e76ab7fbc5b5a9f0c8bab1704d60a410fd356a3811baabb00e2",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/podsystemy-zastrzezone.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 140,
+      "sha256": "24519cd00dab6bd71720602051b87b4843e99bee3c46da1408a72623d39f2a64",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/regresje-host.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 2204,
+      "sha256": "a51d1c13c544e92235d34c4b74e2e384e631dc1f3e80831784505b087c07b276",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/regresje-integracja.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 3915,
+      "sha256": "686ba1537748228c82b7533122471efeb9f2cff9f0db203bc992807e86886961",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/runtime-final.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 301,
+      "sha256": "2b1a33105c1b430ddcdac40115010951fe2b4e0bf96c1d3d3bb63c3817f38bf3",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/runtime-qemu-koncowy.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 301,
+      "sha256": "2b1a33105c1b430ddcdac40115010951fe2b4e0bf96c1d3d3bb63c3817f38bf3",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/runtime-qemu.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 271,
+      "sha256": "1a4b855f0bb264b23ed31ed4a9b016212d4bd93e46a73eed0fb331cd991dfec4",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/runtime-serial.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 5250,
+      "sha256": "62d8c81156a9f71aff61a9df2ef6a7df709e4de8753c8442d16c0f08353669d0",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/socket-delegacja-host.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 766,
+      "sha256": "b2a061838fea7270784ea631de930f72ef42c50cc770a6f098af500ecb928541",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/socket-host.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 662,
+      "sha256": "a0eedcabdf9099823c5a233072a5121dde7c5f84349f79d317a0b76fa11cfecc",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/stan-poczatkowy.json",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 606796,
+      "sha256": "dc2891f1f78226b235a02ec00faa0b77599d546ad1999e8ec357ec819a055837",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/sumy-obrazow.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 269,
+      "sha256": "7b031e2a4af4a0cc7947f31fa772900f6428e8c3dbb56329aacf0ce7f887c9bb",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/test-domeny-host-koncowy.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 1043,
+      "sha256": "22b6dd7683aa456bf1043234b462dd1280dd9d5a816cb73137f7a43cc03e5852",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/test-domeny-host.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 1704,
+      "sha256": "5aa8a90d56af8c10186460365681c65f19380f9b2af2b658306f6fd1396523a2",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/test-siec-watch.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 1525,
+      "sha256": "d6dd8e3e671989c8377ce52091b77f308cd086aec8ade9e3bdc17dfa562490a3",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/testy-koncowe.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 4441,
+      "sha256": "8de757d4c21c5750f75f85baf64986cd9c00017cac2f08f37c72403b36443031",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/testy-tozsamosc-final.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 1809,
+      "sha256": "8034f2527097445e5f143f0e312b3cb94950a6b191fb28b959d5567d639497c2",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/testy-tozsamosc-koncowe.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 1043,
+      "sha256": "22b6dd7683aa456bf1043234b462dd1280dd9d5a816cb73137f7a43cc03e5852",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/zasobnik-regresja.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 33347,
+      "sha256": "aadcb0594e5cb6b162f5728bb33618228ccab72f6ec446a48653d25e3cf1d648",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/zgodnosc-qemu.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 182,
+      "sha256": "472fb7fbce4157cda11e399b662c5d87544f36a6fe383014faaccd247e3bfb10",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap2/zgodnosc-serial.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 5096,
+      "sha256": "eb961322e6fb33b93c89f6c39644defeed37096ade62f812ace3be17b7af69bb",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/git-diff-check.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 33,
+      "sha256": "a8ef0f6c82e3a1ec5a5702fe340220f7e365485659e4488bce0fb4be6d0d690e",
+      "sha256_poczatkowe": "a8ef0f6c82e3a1ec5a5702fe340220f7e365485659e4488bce0fb4be6d0d690e",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/git-diff-stat.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 1032,
+      "sha256": "c94c7c0235d8cc29095a5544fc3f051f63854a2f1b4cf0b0548a355bdc697635",
+      "sha256_poczatkowe": "c94c7c0235d8cc29095a5544fc3f051f63854a2f1b4cf0b0548a355bdc697635",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/git-status.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 798,
+      "sha256": "4d0de0e877140e1b7d6b1f9b48b801a9f1e91826f9ed10568bad2e6fe05877b9",
+      "sha256_poczatkowe": "4d0de0e877140e1b7d6b1f9b48b801a9f1e91826f9ed10568bad2e6fe05877b9",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/gui-qemu.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 276,
+      "sha256": "19126b58e363cfe976b11a0127e1015a5d067ca5bb6f3881eeee0b62225f30f6",
+      "sha256_poczatkowe": "19126b58e363cfe976b11a0127e1015a5d067ca5bb6f3881eeee0b62225f30f6",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/gui-serial.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 20935,
+      "sha256": "f8ca8e8ea3d87362926ea81507d632cdceef23ccf5482b800602075a39ab3d1b",
+      "sha256_poczatkowe": "f8ca8e8ea3d87362926ea81507d632cdceef23ccf5482b800602075a39ab3d1b",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/host-koncowy.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 571,
+      "sha256": "ae83e621cd745ef33e6d350d8527ef29c6910d54e30d8fcd1bd45ad4afbd9180",
+      "sha256_poczatkowe": "ae83e621cd745ef33e6d350d8527ef29c6910d54e30d8fcd1bd45ad4afbd9180",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/host.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 22512,
+      "sha256": "62b02619dd24948bb4625688cb194c5f279a99bb798cbdcb7dcbcaed025a9b80",
+      "sha256_poczatkowe": "62b02619dd24948bb4625688cb194c5f279a99bb798cbdcb7dcbcaed025a9b80",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/iso-koncowe.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 9490,
+      "sha256": "9f94d4b3c95d4b1e1b0b123a5b7377a5764f6337cff7e9be4a3b49387dff8569",
+      "sha256_poczatkowe": "9f94d4b3c95d4b1e1b0b123a5b7377a5764f6337cff7e9be4a3b49387dff8569",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/iso.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 10332,
+      "sha256": "da93a368a4a1c0909f5c28d6d514f7df20bf6b3ac4533efed7c75907e4d3a907",
+      "sha256_poczatkowe": "da93a368a4a1c0909f5c28d6d514f7df20bf6b3ac4533efed7c75907e4d3a907",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/kompilacja-gcc13.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 200338,
+      "sha256": "0d01f36474ffddabfea954fc3f69db5fe252520a3a42829105b5db1a5a88b133",
+      "sha256_poczatkowe": "0d01f36474ffddabfea954fc3f69db5fe252520a3a42829105b5db1a5a88b133",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/kompilacja-gcc15.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 224045,
+      "sha256": "81314cd78b9b76e3ca2800012ade4d53e5d565fd73c559c593bdbda4f40444fa",
+      "sha256_poczatkowe": "81314cd78b9b76e3ca2800012ade4d53e5d565fd73c559c593bdbda4f40444fa",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/mutacje.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 240,
+      "sha256": "1ecb6f6d68c852d067f2a6d4edf58d6ae828af900aa377ff6fadc938f5ec793c",
+      "sha256_poczatkowe": "1ecb6f6d68c852d067f2a6d4edf58d6ae828af900aa377ff6fadc938f5ec793c",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/ochrona-binariow-koncowa.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 735,
+      "sha256": "f23167282a47a1c17ea7c68866bd7f62473bd7c67d386843d87525d42aab0af7",
+      "sha256_poczatkowe": "f23167282a47a1c17ea7c68866bd7f62473bd7c67d386843d87525d42aab0af7",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/podsystemy-zastrzezone.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 154,
+      "sha256": "1b08d4b02a7d57c924fee67a13b617dcc3319e3833c6ca7673fe12c9e6ff1e63",
+      "sha256_poczatkowe": "1b08d4b02a7d57c924fee67a13b617dcc3319e3833c6ca7673fe12c9e6ff1e63",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/regresje-bezpieczenstwa.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 4942,
+      "sha256": "705b6e190e41e9b1c243d4a1f87a6cfa418dcca1229b953ebdcbaf389a3dcd4e",
+      "sha256_poczatkowe": "705b6e190e41e9b1c243d4a1f87a6cfa418dcca1229b953ebdcbaf389a3dcd4e",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/regresje.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 3322,
+      "sha256": "9cbe50d711a69c87281074459401725baf073bdbb2de417135e79918d24892a7",
+      "sha256_poczatkowe": "9cbe50d711a69c87281074459401725baf073bdbb2de417135e79918d24892a7",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/release-inventory.json",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 937444,
+      "sha256": "a5c000b2b1ae70385840bbda135b355b870d46b6d60f19577969e9d73dabac69",
+      "sha256_poczatkowe": "a5c000b2b1ae70385840bbda135b355b870d46b6d60f19577969e9d73dabac69",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/sha256.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 266,
+      "sha256": "4349fa46c0334788e23df22b26eb16317c8f7ac217cde99e4d58a896f936aaf7",
+      "sha256_poczatkowe": "4349fa46c0334788e23df22b26eb16317c8f7ac217cde99e4d58a896f936aaf7",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/ui-host.txt",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 581,
+      "sha256": "fe27dbe783c4500f6f7d472c650d2a121121189f83db8e234ece181dbffd6aac",
+      "sha256_poczatkowe": "fe27dbe783c4500f6f7d472c650d2a121121189f83db8e234ece181dbffd6aac",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/instrukcja.md",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 2798,
+      "sha256": "3830b314e0f8692ab88cfbcd702d22232dd6d56898122967f42c2871296e6d72",
+      "sha256_poczatkowe": "31128f6663fd67f5cb21775f81e5f4974f0cd7630148f8091b890b88b21f0631",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/raport.md",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 41940,
+      "sha256": "36b3f90d406892806699dd5aa4d0361d0fc84bf234b68f3cfc41c325a3ce4f76",
+      "sha256_poczatkowe": "2329c35a14dd0ce6cbd3913014470473770de862802e12ffb66741231f9adcb8",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "ikonki/app_tarcza.png",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 506,
+      "sha256": "eeabad893895c009910e45843448b00189e05b06d993c5534555a584bf55e9b5",
+      "sha256_poczatkowe": "eeabad893895c009910e45843448b00189e05b06d993c5534555a584bf55e9b5",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "jadro/bws/pzb_domeny.cpp",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 2288,
+      "sha256": "227c787fc67a61a7cb899f6f9dd6810ddb5e203d062546eefa3c518765a60752",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "jadro/bws/pzb_domeny.h",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 3710,
+      "sha256": "d40a99ab5d3909ff60267fefabfdd32d990aea79bd22b114d42bc1b7df9f895f",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "jadro/bws/pzb_polityka_api.h",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 477,
+      "sha256": "94eba083f3c3cc4efd73178645d4c4131012261eecad797a64a46d3457146002",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "jadro/bws/tarcza.h",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 2039,
+      "sha256": "c28dbd062e903e846e3c6a3be6b8d6bdbb4335784affd8237c504c1c82fd45a0",
+      "sha256_poczatkowe": "19686c48e850c21c73354770e0680cbac3eb2db82f12280b3bfcb70f96675d8a",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "narzedzia/generuj_ikone_tarczy.py",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 817,
+      "sha256": "dcd04be888b2b7c4f55e1903e1c89dc6894e393c2b1028022db473f9a07cc28e",
+      "sha256_poczatkowe": "dcd04be888b2b7c4f55e1903e1c89dc6894e393c2b1028022db473f9a07cc28e",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "programy/tarcza/okno.h",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 14687,
+      "sha256": "53bdc709dbe453011b1c27e3c48478f19843e3940ea28cdc6c06fe28e42f391e",
+      "sha256_poczatkowe": "27171bedfcdb6c85d6091d218c1efb1af13bab6aa2ae4b2ddde12d1233e4f33f",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "programy/tarcza/tarcza.cpp",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 942,
+      "sha256": "677c800fdf2d6ab8f40cd079722b4e33efae685a2e8eb8c3fa5aa5ff0e491357",
+      "sha256_poczatkowe": "c682b6e3c77fcb7da4930532ec9036498fccda6940964b50a62068d59ca4e644",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "testy/pzb_fs_harness.h",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 3459,
+      "sha256": "58a158e3d49f5b288aa6dbcb7397ac01ccee66b74ea317697b927ad33572e535",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "testy/test_pzb_domeny_host.cpp",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 2659,
+      "sha256": "2fd0c72a4ee7e095bf65eabb6c969ceb45866b08afe356857241fc2987da5f41",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "testy/test_pzb_domeny_mutacje.py",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 3178,
+      "sha256": "42f833e80cc5188d9414fd6075460db200f80979eca16e360490c5bda44a187c",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "testy/test_pzb_domeny_runtime.cpp",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 2016,
+      "sha256": "24c85ef6946b50ce556d07c7cae6cfd3bbdb1095c723216b2dccf0e1423b144a",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "testy/test_pzb_dziedziczenie_qemu.py",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 14195,
+      "sha256": "aad36df944a26f233eb90b288478b9bea642873296816b4c84d41a490e74a8cc",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "testy/test_pzb_fs_host.cpp",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 3691,
+      "sha256": "7c4a0ba8472fb5ec77519023bf0c85023c8ecd483f5291241003619459d83d77",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "testy/test_pzb_socket_host.cpp",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 3570,
+      "sha256": "d477ffcb86619c4c785ed400896ff2af6294c2f92f3df2e00809cef2b74a024f",
+      "obecny_w_inwentarzu_poczatkowym": false
+    },
+    {
+      "plik": "testy/test_tarcza_gui_qemu.py",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 2957,
+      "sha256": "f47e7d7ecba1c32aa9554569264ec054c0a885576f29254685cac1d4cfbe3511",
+      "sha256_poczatkowe": "d853bdf9fa2072b60af037727b57e72385c27984593abb34cbcbb4889e1a313a",
+      "zmiana_od_poczatku": true
+    },
+    {
+      "plik": "testy/test_tarcza_host.cpp",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 2696,
+      "sha256": "9d96d1e9c3ec5e296b13ff8ca055cdb1571b53b3eab09f196a4aa0a7b6e12116",
+      "sha256_poczatkowe": "9d96d1e9c3ec5e296b13ff8ca055cdb1571b53b3eab09f196a4aa0a7b6e12116",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "testy/test_tarcza_mutacje.py",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 1948,
+      "sha256": "67fce368d2566b46ab4e987040b128f0e767d5aa6f5b6f2b9d57034ac6f1365b",
+      "sha256_poczatkowe": "67fce368d2566b46ab4e987040b128f0e767d5aa6f5b6f2b9d57034ac6f1365b",
+      "zmiana_od_poczatku": false
+    },
+    {
+      "plik": "testy/test_tarcza_ui_host.cpp",
+      "git": "??",
+      "istnieje": true,
+      "rozmiar": 1462,
+      "sha256": "315c776ec9e6b0a90fcb8b0701c918559cc408cc55f1b0666dbb4b87f14faa66",
+      "sha256_poczatkowe": "315c776ec9e6b0a90fcb8b0701c918559cc408cc55f1b0666dbb4b87f14faa66",
+      "zmiana_od_poczatku": false
+    }
+  ]
+}

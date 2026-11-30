@@ -9,6 +9,7 @@ namespace AppIdentity {
 // Executable paths are the loader's stable singleton keys, never translated titles.
 inline constexpr char Settings[]="/programy/ustawienia.cebula/ustawienia.bur";
 inline constexpr char DisplaySettings[]="/programy/ekran.cebula/ekran.bur";
+inline constexpr char Shield[]="/programy/tarcza.cebula/tarcza.bur";
 inline constexpr char TaskManager[]="/programy/menedzer_zadan.cebula/menedzer_zadan.bur";
 inline constexpr char Calendar[]="/programy/kalendarz.cebula/kalendarz.bur";
 inline constexpr char MusicPlayer[]="/programy/grajek.cebula/grajek.bur";

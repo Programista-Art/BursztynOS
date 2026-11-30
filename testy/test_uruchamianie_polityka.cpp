@@ -18,12 +18,14 @@ int main(){
     for(const auto& l:DesktopEntries::Launchers){
         const auto* a=znajdz_aplikacje_systemowa(l.path);
         // PRAWO_ZARZADZANIE_PROCESAMI (uprzywilejowane) wolno nadac wylacznie Menedzerowi zadan.
-        const uint64_t dozwolone=PRAWO_SYSTEM_CONFIG|(AppIdentity::equal(AppIdentity::TaskManager,l.path)?PRAWO_ZARZADZANIE_PROCESAMI:0);
+        const uint64_t dozwolone=(AppIdentity::equal(AppIdentity::Shield,l.path)?PRAWO_INSPEKCJA_BEZPIECZENSTWA:0)|PRAWO_SYSTEM_CONFIG|(AppIdentity::equal(AppIdentity::TaskManager,l.path)?PRAWO_ZARZADZANIE_PROCESAMI:0);
         if(a){++elevated;CHECK(a->poziom<PZB_UZYTKOWNIK);CHECK(!(a->prawa&PRAWA_UPRZYWILEJOWANE&~dozwolone));}
     }
-    CHECK(elevated==5);   // Ustawienia, Diagnostyka, Test dzwieku, Aktualizacje, Menedzer zadan
+    CHECK(elevated==6);   // Ustawienia, Diagnostyka, Test dzwieku, Aktualizacje, Menedzer zadan
     for(const auto& a:kAplikacjeSystemowe)
         CHECK(!(a.prawa&PRAWO_ZARZADZANIE_PROCESAMI)||AppIdentity::equal(AppIdentity::TaskManager,a.sciezka));
+    for(const auto& a:kAplikacjeSystemowe)
+        CHECK(!(a.prawa&PRAWO_INSPEKCJA_BEZPIECZENSTWA)||AppIdentity::equal(AppIdentity::Shield,a.sciezka));
     CHECK(znajdz_aplikacje_systemowa("/programy/ustawienia.cebula/ustawienia.bur")!=nullptr);
     CHECK(znajdz_aplikacje_systemowa("/programy/kalkulator.cebula/kalkulator.bur")==nullptr);
     // Hostile lookalikes are NOT recognised (exact match only).

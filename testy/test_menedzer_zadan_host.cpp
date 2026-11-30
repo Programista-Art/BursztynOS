@@ -228,7 +228,7 @@ static void pamiec_procesu() {
 static void abi_i_polityka() {
     using namespace ProcesyMigawka;
     CHECK(BWS_PROCESY_MIGAWKA == 103 && BWS_PROCES_ZAKONCZ == 104 && BWS_URZADZENIA_TELEMETRIA == 105 &&
-          BWS_PROCESY_IO == 106 && BWS_PIERWSZY_WOLNY == 112 && BWS_INFORMACJA_MAGAZYNU == 111);
+          BWS_PROCESY_IO == 106 && BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PIERWSZY_WOLNY == 115 && BWS_INFORMACJA_MAGAZYNU == 111);
     uint32_t n = 99;
     CHECK(!pojemnosc_bufora(0, &n));
     CHECK(!pojemnosc_bufora(sizeof(BwsProcesyNaglowek) - 1, &n));
@@ -700,7 +700,8 @@ static void rejestracja() {
     static const char* const poprzednie[] = {"notatnik", "kalkulator", "husarz", "testy-systemu", "snake", "eksplorator",
         "obrazy", "demo-ui", "kontrolki2", "kontrolki3", "aktualizacje", "ustawienia", "kontrolki4", "test-dzwieku",
         "diagnostyka-systemu", "ustawienia-ekranu"};
-    CHECK(Count == 17);
+    CHECK(Count == 18);
+    CHECK(!std::strcmp(Launchers[17].id, "tarcza") && !std::strcmp(Launchers[17].path, AppIdentity::Shield));
     for (int i = 0; i < 16; ++i) CHECK(!std::strcmp(Launchers[i].id, poprzednie[i]));
     const Launcher& l = Launchers[16];
     CHECK(!std::strcmp(l.name, "Menedżer zadań") && !std::strcmp(l.title, "Menedżer zadań"));

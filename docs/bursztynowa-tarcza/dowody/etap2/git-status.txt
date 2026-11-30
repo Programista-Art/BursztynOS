@@ -1,0 +1,152 @@
+ M .gitignore
+ M Makefile
+ D biblioteki/mbedtls/library/Makefile
+ M jadro/bws/bws_api.h
+ M jadro/bws/bws_nowoczesne.cpp
+ M jadro/bws/bws_nowoczesne.h
+ M jadro/bws/pzb.h
+ M jadro/bws/syscalls.cpp
+ M jadro/bws/uruchamianie_polityka.h
+ M jadro/fs/loader.cpp
+ M jadro/fs/psf_bootstrap.h
+ M jadro/gui/app_identity.h
+ M jadro/gui/desktop_entries.h
+ M jadro/gui/start_menu_model.h
+ M jadro/rdzen/kernel.cpp
+ M programy/menedzer_okien/menedzer_okien.cpp
+ M programy/ustawienia/layout.h
+ M programy/ustawienia/system_ui.h
+ M programy/ustawienia/ustawienia.cpp
+ M testy/test_bws_abuse_qemu.py
+ M testy/test_hda_bws_isolation.cpp
+ M testy/test_menedzer_zadan_host.cpp
+ M testy/test_system_binary_protection.cpp
+ M testy/test_uruchamianie_polityka.cpp
+ M testy/test_zasobnik_host.cpp
+?? docs/bursztynowa-tarcza/architektura.md
+?? docs/bursztynowa-tarcza/audyt.md
+?? docs/bursztynowa-tarcza/dowody/01-pulpit.png
+?? docs/bursztynowa-tarcza/dowody/02-tarcza.png
+?? docs/bursztynowa-tarcza/dowody/03-aplikacje.png
+?? docs/bursztynowa-tarcza/dowody/04-uprawnienia.png
+?? docs/bursztynowa-tarcza/dowody/05-szczegoly.png
+?? docs/bursztynowa-tarcza/dowody/06-zdarzenia.png
+?? docs/bursztynowa-tarcza/dowody/07-rozmiar.png
+?? docs/bursztynowa-tarcza/dowody/08-ustawienia.png
+?? docs/bursztynowa-tarcza/dowody/09-tarcza-z-ustawien.png
+?? docs/bursztynowa-tarcza/dowody/10-zmiana-rozmiaru.png
+?? docs/bursztynowa-tarcza/dowody/11-ponowne-otwarcie.png
+?? docs/bursztynowa-tarcza/dowody/build-koncowy.txt
+?? docs/bursztynowa-tarcza/dowody/bws-qemu.txt
+?? docs/bursztynowa-tarcza/dowody/bws-serial.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/baseline-dziedziczenie.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/build-abi.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/build-domeny.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/build-final.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/build-gui-koncowy.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/build-koncowy.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/build-logi.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/build-poczatkowy.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/build-pomiar.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/build-ui.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/bws-qemu.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/domeny-ipc-serial.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/domeny-qemu-ipc.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/domeny-qemu.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/fs-host-koncowy.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/fs-host.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/git-diff-check.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/git-diff-stat.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/git-status.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/grub-baseline-audit.json
+?? docs/bursztynowa-tarcza/dowody/etap2/grub-baseline.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/grub-pochodzenie.json
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-01-pulpit.png
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-02-tarcza.png
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-03-aplikacje.png
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-04-uprawnienia.png
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-05-szczegoly.png
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-06-zdarzenia.png
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-08-ustawienia.png
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-08b-bezpieczenstwo.png
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-09-tarcza-z-ustawien.png
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-10-zmiana-rozmiaru.png
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-11-ponowne-otwarcie.png
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-bezpieczenstwo.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-final.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-qemu.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/gui-serial.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/hda-regresja.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/ignorowane.jsonl.gz
+?? docs/bursztynowa-tarcza/dowody/etap2/initial-status.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/inwentarz-koncowy.json
+?? docs/bursztynowa-tarcza/dowody/etap2/iso-diagnostyczne.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/iso-produkcja-audit.json
+?? docs/bursztynowa-tarcza/dowody/etap2/iso-produkcja-final.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/iso-produkcja-koncowy.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/iso-produkcja.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/mutacje-domeny.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/mutacje-koncowe.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/narzedzia-lokalne-apt.json
+?? docs/bursztynowa-tarcza/dowody/etap2/narzedzia.json
+?? docs/bursztynowa-tarcza/dowody/etap2/poczatkowy.diff
+?? docs/bursztynowa-tarcza/dowody/etap2/podsystemy-zastrzezone.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/regresje-host.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/regresje-integracja.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/runtime-final.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/runtime-qemu-koncowy.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/runtime-qemu.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/runtime-serial.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/socket-delegacja-host.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/socket-host.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/stan-poczatkowy.json
+?? docs/bursztynowa-tarcza/dowody/etap2/sumy-obrazow.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/test-domeny-host-koncowy.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/test-domeny-host.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/test-siec-watch.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/testy-koncowe.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/testy-tozsamosc-final.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/testy-tozsamosc-koncowe.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/zasobnik-regresja.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/zgodnosc-qemu.txt
+?? docs/bursztynowa-tarcza/dowody/etap2/zgodnosc-serial.txt
+?? docs/bursztynowa-tarcza/dowody/git-diff-check.txt
+?? docs/bursztynowa-tarcza/dowody/git-diff-stat.txt
+?? docs/bursztynowa-tarcza/dowody/git-status.txt
+?? docs/bursztynowa-tarcza/dowody/gui-qemu.txt
+?? docs/bursztynowa-tarcza/dowody/gui-serial.txt
+?? docs/bursztynowa-tarcza/dowody/host-koncowy.txt
+?? docs/bursztynowa-tarcza/dowody/host.txt
+?? docs/bursztynowa-tarcza/dowody/iso-koncowe.txt
+?? docs/bursztynowa-tarcza/dowody/iso.txt
+?? docs/bursztynowa-tarcza/dowody/kompilacja-gcc13.txt
+?? docs/bursztynowa-tarcza/dowody/kompilacja-gcc15.txt
+?? docs/bursztynowa-tarcza/dowody/mutacje.txt
+?? docs/bursztynowa-tarcza/dowody/ochrona-binariow-koncowa.txt
+?? docs/bursztynowa-tarcza/dowody/podsystemy-zastrzezone.txt
+?? docs/bursztynowa-tarcza/dowody/regresje-bezpieczenstwa.txt
+?? docs/bursztynowa-tarcza/dowody/regresje.txt
+?? docs/bursztynowa-tarcza/dowody/release-inventory.json
+?? docs/bursztynowa-tarcza/dowody/sha256.txt
+?? docs/bursztynowa-tarcza/dowody/ui-host.txt
+?? docs/bursztynowa-tarcza/instrukcja.md
+?? docs/bursztynowa-tarcza/raport.md
+?? ikonki/app_tarcza.png
+?? jadro/bws/pzb_domeny.cpp
+?? jadro/bws/pzb_domeny.h
+?? jadro/bws/pzb_polityka_api.h
+?? jadro/bws/tarcza.h
+?? narzedzia/generuj_ikone_tarczy.py
+?? programy/tarcza/okno.h
+?? programy/tarcza/tarcza.cpp
+?? testy/pzb_fs_harness.h
+?? testy/test_pzb_domeny_host.cpp
+?? testy/test_pzb_domeny_mutacje.py
+?? testy/test_pzb_domeny_runtime.cpp
+?? testy/test_pzb_dziedziczenie_qemu.py
+?? testy/test_pzb_fs_host.cpp
+?? testy/test_pzb_socket_host.cpp
+?? testy/test_tarcza_gui_qemu.py
+?? testy/test_tarcza_host.cpp
+?? testy/test_tarcza_mutacje.py
+?? testy/test_tarcza_ui_host.cpp

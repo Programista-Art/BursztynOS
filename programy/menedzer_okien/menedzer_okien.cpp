@@ -2766,6 +2766,10 @@ void rysuj_ikone_aplikacji(const AplikacjaPulpitu& aplikacja) {
             rysuj_fragment_ikony(x,y,20,36,8,5,motyw_kolor(MOTYW_KOLOR_RAMKA));
             rysuj_fragment_ikony(x,y,14,41,20,3,motyw_kolor(MOTYW_KOLOR_RAMKA));
             break;
+        case TypIkonyAplikacji::Tarcza:
+            for(int row=0;row<36;++row){int half=row<20?18:18-(row-20);
+                rysuj_fragment_ikony(x,y,24-half,6+row,half*2,1,motyw_kolor(MOTYW_KOLOR_AKCENT));}
+            break;
         case TypIkonyAplikacji::MenedzerZadan:
             // Zapas na brak PNG: okno z wykresem aktywnosci i slupkami pamieci w kolorach motywu.
             rysuj_fragment_ikony(x,y,3,6,42,36,motyw_kolor(MOTYW_KOLOR_RAMKA));
@@ -3102,6 +3106,9 @@ void obsluz_element_menu(int item_index) {
             break;
         case 21:
             uruchom_lub_aktywuj(SCIEZKA_SNAKE,"Snake");
+            break;
+        case 25:
+            uruchom_lub_aktywuj(AppIdentity::Shield, "Bursztynowa Tarcza");
             break;
         case 22:
             uruchom_lub_aktywuj(AppIdentity::TaskManager, "Menedżer zadań");

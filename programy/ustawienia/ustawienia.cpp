@@ -25,6 +25,7 @@ class Settings : public Okno {
   SettingsUI::ThemesViewport* themes_view{};
   Panel *font_page{};
   SettingsUI::SystemPage* system_page{};
+  PanelDokowany* security_page{};
   SettingsUI::PowerPage* power_page{};
   SettingsUI::SupportPage* support_page{};
   Panel *placeholder{};
@@ -119,6 +120,7 @@ class Settings : public Okno {
   }
   /* Strony: 0=System, 1=Energia, 2=Wyglad, 3=Motywy, 4=Czcionki, 5=Wsparcie. */
   void show(unsigned page) {
+    if(security_page)security_page->ustaw_widoczna(page==6);
     font_page->ustaw_widoczna(page == 4);
     system_page->ustaw_widoczna(page==0);
     if(power_page)power_page->ustaw_widoczna(page==1);
@@ -298,6 +300,8 @@ public:
     root.nav[2]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(2);},this);
     root.nav[3]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(3);},this);
     root.nav[4]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(4);},this);
+    security_page=root.security;
+    root.nav[6]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(6);},this);
     root.nav[5]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(5);},this);
     reload_fonts();
     page->refresh->przy_kliknieciu([](Przycisk*,void* p){auto* self=static_cast<Settings*>(p);

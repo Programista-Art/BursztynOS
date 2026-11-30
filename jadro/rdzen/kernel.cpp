@@ -275,6 +275,8 @@ extern "C" uint8_t _binary_aktualizacje_bin_bz_start[];
 extern "C" uint8_t _binary_aktualizacje_bin_bz_end[];
 
 extern "C" uint8_t _binary_diagnostyka_bin_bz_start[],_binary_diagnostyka_bin_bz_end[];
+extern "C" uint8_t _binary_tarcza_bin_bz_start[],_binary_tarcza_bin_bz_end[];
+extern "C" uint8_t _binary_ikonki_app_tarcza_png_start[],_binary_ikonki_app_tarcza_png_end[];
 extern "C" uint8_t _binary_menedzer_zadan_bin_bz_start[],_binary_menedzer_zadan_bin_bz_end[];
 extern "C" uint8_t _binary_kalendarz_bin_bz_start[],_binary_kalendarz_bin_bz_end[];
 extern "C" uint8_t _binary_grajek_bin_bz_start[],_binary_grajek_bin_bz_end[];
@@ -1658,6 +1660,13 @@ void instaluj_wbudowane_programy() {
 
     /* Prawa NIE pochodza z manifestu: jadro nadaje je z tabeli aplikacji systemowych (uruchamianie_polityka.h)
      * po weryfikacji wbudowanej sumy SHA-256; manifest opisuje tylko paczke. */
+    static const char MANIFEST_TARCZA[] =
+        "nazwa = \"Bursztynowa Tarcza\"\n"
+        "autor = \"Bursztyn OS\"\n"
+        "wersja = \"1.0\"\n"
+        "poziom_zaufania = 3\n"
+        "plik_startowy = \"tarcza.bur\"\n"
+        "uprawnienia = [\"okna\", \"pliki_czytaj\"]\n";
     static const char MANIFEST_MENEDZER_ZADAN[] =
         "nazwa = \"Menedżer zadań\"\n"
         "autor = \"Bursztyn OS\"\n"
@@ -1769,6 +1778,7 @@ void instaluj_wbudowane_programy() {
         {"/ikonki/app_shell.png",_binary_ikonki_app_shell_png_start,_binary_ikonki_app_shell_png_end},
         {"/ikonki/app_tapety.png",_binary_ikonki_app_tapety_png_start,_binary_ikonki_app_tapety_png_end},
         {"/ikonki/app_ustawienia_ekranu.png",_binary_ikonki_app_ustawienia_ekranu_png_start,_binary_ikonki_app_ustawienia_ekranu_png_end},
+        {"/ikonki/app_tarcza.png",_binary_ikonki_app_tarcza_png_start,_binary_ikonki_app_tarcza_png_end},
         {"/ikonki/app_menedzer_zadan.png",_binary_ikonki_app_menedzer_zadan_png_start,_binary_ikonki_app_menedzer_zadan_png_end},
         {"/ikonki/app_kalendarz.png",_binary_ikonki_app_kalendarz_png_start,_binary_ikonki_app_kalendarz_png_end},
         {"/ikonki/app_grajek.png",_binary_ikonki_app_grajek_png_start,_binary_ikonki_app_grajek_png_end},
@@ -2308,6 +2318,12 @@ void instaluj_wbudowane_programy() {
     if (!instaluj_paczke("/programy/diagnostyka.cebula/opis.aplikacji",MANIFEST_DIAGNOSTYKA,
             DIAG_APP_PATH,_binary_diagnostyka_bin_bz_start,_binary_diagnostyka_bin_bz_end))
         wypisz_log("[DIAG] Nie udało się zainstalować Diagnostyki systemu");
+
+    if (!instaluj_paczke("/programy/tarcza.cebula/opis.aplikacji",MANIFEST_TARCZA,
+            AppIdentity::Shield,_binary_tarcza_bin_bz_start,_binary_tarcza_bin_bz_end)) {
+        wypisz_log("[TARCZA] Nie udało się zainstalować Bursztynowej Tarczy.");
+        if (scisla_instalacja) pliki_instalacja_ok = false;
+    }
 
     if (!instaluj_paczke("/programy/menedzer_zadan.cebula/opis.aplikacji",MANIFEST_MENEDZER_ZADAN,
             AppIdentity::TaskManager,_binary_menedzer_zadan_bin_bz_start,_binary_menedzer_zadan_bin_bz_end)) {

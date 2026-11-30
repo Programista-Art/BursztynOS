@@ -1,0 +1,1 @@
+PASS: rzeczywisty loader dopuszcza prawo z manifestu dziecka mimo braku prawa u rodzica. To bazowa semantyka, nie dowód obejścia nieistniejącego jeszcze jawnego cofnięcia.

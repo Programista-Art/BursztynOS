@@ -3,6 +3,7 @@
 namespace StartMenu {
 struct App {const char* name;const char* alias;int action;const char* icon_png;};
 inline constexpr App apps[]={
+ {"Bursztynowa Tarcza","bezpieczeństwo PZB uprawnienia",25,"/ikonki/app_tarcza.png"},
  {"Powłoka Bursztyna","terminal shell",0,"/ikonki/app_shell.png"},
  {"Eksplorator Plików","pliki foldery",1,"/ikonki/app_eksplorator.png"},
  {"Notatnik","tekst",2,"/ikonki/app_notatnik.png"},
