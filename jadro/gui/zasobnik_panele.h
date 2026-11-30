@@ -299,10 +299,15 @@ private:
         przerysuj_ = true;
     }
     void pobierz_liste() {
-        BwsPowiadomieniaListaV1 l{};
+        /* Faza 4C-D: odczyt bezposrednio do dane.lista (bez lokalnej kopii ~9 KiB na stosie, ramka 9312 B > 6144 B).
+         * Semantyka bez zmian: odpowiedz niepoprawna = pusta lista. */
+        BwsPowiadomieniaListaV1& l = dane.lista;
         const uint64_t w = bws(BWS_POWIADOMIENIA, BWS_POW_POL_POBIERZ, reinterpret_cast<uint64_t>(&l), sizeof(l), 0);
         dane.lista_ok = w == BWS_ZAS_OK && l.wersja == uint32_t(BWS_ZASOBNIK_V1) && l.rozmiar == sizeof(l) && l.liczba <= BWS_POW_MAKS;
-        dane.lista = dane.lista_ok ? l : BwsPowiadomieniaListaV1{};
+        if (!dane.lista_ok) {
+            auto* b = reinterpret_cast<volatile uint8_t*>(&l);   // zerowanie w miejscu, bez tymczasowego obiektu
+            for (size_t i = 0; i < sizeof(l); ++i) b[i] = 0;
+        }
         for (uint32_t i = 0; i < dane.lista.liczba; ++i) {               // obrona: zawsze NUL w polach tekstowych
             BwsPowiadomienieV1& p = dane.lista.wpisy[i];
             p.nadawca[sizeof(p.nadawca) - 1] = p.tytul[sizeof(p.tytul) - 1] = p.tresc[sizeof(p.tresc) - 1] = '\0';

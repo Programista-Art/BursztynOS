@@ -102,10 +102,13 @@ public:
         const bool zegar = (n.flagi & BWS_URZ_ZEGAR) && n.czas_ns;
         const uint64_t dt = zegar && ma_poprzednia_ && n.czas_ns > poprz_ns_ ? n.czas_ns - poprz_ns_ : 0;
 
-        Dysk nd[BWS_URZ_MAKS_DYSKOW];
+        /* Faza 4C-D: tablice robocze sa polami instancji (sterta procesu), nie lokalnymi tablicami na stosie
+         * (ramka 11824 B > 6144 B). Stare dane pozostaja w dyski_/sieci_ do chwili zatwierdzenia ponizej. */
+        Dysk* const nd = nowe_dyski_;
         for (uint32_t i = 0; i < n.liczba_dyskow; ++i) {
             const BwsDyskInfoV1& w = o.dyski[i];
             Dysk& d = nd[i];
+            d = Dysk{};
             const Dysk* s = znajdz_dysk(w.id);
             if (s) { d.h_odczyt = s->h_odczyt; d.h_zapis = s->h_zapis; }
             d.info = w;
@@ -133,10 +136,11 @@ public:
             }
             d.h_odczyt.dodaj(kib_na_s(d.odczyt_bps)); d.h_zapis.dodaj(kib_na_s(d.zapis_bps));
         }
-        Siec ns_[BWS_URZ_MAKS_SIECI];
+        Siec* const ns_ = nowe_sieci_;
         for (uint32_t i = 0; i < n.liczba_sieci; ++i) {
             const BwsSiecInfoV1& w = o.sieci[i];
             Siec& d = ns_[i];
+            d = Siec{};
             const Siec* s = znajdz_siec(w.id);
             if (s) { d.h_rx = s->h_rx; d.h_tx = s->h_tx; }
             d.info = w;
@@ -205,6 +209,8 @@ private:
     Dysk dyski_[BWS_URZ_MAKS_DYSKOW];
     Siec sieci_[BWS_URZ_MAKS_SIECI];
     Grafika grafika_{};
+    Dysk nowe_dyski_[BWS_URZ_MAKS_DYSKOW];   // robocze (zastosuj), tylko w obrebie jednego wywolania
+    Siec nowe_sieci_[BWS_URZ_MAKS_SIECI];
     uint32_t liczba_dyskow_ = 0, liczba_sieci_ = 0;
     bool ma_grafike_ = false, ma_poprzednia_ = false;
     BwsUrzadzeniaNaglowek naglowek_{};

@@ -867,8 +867,29 @@ extern "C" void bur_formatuj_blad(char* out, size_t cap, const char* path,
     };
     const auto& n = obraz.naglowek;
     const bool header = obraz.bajty_naglowka == sizeof(n);
-    const bool magic = obraz.bajty_naglowka >= 4 && n.magia[0] == 'B' &&
-        n.magia[1] == 'U' && n.magia[2] == 'R' && n.magia[3] == 0;
+    const bool bur = obraz.bajty_naglowka >= 4 && n.magia[0] == 'B' && n.magia[1] == 'U' && n.magia[2] == 'R';
+    const bool magic = bur && n.magia[3] == 0;
+    // Faza 4C-D: obraz BUR v2 ("BUR\x02") ma inny uklad naglowka - pola v1 bylyby blednie zinterpretowane.
+    const bool magic_v2 = bur && n.magia[3] == 0x02;
+    if (magic_v2) {
+        const uint8_t* b = reinterpret_cast<const uint8_t*>(&n);
+        auto le = [&](size_t off, size_t len) { uint64_t v = 0; for (size_t i = 0; i < len && off + i < sizeof(n); ++i) v |= uint64_t(b[off + i]) << (8 * i); return v; };
+        str("[BUR FAIL] path='");
+        for (size_t i = 0; path && path[i] && pos + 1 < cap; ++i) {
+            const unsigned char c = path[i];
+            out[pos++] = c < 32 || c == '\'' ? '?' : c;
+        }
+        out[pos] = 0;
+        str("' file="); num(obraz.rozmiar);
+        str(" max="); num(BUR_MAKS_ROZMIAR_PLIKU);
+        str(" magic=ok version=v2 header="); str(obraz.bajty_naglowka == sizeof(n) ? "complete" : "truncated");
+        str(" v2_wersja="); num(le(4, 2));
+        str(" v2_flagi=0x"); num(le(12, 4), 16);
+        str(" text_off=0x"); num(le(32, 8), 16);
+        str(" text_size="); num(le(40, 8));
+        str(" reason="); str(obraz.blad ? obraz.blad : "unspecified-launch-failure");
+        return;
+    }
     uint64_t data = 0, mapped = 0;
     if (header && n.dane_przesuniecie <= obraz.rozmiar) {
         data = obraz.rozmiar - n.dane_przesuniecie;

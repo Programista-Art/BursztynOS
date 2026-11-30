@@ -44,6 +44,10 @@ extern "C" void odblokuj_ekran();
 #include "katalogi_uzytkownika.h"
 #include "grafika.h"
 #include "loader.h"
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
+extern "C" void vmm_test_tlb_4cd();          // Faza 4C-D, wylacznie wariant testowy (vmm.cpp)
+extern "C" void vmm_test_mutacja_4cd(int);
+#endif
 #include "ahci.h"
 #include "instalator.h"
 #include "virtio_input_activation_diag.h"
@@ -2854,6 +2858,22 @@ extern "C" bool system_potwierdz_gotowosc_pulpitu(int pid) {
 
     wypisz_log("[SYSTEM] Pulpit gotowy.");
     wypisz_log("System operacyjny gotowy!");
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
+    {   // Faza 4C-D, wylacznie wariant testowy: TLB i natywne kontrole negatywne audytora (vmm.cpp).
+        vmm_test_tlb_4cd();
+        vmm_test_mutacja_4cd(1);
+        vmm_test_mutacja_4cd(2);
+        const bool nowy = bws_uruchom_program_z_pliku("/programy/kalkulator.cebula/kalkulator.bur", PZB_UZYTKOWNIK, 0, false);
+        wypisz_log(nowy ? "[SONDA-WX] MUTACJA-3: nowy proces utworzony po mutacji" : "[SONDA-WX] MUTACJA-3: BLAD uruchomienia");
+        vmm_test_mutacja_4cd(3);
+        vmm_test_mutacja_4cd(0);
+        wypisz_log("[SONDA-WX] MUTACJE ZAKONCZONE");
+    }
+#endif
+#if defined(BURSZTYN_TEST_RING3_SONDY) && BURSZTYN_TEST_RING3_SONDY
+    extern void diag_ring3_sondy_uruchom_zewn();
+    diag_ring3_sondy_uruchom_zewn();
+#endif
     aktualizacja_potwierdz_rozruch();
     diag_desktop_ready();
 
@@ -2876,6 +2896,78 @@ const KontraktPamieci::KontraktV1* g_kontrakt_natywny = nullptr;
 }
 
 [[noreturn]] static void start_jadra(uint64_t multiboot_info_ptr);
+extern "C" bool bursztyn_krypto_wypelnij_losowe(uint8_t*, size_t);   // jadro/bws/bezpieczenstwo.cpp
+#if defined(BURSZTYN_TEST_RING3_SONDY) && BURSZTYN_TEST_RING3_SONDY
+#include "obraz_jadra.h"
+/* Faza 4C-D, WYLACZNIE wariant diagnostyczny: cele sond Ring 3 (testy/ring3_sonda/sonda_r3.cpp). Wszystkie adresy
+ * sa wyliczane w czasie dzialania i przekazywane procesom PZB_UZYTKOWNIK jako argument startowy. */
+volatile uint64_t diag_r3_cel_danych = 0x5A5A5A5A5A5A5A5AULL;          // .data jadra (RW+NX, U/S=0)
+static const char diag_r3_cel_ro[] = "R3-SONDA-RODATA";                // .rodata jadra
+static void diag_ring3_sondy_uruchom() {
+    const uint64_t tekst = reinterpret_cast<uint64_t>(&diag_ring3_sondy_uruchom);
+    const uint64_t dane = reinterpret_cast<uint64_t>(&diag_r3_cel_danych);
+    const ObrazJadra::Uklad* uk = ObrazJadraAktywny();
+    auto hhdm = [&](uint64_t va) -> uint64_t {
+        return uk && va >= uk->va_poczatek && va < uk->va_koniec ? BAZA_MAPOWANIA_FIZYCZNEGO + uk->pa_poczatek + (va - uk->va_poczatek) : 0;
+    };
+    struct { char tryb; uint64_t cel; } sondy[] = {
+        {'c', 0}, {'r', tekst}, {'w', dane}, {'x', tekst}, {'r', hhdm(tekst)}, {'w', hhdm(dane)},
+        {'w', reinterpret_cast<uint64_t>(diag_r3_cel_ro)}, {'r', 0x500000000ULL /* sterta jadra */},
+    };
+    char log[200];
+    size_t p = 0;
+    auto s = [&](const char* x) { while (*x && p + 1 < sizeof log) log[p++] = *x++; log[p] = 0; };
+    auto h = [&](uint64_t v) { for (int i = 15; i >= 0; --i) if (p + 1 < sizeof log) log[p++] = "0123456789abcdef"[(v >> (4 * i)) & 15]; log[p] = 0; };
+    s("[R3-SONDA-JADRO] cel danych VA=0x"); h(dane); s(" wartosc=0x"); h(diag_r3_cel_danych);
+    s(" HHDM=0x"); h(hhdm(dane)); s(" tekst=0x"); h(tekst);
+    wypisz_log(log);
+    // Polityka pojedynczej instancji (reason=already-running): kazda sonda ma wlasna kopie obrazu w PSF.
+    static char obraz[64 * 1024];
+    const uint32_t rozmiar = rozmiar_pliku("/programy/test.cebula/test.bur");
+    uint32_t got = 0;
+    const bool obraz_ok = rozmiar && rozmiar <= sizeof obraz &&
+        czytaj_fragment_pliku("/programy/test.cebula/test.bur", 0, obraz, rozmiar, &got) && got == rozmiar;
+    for (unsigned i = 0; i < sizeof sondy / sizeof sondy[0]; ++i) {
+        char sciezka[48] = "/programy/test.cebula/sonda0.bur";
+        sciezka[27] = char('0' + i);
+        if (!obraz_ok || !zapisz_plik_od_nowa(sciezka, obraz, rozmiar)) {
+            p = 0; s("[R3-SONDA-JADRO] kopia obrazu BLAD "); s(sciezka); wypisz_log(log); continue;
+        }
+        char arg[40];
+        size_t q = 0;
+        arg[q++] = char('0' + i); arg[q++] = ':'; arg[q++] = sondy[i].tryb; arg[q++] = ':';
+        for (int k = 15; k >= 0; --k) arg[q++] = "0123456789abcdef"[(sondy[i].cel >> (4 * k)) & 15];
+        arg[q] = 0;
+        const bool ok = bws_uruchom_program_z_pliku_z_argumentem(sciezka, PZB_UZYTKOWNIK, 0, false, arg);   // sciezka jadra
+        p = 0; s("[R3-SONDA-JADRO] uruchomienie "); s(arg); s(ok ? " OK" : " BLAD");
+        wypisz_log(log);
+    }
+}
+void diag_ring3_sondy_uruchom_zewn() { diag_ring3_sondy_uruchom(); }
+#endif
+#if defined(BURSZTYN_DIAG_BUR_NAGLOWEK) && BURSZTYN_DIAG_BUR_NAGLOWEK
+/* Faza 4C-D, WYLACZNIE wariant diagnostyczny: stan naglowka /menedzer_okien.bur w PSF na kolejnych etapach startu
+ * (pierwsze 16 B, blok 0 pliku, VA/PA bloku w RAM-dysku) - lokalizacja chwili i miejsca uszkodzenia. */
+static void diag_bur_naglowek(const char* etap) {
+    uint8_t b[16] = {};
+    uint32_t got = 0;
+    const bool ok = czytaj_fragment_pliku("/menedzer_okien.bur", 0, reinterpret_cast<char*>(b), 16, &got);
+    uint64_t lba = ~0ULL, pa = 0;
+    const bool l = psf_lba_bloku_pliku("/menedzer_okien.bur", 0, &lba);
+    const uint64_t va = 0x200000000ULL + (l ? lba * 4096ULL : 0);
+    const bool p = l && WirtualnyDoFizycznego(reinterpret_cast<void*>(va), &pa);
+    char t[220];
+    size_t n = 0;
+    auto s = [&](const char* x) { while (*x && n + 1 < sizeof t) t[n++] = *x++; };
+    auto h = [&](uint64_t v, int cyfr) { for (int i = cyfr - 1; i >= 0 && n + 1 < sizeof t; --i) t[n++] = "0123456789ABCDEF"[(v >> (4 * i)) & 15]; };
+    s("[DIAG-BUR] "); s(etap); s(ok ? " odczyt=OK" : " odczyt=BLAD"); s(" got="); h(got, 4);
+    s(" blok0="); h(lba, 8); s(" VA=0x"); h(va, 16); s(p ? " PA=0x" : " PA=?"); if (p) h(pa, 16);
+    s(" bajty=");
+    for (int i = 0; i < 16; ++i) { h(b[i], 2); if (i != 15) s(" "); }
+    t[n] = 0;
+    wypisz_log(t);
+}
+#endif
 #if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
 extern "C" void vmm_test_sondy_wx();
 #endif
@@ -3468,6 +3560,9 @@ extern "C" [[noreturn]] void kernel_main_natywny(const KontraktPamieci::Kontrakt
      * ------------------------------------------------------------------ */
 
     instaluj_wbudowane_programy();
+#if defined(BURSZTYN_DIAG_BUR_NAGLOWEK) && BURSZTYN_DIAG_BUR_NAGLOWEK
+    diag_bur_naglowek("po-instalacji");
+#endif
     if(instalator_tryb()){
         extern uint8_t _binary_instalator_bin_bz_start[],_binary_instalator_bin_bz_end[];
         if(!::zapewnij_katalog("/programy/instalator.cebula")||
@@ -3479,8 +3574,14 @@ extern "C" [[noreturn]] void kernel_main_natywny(const KontraktPamieci::Kontrakt
     powitanie_punkt_startu();
     motyw_inicjalizuj();
     tapety_inicjalizuj(g_multiboot_info_ptr);
+#if defined(BURSZTYN_DIAG_BUR_NAGLOWEK) && BURSZTYN_DIAG_BUR_NAGLOWEK
+    diag_bur_naglowek("po-tapetach");
+#endif
     powitanie_punkt_startu();
     ekran_inicjalizuj();
+#if defined(BURSZTYN_DIAG_BUR_NAGLOWEK) && BURSZTYN_DIAG_BUR_NAGLOWEK
+    diag_bur_naglowek("po-ekranie");
+#endif
     powitanie_punkt_startu();
     PrezentacjaStartu::zakoncz_inicjalizacje();
     input_set_pointer_ready(true);
@@ -3531,6 +3632,21 @@ extern "C" [[noreturn]] void kernel_main_natywny(const KontraktPamieci::Kontrakt
      * Pierwszy proces Ring 3
      * ------------------------------------------------------------------ */
 
+#if defined(BURSZTYN_DIAG_BUR_NAGLOWEK) && BURSZTYN_DIAG_BUR_NAGLOWEK
+    diag_bur_naglowek("przed-uruchomieniem");
+#endif
+    {   /* Faza 4C-D: aplikacje BUR v2 (w tym Menedzer Okien) wymagaja bezpiecznej entropii dla ASLR. Dostawca
+         * (bezpieczenstwo.cpp) dziala fail-closed: RDRAND albo VirtIO-RNG. Brak obu = jawny komunikat zamiast
+         * ogolnego bledu loadera (polityka bez zmian - zadnego slabego zrodla zastepczego). */
+        uint8_t proba_entropii[16];
+        const bool entropia = bursztyn_krypto_wypelnij_losowe(proba_entropii, sizeof(proba_entropii));
+        for (auto& b : proba_entropii) static_cast<volatile uint8_t&>(b) = 0;
+        if (!entropia) {
+            zatrzymaj_start(
+                "Brak bezpiecznego zrodla entropii (RDRAND albo VirtIO-RNG). Aplikacje BUR v2 wymagaja losowego "
+                "ukladu ASLR - start zatrzymany (fail-closed).");
+        }
+    }
     if (!bws_uruchom_program_z_pliku(
             "/menedzer_okien.bur",
             PZB_USLUGI,

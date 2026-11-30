@@ -2526,10 +2526,12 @@ void _start() {
         "Wpisz 'pomoc', aby zobaczyć polecenia.\n"
     );
 
-    char linia[SHELL_INPUT_CAPACITY] = {};
+    /* Faza 4C-D: bufor wiersza na stercie procesu (jak g_linie), nie w ramce _start (6896 B > 6144 B). */
+    char* const linia = new char[SHELL_INPUT_CAPACITY]{};
+    if (!linia) gui_zakoncz_aplikacje();
 
     for (;;) {
-        const bool cala_linia = pobierz_linie(linia, sizeof(linia));
+        const bool cala_linia = pobierz_linie(linia, SHELL_INPUT_CAPACITY);
 
         if (!cala_linia) {
             wypisz("Błąd: polecenie przekracza limit 2047 bajtów i zostało odrzucone.\n");

@@ -504,6 +504,26 @@ int main(int argc, char** argv) {
     char small[32]; bur_formatuj_blad(small, sizeof(small), "x\n'y", corrupt); CHECK(small[31] == 0);
     char full[640]; bur_formatuj_blad(full, sizeof(full), "x\n'y", corrupt);
     CHECK(std::strstr(full, "mapped=overflow")); CHECK(!std::strchr(full, '\n')); clean();
+    // Faza 4C-D: rekord bledu obrazu BUR v2 ("BUR\x02") nie moze klamac "magic=bad" ani pokazywac pol v1
+    // (regresja dla mylacego rekordu z odmowy ASLR przy braku entropii: text_off=0x70000001f).
+    {
+        ++scenarios; BurObrazPliku v2img{};
+        static_assert(sizeof(v2img.naglowek) >= 48, "naglowek v1 obejmuje pola v2 0x00..0x2F");
+        uint8_t raw[sizeof(v2img.naglowek)]{};
+        const uint8_t pocz[16] = {'B','U','R',2, 2,0, 0xA0,0, 0x3E,0, 1,0, 0x1F,0,0,0};
+        std::memcpy(raw, pocz, sizeof(pocz));
+        raw[0x20] = 0x00; raw[0x21] = 0x10;              // tekst_przesuniecie = 0x1000
+        raw[0x28] = 0x00; raw[0x29] = 0x20;              // tekst_rozmiar = 0x2000
+        std::memcpy(&v2img.naglowek, raw, sizeof(raw));
+        v2img.bajty_naglowka = sizeof(v2img.naglowek); v2img.rozmiar = 604624;
+        v2img.blad = "bur-v2-secure-entropy-or-layout-unavailable";
+        char rec[640]; bur_formatuj_blad(rec, sizeof(rec), "/menedzer_okien.bur", v2img);
+        CHECK(std::strstr(rec, "magic=ok version=v2")); CHECK(!std::strstr(rec, "magic=bad"));
+        CHECK(std::strstr(rec, "v2_flagi=0x1f")); CHECK(std::strstr(rec, "text_off=0x1000"));
+        CHECK(std::strstr(rec, "text_size=8192"));
+        CHECK(std::strstr(rec, "reason=bur-v2-secure-entropy-or-layout-unavailable"));
+        char maly[24]; bur_formatuj_blad(maly, sizeof(maly), "/menedzer_okien.bur", v2img); CHECK(maly[23] == 0);
+    }
     if(argc==3) {
         std::ifstream v2file(argv[2],std::ios::binary);
         std::vector<uint8_t> v2((std::istreambuf_iterator<char>(v2file)),{});

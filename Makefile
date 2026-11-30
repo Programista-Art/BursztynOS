@@ -246,6 +246,16 @@ BURSZTYN_TEST_WX ?= 0
 ifneq ($(filter 1 yes true,$(BURSZTYN_TEST_WX)),)
 KERNEL_CXXFLAGS += -DBURSZTYN_TEST_WX=1
 endif
+# Faza 4C-D: WYLACZNIE diagnostyka - sondy Ring 3 dostepu do stron nadzorcy (testy/ring3_sonda/). Domyslnie 0.
+BURSZTYN_TEST_RING3_SONDY ?= 0
+ifneq ($(filter 1 yes true,$(BURSZTYN_TEST_RING3_SONDY)),)
+KERNEL_CXXFLAGS += -DBURSZTYN_TEST_RING3_SONDY=1
+endif
+# Faza 4C-D: WYLACZNIE diagnostyka - stan naglowka /menedzer_okien.bur w PSF na etapach startu. Domyslnie 0.
+BURSZTYN_DIAG_BUR_NAGLOWEK ?= 0
+ifneq ($(filter 1 yes true,$(BURSZTYN_DIAG_BUR_NAGLOWEK)),)
+KERNEL_CXXFLAGS += -DBURSZTYN_DIAG_BUR_NAGLOWEK=1
+endif
 BURSZTYN_DIAG_LATE_KMAP ?= 0
 ifneq ($(filter 1 yes true,$(BURSZTYN_DIAG_LATE_KMAP)),)
 KERNEL_CXXFLAGS += -DBURSZTYN_DIAG_LATE_KMAP=1
@@ -1488,14 +1498,14 @@ test-guard-page: iso
 # wymaga czystej diagnostycznej przebudowy wszystkich obiektow jadra.
 # Sprawdza pelne pokrycie .su (w tym biblioteki/mbedtls), najwieksze ramki
 # oraz funkcje o dynamicznym/nieznanym zuzyciu (nigdy liczone jako zero).
+# Faza 4C-D: audyt ramek stosu BEZ niszczacego "rm -f *.o *.su" w korzeniu repozytorium. Swiezosc gwarantuje
+# --sprawdz-swiezosc (.su nie moze byc starszy od swojego .o); brakujacy lub nieaktualny .su = blad z nazwa
+# obiektu do przebudowania. Kontrola negatywna analizatora dziala wylacznie w izolowanym .stos-test/.
 audit-stos-jadra:
-	rm -f *.su
-	rm -f biblioteki/mbedtls/library/*.su
-	rm -f *.o
-	rm -f biblioteki/mbedtls/library/*.o
 	$(MAKE) $(KERNEL)
-	$(PYTHON) narzedzia/analiza_stosu.py --dir . --makefile Makefile --fail-on-missing --max-frame 6144 --warn-frame 3072
+	$(PYTHON) narzedzia/analiza_stosu.py --dir . --makefile Makefile --fail-on-missing --sprawdz-swiezosc --max-frame 6144 --warn-frame 3072
 test-stos-jadra: audit-stos-jadra
+	$(PYTHON) testy/test_analiza_stosu.py .stos-test
 test-wspolbieznosc:
 	$(PYTHON) testy/test_wspolbieznosc.py
 installer-unit-test:
@@ -2423,6 +2433,12 @@ test-recursive-delete-host:
 	g++ $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_recursive_delete_host.cpp jadro/fs/storage_format.cpp -o .installertest/test-recursive-delete
 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-recursive-delete
 .PHONY: test-psf-bootstrap-host
+# Faza 4C-D: przenoszenie tworow PSF (migawki wezlow na stercie, wycofanie, fail-closed bez pamieci).
+.PHONY: test-psf-przenoszenie-host
+test-psf-przenoszenie-host:
+	@mkdir -p .installertest
+	g++ $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_psf_przenoszenie_host.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-przenoszenie
+	ASAN_OPTIONS=detect_leaks=1 .installertest/test-psf-przenoszenie
 test-psf-bootstrap-host:
 	@mkdir -p .installertest
 	g++ $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) -DBURSZTYNDIAGPSFBOOTSTRAP=0 testy/test_psf_bootstrap_host.cpp jadro/aktualizacja/aktualizacja.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-bootstrap-normal

@@ -13,6 +13,9 @@
 #include "idt.h"
 #include "apic.h"
 #include "jadro/dzwiek/punkt_kontrolny_audio.h"   // host: wersje bez efektu (BURSZTYN_VIRTIO_HOST_TEST)
+#ifndef BURSZTYN_VIRTIO_HOST_TEST
+#include "heap.h"   // Faza 4C-D: kmalloc/kfree w diagnostyce dysku testowego
+#endif
 
 #ifdef BURSZTYN_VIRTIO_HOST_TEST
 #include <cstdio>
@@ -1034,7 +1037,9 @@ void virtio_blk_reset_all(void) {
     g_blk_driver_count = 0;
 }
 
-static bool virtio_blk_validate_scratch_disk(VirtioBlkDriver* drv, uint64_t* out_scratch_lba) {
+/* Faza 4C-D: noinline - bufory sektorow walidacji zyja tylko w czasie tego wywolania, zamiast powiekszac
+ * ramke virtio_blk_stress_test (8816 B > 6144 B) przez wchloniecie. */
+static __attribute__((noinline)) bool virtio_blk_validate_scratch_disk(VirtioBlkDriver* drv, uint64_t* out_scratch_lba) {
     if (!drv || !drv->initialized || !drv->vq || !drv->dev) {
         blk_klog("[VIRTIO-BLK-STRESS] Step 3 skipped: driver not initialized.");
         return false;
@@ -1133,10 +1138,20 @@ static bool virtio_blk_validate_scratch_disk(VirtioBlkDriver* drv, uint64_t* out
     }
 
     // 8. Weryfikacja ze dysk nie zawiera aktywnej tablicy GPT ani partycji BSP2/ESP
-    Storage::Table tbl{};
-    if (Storage::gpt_read(&drv->bdev, &tbl)) {
-        blk_klog("[VIRTIO-BLK-STRESS] Step 3 skipped: disk contains valid GPT partition table.");
-        return false;
+    /* Faza 4C-D: Storage::Table ma 6164 B (128 wpisow) - sama przekracza limit ramki 6144 B. Tylko diagnostyka
+     * trybu testowego, wywolywana po inicjalizacji sterty (kernel.cpp), nigdy z IRQ: sterta, fail-closed. */
+    {
+        struct ZwolnijTablice { Storage::Table* t; ~ZwolnijTablice() { if (t) kfree(t); } };
+        ZwolnijTablice tbl{static_cast<Storage::Table*>(kmalloc(sizeof(Storage::Table)))};
+        if (!tbl.t) {
+            blk_klog("[VIRTIO-BLK-STRESS] Step 3 skipped: no memory for GPT check (fail-closed).");
+            return false;
+        }
+        { auto* z = reinterpret_cast<volatile uint8_t*>(tbl.t); for (size_t i = 0; i < sizeof(Storage::Table); ++i) z[i] = 0; }
+        if (Storage::gpt_read(&drv->bdev, tbl.t)) {
+            blk_klog("[VIRTIO-BLK-STRESS] Step 3 skipped: disk contains valid GPT partition table.");
+            return false;
+        }
     }
 
     // 9. Weryfikacja ze LBA 0 nie zawiera naglowka systemu plikow BSP2

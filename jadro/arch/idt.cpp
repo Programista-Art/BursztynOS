@@ -869,6 +869,11 @@ extern "C" uint64_t WspolnaObslugaPrzerwan(
             serial_wypisz(" rva=0x");uint_do_hex_str(rva,value);serial_wypisz(value);
             serial_wypisz(" bur=v");uint_do_dec_str(uint64_t(uklad.wersja ? uklad.wersja : 1U),value,sizeof(value));serial_wypisz(value);
 #endif
+#if defined(BURSZTYN_TEST_RING3_SONDY) && BURSZTYN_TEST_RING3_SONDY
+            // Faza 4C-D, wylacznie wariant diagnostyczny: kod bledu i CR2 dla sond Ring 3.
+            serial_wypisz(" err=0x");uint_do_hex_str(stan->kod_bledu,value);serial_wypisz(value);
+            if(wektor64==14){serial_wypisz(" cr2=0x");uint_do_hex_str(odczytaj_cr2(),value);serial_wypisz(value);}
+#endif
             serial_wypisz(" program=");serial_wypisz(tablica_procesow[aktualny_pid].sciezka_pliku);serial_wypisz("\n");
             syscalls_zakoncz_proces_po_wyjatku();
         }

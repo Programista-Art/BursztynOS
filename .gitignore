@@ -23,6 +23,7 @@
 .fuzz-corpus/
 .aslr-test/
 .bws-test/
+.stos-test/
 .ssp-test/
 .tapety-sources.manifest
 

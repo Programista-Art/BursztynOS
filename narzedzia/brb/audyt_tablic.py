@@ -138,6 +138,18 @@ def audytuj(qmp, baza_obrazu=None, segmenty=None, cr3=None):
     for a, b in alias_s[:8]:
         L.append(f'  alias W kodu nadzorcy PA {a:#x}-{b:#x}')
     L.append(f'ramki wykonywalne uzytkownika: {bajty(exe_u)} B; z zapisywalnym aliasem: {bajty(alias_u)} B (raport osobny)')
+    if alias_u:   # Faza 4C-D: przez ktore VA istnieje zapisywalny alias ramek kodu uzytkownika
+        kat = {}
+        for l in liscie:
+            if not l[3]:
+                continue
+            nak = przeciecie(alias_u, [(l[2], l[2] + l[1])])
+            if not nak:
+                continue
+            k = ('uzytkownik' if l[5] else 'HHDM' if l[0] >= HHDM else
+                 'tozsamosc<4GiB' if l[0] + l[1] <= (1 << 32) and l[0] == l[2] else 'inne-nadzorca')
+            kat[k] = kat.get(k, 0) + bajty(nak)
+        L.append('  alias W kodu uzytkownika wg VA: ' + ', '.join(f'{k}={v} B' for k, v in sorted(kat.items())))
     uzyt = [(l[0], l[0] + l[1]) for l in liscie if l[5]]
     L.append(f'strony uzytkownika: {bajty(scal(uzyt))} B; strona 0 (NULL) zmapowana: '
              f'{any(l[0] <= 0 < l[0] + l[1] for l in liscie)}')

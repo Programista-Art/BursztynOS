@@ -2498,10 +2498,19 @@ void* UtworzPrzestrzenAdresowaProcesu() {
     if (nowe_pml4) {
         /* Faza 4C-S: identyfikacja przestrzeni dla zewnetrznego audytu tablic (PA korzenia; bez danych procesu). */
         const uint64_t pa = fizyczny_adres_tabeli(nowe_pml4);
-        char b[56] = "[VMM] przestrzen procesu CR3=0x";
+        char b[80] = "[VMM] przestrzen procesu CR3=0x";
         for (int i = 0; i < 16; ++i) b[31 + i] = "0123456789ABCDEF"[(pa >> (60 - 4 * i)) & 0xF];
-        b[47] = '\n';
-        b[48] = 0;
+        /* Faza 4C-D: liczba wolnych ramek PMM w chwili tworzenia - trend w testach cyklu zycia (wycieki). */
+        const char sufiks[] = " wolne_ramki=";
+        size_t n = 47;
+        for (size_t i = 0; sufiks[i]; ++i) b[n++] = sufiks[i];
+        char cyfry[20];
+        size_t k = 0;
+        uint64_t w = pmm_pobierz_wolne_ramki();
+        do { cyfry[k++] = char('0' + w % 10); w /= 10; } while (w && k < sizeof cyfry);
+        while (k && n + 2 < sizeof b) b[n++] = cyfry[--k];
+        b[n++] = '\n';
+        b[n] = 0;
         SerialLog(b);
     }
 
@@ -3126,7 +3135,9 @@ void skok(uint64_t a) {
 }
 } // namespace
 
+volatile bool g_czeka_na_nmi = false, g_nmi_potwierdzone = false;   // Faza 4C-D: potwierdzenie audytu przez runner
 extern "C" bool vmm_sonda_obsluz(uint64_t wektor, uint64_t kod, uint64_t* rip, uint64_t cr2) {
+    if (wektor == 2 && g_czeka_na_nmi) { g_nmi_potwierdzone = true; return true; }   // NMI = "audyt zakonczony"
     if (!g_sonda.aktywna || !rip || (wektor != 14 && wektor != 13)) return false;
     g_sonda.wektor = wektor;
     g_sonda.kod = kod;
@@ -3206,3 +3217,120 @@ extern "C" void vmm_test_sondy_wx() {
     SerialLog(b);
 }
 #endif
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
+/* =========================================================================
+ * FAZA 4C-D - WYLACZNIE WARIANT TESTOWY (BURSZTYN_TEST_WX=1): unieważnianie TLB oraz natywne kontrole
+ * negatywne audytora (uprawnienia poziomow nadrzednych, dziedziczenie przy klonowaniu).
+ * Wywolywane po "Pulpit gotowy" (HPET dziala, istnieja procesy). Kazda mutacja jest wycofywana.
+ * ========================================================================= */
+#include "hpet.h"
+#include "zarezerwowane_va.h"
+namespace {
+/* Deterministyczna synchronizacja z audytem zewnetrznym: jadro czeka, az runner po audycie wstrzyknie NMI
+ * (--audyt-nmi). Pomiar czasu okazal sie zawodny (audyt widzial stan z nastepnego etapu). Limit = bezpiecznik. */
+void czekaj_s(uint64_t s) {
+    g_nmi_potwierdzone = false;
+    g_czeka_na_nmi = true;
+    const bool hpet = hpet_dostepny();
+    const uint64_t t0 = hpet ? czas_monotoniczny_ns() : 0;
+    while (!g_nmi_potwierdzone) {
+        asm volatile("pause");
+        if (hpet && czas_monotoniczny_ns() - t0 > s * 1000000000ULL) { SerialLog("[SONDA-WX] brak NMI potwierdzenia (limit)\n"); break; }
+    }
+    g_czeka_na_nmi = false;
+}
+void log_cr3(const char* tekst, uint64_t* pml4) {
+    char b[160]; size_t n = 0;
+    auto t = [&](const char* x) { while (*x && n + 1 < sizeof b) b[n++] = *x++; };
+    const uint64_t pa = pml4 ? fizyczny_adres_tabeli(pml4) : 0;
+    t("[SONDA-WX] "); t(tekst); t(" audyt-cr3=0x");
+    for (int i = 15; i >= 0 && n + 1 < sizeof b; --i) b[n++] = "0123456789ABCDEF"[(pa >> (4 * i)) & 15];
+    b[n++] = '\n'; b[n] = 0;
+    SerialLog(b);
+}
+uint64_t* wpis_pd(uint64_t* pml4, uint64_t va) {
+    uint64_t* pdp = pml4 ? tabela_z_wpisu(pml4[indeks_pml4(va)]) : nullptr;
+    uint64_t* pd = pdp ? tabela_z_wpisu(pdp[indeks_pdp(va)]) : nullptr;
+    return pd ? &pd[indeks_pd(va)] : nullptr;
+}
+void uniewaznij_2mib(uint64_t va) {
+    const uint64_t b = va & ~0x1FFFFFULL;
+    for (uint64_t a = b; a < b + 0x200000ULL; a += 4096) uniewaznij_tlb(a);
+}
+uint64_t g_mut_va = 0, g_mut_lisc = 0, g_mut_pde = 0;
+bool zmutowany(uint64_t l) { return ((l ^ (g_mut_lisc | PTE_WRITE)) & ~(PTE_ACCESSED | PTE_DIRTY)) == 0; }
+} // namespace
+
+extern "C" void vmm_test_tlb_4cd() {
+    const uint64_t va = ZarezerwowaneVA::VMM_SAMOTEST_NISKIE_START;
+    void* pa = ZaalokujRamke();
+    if (!pa) { SerialLog("[SONDA-TLB] brak ramki WYNIK=FAIL\n"); return; }
+    constexpr uint64_t RW = VMM_FLAGA_OBECNA | VMM_FLAGA_ZAPIS | VMM_FLAGA_NX, RO = VMM_FLAGA_OBECNA | VMM_FLAGA_NX;
+    // T1: oficjalne obnizenie uprawnien (ZmapujStrone64Sprawdzona RW -> RO) musi uniewaznic translacje.
+    bool ok1 = ZmapujStrone64Sprawdzona(reinterpret_cast<void*>(va), pa, RW);
+    *reinterpret_cast<volatile uint8_t*>(va) = 0x11;                          // TLB: translacja zapisywalna
+    ok1 = ok1 && ZmapujStrone64Sprawdzona(reinterpret_cast<void*>(va), pa, RO);
+    zapis(va);
+    const bool t1 = ok1 && g_sonda.trafiona && g_sonda.wektor == 14 && g_sonda.kod == 0x3 && g_sonda.cr2 == va;
+    sonda_log("TLB T1 zapis po oficjalnym obnizeniu RW->RO", 14, 0x3, va);
+    // T2 (kontrola negatywna czulosci): bezposrednia zmiana liscia BEZ invlpg - nieaktualna translacja moze
+    // pozwolic na zapis; po invlpg zapis musi zostac zablokowany.
+    (void)ZmapujStrone64Sprawdzona(reinterpret_cast<void*>(va), pa, RW);
+    *reinterpret_cast<volatile uint8_t*>(va) = 0x22;
+    uint64_t* lisc = wskaznik_liscia_4k(pml4_z_cr3(), va, nullptr);
+    bool stale = false, po_invlpg = false;
+    if (lisc) {
+        *lisc &= ~uint64_t(PTE_WRITE);                                       // bez invlpg (celowo)
+        zapis(va);
+        stale = !g_sonda.trafiona;
+        uniewaznij_tlb(va);
+        zapis(va);
+        po_invlpg = g_sonda.trafiona && g_sonda.kod == 0x3;
+    }
+    SerialLog(stale ? "[SONDA-TLB] T2 bez invlpg: zapis PRZESZEDL (nieaktualna translacja - test czuly)\n"
+                    : "[SONDA-TLB] T2 bez invlpg: zapis zablokowany (emulator nie zachowal translacji - czulosc niewykazana)\n");
+    SerialLog(po_invlpg ? "[SONDA-TLB] T2 po invlpg: zapis zablokowany WYNIK=OK\n" : "[SONDA-TLB] T2 po invlpg: WYNIK=FAIL\n");
+    void* zw = VmmOdmapujStroneJadraGlobalnie(reinterpret_cast<void*>(va));
+    if (zw) ZwolnijRamke(zw);
+    SerialLog(t1 && po_invlpg ? "[SONDA-TLB] KONIEC WYNIK=OK\n" : "[SONDA-TLB] KONIEC WYNIK=FAIL\n");
+}
+
+/* etap 1: lisc .text W=1, PDE nadrzedny W=0 (efektywnie NIE zapisywalne - audytor ma raportowac 0 B);
+ * etap 2: lisc .text W=1 przy W=1 wyzej (audytor ma raportowac W+X nadzorcy 4096 B i alias kodu);
+ * etap 3: dziedziczenie - lista przestrzeni, w ktorych lisc jest zmutowany (nowe klony) do audytu;
+ * etap 0: wycofanie we wszystkich przestrzeniach (baza + klony). */
+extern "C" void vmm_test_mutacja_4cd(int etap) {
+    uint64_t* baza = bazowe_pml4_jadra;
+    if (!g_mut_va) g_mut_va = reinterpret_cast<uint64_t>(&sonda_wx_ofiara) & ~0xFFFULL;
+    uint64_t* lisc = wskaznik_liscia_4k(baza, g_mut_va, nullptr);
+    uint64_t* pde = wpis_pd(baza, g_mut_va);
+    if (!lisc || !pde) { SerialLog("[SONDA-WX] mutacja: brak wpisow WYNIK=FAIL\n"); return; }
+    if (!g_mut_lisc) { g_mut_lisc = *lisc; g_mut_pde = *pde; }
+    if (etap == 1) { *lisc = g_mut_lisc | PTE_WRITE; *pde = g_mut_pde & ~uint64_t(PTE_WRITE); }
+    else if (etap == 2) { *lisc = g_mut_lisc | PTE_WRITE; *pde = g_mut_pde; }
+    else if (etap == 0) {
+        *lisc = g_mut_lisc; *pde = g_mut_pde;
+        uint64_t* cele[1 + VMM_MAKS_PRZESTRZENI];
+        const size_t n = g_rejestr_przestrzeni.cele(baza, cele, sizeof(cele) / sizeof(cele[0]));
+        for (size_t i = 0; i < n; ++i) {
+            uint64_t* l = wskaznik_liscia_4k(cele[i], g_mut_va, nullptr);
+            if (l && zmutowany(*l)) *l = g_mut_lisc;
+        }
+    }
+    uniewaznij_2mib(g_mut_va);
+    if (etap == 1) { log_cr3("MUTACJA-1 aktywna (lisc W=1, PDE W=0)", baza); czekaj_s(300); }
+    else if (etap == 2) { log_cr3("MUTACJA-2 aktywna (lisc W=1)", baza); czekaj_s(300); }
+    else if (etap == 3) {
+        uint64_t* cele[1 + VMM_MAKS_PRZESTRZENI];
+        const size_t n = g_rejestr_przestrzeni.cele(baza, cele, sizeof(cele) / sizeof(cele[0]));
+        unsigned k = 0;
+        for (size_t i = 0; i < n; ++i) {
+            if (cele[i] == baza) continue;
+            uint64_t* l = wskaznik_liscia_4k(cele[i], g_mut_va, nullptr);
+            if (l && zmutowany(*l) && k == 0) { log_cr3("MUTACJA-3 klon odziedziczyl", cele[i]); ++k; czekaj_s(300); }
+        }
+        if (!k) SerialLog("[SONDA-WX] MUTACJA-3 brak klonu z odziedziczonym lisciem\n");
+    } else { log_cr3("MUTACJA-KONIEC wycofana", baza); czekaj_s(300); }
+}
+#endif
+

@@ -101,7 +101,11 @@ def main():
     p.add_argument('--zrzut', action='append', default=[],
                    help='R2: zakres PA:DLUGOSC (hex) zrzucany przez QMP pmemsave (maszyna zatrzymana) przed etapem R2 '
                         'i po zwolnieniu zasobow R2 - porownanie NVS')
-    p.add_argument('--profil', choices=('std', 'produkcja'), default='std',
+    p.add_argument('--audyt-nmi', action='store_true',
+                   help='4C-D: po kazdym audycie --audyt wstrzyknij NMI (potwierdzenie dla jadra testowego czekajacego na audyt)')
+    p.add_argument('--qemu-arg', action='append', default=[],
+                   help='4C-D: dodatkowy argument QEMU (eksperymenty jednej zmiennej, np. -cpu max)')
+    p.add_argument('--profil', choices=('std', 'produkcja', 'produkcja-std', 'goly'), default='std',
                    help='produkcja: -cpu max i urzadzenia virtio jak cele run* (bez dyskow i audio)')
     # Faza 4C: po udanym ExitBootServices nie ma powrotu do firmware - koniec testu wyznacza znacznik w COM1.
     p.add_argument('--znacznik-konca', action='append', default=[],
@@ -164,12 +168,16 @@ def main():
     ]
     if a.profil == 'std':
         polecenie += ['-vga', 'std', '-net', 'none']
-    else:
-        polecenie += ['-cpu', 'max', '-accel', 'tcg,thread=single', '-vga', 'none',
-                      '-device', 'virtio-vga,disable-legacy=on,xres=1280,yres=720',
+    elif a.profil == 'goly':   # 4C-D: tylko -net none; reszta przez --qemu-arg
+        polecenie += ['-net', 'none']
+    else:   # produkcja: virtio-vga; produkcja-std (4C-D): te same urzadzenia, ale karta std (Bochs VBE)
+        karta = (['-vga', 'std'] if a.profil == 'produkcja-std' else
+                 ['-vga', 'none', '-device', 'virtio-vga,disable-legacy=on,xres=1280,yres=720'])
+        polecenie += ['-cpu', 'max', '-accel', 'tcg,thread=single', *karta,
                       '-netdev', 'user,id=n1,restrict=on', '-device', 'virtio-net-pci,netdev=n1,disable-legacy=on',
                       '-object', 'rng-builtin,id=rng0', '-device', 'virtio-rng-pci,rng=rng0,disable-legacy=on',
                       '-device', 'virtio-keyboard-pci', '-device', 'virtio-mouse-pci', '-device', 'virtio-tablet-pci']
+    polecenie += a.qemu_arg
     if a.wylacz_s3:
         polecenie += ['-global', ('ICH9-LPC' if 'q35' in a.maszyna else 'PIIX4_PM') + '.disable_s3=1']
     zakresy = []
@@ -280,9 +288,14 @@ def main():
                     if t in log:
                         qmp.polecenie('stop')
                         qmp.s.settimeout(120)
-                        audyt(et)
+                        # Faza 4C-D: znacznik moze wskazac CR3 do audytu ("... audyt-cr3=0x...") - np. baza jadra
+                        # albo klon procesu; w przeciwnym razie biezacy CR3 (jak dotad).
+                        m = re.search(re.escape(t) + r'[^\n]*?audyt-cr3=0x([0-9A-Fa-f]+)', log)
+                        audyt(et, int(m.group(1), 16) if m else None)
                         qmp.s.settimeout(10)
                         qmp.polecenie('cont')
+                        if a.audyt_nmi:
+                            print(f'[OVMF] NMI po audycie {et}:', qmp.polecenie('inject-nmi'))
                         audyty.remove([t, et])
                 if nmi and nmi in log:
                     print('[OVMF] NMI:', qmp.polecenie('inject-nmi'))
@@ -360,10 +373,18 @@ def main():
                         audyt(a.audyt_koniec, c)
                     if a.audyt_procesy:
                         log = com1.read_bytes().decode('latin-1')
-                        utw = [int(x, 16) for x in re.findall(r'przestrzen procesu CR3=0x([0-9A-F]+)', log)]
-                        znisz = {int(x, 16) for x in re.findall(r'przestrzen procesu zniszczona CR3=0x([0-9A-F]+)', log)}
-                        zywe = [c for c in dict.fromkeys(reversed(utw)) if c not in znisz][:a.audyt_procesy]
-                        print(f'[OVMF] przestrzenie procesow: utworzone={len(utw)} zniszczone={len(znisz)} audytowane={[hex(c) for c in zywe]}')
+                        # Faza 4C-D: zywotnosc wg OSTATNIEGO zdarzenia danego CR3 (ramka korzenia bywa uzywana ponownie:
+                        # "zniszczona X" a potem "CR3=X" oznacza zywy proces; zbior zniszczonych by go pominal).
+                        zdarzenia = re.findall(r'przestrzen procesu (zniszczona )?CR3=0x([0-9A-F]+)', log)
+                        stan = {}
+                        for zn, c in zdarzenia:
+                            stan.pop(int(c, 16), None)
+                            stan[int(c, 16)] = not zn
+                        utw = sum(1 for zn, _ in zdarzenia if not zn)
+                        znisz = sum(1 for zn, _ in zdarzenia if zn)
+                        zywe = [c for c in reversed(list(stan)) if stan[c]][:a.audyt_procesy]
+                        print(f'[OVMF] przestrzenie procesow: utworzone={utw} zniszczone={znisz} '
+                              f'zywe={sum(stan.values())} audytowane={[hex(c) for c in zywe]}')
                         for c in zywe:
                             audyt(a.audyt_koniec + '-proces', c)
                     qmp.s.settimeout(10)
