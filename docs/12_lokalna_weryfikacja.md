@@ -85,9 +85,9 @@ VirtIO QEMU (`test-virtio-*-qemu`), `test-ota`, `installer-test`, `test-husarz-e
 ## Wymagania środowiska
 
 - `make`, `python3`
-- Cross: `x86_64-linux-gnu-gcc/g++/as/ld` (jak w `Makefile`)
-- QEMU (`qemu-system-x86_64`) dla celów `*-qemu` i boot
-- Opcjonalnie OVMF dla ścieżek UEFI poza tym dokumentem
+- Domyślny cross-toolchain GCC 13: `x86_64-linux-gnu-gcc-13`, `x86_64-linux-gnu-g++-13` oraz binutils `x86_64-linux-gnu-{as,ld,objcopy,nm,readelf}` i hostowe `gcc-13` / `g++-13` (weryfikacja: `make check-toolchain`)
+- QEMU (`qemu-system-x86_64`) dla celów `*-qemu` i boot (`make run-dev` / `make runuefi-dev` dla obrazu deweloperskiego `BursztynOS-dev.iso` z osobnym dyskiem `wirtualny_dysk_dev.img` i raportem `.release-private/release-inventory-dev.json`)
+- Opcjonalnie OVMF dla ścieżek UEFI (`make runuefi-dev`, `make runuefi`)
 
 Na samym Windowsie bez WSL suite nie zbuduje jądra — użyj WSL/Linux Mint zgodnie z README.
 

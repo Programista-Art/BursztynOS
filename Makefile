@@ -6,12 +6,15 @@ HOST_CXX ?= g++-13
 #
 # Najwazniejsze cele:
 #
-#   make / make all     - buduje kernel
-#   make iso            - buduje hybrydowe ISO GRUB
+#   make / make all     - buduje kernel (domyslnie GCC/G++ 13)
+#   make iso            - buduje produkcyjne hybrydowe ISO GRUB (BursztynOS.iso, scisly audyt)
+#   make iso-dev        - buduje deweloperskie hybrydowe ISO GRUB (BursztynOS-dev.iso)
 #   make bios           - alias do budowania ISO dla uruchomienia BIOS
 #   make uefi           - alias do budowania ISO dla uruchomienia UEFI
-#   make run            - QEMU BIOS + VirtIO Full (domyslnie)
-#   make runuefi        - QEMU UEFI/OVMF + VirtIO Full (domyslnie)
+#   make run            - QEMU BIOS + VirtIO Full (domyslnie, ISO produkcyjne)
+#   make run-dev        - QEMU BIOS + VirtIO Full (ISO deweloperskie + osobny dysk dev)
+#   make runuefi        - QEMU UEFI/OVMF + VirtIO Full (domyslnie, ISO produkcyjne)
+#   make runuefi-dev    - QEMU UEFI/OVMF + VirtIO Full (ISO deweloperskie + osobny dysk dev)
 #   make run-legacy     - QEMU BIOS bez VirtIO (AHCI/E1000/STD VGA/PS2)
 #   make runuefi-legacy - QEMU UEFI bez VirtIO (AHCI/E1000/GOP-STD VGA/PS2)
 #   make test / test-smoke / test-security / test-regression / test-nightly
@@ -29,15 +32,22 @@ HOST_CXX ?= g++-13
 # ============================================================================
 
 CROSS ?= x86_64-linux-gnu-
+SUPPORTED_GCC_MAJOR := 13
 
-CC      := $(CROSS)gcc
-CXX     := $(CROSS)g++
+# GNU Make predefiniuje wbudowane zmienne CC (cc) i CXX (g++) o pochodzeniu 'default',
+# dlatego operator '?=' nie nadpisalby ich domyslnym kompilatorem docelowym.
+# Zwykle przypisanie ':=' ustawia x86_64-linux-gnu-gcc-13 / x86_64-linux-gnu-g++-13
+# niezaleznie od zmiennych srodowiskowych CC/CXX, przy jednoczesnym zachowaniu jawnych
+# nadpisan z linii polecen (np. make CC=... CXX=...).
+CC      := $(CROSS)gcc-$(SUPPORTED_GCC_MAJOR)
+CXX     := $(CROSS)g++-$(SUPPORTED_GCC_MAJOR)
 LD      := $(CROSS)ld
 OBJCOPY := $(CROSS)objcopy
 NM      := $(CROSS)nm
 READELF := $(CROSS)readelf
 AS      := $(CROSS)as
 PYTHON  ?= python3
+TOOLCHAIN_CONFIG := .build-config/toolchain
 
 QEMU     ?= qemu-system-x86_64
 QEMU_IMG ?= qemu-img
@@ -52,7 +62,10 @@ XORRISO       ?= xorriso
 
 KERNEL := system_operacyjny.bin
 ISO    := BursztynOS.iso
+ISO_DEV := BursztynOS-dev.iso
 ISO8K  := BursztynOS_8k.iso
+RELEASE_AUDIT_REPORT := .release-private/release-inventory.json
+DEV_AUDIT_REPORT     := .release-private/release-inventory-dev.json
 TAPETY_PAK := tapety.pak
 TAPETY_DIR ?= obrazy/tapety
 BURSZTYN_TAPETA_DOMYSLNA ?=
@@ -65,6 +78,13 @@ ISO8K_DIR   := isodir_8k
 GRUB_CFG    := $(ISO_DIR)/boot/grub/grub.cfg
 GRUB8K_CFG  := $(ISO8K_DIR)/boot/grub/grub.cfg
 VIRTUAL_DISK ?= $(if $(VIRTUALDISK),$(if $(wildcard $(VIRTUALDISK)),$(VIRTUALDISK),$(if $(wildcard $(subst wirtualnydysk,wirtualny_dysk,$(VIRTUALDISK))),$(subst wirtualnydysk,wirtualny_dysk,$(VIRTUALDISK)),$(VIRTUALDISK))),wirtualny_dysk.img)
+ifneq ($(filter command line environment override,$(origin VIRTUAL_DISK)),)
+DEV_VIRTUAL_DISK ?= $(VIRTUAL_DISK)
+else ifneq ($(strip $(VIRTUALDISK)),)
+DEV_VIRTUAL_DISK ?= $(VIRTUAL_DISK)
+else
+DEV_VIRTUAL_DISK ?= wirtualny_dysk_dev.img
+endif
 
 CI_TEST_DIR := .isodir_ci_test
 CI_TEST_ISO := .bursztyn_ci_test.iso
@@ -111,6 +131,7 @@ OVMF_VARS ?= $(firstword \
 	$(wildcard /usr/share/edk2/ovmf/OVMF_VARS.fd))
 
 OVMF_VARS_RUNTIME := .bursztyn_ovmf_vars.fd
+OVMF_VARS_RUNTIME_DEV := .bursztyn_ovmf_vars_dev.fd
 
 # ============================================================================
 # 4. FLAGI KOMPILACJI
@@ -608,13 +629,30 @@ OBJS := entropia.o instalator.o instalator_blob.o storage_format.o blokowy.o ekr
 # ============================================================================
 
 .PHONY: \
-	all kernel iso iso8k bios uefi \
-	run runuefi run-legacy runuefi-legacy run-installed run-installed-legacy \
+	all kernel iso iso-dev iso8k bios uefi \
+	run run-dev runuefi runuefi-dev run-legacy runuefi-legacy run-installed run-installed-legacy \
 	run8k run-test run-geom-trace runusb runusbkbd runusbmouse runusbhid \
-	check-kernel check-test8k check-tools check-ovmf \
-	prepare-disk clean clear distclean cdysk rm help \
+	check-kernel check-test8k check-tools check-toolchain check-ovmf \
+	toolchain-config-force prepare-disk prepare-disk-dev clean clear distclean cdysk rm help \
 	test test-smoke test-security test-security-host test-regression test-nightly \
 	test-local-suite
+
+toolchain-config-force:
+
+check-toolchain:
+	@$(PYTHON) narzedzia/check_toolchain.py \
+		--cc "$(CC)" --cxx "$(CXX)" \
+		--host-cc "$(HOST_CC)" --host-cxx "$(HOST_CXX)" \
+		--expected-major "$(SUPPORTED_GCC_MAJOR)" \
+		--verbose
+
+$(TOOLCHAIN_CONFIG): toolchain-config-force
+	@mkdir -p .build-config
+	@$(PYTHON) narzedzia/check_toolchain.py \
+		--cc "$(CC)" --cxx "$(CXX)" \
+		--expected-major "$(SUPPORTED_GCC_MAJOR)" \
+		--stamp "$@" \
+		--check-objects
 
 all: $(KERNEL) $(TAPETY_PAK)
 
@@ -648,13 +686,13 @@ endif
 # 9. REGULY OGOLNE
 # ============================================================================
 
-%.o: %.cpp
+%.o: %.cpp $(TOOLCHAIN_CONFIG)
 	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
 
-%.o: %.S
+%.o: %.S $(TOOLCHAIN_CONFIG)
 	$(CC) $(ASM_FLAGS) -c $< -o $@
 
-biblioteki/mbedtls/library/%.o: biblioteki/mbedtls/library/%.c
+biblioteki/mbedtls/library/%.o: biblioteki/mbedtls/library/%.c $(TOOLCHAIN_CONFIG)
 	$(CC) $(MBEDTLS_CFLAGS) -c $< -o $@
 
 # ============================================================================
@@ -991,7 +1029,7 @@ husarz_worker_tmp.o: programy/przegladarka/przegladarka.cpp Makefile $(wildcard 
 BROTLI_DEC_SOURCES := $(wildcard bsf/vendor/brotli/dec/*.c) $(addprefix bsf/vendor/brotli/common/,constants.c context.c dictionary.c platform.c shared_dictionary.c transform.c)
 RING3_CFLAGS = $(filter-out -std=gnu++17 -fno-rtti -fno-threadsafe-statics -fcheck-new $(WARN_CXX),$(RING3_FLAGS)) -std=gnu11 -w
 BROTLI_RING3_OBJECTS := $(patsubst bsf/vendor/brotli/%.c,.ring3-brotli/%.o,$(BROTLI_DEC_SOURCES))
-.ring3-brotli/%.o: bsf/vendor/brotli/%.c
+.ring3-brotli/%.o: bsf/vendor/brotli/%.c $(TOOLCHAIN_CONFIG)
 	@mkdir -p $(dir $@)
 	$(CC) $(RING3_CFLAGS) -Ibsf/vendor/brotli/include -Os -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -c $< -o $@
 webfont_ring3.o: bsf/webfont.cpp bsf/webfont.h bsf/bsf.h
@@ -1257,7 +1295,7 @@ kernel.o aktualizacja.o: jadro/rdzen/wersja_systemu.h
 # 18. LINKOWANIE JADRA
 # ============================================================================
 
-$(KERNEL): $(OBJS) jadro/arch/linker.ld
+$(KERNEL): $(OBJS) jadro/arch/linker.ld $(TOOLCHAIN_CONFIG)
 	$(CXX) $(KERNEL_LDFLAGS) -o $@ $(OBJS) -lgcc
 
 # ============================================================================
@@ -1498,10 +1536,9 @@ instalator_blob.o: instalator_tmp.o bursztyn_gui.o programy/instalator/instalato
 	$(PYTHON) narzedzia/kompresuj_blob.py instalator.bin instalator.bin.bz
 	$(LD) -r -b binary instalator.bin.bz -o $@
 
-$(ISO): check-kernel $(KERNEL) $(TAPETY_PAK) $(GRUB_CFG) narzedzia/verifyreleasemetadata.py
+define BUILD_AND_VERIFY_ISO_COMMON
 	$(GRUB_MKRESCUE) -o $@ $(ISO_DIR) --xorriso=$(XORRISO)
 	$(PYTHON) narzedzia/verify_bsf_iso.py $@
-	$(PYTHON) narzedzia/verifyreleasemetadata.py $@ --output .release-private/release-inventory.json
 	@cmp -s $(TAPETY_PAK) $(ISO_DIR)/boot/tapety.pak || { echo "[TAPETY BUILD] BLAD: staging ISO nie jest identyczny z $(TAPETY_PAK)"; exit 1; }
 	@rm -f $(TAPETY_ISO_CHECK)
 	@$(XORRISO) -osirrox on -indev $@ -extract /boot/tapety.pak $(TAPETY_ISO_CHECK) >/dev/null 2>&1
@@ -1514,8 +1551,19 @@ $(ISO): check-kernel $(KERNEL) $(TAPETY_PAK) $(GRUB_CFG) narzedzia/verifyrelease
 	@echo "[TAPETY BUILD] Wpisy GRUB Multiboot2:"
 	@grep -E 'multiboot2|module2.*tapety\.pak' $(GRUB_ISO_CHECK)
 	@rm -f $(TAPETY_ISO_CHECK) $(GRUB_ISO_CHECK)
+endef
+
+$(ISO): check-kernel $(KERNEL) $(TAPETY_PAK) $(GRUB_CFG) narzedzia/verifyreleasemetadata.py
+	$(BUILD_AND_VERIFY_ISO_COMMON)
+	$(PYTHON) narzedzia/verifyreleasemetadata.py $@ --output $(RELEASE_AUDIT_REPORT)
 
 iso: $(ISO)
+
+$(ISO_DEV): check-kernel $(KERNEL) $(TAPETY_PAK) $(GRUB_CFG) narzedzia/verifyreleasemetadata.py narzedzia/verify_dev_iso_audit.py
+	$(BUILD_AND_VERIFY_ISO_COMMON)
+	$(PYTHON) narzedzia/verify_dev_iso_audit.py --iso $@ --report $(DEV_AUDIT_REPORT) --audit-script narzedzia/verifyreleasemetadata.py
+
+iso-dev: $(ISO_DEV)
 
 # Tymczasowy artefakt developerski/CI sluzacy wylacznie do bezobslugowego
 # uruchomienia drugiego wpisu (bursztyn.test=automated) w QEMU bez oczekiwania na menu.
@@ -1631,6 +1679,14 @@ $(VIRTUAL_DISK):
 prepare-disk: $(VIRTUAL_DISK)
 	@echo "[QEMU] Dysk przygotowany; bez zapisu zasobow pod surowe LBA."
 
+ifneq ($(DEV_VIRTUAL_DISK),$(VIRTUAL_DISK))
+$(DEV_VIRTUAL_DISK):
+	$(QEMU_IMG) create -f raw $@ 4G
+endif
+
+prepare-disk-dev: $(DEV_VIRTUAL_DISK)
+	@echo "[QEMU] Dysk deweloperski ($(DEV_VIRTUAL_DISK)) przygotowany; bez modyfikacji dysku uzytkownika ($(VIRTUAL_DISK))."
+
 # ============================================================================
 # 22. QEMU - PROFILE URUCHOMIENIOWE
 # ============================================================================
@@ -1705,7 +1761,8 @@ QEMUBASEARGS ?= \
 QEMU_BASE_ARGS := $(QEMUBASEARGS)
 
 # Podsystem pamieci masowej QEMU
-QEMU_DISK_DRIVE := -drive id=disk,file=$(VIRTUAL_DISK),format=raw,if=none
+QEMU_DISK_DRIVE_FOR = -drive id=disk,file=$(1),format=raw,if=none
+QEMU_DISK_DRIVE := $(call QEMU_DISK_DRIVE_FOR,$(VIRTUAL_DISK))
 QEMU_VIRTIO_BLK := -device virtio-blk-pci,drive=disk,disable-legacy=on
 QEMU_VIRTIO_BLK_BOOT := -device virtio-blk-pci,drive=disk,disable-legacy=on,bootindex=1
 
@@ -1735,10 +1792,8 @@ QEMU_VIRTIO_COMMON_ARGS := \
 # Produkcyjny profil VirtIO 1.x Modern PCI (Live / CD / instalator).
 # xres/yres sa jedynie poczatkowa wskazowka scanoutu QEMU; sterownik
 # VirtIO-GPU Bursztyna zachowuje kontrole nad runtime modesettingiem.
-QEMU_VIRTIO_ARGS := \
-	$(QEMU_DISK_DRIVE) \
-	$(QEMU_VIRTIO_BLK) \
-	$(QEMU_VIRTIO_COMMON_ARGS)
+QEMU_VIRTIO_ARGS_FOR = $(call QEMU_DISK_DRIVE_FOR,$(1)) $(QEMU_VIRTIO_BLK) $(QEMU_VIRTIO_COMMON_ARGS)
+QEMU_VIRTIO_ARGS := $(call QEMU_VIRTIO_ARGS_FOR,$(VIRTUAL_DISK))
 
 # Profil VirtIO dla zainstalowanego systemu (rozruch z dysku z bootindex=1 dla firmware UEFI).
 QEMU_VIRTIO_INSTALLED_ARGS := \
@@ -1784,6 +1839,15 @@ run: iso prepare-disk
 		$(QEMU_VIRTIO_ARGS) \
 		-boot order=d,menu=on \
 		-cdrom $(ISO)
+
+# Start BIOS (obraz deweloperski + osobny dysk deweloperski; nie zalezy od produkcyjnego iso).
+run-dev: iso-dev prepare-disk-dev
+	@echo "[QEMU] Start BIOS / VirtIO Full (obraz deweloperski: $(ISO_DEV), dysk: $(DEV_VIRTUAL_DISK))."
+	$(QEMU) \
+		$(QEMU_BASE_ARGS) \
+		$(call QEMU_VIRTIO_ARGS_FOR,$(DEV_VIRTUAL_DISK)) \
+		-boot order=d,menu=on \
+		-cdrom $(ISO_DEV)
 
 # Start BIOS bez VirtIO: AHCI + E1000 + STD VGA/Bochs + PS/2.
 run-legacy: iso prepare-disk
@@ -1866,13 +1930,23 @@ check-ovmf:
 	fi
 
 # Domyslny start UEFI: pelny aktualny profil VirtIO.
-QEMU_UEFI_FIRMWARE_ARGS = $(if $(strip $(OVMF_MONO)),-bios "$(OVMF_MONO)",-drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=pflash,format=raw,file="$(OVMF_VARS_RUNTIME)")
+QEMU_UEFI_FIRMWARE_ARGS_FOR = $(if $(strip $(OVMF_MONO)),-bios "$(OVMF_MONO)",-drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=pflash,format=raw,file="$(1)")
+QEMU_UEFI_FIRMWARE_ARGS = $(call QEMU_UEFI_FIRMWARE_ARGS_FOR,$(OVMF_VARS_RUNTIME))
 RUNUEFI_ISO ?= $(ISO)
+RUNUEFI_DEV_ISO ?= $(ISO_DEV)
 QEMU_RUNUEFI_ARGS = $(QEMU_UEFI_FIRMWARE_ARGS) $(QEMU_BASE_ARGS) $(QEMU_VIRTIO_ARGS) -boot order=d,menu=on -cdrom $(RUNUEFI_ISO)
+QEMU_RUNUEFI_DEV_ARGS = $(call QEMU_UEFI_FIRMWARE_ARGS_FOR,$(OVMF_VARS_RUNTIME_DEV)) $(QEMU_BASE_ARGS) $(call QEMU_VIRTIO_ARGS_FOR,$(DEV_VIRTUAL_DISK)) -boot order=d,menu=on -cdrom $(RUNUEFI_DEV_ISO)
 runuefi: uefi prepare-disk check-ovmf
 	@if [ -z "$(OVMF_MONO)" ]; then cp "$(OVMF_VARS)" "$(OVMF_VARS_RUNTIME)"; fi
 	@$(PYTHON) narzedzia/qemu_launcher_audit.py -- $(QEMU) $(QEMU_RUNUEFI_ARGS)
 	$(QEMU) $(QEMU_RUNUEFI_ARGS)
+
+# Start UEFI/OVMF (obraz deweloperski + osobny dysk deweloperski; nie zalezy od produkcyjnego iso).
+runuefi-dev: iso-dev prepare-disk-dev check-ovmf
+	@if [ -z "$(OVMF_MONO)" ]; then cp "$(OVMF_VARS)" "$(OVMF_VARS_RUNTIME_DEV)"; fi
+	@echo "[QEMU] Start UEFI/OVMF / VirtIO Full (obraz deweloperski: $(RUNUEFI_DEV_ISO), dysk: $(DEV_VIRTUAL_DISK))."
+	@$(PYTHON) narzedzia/qemu_launcher_audit.py -- $(QEMU) $(QEMU_RUNUEFI_DEV_ARGS)
+	$(QEMU) $(QEMU_RUNUEFI_DEV_ARGS)
 
 # These targets have no build/disk/firmware-copy prerequisites and never boot a VM.
 .PHONY: runuefi-argv runuefi-audit
@@ -1947,10 +2021,10 @@ run-installed-legacy: prepare-disk check-ovmf
 # 25. KONTROLA NARZEDZI
 # ============================================================================
 
-check-tools:
+check-tools: check-toolchain
 	@set -e; \
 	for narzedzie in \
-		$(CC) $(CXX) $(LD) $(OBJCOPY) \
+		$(CC) $(CXX) $(HOST_CC) $(HOST_CXX) $(LD) $(OBJCOPY) \
 		$(QEMU) $(QEMU_IMG) $(GRUB_MKRESCUE) $(XORRISO); \
 	do \
 		if ! command -v $$narzedzie >/dev/null 2>&1; then \
@@ -1968,7 +2042,7 @@ clean:
 	rm -f *.o *.bin *.elf *.iso .*.iso *.su
 	rm -f tapety.pak tapety.pak.d $(TAPETY_SOURCES_MANIFEST) $(TAPETY_ISO_CHECK) $(GRUB_ISO_CHECK) tapety_manifest.h tapetyzasoby.S tapetyzasoby.d tapety_zasoby.rsp tapety_zasoby.d tapety_zasoby.S tapety_zasoby.o
 	rm -f biblioteki/mbedtls/library/*.o biblioteki/mbedtls/library/*.su
-	rm -f $(OVMF_VARS_RUNTIME)
+	rm -f $(OVMF_VARS_RUNTIME) $(OVMF_VARS_RUNTIME_DEV)
 	rm -rf $(ISO_DIR) $(ISO8K_DIR) $(CI_TEST_DIR) $(CI_BLK_DIR) $(CI_DEST_ONLY_DIR) .build-config isodir_test
 
 #
@@ -1991,14 +2065,17 @@ rm: distclean
 # ============================================================================
 
 help:
-	@echo "Bursztyn OS - cele Makefile:"
+	@echo "Bursztyn OS - cele Makefile (domyslny toolchain: GCC/G++ 13):"
 	@echo "  make all       - zbuduj kernel"
-	@echo "  make iso       - zbuduj kanoniczne hybrydowe ISO GRUB (BursztynOS.iso)"
+	@echo "  make iso       - zbuduj produkcyjne hybrydowe ISO GRUB (BursztynOS.iso, scisly audyt)"
+	@echo "  make iso-dev   - zbuduj deweloperskie hybrydowe ISO GRUB (BursztynOS-dev.iso)"
 	@echo "  make iso8k     - zbuduj developerskie ISO z modulem 8K BMP (~97 MiB)"
 	@echo "  make bios      - zbuduj ISO do startu BIOS"
 	@echo "  make uefi      - zbuduj ISO do startu UEFI"
-	@echo "  make run       - BIOS + VirtIO Full (GPU/BLK/NET/RNG/INPUT)"
-	@echo "  make runuefi   - UEFI/OVMF + VirtIO Full (GPU/BLK/NET/RNG/INPUT)"
+	@echo "  make run       - BIOS + VirtIO Full (ISO produkcyjne)"
+	@echo "  make run-dev   - BIOS + VirtIO Full (ISO deweloperskie + osobny dysk dev)"
+	@echo "  make runuefi   - UEFI/OVMF + VirtIO Full (ISO produkcyjne)"
+	@echo "  make runuefi-dev - UEFI/OVMF + VirtIO Full (ISO deweloperskie + osobny dysk dev)"
 	@echo "  make run-legacy - BIOS bez VirtIO (AHCI/E1000/STD VGA/PS2)"
 	@echo "  make runuefi-legacy - UEFI bez VirtIO (AHCI/E1000/GOP-STD VGA/PS2)"
 	@echo "  make run-installed - zainstalowany system UEFI z dysku przez VirtIO Full"
@@ -2008,7 +2085,8 @@ help:
 	@echo "  make run-geom-trace - czysta przebudowa + BIOS VirtIO z BURSZTYN_DIAG_GEOM_TRACE=1"
 	@echo "  make iso BURSZTYN_DIAG_BOOT=1 - build z telemetria BOOT/WM"
 	@echo "  make iso BURSZTYN_DEBUG_GUI_LAYERS=1 - build z diagnostyka warstw BWS"
-	@echo "  make check-tools - sprawdz wymagane narzedzia"
+	@echo "  make check-toolchain - zweryfikuj wersje GCC/G++ 13"
+	@echo "  make check-tools - sprawdz wymagane narzedzia i wersje kompilatorow"
 	@echo "  make clean     - usun artefakty kompilacji"
 	@echo "  make cdysk     - usun wirtualny dysk"
 	@echo "  make distclean - clean + cdysk"
@@ -2052,9 +2130,9 @@ image_ring3.o: obrazy/dekoder_obrazu.cpp obrazy/dekoder_obrazu.h obrazy/vendor/s
 test-image:
 	$(PYTHON) obrazy/testy/test_jpeg.py
 	$(PYTHON) obrazy/testy/test_png.py
-	$(CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -I. -Ijadro/gui obrazy/test_tapety_jpeg.cpp -o /tmp/bursztyn-test-tapety-jpeg
+	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -I. -Ijadro/gui obrazy/test_tapety_jpeg.cpp -o /tmp/bursztyn-test-tapety-jpeg
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 /tmp/bursztyn-test-tapety-jpeg
-	$(CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -I. -Ijadro/gui obrazy/test_tapety_manifest.cpp -o /tmp/bursztyn-test-tapety-manifest
+	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -I. -Ijadro/gui obrazy/test_tapety_manifest.cpp -o /tmp/bursztyn-test-tapety-manifest
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 /tmp/bursztyn-test-tapety-manifest
 tapety_tmp.o: programy/tapety/tapety.cpp programy/tapety/klient.h programy/tapety/miniatury.h jadro/gui/tapety_format.h obrazy/skalowanie.h obrazy/dekoder_obrazu.h narzedzia/tapety-btp/tapetybtp.h $(wildcard bursztyn_ui/*.h)
 	$(CXX) $(RING3_FLAGS) -I. -Os -ffunction-sections -fdata-sections -c $< -o $@
@@ -3592,9 +3670,9 @@ pzb_domeny.o: jadro/bws/pzb_domeny.cpp jadro/bws/pzb_domeny.h
 .PHONY: test-pzb-domeny-host
 test-pzb-domeny-host:
 	@mkdir -p .tarcza-test/etap2
-	g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_host.cpp -o .tarcza-test/etap2/domeny-host
+	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_host.cpp -o .tarcza-test/etap2/domeny-host
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-host
-	g++-13 $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_runtime.cpp jadro/bws/pzb_domeny.cpp -o .tarcza-test/etap2/domeny-runtime
+	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_runtime.cpp jadro/bws/pzb_domeny.cpp -o .tarcza-test/etap2/domeny-runtime
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-runtime
 .PHONY: test-pzb-socket-host
 test-pzb-socket-host:
@@ -3606,3 +3684,22 @@ test-pzb-fs-host:
 	@mkdir -p .tarcza-test/etap2
 	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_pzb_fs_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .tarcza-test/etap2/fs-host
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/fs-host
+
+# Wszystkie obiekty docelowe (jadro + Ring 3 + mbedTLS + Brotli) zaleza od
+# zweryfikowanego znacznika kompilatora ($(TOOLCHAIN_CONFIG)), dzieki czemu
+# zmiana kompilatora albo wykrycie obiektow z innej wersji GCC wymusza przebudowe.
+TOOLCHAIN_TRACKED_OBJS := \
+	$(filter-out %_blob.o %blob.o,$(OBJS)) \
+	$(BSF2_OBJECTS) \
+	$(HUSARZ_WORKER_FONT_OBJECTS) \
+	aktualizacje_tmp.o bsf_bitmap.o bsf_core.o bsf_runtime.o bsf_runtime_ltr.o bsf_terminal.o \
+	btp_ring3.o bursztyn_gui_base.o bursztyn_gui_base_ltr.o bursztyn_gui_minimal_base.o \
+	demo_ui_tmp.o diagnostyka_tmp.o ekran_format_ring3.o ekran_tmp.o eksplorator_tmp.o \
+	fpu_probe_tmp.o grajek_mp3_tmp.o grajek_tmp.o husarz_worker_tmp.o \
+	ikona_png_ring3.o image_png_ring3.o image_ring3.o instalator_tmp.o \
+	kalendarz_tmp.o kalkulator_tmp.o kontrolki2_tmp.o kontrolki3tmp.o kontrolki4tmp.o \
+	menedzer_okien_tmp.o menedzer_zadan_tmp.o notatnik_tmp.o okno_informacyjne_tmp.o \
+	pcm440_tmp.o pcm660_tmp.o podglad_jpeg_ring3.o przegladarka_obrazow_tmp.o przegladarka_tmp.o \
+	repro_tmp.o ring3_ssp.o shell_tmp.o snake_tmp.o tapety_tmp.o tarcza_tmp.o \
+	test_dzwieku_tmp.o test_tmp.o ustawienia_tmp.o webfont_ring3.o
+$(TOOLCHAIN_TRACKED_OBJS): $(TOOLCHAIN_CONFIG)

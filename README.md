@@ -152,36 +152,46 @@ x86_64-linux-gnu-g++-13 --version
 
 Powinna pojawić się wersja **13.x**. Nie trzeba ustawiać GCC 13 globalnie przez `update-alternatives`.
 
-**Ważne rozróżnienie:** obecny `Makefile` używa prefiksu `x86_64-linux-gnu-`, a nie `x86_64-elf-`. Wymuszenie kompilatora GCC 13 w poleceniu `make` jest bezpieczniejsze niż zmiana systemowych dowiązań kompilatora.
+**Ważne rozróżnienie:** obecny `Makefile` domyślnie wybiera docelowy toolchain **GCC/G++ 13** z prefiksem `x86_64-linux-gnu-` (`x86_64-linux-gnu-gcc-13`, `x86_64-linux-gnu-g++-13`) oraz hostowe `gcc-13` / `g++-13`, bez konieczności ręcznego podawania `CC` i `CXX` przy każdym wywołaniu ani zmiany systemowych dowiązań (`update-alternatives`). Przed kompilacją obiektów docelowych weryfikowana jest wersja kompilatora (GCC 13.x); wybranie niewspieranej wersji (np. GCC 15) powoduje czytelny błąd bez cichego fallbacku. Zmiana kompilatora lub wykrycie obiektów zbudowanych inną wersją GCC wymusza kontrolowaną przebudowę (`.build-config/toolchain`).
 
-### 2. Budowanie obrazu ISO
+### 2. Budowanie obrazu ISO (produkcyjny vs deweloperski)
 
-W katalogu projektu (tam, gdzie znajduje się `Makefile`) uruchom:
+W katalogu projektu (tam, gdzie znajduje się `Makefile`) dostępne są dwa rozdzielone tryby budowania ISO:
+
+- **Obraz deweloperski (`make iso-dev` → `BursztynOS-dev.iso`)** — do codziennego rozwoju i testów lokalnych:
 
 ```bash
-make -j1 iso \
-  CC=x86_64-linux-gnu-gcc-13 \
-  CXX=x86_64-linux-gnu-g++-13
+make -j1 iso-dev
 ```
 
-`-j1` oznacza kompilację sekwencyjną. Jest zalecane w ograniczonych środowiskach wirtualnych.
+Obraz deweloperski przechodzi pełną kompilację jądra i aplikacji, walidację Multiboot2, weryfikację BSF, integralność pakietów oraz kompletny audyt metadanych (`narzedzia/verifyreleasemetadata.py`) z zachowaniem pełnego raportu w `.release-private/release-inventory-dev.json`. Jeśli audyt zakończy się poprawnie, ale wykaże znaleziska (np. ścieżki źródłowe w dystrybucyjnych binariach GRUB-a na hoście), cel `make iso-dev` zachowuje `BursztynOS-dev.iso` wraz z wyraźnym ostrzeżeniem. Błędy wykonania audytu, brak narzędzia, uszkodzony raport lub uszkodzony obraz ISO nadal przerywają budowanie.
 
-Po pomyślnej kompilacji oczekiwanym artefaktem jest `BursztynOS.iso`. Makefile sam przygotowuje wymagane pliki rozruchowe i strukturę ISO; nie trzeba wykonywać ręcznie `cp` jądra do `isodir` ani ręcznie wywoływać `grub-mkrescue`.
+> **Uwaga:** `BursztynOS-dev.iso` jest wyłącznie obrazem deweloperskim — **nie przechodzi akceptacji wydania produkcyjnego i nie wolno go publicznie rozpowszechniać jako wydania produkcyjnego**.
 
-**Uwaga o zmianie kompilatora:** jeżeli wcześniej budowano te same obiekty inną wersją GCC, należy wykonać kontrolowaną pełną przebudowę. Nie usuwaj plików i dysków automatycznymi skryptami czyszczącymi bez sprawdzenia ich działania.
+- **Obraz produkcyjny (`make iso` → `BursztynOS.iso`)** — ścisła bramka wydania:
+
+```bash
+make -j1 iso
+```
+
+Cel `make iso` zachowuje ścisły, obowiązkowy audyt metadanych (`.release-private/release-inventory.json`) i odrzuca obraz przy jakimkolwiek znalezisku.
+
+`-j1` oznacza kompilację sekwencyjną (zalecane w ograniczonych środowiskach wirtualnych). Makefile sam przygotowuje wymagane pliki rozruchowe i strukturę ISO; nie trzeba ręcznie kopiować jądra do `isodir` ani ręcznie wywoływać `grub-mkrescue`. Jawne nadpisanie kompilatora (np. `make CC=... CXX=...`) jest nadal respektowane i podlega weryfikacji wersji (`make check-toolchain`).
 
 ### 3. Uruchamianie z Makefile
 
-Repozytorium zawiera następujące cele (ich opcje urządzeń mogą się zmieniać między rewizjami):
+Repozytorium zawiera osobne cele uruchomieniowe dla obrazu deweloperskiego oraz produkcyjnego (opcje urządzeń mogą się zmieniać między rewizjami):
 
 ```bash
-make run             # QEMU BIOS, typowa konfiguracja VirtIO
-make runuefi         # QEMU UEFI/OVMF
-make run-legacy      # QEMU BIOS z konfiguracją legacy
-make runuefi-legacy  # QEMU UEFI z konfiguracją legacy
+make runuefi-dev     # QEMU UEFI/OVMF + VirtIO Full, BursztynOS-dev.iso, dysk deweloperski (wirtualny_dysk_dev.img)
+make run-dev         # QEMU BIOS + VirtIO Full, BursztynOS-dev.iso, dysk deweloperski (wirtualny_dysk_dev.img)
+make run             # QEMU BIOS + VirtIO Full, obraz produkcyjny BursztynOS.iso
+make runuefi         # QEMU UEFI/OVMF + VirtIO Full, obraz produkcyjny BursztynOS.iso
+make run-legacy      # QEMU BIOS z konfiguracją legacy (BursztynOS.iso)
+make runuefi-legacy  # QEMU UEFI z konfiguracją legacy (BursztynOS.iso)
 ```
 
-**Ostrzeżenie:** w sprawdzonym `Makefile` cele `run` i `runuefi` zależą od `prepare-disk` i mogą korzystać z obrazu wskazanego jako `VIRTUAL_DISK` (domyślnie `wirtualny_dysk.img`). Zanim użyjesz ich na dysku z danymi, sprawdź odpowiednie cele i wykonaj kopię obrazu.
+**Ostrzeżenie o dyskach:** cele `run-dev` i `runuefi-dev` korzystają domyślnie z osobnego dysku deweloperskiego `wirtualny_dysk_dev.img` (`DEV_VIRTUAL_DISK`) i nie modyfikują istniejącego `wirtualny_dysk.img`. Produkcyjne cele `run` i `runuefi` korzystają z `VIRTUAL_DISK` (domyślnie `wirtualny_dysk.img`). Zanim podłączysz obraz dysku z ważnymi danymi, wykonaj jego kopię zapasową.
 
 ### 4. Dodatkowe kontrole środowiska
 
