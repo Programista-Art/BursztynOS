@@ -150,6 +150,58 @@ MUTANTY_4CS = [
      "    p.przelacz_pge = (s.cr4 & CR4_PGE) != 0;", "    p.przelacz_pge = false;"),
 ]
 CELE_4CS = ["test-4cs-wx-host", "test-r1a-pamiec-host", "test-r1b-wejscie-host"]
+
+# ---- Faza 4C-S2: ramki kodu aplikacji (jadro/mm/ramki_kodu.h, vmm_zakres.h) + integracja loadera (jadro/fs/loader.cpp).
+RK = "jadro/mm/ramki_kodu.h"
+LD = "jadro/fs/loader.cpp"
+MUTANTY_4CS2 = [
+    ("kontrola", RK, "namespace RamkiKodu {", "namespace RamkiKodu {"),
+    ("K1-brak-ochrony-HHDM", RK, "        *h &= ~PTE_W;\n    }\n    for", "    }\n    for"),
+    ("K2-brak-ochrony-tozsamosci", RK, "        if (t && alias_tozsamosci(*t, pa)) *t &= ~PTE_W;\n", ""),
+    ("K3-brak-ochrony-mapowan-dynamicznych", RK,
+     "    case Stan::ZAPIECZETOWANA: return user && wykonanie && !zapis;", "    case Stan::ZAPIECZETOWANA: return true;"),
+    ("K4-wczesna-publikacja-X-polityka", RK,
+     "    case Stan::ZWYKLA: return !(user && wykonanie);", "    case Stan::ZWYKLA: return true;"),
+    ("K5-wczesne-przywrocenie-zapisu", RK, "    if (odwolania_z_bajtu(*b) != 0) return Wynik::ODWOLANIA;\n", ""),
+    ("K6-brak-uniewaznienia-TLB", RK,
+     "    o.uniewaznij(o.va_hhdm(pa));\n    o.uniewaznij(pa);\n    // Weryfikacja", "    // Weryfikacja"),
+    ("K7-zle-liczenie-odwolan-wspoldzielonych", RK,
+     "    *b = bajt(Stan::ZAPIECZETOWANA, static_cast<uint8_t>(n - 1));", "    *b = bajt(Stan::ZAPIECZETOWANA, 0);"),
+    ("K8-sprzatanie-bez-przywrocenia-tozsamosci", RK,
+     "        if (t && !duza && alias_tozsamosci(*t, pa)) *t |= PTE_W;\n    }\n    uint64_t* h = o.lisc_hhdm(pa);\n    const bool ok",
+     "    }\n    uint64_t* h = o.lisc_hhdm(pa);\n    const bool ok"),
+    ("K9-nieaktualny-stan-po-ponownym-uzyciu", RK,
+     "    *b = bajt(Stan::ZWYKLA, 0);\n    ++m.st.odpieczetowania;", "    *b = bajt(Stan::ZWYKLA, 1);\n    ++m.st.odpieczetowania;"),
+    ("K10-niepelne-wycofanie", RK,
+     "        if (!przywroc_aliasy_rw(o, pa) && wynik != Wynik::HHDM) {", "        if (!true && wynik != Wynik::HHDM) {"),
+    ("K11-rozbicie-bez-PAT", "jadro/mm/vmm_zakres.h", "    if (stary & PAT_LISCIA_2M) flagi |= PAT_LISCIA_4K;\n", ""),
+    ("K12-rozbicie-bez-NX", "jadro/mm/vmm_zakres.h",
+     "    uint64_t flagi = stary & maska_zachowanych & ~PTE_DUZY;",
+     "    uint64_t flagi = stary & maska_zachowanych & ~PTE_DUZY & ~(1ULL << 63);"),
+    ("K13-aktywacja-bez-rozbicia-tozsamosci", RK,
+     "    for (size_t i = 0; i < n; ++i)\n        if (!o.rozbij_tozsamosc(i, baza)) return Wynik::ALOKACJA;\n", ""),
+    ("K14-bez-weryfikacji-ROWNOWAZNY", RK,
+     "    if (wynik == Wynik::OK) {\n        h = o.lisc_hhdm(pa);", "    if (false) {\n        h = o.lisc_hhdm(pa);"),
+    ("K15-pieczec-nadpisuje-uzytkownika", RK,
+     "    return (e & PTE_P) && !(e & PTE_U) && (e & MASKA_ADRESU) == pa;", "    return (e & PTE_P) && (e & MASKA_ADRESU) == pa;"),
+    # Integracja loadera: test hosta loadera (prawdziwy loader.cpp, atrapa strefy z produkcyjna polityka).
+    ("L0-kontrola-loadera", LD, "static bool mapuj_segment_v2(", "static bool mapuj_segment_v2("),
+    ("L1-loader-mapowanie-przed-pieczecia", LD,
+     "        if (kod && !VmmZapieczetujRamkeKodu(frame)) { zwolnij(frame); return false; }\n"
+     "        if (!VmmMapujStroneBurV2WPrzestrzeni(pml4, reinterpret_cast<void*>(va+off), frame, flags)) {\n"
+     "            zwolnij(frame); return false;\n        }",
+     "        if (!VmmMapujStroneBurV2WPrzestrzeni(pml4, reinterpret_cast<void*>(va+off), frame, flags)) {\n"
+     "            zwolnij(frame); return false;\n        }\n"
+     "        if (kod && !VmmZapieczetujRamkeKodu(frame)) { zwolnij(frame); return false; }"),
+    ("L2-loader-kod-ze-zwyklej-ramki", LD,
+     "        void* frame = kod ? VmmZaalokujRamkeKodu() : ZaalokujRamke();", "        void* frame = ZaalokujRamke();"),
+    ("L3-loader-blad-zwalnia-ramke-kodu-do-PMM", LD,
+     "        if (kod) (void)VmmZwolnijRamkeKodu(r);\n        else ZwolnijRamke(r);\n    };\n    uint32_t next",
+     "        ZwolnijRamke(r);\n    };\n    uint32_t next"),
+    ("L4-loader-v1-bez-pieczeci", LD,
+     "        if (wykonuj && !VmmZapieczetujRamkeKodu(ramka)) {\n            zwolnij(ramka);\n            return false;\n        }\n", ""),
+]
+CELE_4CS2 = ["test-4cs2-ramki-kodu-host", "test-4cs-wx-host"]
 CELE_4CS_BRB = ["test-brb-4b"]   # S12 (plan TLB w przejsciu BRB) testuje test-brb-4b
 
 
@@ -190,6 +242,7 @@ def uruchom_mutant_4cs(nazwa, podmiany, cele, limit, praca):
             shutil.copytree(os.path.join(R, kat), os.path.join(d, kat))
         os.makedirs(os.path.join(d, "testy"))
         for p in ("test_4cs_wx_host.cpp", "test_r1a_pamiec_host.cpp", "test_r1b_wejscie_host.cpp", "brb_elf_fixture.h",
+                  "test_4cs2_ramki_kodu_host.cpp",
                   "test_brb_4b.cpp", "test_brb_4b_e2e.inc", "test_brb_4c.inc", "test_brb_4c_e2e.inc"):
             shutil.copy2(os.path.join(R, "testy", p), os.path.join(d, "testy", p))
         for plik, stary, nowy in podmiany:
@@ -233,6 +286,62 @@ def uruchom_mutant_4cs(nazwa, podmiany, cele, limit, praca):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def uruchom_mutant_loadera(nazwa, podmiany, limit, praca):
+    """4C-S2: mutant loader.cpp sprawdzany testem hosta loadera (testy/test_dzwieku_loader.cpp: prawdziwy loader, atrapa
+    strefy kodu z produkcyjna polityka RamkiKodu). Kopia jadra/sterownikow w katalogu tymczasowym; pliki .inc
+    wygenerowane z NIEZMIENIONEGO drzewa (make test-dzwieku-repair) sa kopiowane tylko do odczytu."""
+    d = tempfile.mkdtemp(prefix=nazwa + "-", dir=praca)
+    try:
+        for kat in ("jadro", "sterowniki"):
+            shutil.copytree(os.path.join(R, kat), os.path.join(d, kat), ignore=shutil.ignore_patterns("*.o", "*.su"))
+        for plik in os.listdir(R):   # naglowki z korzenia repozytorium (np. entropia.h, uklad_procesu.h)
+            if plik.endswith(".h") and os.path.isfile(os.path.join(R, plik)):
+                shutil.copy2(os.path.join(R, plik), os.path.join(d, plik))
+        os.makedirs(os.path.join(d, "testy"))
+        shutil.copy2(os.path.join(R, "testy/test_dzwieku_loader.cpp"), os.path.join(d, "testy"))
+        shutil.copytree(os.path.join(R, ".hda-test/repair"), os.path.join(d, ".hda-test/repair"),
+                        ignore=shutil.ignore_patterns("*.ppm", "loader-*", "gui", "hda-bws", "*.log", "*.bur"))
+        for plik, stary, nowy in podmiany:
+            cel = os.path.join(d, plik)
+            tekst = open(cel).read()
+            if tekst.count(stary) != 1:
+                return "INFRASTRUKTURA", "wzorzec w %s wystepuje %d razy" % (plik, tekst.count(stary))
+            open(cel, "w").write(tekst.replace(stary, nowy))
+        inc = ["-I.", "-Ijadro/arch", "-Ijadro/mm", "-Ijadro/fs", "-Ijadro/bws", "-Ijadro/gui", "-Ijadro/siec",
+               "-Ijadro/aktualizacja", "-Ijadro/diag", "-Ijadro/rdzen", "-Isterowniki/pci", "-Isterowniki/virtio",
+               "-Isterowniki/czas", "-Isterowniki/platforma", "-Isterowniki/magazyn", "-Isterowniki/grafika",
+               "-Isterowniki/siec", "-Isterowniki/wejscie", "-Isterowniki"]
+        kom = ["g++", "-std=c++17", "-O1", "-g", "-w", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie",
+               "-ffunction-sections", "-fdata-sections", "-fsanitize=address,undefined", "-Wl,--gc-sections"] + inc + [
+               "-DBURSZTYN_LOADER_RUNTIME_HOST_TEST", "-DBURSZTYN_PSF_HOST_TEST", "-DBURSZTYNDIAGTESTDZWIEKU=0",
+               "jadro/fs/loader.cpp", "jadro/fs/storage_format.cpp", "testy/test_dzwieku_loader.cpp", "-o", "./loader-mutant"]
+        k = subprocess.run(kom, cwd=d, capture_output=True, text=True)
+        if k.returncode != 0:
+            return "KOMPILACJA", "; ".join([x for x in k.stderr.splitlines() if "error" in x][:2])
+        env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1", UBSAN_OPTIONS="halt_on_error=1")
+        p = subprocess.Popen(["./loader-mutant", os.path.join(R, "narzedzia/fixtures/bur_v1_legacy/aktualizacje.bin"),
+                              os.path.join(R, "test_dzwieku.bin")], cwd=d, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        try:
+            wyj, _ = p.communicate(timeout=limit)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.communicate()
+            return "TIMEOUT", "loader"
+        t = wyj.decode(errors="replace")
+        open(os.path.join(praca, nazwa + ".log"), "w").write(t)
+        fail = sum(1 for l in t.splitlines() if l.startswith("FAIL") or " FAIL " in l or l.startswith("CHECK"))
+        if SAN.search(t):
+            return "WYKRYTY_SANITIZER", "FAIL %d" % fail
+        if fail:
+            return "WYKRYTY_ASERCJA", "%d FAIL" % fail
+        if p.returncode != 0:
+            return "INFRASTRUKTURA", "kod %d bez FAIL" % p.returncode
+        return "PRZEZYL", ""
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 SAN = re.compile(r"ERROR: AddressSanitizer|runtime error:|ERROR: LeakSanitizer|UndefinedBehaviorSanitizer")
 
 
@@ -246,7 +355,7 @@ def sha(p):
 
 def drzewo_sha():
     wynik = {}
-    for kat in ("rozruch/brb", "jadro/mm", "jadro/arch", "testy"):
+    for kat in ("rozruch/brb", "jadro/mm", "jadro/arch", "jadro/fs", "testy"):
         for d, _, pliki in os.walk(os.path.join(R, kat)):
             for p in pliki:
                 if p.endswith((".cpp", ".h", ".inc", ".S", ".asm")):
@@ -327,7 +436,7 @@ def main():
     ap.add_argument("--tylko", default="")
     ap.add_argument("--limit", type=int, default=600)
     ap.add_argument("--raport", default="")
-    ap.add_argument("--zestaw", choices=("4b", "4cs"), default="4b")
+    ap.add_argument("--zestaw", choices=("4b", "4cs", "4cs2"), default="4b")
     a = ap.parse_args()
     wybrane = [m for m in MUTANTY if m[0] == "kontrola" or not a.tylko or m[0].split("-")[0] in a.tylko.split(",")]
     znacznik = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -341,6 +450,9 @@ def main():
     if a.zestaw == "4cs":
         wybrane = [m for m in MUTANTY_4CS if m[0] == "kontrola" or not a.tylko or m[0].split("-")[0] in a.tylko.split(",")]
         cmd = args = None
+    elif a.zestaw == "4cs2":
+        wybrane = [m for m in MUTANTY_4CS2 if m[0] == "kontrola" or not a.tylko or m[0].split("-")[0] in a.tylko.split(",")]
+        cmd = args = None
     else:
         cmd = polecenie_kompilacji()
         args = argumenty_testu()
@@ -353,6 +465,10 @@ def main():
         if a.zestaw == "4cs":
             cele = CELE_4CS_BRB if podmiany[0][0].startswith("rozruch/") else CELE_4CS
             klasa, opis = uruchom_mutant_4cs(nazwa, podmiany, cele, a.limit, praca)
+        elif a.zestaw == "4cs2" and podmiany[0][0] == LD:
+            klasa, opis = uruchom_mutant_loadera(nazwa, podmiany, a.limit, praca)
+        elif a.zestaw == "4cs2":
+            klasa, opis = uruchom_mutant_4cs(nazwa, podmiany, CELE_4CS2, a.limit, praca)
         else:
             klasa, opis = uruchom_mutant(nazwa, podmiany, cmd, args, a.limit, praca)
         linie.append("%s: %s %s" % (nazwa, klasa, opis))

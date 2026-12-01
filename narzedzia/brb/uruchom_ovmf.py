@@ -125,6 +125,8 @@ def main():
     p.add_argument('--audyt-procesy', type=int, default=0,
                    help='4C-S: audyt do N zywych przestrzeni procesow z linii [VMM] przestrzen procesu CR3= (bez zniszczonych)')
     p.add_argument('--audyt-elf', default='', help='ELF jadra (segmenty PT_LOAD -> okno VA obrazu)')
+    p.add_argument('--audyt-globalny', action='store_true',
+                   help='4C-S2: przy kazdym audycie takze agregacja aliasow fizycznych przez baze i WSZYSTKIE zywe CR3')
     p.add_argument('--akcja', action='append', default=[],
                    help='4C-S: uporzadkowane akcje po znaczniku konca: klik:X,Y | klawisz:QCODE | czekaj:S | zrzut:NAZWA')
     p.add_argument('--klik', action='append', default=[],
@@ -222,6 +224,40 @@ def main():
                   f'WP={pod["wp"]} NXE={pod["nxe"]} SMEP={pod["smep"]} SMAP={pod["smap"]} HHDM(obraz)={pod["hhdm_obraz"]}')
         return pod
 
+    def zywe_cr3(log):
+        # Faza 4C-D: zywotnosc wg OSTATNIEGO zdarzenia danego CR3 (ramka korzenia bywa uzywana ponownie).
+        zdarzenia = re.findall(r'przestrzen procesu (zniszczona )?CR3=0x([0-9A-F]+)', log)
+        stan = {}
+        for zn, c in zdarzenia:
+            stan.pop(int(c, 16), None)
+            stan[int(c, 16)] = not zn
+        return [c for c in stan if stan[c]], zdarzenia
+
+    def audyt_globalny(etykieta, baza_cr3=None):
+        # Faza 4C-S2: aliasy fizyczne zagregowane przez przestrzen jadra i wszystkie zywe klony (maszyna zatrzymana).
+        log = com1.read_bytes().decode('latin-1') if com1.exists() else ''
+        bazy = re.findall(r'baza fizyczna obrazu=0x([0-9A-Fa-f]+)', log)
+        baza = int(bazy[-1], 16) if bazy else (segmenty[0][1] if segmenty else None)
+        zywe, _ = zywe_cr3(log)
+        if baza_cr3 is None:
+            baza_cr3 = audyt_tablic.rejestry(qmp)['cr3'] & audyt_tablic.MASKA_ADRESU
+        cr3s = [baza_cr3] + [c for c in zywe if c != baza_cr3]
+        try:
+            tekst, pod = audyt_tablic.audytuj_globalnie(qmp, cr3s, baza, segmenty or None)
+        except Exception as e:
+            tekst, pod = f'BLAD AUDYTU GLOBALNEGO: {e}', None
+        tekst += '\nprzestrzenie: ' + ', '.join(hex(c) for c in cr3s)
+        (wyniki / f'audyt-global-{etykieta}.txt').write_text(tekst + '\n')
+        if pod:
+            print(f'[OVMF] audyt globalny {etykieta}: przestrzeni={pod["przestrzenie"]} W+X nadzorca={pod["wx_nadzorca"]} B '
+                  f'W+X uzytkownik={pod["wx_uzytkownik"]} B alias kodu jadra={pod["alias_kodu_jadra"]} B '
+                  f'alias kodu uzytkownika={pod["alias_kodu_uzytkownika"]} B alias RO jadra={pod["alias_ro_jadra"]} B '
+                  f'ramki konfliktu={pod["ramki_konfliktu"]} miedzy przestrzeniami={pod["miedzy_przestrzeniami"]} B '
+                  f'wg rodzaju={pod["wg_rodzaju"]} kod uzytkownika={pod["kod_uzytkownika"]} B')
+        else:
+            print(f'[OVMF] audyt globalny {etykieta}: {tekst.splitlines()[0]}')
+        return pod
+
     try:
         qmp = Qmp(qmp_gniazdo)
 
@@ -292,6 +328,9 @@ def main():
                         # albo klon procesu; w przeciwnym razie biezacy CR3 (jak dotad).
                         m = re.search(re.escape(t) + r'[^\n]*?audyt-cr3=0x([0-9A-Fa-f]+)', log)
                         audyt(et, int(m.group(1), 16) if m else None)
+                        if a.audyt_globalny:
+                            m2 = re.search(r'baza-cr3=0x([0-9A-Fa-f]+)', log)
+                            audyt_globalny(et, int(m2.group(1), 16) if m2 else None)
                         qmp.s.settimeout(10)
                         qmp.polecenie('cont')
                         if a.audyt_nmi:
@@ -387,6 +426,10 @@ def main():
                               f'zywe={sum(stan.values())} audytowane={[hex(c) for c in zywe]}')
                         for c in zywe:
                             audyt(a.audyt_koniec + '-proces', c)
+                    if a.audyt_globalny:
+                        log = com1.read_bytes().decode('latin-1')
+                        m2 = re.search(r'baza-cr3=0x([0-9A-Fa-f]+)', log)
+                        audyt_globalny(a.audyt_koniec, int(m2.group(1), 16) if m2 else None)
                     qmp.s.settimeout(10)
                     qmp.polecenie('cont')
                 log = com1.read_bytes().decode('latin-1')

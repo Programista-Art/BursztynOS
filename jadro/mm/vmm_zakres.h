@@ -61,4 +61,20 @@ inline bool zakres_wolny(const uint64_t* pml4, uint64_t start, uint64_t koniec, 
     return zakres_wolny_poziom(pml4, 4, 0, start, koniec, dziecko);
 }
 
+/*
+ * Faza 4C-S2: wypelnienie tablicy PT z liscia 2 MiB (rozbij_strone_2m w vmm.cpp, testowane na hoscie). 512 lisci 4 KiB
+ * z ta sama translacja (baza + i * 4 KiB) i tymi samymi bitami z `maska_zachowanych` (P, W, U, PWT, PCD, A, D, G, NX);
+ * PAT duzej strony (bit 12) przechodzi na PAT liscia 4 KiB (bit 7) - Intel SDM tom 3A, 4.5, tabele 4-18/4-19.
+ * Bit PS (7) liscia 2 MiB nie moze trafic do maski.
+ */
+inline constexpr uint64_t MASKA_ADRESU_LISCIA_2M = 0x000FFFFFFFE00000ULL;
+inline constexpr uint64_t PAT_LISCIA_2M = 1ULL << 12;
+inline constexpr uint64_t PAT_LISCIA_4K = 1ULL << 7;
+inline void wypelnij_pt_z_liscia_2m(uint64_t stary, uint64_t maska_zachowanych, uint64_t* pt) {
+    const uint64_t baza = stary & MASKA_ADRESU_LISCIA_2M;
+    uint64_t flagi = stary & maska_zachowanych & ~PTE_DUZY;
+    if (stary & PAT_LISCIA_2M) flagi |= PAT_LISCIA_4K;
+    for (uint64_t i = 0; i < 512; ++i) pt[i] = (baza + i * 0x1000ULL) | flagi;
+}
+
 } // namespace VmmZakres

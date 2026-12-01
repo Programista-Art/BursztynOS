@@ -61,7 +61,13 @@ extern "C" __attribute__((noreturn)) void _start() {
         bws_zakoncz_proces();
         for (;;) {}
     }
-    if (tryb == 'r') {
+    if (tryb == 't') {   // Faza 4C-S2: zapis Ring 3 do WLASNEJ zapieczetowanej strony kodu (U+X, bez W) -> #PF 0x7
+        cel = reinterpret_cast<uint64_t>(&log_s);
+        n = 0; dopisz("[R3-SONDA] t: cel wlasny .text VA=0x");
+        for (int k = 15; k >= 0; --k) { const char hx[] = "0123456789abcdef"; char z[2] = {hx[(cel >> (4 * k)) & 15], 0}; dopisz(z); }
+        dopisz("\n"); log_s(linia);
+        *reinterpret_cast<volatile uint8_t*>(cel) = 0xCC;
+    } else if (tryb == 'r') {
         const uint64_t v = *reinterpret_cast<volatile const uint64_t*>(cel);
         (void)v;
     } else if (tryb == 'w') {

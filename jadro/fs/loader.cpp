@@ -945,10 +945,20 @@ static bool mapuj_segment_z_pliku(
      */
     const bool wykonuj = (flagi & FLAGA_ZAPIS) == 0;
 
+    /*
+     * Faza 4C-S2: ramka kodu pochodzi ze strefy kodu (stan INICJALIZACJA - zapis wylacznie przez alias nadzorcy
+     * RW+NX), jest pieczetowana (zadnego zapisywalnego aliasu) PRZED mapowaniem U+X; bez pieczeci VMM odrzuca
+     * mapowanie wykonywalne. Bledy: VmmZwolnijRamkeKodu (nigdy ZwolnijRamke dla ramki kodu).
+     */
+    auto zwolnij = [wykonuj](void* r) {
+        if (wykonuj) (void)VmmZwolnijRamkeKodu(r);
+        else ZwolnijRamke(r);
+    };
+
     uint64_t przesuniecie = 0;
 
     while (przesuniecie < rozmiar_w_pamieci) {
-        void* ramka = ZaalokujRamke();
+        void* ramka = wykonuj ? VmmZaalokujRamkeKodu() : ZaalokujRamke();
         if (!ramka) return false;
 
         const uint64_t pa = reinterpret_cast<uint64_t>(ramka);
@@ -960,7 +970,7 @@ static bool mapuj_segment_z_pliku(
         );
 
         if (!cel) {
-            ZwolnijRamke(ramka);
+            zwolnij(ramka);
             return false;
         }
 
@@ -987,7 +997,12 @@ static bool mapuj_segment_z_pliku(
         /*
          * Dane zapisujemy do fizycznej ramki PRZED mapowaniem.
          * Dzieki temu segment kodu mozna od razu zmapowac bez FLAGA_ZAPIS.
+         * Faza 4C-S2: po ostatnim zapisie - pieczec (W=0 aliasom HHDM/tozsamosci), dopiero potem U+X.
          */
+        if (wykonuj && !VmmZapieczetujRamkeKodu(ramka)) {
+            zwolnij(ramka);
+            return false;
+        }
         if (!VmmMapujNowaStroneWPrzestrzeniProcesu(
             pml4,
             reinterpret_cast<void*>(
@@ -995,7 +1010,7 @@ static bool mapuj_segment_z_pliku(
             ramka,
             (flagi & FLAGA_ZAPIS) != 0,
             wykonuj)) {
-            ZwolnijRamke(ramka);
+            zwolnij(ramka);
             return false;
         }
 
@@ -1110,33 +1125,39 @@ struct ProbaUruchomienia {
 static bool mapuj_segment_v2(void* pml4, uint64_t va, uint64_t mem, const uint8_t* src,
     uint64_t bytes, uint64_t flags, const NaglowekBurV2& n,
     const BurV2Relokacja* reloc, uint64_t base, bool data_segment = false) {
+    // Faza 4C-S2: segment bez NX (tekst) - ramki strefy kodu, pieczec przed mapowaniem U+X (jak w BUR v1).
+    const bool kod = (flags & VMM_FLAGA_NX) == 0;
+    auto zwolnij = [kod](void* r) {
+        if (kod) (void)VmmZwolnijRamkeKodu(r);
+        else ZwolnijRamke(r);
+    };
     uint32_t next = 0;
     for (uint64_t off = 0; off < mem; off += 4096) {
-        void* frame = ZaalokujRamke();
+        void* frame = kod ? VmmZaalokujRamkeKodu() : ZaalokujRamke();
         if (!frame) return false;
         auto* dst = static_cast<uint8_t*>(FizycznyZakresDoWirtualnego(
             reinterpret_cast<uint64_t>(frame), 4096));
-        if (!dst) { ZwolnijRamke(frame); return false; }
+        if (!dst) { zwolnij(frame); return false; }
         for (uint64_t j = 0; j < 4096; ++j)
             dst[j] = off + j < bytes ? src[off+j] : 0;
         if (data_segment) while (next < n.reloc_liczba &&
             reloc[next].offset_w_obrazie < n.dane_rva + off + 4096) {
             uint64_t value = 0; size_t width = 0;
             if (bur_v2_oblicz_wartosc_relokacji(n, reloc[next], base, &value, &width) != BUR_V2_OK) {
-                ZwolnijRamke(frame); return false;
+                zwolnij(frame); return false;
             }
             const uint64_t in_page = reloc[next].offset_w_obrazie - n.dane_rva - off;
-            if (in_page > 4096 - width) { ZwolnijRamke(frame); return false; }
+            if (in_page > 4096 - width) { zwolnij(frame); return false; }
             for (size_t j = 0; j < width; ++j) dst[in_page+j] = value >> (8*j);
             ++next;
         }
+        if (kod && !VmmZapieczetujRamkeKodu(frame)) { zwolnij(frame); return false; }
         if (!VmmMapujStroneBurV2WPrzestrzeni(pml4, reinterpret_cast<void*>(va+off), frame, flags)) {
-            ZwolnijRamke(frame); return false;
+            zwolnij(frame); return false;
         }
     }
     return true;
 }
-
 
 static bool uruchom_program_z_pliku_impl(
     const char* sciezka_pliku,
@@ -1634,6 +1655,11 @@ static bool uruchom_program_z_pliku_impl(
 
     if (!kopiuj_argument_startowy(
             argument_startowy_procesu[pid], bezpieczny_argument)) {
+        /* Faza 4C-S2: porazka po zmapowaniu obrazu nie moze zostawic przestrzeni z zapieczetowanymi ramkami kodu. */
+        proba.obraz.blad = "start-argument-copy-failed";
+        posprzataj_przestrzen_po_bledzie(pml4_procesu);
+        stos_jadra_zwolnij(pid);
+        zwolnij_rezerwacje_procesu(pid);
         return false;
     }
 

@@ -12,6 +12,12 @@ Raport (zakresy i bajty, nie liczba stron):
     zapisywalny alias kodu jadra; osobno ramki wykonywalne uzytkownika z zapisywalnym aliasem nadzorcy,
   - uprawnienia segmentow obrazu (okno VA), HHDM nad podkladem obrazu, aliasy tozsamosciowe podkladu,
   - rozmiary stron, strona 0 (NULL), CR0.WP, EFER.NXE, CR4.SMEP/SMAP.
+
+Faza 4C-S2 (audytuj_globalnie): agregacja ramek fizycznych PRZEZ WSZYSTKIE podane przestrzenie (baza + zywe klony):
+ramka wykonywalna w jednej przestrzeni i zapisywalna w innej jest konfliktem, nawet gdy kazda przestrzen z osobna
+wyglada poprawnie. Osobno: W+X nadzorcy/uzytkownika, zapisywalne aliasy ramek kodu jadra, kodu uzytkownika i danych
+tylko do odczytu jadra, liczba unikalnych ramek 4 KiB w konfliktach, rodzaj VA aliasu (HHDM, tozsamosc < 4 GiB,
+uzytkownik, inne mapowanie nadzorcy = okna tymczasowe / dynamiczne) i przestrzen, ktora go dostarcza.
 """
 import re
 
@@ -186,4 +192,88 @@ def audytuj(qmp, baza_obrazu=None, segmenty=None, cr3=None):
               'alias_kodu_jadra': bajty(alias_s), 'alias_kodu_uzytkownika': bajty(alias_u),
               'wp': bool(reg['cr0'] >> 16 & 1), 'nxe': nxe, 'smep': bool(reg['cr4'] >> 20 & 1),
               'smap': bool(reg['cr4'] >> 21 & 1), 'hhdm_obraz': hhdm_w_obrazie}
+    return '\n'.join(L), podsum
+
+
+def rodzaj_va(l):
+    """Rodzaj VA liscia (va, rozmiar, pa, w, x, u)."""
+    if l[5]:
+        return 'uzytkownik'
+    if l[0] >= HHDM:
+        return 'HHDM'
+    if l[0] + l[1] <= (1 << 32) and l[0] == l[2]:
+        return 'tozsamosc<4GiB'
+    return 'inne-nadzorca'
+
+
+def ramki_4k(p):
+    return sum((b - a + 0xFFF) // 0x1000 for a, b in p)
+
+
+def audytuj_globalnie(qmp, cr3s, baza_obrazu=None, segmenty=None):
+    """Faza 4C-S2: agregacja aliasow fizycznych przez wszystkie przestrzenie `cr3s` (pierwsza = przestrzen jadra).
+    Wspolny czytnik: tablice gornej polowy (wspolne) sa czytane raz. Zwraca (tekst, podsumowanie)."""
+    reg = rejestry(qmp)
+    nxe = bool(reg['efer'] & (1 << 11))
+    cz = Czytnik(qmp)
+    per = []
+    for c in cr3s:
+        per.append((c, przejdz(cz, c, nxe)))
+    L = [f'AUDYT GLOBALNY: przestrzeni={len(per)} tablic={cz.odczyty} WP={int(bool(reg["cr0"] >> 16 & 1))} '
+         f'NXE={int(nxe)} SMEP={int(bool(reg["cr4"] >> 20 & 1))} SMAP={int(bool(reg["cr4"] >> 21 & 1))}']
+    wx_s, wx_u, exe_s, exe_u, zap = [], [], [], [], []
+    for c, liscie in per:
+        for l in liscie:
+            r = (l[2], l[2] + l[1])
+            if l[3] and l[4]:
+                (wx_u if l[5] else wx_s).append((l[0], l[0] + l[1]))
+            if l[4]:
+                (exe_u if l[5] else exe_s).append(r)
+            if l[3]:
+                zap.append(r)
+    exe_s, exe_u, zap = scal(exe_s), scal(exe_u), scal(zap)
+    alias_s = przeciecie(exe_s, zap)
+    alias_u = przeciecie(exe_u, zap)
+    ro = []
+    if segmenty and baza_obrazu is not None:
+        va0 = min(sg[1] for sg in segmenty)
+        for nazwa, od, do in segmenty:
+            if '[R]' in nazwa:   # segment tylko do odczytu (np. .rodata) wg flag readelf
+                ro.append((baza_obrazu + od - va0, baza_obrazu + do - va0))
+    ro = scal(ro)
+    alias_ro = przeciecie(ro, zap)
+    konflikt = scal(alias_s + alias_u + alias_ro)
+    L.append(f'W+X efektywne (suma przestrzeni): nadzorca {bajty(scal(wx_s))} B, uzytkownik {bajty(scal(wx_u))} B')
+    L.append(f'ramki wykonywalne: nadzorcy {bajty(exe_s)} B, uzytkownika {bajty(exe_u)} B; zapisywalne gdziekolwiek '
+             f'{bajty(zap)} B')
+    L.append(f'zapisywalne aliasy: kodu jadra {bajty(alias_s)} B, kodu uzytkownika {bajty(alias_u)} B, '
+             f'danych RO jadra {bajty(alias_ro)} B; unikalne ramki 4 KiB w konfliktach: {ramki_4k(konflikt)}')
+    kat = {}
+    zrodla = {}
+    if konflikt:
+        for c, liscie in per:
+            for l in liscie:
+                if not l[3]:
+                    continue
+                nak = przeciecie(konflikt, [(l[2], l[2] + l[1])])
+                if nak:
+                    k = rodzaj_va(l)
+                    kat[k] = kat.get(k, 0) + bajty(nak)
+                    zrodla[f'{c:#x}'] = zrodla.get(f'{c:#x}', 0) + bajty(nak)
+        L.append('  aliasy wg rodzaju VA: ' + ', '.join(f'{k}={v} B' for k, v in sorted(kat.items())))
+        L.append('  aliasy wg przestrzeni (CR3): ' + ', '.join(f'{k}={v} B' for k, v in sorted(zrodla.items())))
+        for a, b in konflikt[:8]:
+            L.append(f'  konflikt PA {a:#x}-{b:#x}')
+    # Przekrojowe: ramka U+X w jednej przestrzeni, zapisywalna WYLACZNIE w innej (wykrywalne tylko globalnie).
+    miedzy = 0
+    for c, liscie in per:
+        ex_c = scal([(l[2], l[2] + l[1]) for l in liscie if l[4] and l[5]])
+        zap_c = scal([(l[2], l[2] + l[1]) for l in liscie if l[3]])
+        lokalne = przeciecie(ex_c, zap_c)
+        miedzy += bajty(przeciecie(ex_c, zap)) - bajty(lokalne)
+    L.append(f'konflikty miedzy przestrzeniami (kod uzytkownika w jednej, zapis tylko w innej): {miedzy} B')
+    podsum = {'przestrzenie': len(per), 'wx_nadzorca': bajty(scal(wx_s)), 'wx_uzytkownik': bajty(scal(wx_u)),
+              'alias_kodu_jadra': bajty(alias_s), 'alias_kodu_uzytkownika': bajty(alias_u),
+              'alias_ro_jadra': bajty(alias_ro), 'ramki_konfliktu': ramki_4k(konflikt), 'miedzy_przestrzeniami': miedzy,
+              'wg_rodzaju': kat, 'kod_uzytkownika': bajty(exe_u)}
     return '\n'.join(L), podsum

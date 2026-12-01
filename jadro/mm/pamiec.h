@@ -425,6 +425,18 @@ void* ZaalokujCiagleRamki(size_t liczba_ramek);
  */
 void ZwolnijRamke(void* adres_fizyczny);
 void ZwolnijCiagleRamki(void* adres_fizyczny, size_t liczba_ramek);
+/*
+ * Faza 4C-S2 (strefa kodu, ramki_kodu.h): wolna ramka z [pa_od, pa_do) wedlug tych samych regul co ZaalokujRamke
+ * (dostepnosc, limit DMA, ramka 0). nullptr = brak wolnej ramki w zakresie.
+ */
+void* ZaalokujRamkeWZakresie(uint64_t pa_od, uint64_t pa_do);
+/*
+ * Faza 4C-S2: straznik zwalniania ustawiany przez VMM. ZwolnijRamke/ZwolnijCiagleRamki odmawiaja (ramka pozostaje
+ * zajeta - kwarantanna), gdy straznik zwroci false: ramka kodu w stanie innym niz ZWYKLA nie moze wrocic do puli.
+ * Straznik jest wywolywany pod BlokadaPMM i NIE moze brac BlokadyVMM (kolejnosc blokad VMM -> PMM).
+ */
+extern "C" void pmm_ustaw_straznika_zwalniania(bool (*straznik)(uint64_t pa));
+extern "C" uint64_t pmm_odmowy_straznika_zwalniania();
 extern "C" uint64_t pmm_pobierz_wolne_ramki();
 /* Ramki RAM zarzadzane przez PMM (MEMORY_AVAILABLE w pierwszych 4 GiB, bez obrazu jadra i rezerwacji stalych). */
 extern "C" uint64_t pmm_pobierz_dostepne_ramki();
@@ -739,6 +751,17 @@ extern "C" void* VmmDiagBazowePml4();
 extern "C" uint64_t VmmDiagWpisPml4(void* pml4, unsigned idx);
 extern "C" uint64_t VmmDiagLiczbaPrzestrzeni();
 extern "C" void VmmSamotestSynchronizacji();   // tylko BURSZTYN_DIAG_VMM_SELFTEST=1
+/*
+ * Faza 4C-S2 (jadro/mm/ramki_kodu.h): ramki kodu aplikacji BUR. Kolejnosc w loaderze dla KAZDEJ strony kodu:
+ * VmmZaalokujRamkeKodu -> wypelnienie przez alias nadzorcy (RW+NX) -> VmmZapieczetujRamkeKodu (brak zapisywalnych
+ * aliasow) -> mapowanie U+X. Mapowanie U+X niezapieczetowanej ramki jest odrzucane przez VMM. Sciezki bledow:
+ * VmmZwolnijRamkeKodu (odmawia, gdy istnieje mapowanie wykonywalne). Zwykle zakonczenie procesu: niszczenie przestrzeni.
+ */
+extern "C" void* VmmZaalokujRamkeKodu();
+extern "C" bool VmmZapieczetujRamkeKodu(void* ramka);
+extern "C" bool VmmZwolnijRamkeKodu(void* ramka);
+extern "C" uint8_t VmmDiagStanRamkiKodu(void* ramka);
+extern "C" void VmmDiagStatystykiRamekKodu(uint64_t wynik[10]);
 // Odmapowanie strony jadra; zwraca PA do zwolnienia przez PMM.
 extern "C" void* VmmOdmapujStroneJadra(void* va);
 // Tylko strony dedykowanej, wspoldzielonej puli grafiki; zwraca PA do PMM.

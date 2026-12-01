@@ -36,6 +36,7 @@
 #include "pamiec.h"
 #include "pamiec_procesu.h"
 #include "obraz_jadra.h"
+#include "ramki_kodu.h"
 
 #include <stdint.h>
 #include <stddef.h>
@@ -783,6 +784,15 @@ void WyzerujStrone(
 #if BURSZTYN_DIAG_VMM_SELFTEST
 static int g_diag_alok_do_porazki = -1;   // >=0: tyle udanych alokacji tablic stron, potem porazka (wstrzykiwanie bledow)
 #endif
+/* Faza 4C-S2: licznik ramek tablic stron (osobno od ramek aplikacji) - testy cyklu zycia i koszt rozbic strefy kodu. */
+static uint64_t g_tablice_przydzielone = 0;
+static uint64_t g_tablice_zwolnione = 0;
+static void zwolnij_ramke_tablicy(uint64_t fiz) {
+    if (!fiz) return;
+    ++g_tablice_zwolnione;
+    ZwolnijRamke(reinterpret_cast<void*>(fiz));
+}
+
 static uint64_t* alokuj_tabele_stron() {
 #if BURSZTYN_DIAG_VMM_SELFTEST
     if (g_diag_alok_do_porazki == 0) return nullptr;
@@ -827,6 +837,7 @@ static uint64_t* alokuj_tabele_stron() {
         tabela
     );
 
+    ++g_tablice_przydzielone;
     return tabela;
 }
 
@@ -962,32 +973,11 @@ static bool rozbij_strone_2m(
         return false;
     }
 
-    const uint64_t baza =
-        stary &
-        MASKA_ADRESU_2M;
-
-    uint64_t flagi_liscia =
-        stary &
-        MASKA_FLAG_ZACHOWANYCH_Z_2M;
-
     /*
-     * PAT dla duzej strony znajduje sie w bicie 12.
-     * W PTE 4 KiB odpowiada mu bit 7.
+     * PAT dla duzej strony znajduje sie w bicie 12, w PTE 4 KiB odpowiada mu bit 7. Faza 4C-S2: logika wspolna z testem
+     * hosta (vmm_zakres.h: wypelnij_pt_z_liscia_2m). Tablica jest kompletna, zanim wpis PD zostanie na nia przelaczony.
      */
-    if ((stary & PDE_PAT_LARGE) != 0) {
-        flagi_liscia |=
-            PTE_PAT_4K;
-    }
-
-    for (uint64_t i = 0;
-         i < 512;
-         ++i) {
-
-        nowy_pt[i] =
-            (baza +
-             i * ROZMIAR_STRONY_4K) |
-            flagi_liscia;
-    }
+    VmmZakres::wypelnij_pt_z_liscia_2m(stary, MASKA_FLAG_ZACHOWANYCH_Z_2M, nowy_pt);
 
     const bool user =
         wymagaj_user ||
@@ -1175,6 +1165,8 @@ extern "C" void SerialLog(const char*);
 /* Rejestr zywych klonow PML4 procesow (pod BlokadaVMM): cele synchronizacji pozniejszych mapowan jadra. */
 constexpr size_t VMM_MAKS_PRZESTRZENI = 256;
 static VmmSynchronizacja::Rejestr<VMM_MAKS_PRZESTRZENI> g_rejestr_przestrzeni;
+/* Faza 4C-S2: metadane strefy kodu aplikacji (ramki_kodu.h). Wszystkie przejscia pod BlokadaVMM. */
+static RamkiKodu::Metadane g_ramki_kodu;
 static bool zapewnij_slot_jadra_vmm(unsigned idx);
 
 #ifndef BURSZTYN_DIAG_LATE_KMAP
@@ -1323,6 +1315,27 @@ static bool mapuj_strone_wewnetrznie(
      */
     flagi_liscia |=
         PTE_PRESENT;
+
+    /*
+     * Faza 4C-S2 - polityka ramek kodu aplikacji (ramki_kodu.h), w KAZDEJ przestrzeni i dla kazdego wywolujacego:
+     *  - mapowanie U+X wylacznie dla ramki ZAPIECZETOWANEJ (bez zapisywalnych aliasow), liczone w metadanych,
+     *  - ramka w stanie innym niz ZWYKLA nie dostaje zadnego innego mapowania (HHDM/tozsamosc/okna tymczasowe z W,
+     *    mapowania nadzorcy tylko do odczytu, mapowania uzytkownika bez X),
+     *  - istniejacego mapowania uzytkownika ramki kodu nie wolno nadpisac (licznik odwolan musi byc dokladny).
+     */
+    {
+        const uint64_t stary = pt[indeks_pt(adres_wirtualny)];
+        const bool wykonanie = user && (!nx_aktywny || (flagi_liscia & PTE_NX) == 0);
+        const RamkiKodu::Stan stan_ramki = RamkiKodu::stan(g_ramki_kodu, adres_fizyczny);
+        if (((stary & PTE_PRESENT) && (stary & PTE_USER) &&
+             RamkiKodu::stan(g_ramki_kodu, stary & MASKA_ADRESU_4K) != RamkiKodu::Stan::ZWYKLA) ||
+            !RamkiKodu::mapowanie_dozwolone(stan_ramki, user, (flagi_liscia & PTE_WRITE) != 0, wykonanie) ||
+            (stan_ramki == RamkiKodu::Stan::ZAPIECZETOWANA &&
+             RamkiKodu::dodaj_odwolanie(g_ramki_kodu, adres_fizyczny) != RamkiKodu::Wynik::OK)) {
+            ++g_ramki_kodu.st.odmowy_mapowan;
+            return false;
+        }
+    }
 
     pt[indeks_pt(adres_wirtualny)] =
         (adres_fizyczny &
@@ -1582,6 +1595,97 @@ static bool zapewnij_slot_jadra_vmm(unsigned idx) {
     return VmmSynchronizacja::zapewnij_slot_jadra(o, idx);
 }
 
+/* =========================================================================
+ * FAZA 4C-S2: STREFA KODU APLIKACJI - operacje na prawdziwych tablicach (kontrakt Ops z ramki_kodu.h)
+ * ========================================================================= */
+
+/* Rozbija lisc 1 GiB / 2 MiB pokrywajacy `va` na tablice nizszego poziomu z IDENTYCZNYMI PA, uprawnieniami, PAT i NX
+ * (rozbij_strone_1g/2m). Brak mapowania = nic do zrobienia (true). Tablica nowego poziomu jest wypelniona zanim
+ * wpis wyzszego poziomu zostanie na nia przelaczony. */
+static bool rozbij_do_4k(uint64_t* pml4, uint64_t va) {
+    if (!pml4) return true;
+    const uint64_t e4 = pml4[indeks_pml4(va)];
+    if (!(e4 & PTE_PRESENT)) return true;
+    uint64_t* pdp = tabela_z_wpisu(e4);
+    if (!pdp) return false;
+    if ((pdp[indeks_pdp(va)] & (PTE_PRESENT | PDE_PS)) == (PTE_PRESENT | PDE_PS) &&
+        !rozbij_strone_1g(pdp, indeks_pdp(va), false)) return false;
+    const uint64_t e3 = pdp[indeks_pdp(va)];
+    if (!(e3 & PTE_PRESENT)) return true;
+    uint64_t* pd = tabela_z_wpisu(e3);
+    if (!pd) return false;
+    if ((pd[indeks_pd(va)] & (PTE_PRESENT | PDE_PS)) == (PTE_PRESENT | PDE_PS) &&
+        !rozbij_strone_2m(pd, indeks_pd(va), false)) return false;
+    return true;
+}
+
+/* Cel 0 = przestrzen bazowa jadra, cel i>0 = slot i-1 rejestru zywych klonow (pusty slot = brak przestrzeni). Bez
+ * tablicy celow na stosie (wywolywane takze z rekurencyjnego zniszcz_hierarchie_procesu). */
+struct OpsRamekKodu {
+    uint64_t* przestrzen(size_t i) const {
+        if (i == 0) return bazowe_pml4_jadra;
+        return i - 1 < VMM_MAKS_PRZESTRZENI ? g_rejestr_przestrzeni.wpisy[i - 1] : nullptr;
+    }
+    size_t liczba_przestrzeni() const { return 1 + VMM_MAKS_PRZESTRZENI; }
+    uint64_t va_hhdm(uint64_t pa) const { return BAZA_MAPOWANIA_FIZYCZNEGO + pa; }
+    bool rozbij_hhdm(uint64_t pa_2m) { return rozbij_do_4k(bazowe_pml4_jadra, va_hhdm(pa_2m)); }
+    bool rozbij_tozsamosc(size_t i, uint64_t va_2m) { return rozbij_do_4k(przestrzen(i), va_2m); }
+    uint64_t* lisc_hhdm(uint64_t pa) { return wskaznik_liscia_4k(bazowe_pml4_jadra, va_hhdm(pa), nullptr); }
+    uint64_t* lisc_tozsamosci(size_t i, uint64_t va, bool* duza) {
+        uint64_t* p = przestrzen(i);
+        if (!p) { if (duza) *duza = false; return nullptr; }
+        return wskaznik_liscia_4k(p, va, duza);
+    }
+    void uniewaznij(uint64_t va) { uniewaznij_tlb(va); }
+};
+
+static void log_ramek_kodu(const char* tekst, uint64_t a, const char* tekst2 = nullptr, uint64_t b = 0) {
+    char z[160];
+    size_t n = 0;
+    auto put = [&](const char* t) { while (t && *t && n + 1 < sizeof(z)) z[n++] = *t++; };
+    auto hex = [&](uint64_t v) {
+        put("0x");
+        for (int sh = 60; sh >= 0; sh -= 4) if (n + 1 < sizeof(z)) z[n++] = "0123456789ABCDEF"[(v >> sh) & 0xF];
+    };
+    put("[RAMKI-KODU] ");
+    put(tekst);
+    hex(a);
+    if (tekst2) { put(tekst2); hex(b); }
+    put("\n");
+    z[n] = 0;
+    SerialLog(z);
+}
+
+/* Usuniecie jednego odwolania wykonywalnego (lisc uzytkownika zostal juz wyzerowany w niszczonej, niezarejestrowanej
+ * przestrzeni). Ostatnie odwolanie: odpieczetowanie (W=1 aliasom we wszystkich ZYWYCH przestrzeniach) i zwrot do PMM.
+ * Niespojnosc => kwarantanna (ramka nigdy nie wraca do PMM). Pod BlokadaVMM. */
+static void zwolnij_odwolanie_kodu(uint64_t fiz) {
+    uint8_t zostalo = 0;
+    const RamkiKodu::Wynik w = RamkiKodu::usun_odwolanie(g_ramki_kodu, fiz, &zostalo);
+    if (w != RamkiKodu::Wynik::OK) {
+        uint8_t* b = RamkiKodu::wpis(g_ramki_kodu, fiz);
+        if (b && RamkiKodu::stan_z_bajtu(*b) != RamkiKodu::Stan::KWARANTANNA) {
+            *b = RamkiKodu::bajt(RamkiKodu::Stan::KWARANTANNA, 0);
+            ++g_ramki_kodu.st.kwarantanna;
+        }
+        log_ramek_kodu("KWARANTANNA (licznik odwolan) pa=", fiz);
+        return;
+    }
+    if (zostalo != 0) return;
+    OpsRamekKodu o;
+    const RamkiKodu::Wynik wo = RamkiKodu::odpieczetuj(o, g_ramki_kodu, fiz);
+    if (wo != RamkiKodu::Wynik::OK) {
+        log_ramek_kodu("KWARANTANNA (odpieczetowanie) pa=", fiz);
+        return;
+    }
+    ZwolnijRamke(reinterpret_cast<void*>(fiz));
+}
+
+/* Straznik PMM (pmm_ustaw_straznika_zwalniania): bez blokady VMM, tylko odczyt bajtu stanu. */
+static bool straznik_zwalniania_ramek(uint64_t pa) {
+    return RamkiKodu::zwolnienie_do_pmm_dozwolone(g_ramki_kodu, pa);
+}
+
 /* Wspolne wejscie mapowan jadra: dolna polowa po utworzeniu pierwszego procesu jest synchronizowana ze WSZYSTKIMI
  * przestrzeniami; gorna idzie zwyklym torem (slot PML4 zapewnia mapuj_strone_wewnetrznie). Pod BlokadaVMM. */
 static bool mapuj_jadro_z_routingiem(uint64_t* aktualne, uint64_t va, uint64_t pa, uint64_t flagi) {
@@ -1652,10 +1756,8 @@ static void zwolnij_sklonowane_tabele_bez_lisci(
         }
     }
 
-    ZwolnijRamke(
-        reinterpret_cast<void*>(
-            fizyczny_adres_tabeli(tabela)
-        )
+    zwolnij_ramke_tablicy(
+        fizyczny_adres_tabeli(tabela)
     );
 }
 
@@ -1828,6 +1930,14 @@ static void zniszcz_hierarchie_procesu(
                 wpis &
                 MASKA_ADRESU_4K;
 
+            /* Faza 4C-S2: ramka kodu - najpierw usuniecie mapowania (przestrzen niezarejestrowana i nieaktywna: bez
+             * PCID brak wpisow TLB), potem licznik odwolan, odpieczetowanie i dopiero wtedy PMM. */
+            if (RamkiKodu::stan(g_ramki_kodu, fiz) != RamkiKodu::Stan::ZWYKLA) {
+                tabela[i] = 0;
+                zwolnij_odwolanie_kodu(fiz);
+                continue;
+            }
+
             if (fiz != 0) {
                 ZwolnijRamke(
                     reinterpret_cast<void*>(
@@ -1839,10 +1949,8 @@ static void zniszcz_hierarchie_procesu(
             tabela[i] = 0;
         }
 
-        ZwolnijRamke(
-            reinterpret_cast<void*>(
-                fizyczny_adres_tabeli(tabela)
-            )
+        zwolnij_ramke_tablicy(
+            fizyczny_adres_tabeli(tabela)
         );
         return;
     }
@@ -1891,10 +1999,8 @@ static void zniszcz_hierarchie_procesu(
         );
     }
 
-    ZwolnijRamke(
-        reinterpret_cast<void*>(
-            fizyczny_adres_tabeli(tabela)
-        )
+    zwolnij_ramke_tablicy(
+        fizyczny_adres_tabeli(tabela)
     );
 }
 
@@ -2329,6 +2435,120 @@ extern "C" bool VmmMapujNowaStroneJadra(void* va, void* pa) {
         reinterpret_cast<uint64_t>(pa), VMM_FLAGA_OBECNA | VMM_FLAGA_ZAPIS);
 }
 
+/* =========================================================================
+ * FAZA 4C-S2: PUBLICZNE API RAMEK KODU APLIKACJI (loader BUR v1/v2)
+ * ========================================================================= */
+
+/*
+ * Ramka do wypelnienia kodem aplikacji (stan INICJALIZACJA: zapis tylko przez aliasy nadzorcy RW+NX, zadnego mapowania
+ * wykonywalnego). Najpierw wolne ramki aktywnych regionow strefy (bez nowych rozbic), potem dowolna ramka PMM z
+ * aktywacja jej regionu (limit RamkiKodu::MAKS_REGIONOW). nullptr = brak pamieci / strefa pelna (fail-closed).
+ */
+extern "C" void* VmmZaalokujRamkeKodu() {
+    BlokadaVMM blokada;
+    if (!vmm_zainicjalizowany || !nx_aktywny || !bazowe_pml4_jadra) return nullptr;
+    RamkiKodu::Metadane& m = g_ramki_kodu;
+    void* ramka = nullptr;
+    for (uint32_t k = 0; k < m.liczba_regionow && !ramka; ++k) {
+        const uint32_t slot = (m.podpowiedz + k) % m.liczba_regionow;
+        ramka = ZaalokujRamkeWZakresie(m.pa_regionu[slot], m.pa_regionu[slot] + RamkiKodu::REGION);
+        if (ramka) m.podpowiedz = slot;
+    }
+    if (!ramka) {
+        ramka = ZaalokujRamke();
+        if (!ramka) return nullptr;
+        const uint64_t pa = reinterpret_cast<uint64_t>(ramka);
+        if (!RamkiKodu::region_aktywny(m, pa)) {
+            OpsRamekKodu o;
+            const RamkiKodu::Wynik w = RamkiKodu::aktywuj_region(o, m, pa);
+            if (w != RamkiKodu::Wynik::OK) {
+                ZwolnijRamke(ramka);
+                log_ramek_kodu("aktywacja regionu odrzucona pa=", pa & ~(RamkiKodu::REGION - 1ULL), " wynik=",
+                               static_cast<uint64_t>(w));
+                return nullptr;
+            }
+            log_ramek_kodu("region strefy aktywowany pa=", pa & ~(RamkiKodu::REGION - 1ULL), " regiony=",
+                           m.liczba_regionow);
+        }
+    }
+    const uint64_t pa = reinterpret_cast<uint64_t>(ramka);
+    const ObrazJadra::Uklad* uklad = ObrazJadraAktywny();
+    if (!uklad || !ObrazJadra::ramka_dopuszcza_zapis(*uklad, pa)) {   // PMM nigdy nie wydaje ramek obrazu - bezpiecznik
+        ZwolnijRamke(ramka);
+        return nullptr;
+    }
+    if (RamkiKodu::rozpocznij_inicjalizacje(m, pa) != RamkiKodu::Wynik::OK) {
+        /* Wolna ramka z nieczystymi metadanymi = niespojnosc: ramka zostaje zatrzymana (nie wraca do puli). */
+        log_ramek_kodu("NIESPOJNE metadane wolnej ramki pa=", pa);
+        return nullptr;
+    }
+    return ramka;
+}
+
+/* Transakcja pieczetowania (ramki_kodu.h: pieczetuj). false = ramka pozostaje w INICJALIZACJA (bez X nigdzie). */
+extern "C" bool VmmZapieczetujRamkeKodu(void* ramka) {
+    BlokadaVMM blokada;
+    if (!vmm_zainicjalizowany) return false;
+    OpsRamekKodu o;
+    const RamkiKodu::Wynik w = RamkiKodu::pieczetuj(o, g_ramki_kodu, reinterpret_cast<uint64_t>(ramka));
+    if (w != RamkiKodu::Wynik::OK) {
+        log_ramek_kodu("pieczetowanie odrzucone pa=", reinterpret_cast<uint64_t>(ramka), " wynik=",
+                       static_cast<uint64_t>(w));
+        return false;
+    }
+    return true;
+}
+
+/*
+ * Zwolnienie ramki kodu, ktora NIE ma juz mapowan wykonywalnych (sciezki bledow loadera): INICJALIZACJA -> ZWYKLA ->
+ * PMM; ZAPIECZETOWANA z licznikiem 0 -> odpieczetowanie -> PMM. Licznik > 0 albo inny stan = odmowa (false) i ramka
+ * NIE trafia do PMM.
+ */
+extern "C" bool VmmZwolnijRamkeKodu(void* ramka) {
+    BlokadaVMM blokada;
+    if (!vmm_zainicjalizowany) return false;
+    const uint64_t pa = reinterpret_cast<uint64_t>(ramka);
+    const RamkiKodu::Stan st = RamkiKodu::stan(g_ramki_kodu, pa);
+    if (st == RamkiKodu::Stan::INICJALIZACJA) {
+        if (RamkiKodu::porzuc_inicjalizacje(g_ramki_kodu, pa) != RamkiKodu::Wynik::OK) return false;
+    } else if (st == RamkiKodu::Stan::ZAPIECZETOWANA) {
+        OpsRamekKodu o;
+        const RamkiKodu::Wynik w = RamkiKodu::odpieczetuj(o, g_ramki_kodu, pa);
+        if (w != RamkiKodu::Wynik::OK) {
+            log_ramek_kodu("odpieczetowanie odrzucone pa=", pa, " wynik=", static_cast<uint64_t>(w));
+            return false;
+        }
+    } else {
+        return false;
+    }
+    ZwolnijRamke(ramka);
+    return true;
+}
+
+/* Diagnostyka: stan (bity 0..2) i licznik odwolan (bity 3..7) ramki; 0 = ZWYKLA albo spoza strefy. */
+extern "C" uint8_t VmmDiagStanRamkiKodu(void* ramka) {
+    BlokadaVMM blokada;
+    const uint8_t* b = RamkiKodu::wpis(g_ramki_kodu, reinterpret_cast<uint64_t>(ramka));
+    return b ? *b : 0;
+}
+
+/* Diagnostyka: [0] regiony strefy, [1] zapieczetowane teraz, [2] pieczecie, [3] odpieczetowania, [4] porazki
+ * pieczetowania, [5] kwarantanna, [6] odmowy mapowan, [7] odmowy PMM, [8] tablice przydzielone, [9] tablice zwolnione. */
+extern "C" void VmmDiagStatystykiRamekKodu(uint64_t wynik[10]) {
+    BlokadaVMM blokada;
+    const RamkiKodu::Statystyki& st = g_ramki_kodu.st;
+    wynik[0] = g_ramki_kodu.liczba_regionow;
+    wynik[1] = st.zapieczetowane_teraz;
+    wynik[2] = st.pieczecie;
+    wynik[3] = st.odpieczetowania;
+    wynik[4] = st.porazki_pieczetowania;
+    wynik[5] = st.kwarantanna;
+    wynik[6] = st.odmowy_mapowan;
+    wynik[7] = pmm_odmowy_straznika_zwalniania();
+    wynik[8] = g_tablice_przydzielone;
+    wynik[9] = g_tablice_zwolnione;
+}
+
 /* Odmapowanie strony jadra z dolnej polowy WE WSZYSTKICH przestrzeniach (liscie 4K, nie-uzytkownika). Zwraca PA z
  * przestrzeni bazowej (ramke zwalnia wlasciciel mapowania) albo nullptr (brak/konflikt/huge-page). */
 extern "C" void* VmmOdmapujStroneJadraGlobalnie(void* va_) {
@@ -2441,6 +2661,18 @@ void InicjalizujVMM() {
 
     vmm_zainicjalizowany = true;
 
+    {   /* Faza 4C-S2: identyfikacja przestrzeni jadra dla zewnetrznego audytu globalnego (PA korzenia). */
+        const uint64_t pa = pa_tabeli_statycznej(st_pml4);
+        char b[64] = "[VMM] przestrzen jadra baza-cr3=0x";   // 34 znaki + 16 cyfr
+        for (int i = 0; i < 16; ++i) b[34 + i] = "0123456789ABCDEF"[(pa >> (60 - 4 * i)) & 0xF];
+        b[50] = '\n';
+        b[51] = 0;
+        SerialLog(b);
+    }
+
+    /* Faza 4C-S2: PMM nie przyjmie z powrotem ramki kodu w stanie innym niz ZWYKLA. */
+    pmm_ustaw_straznika_zwalniania(straznik_zwalniania_ramek);
+
     /* R1B: od teraz PamiecFizycznaDoOdczytu moze uzywac HHDM i planu tozsamosci jadra. */
     PmmUstawDirectMapAktywny();
 }
@@ -2500,18 +2732,26 @@ void* UtworzPrzestrzenAdresowaProcesu() {
         const uint64_t pa = fizyczny_adres_tabeli(nowe_pml4);
         char b[80] = "[VMM] przestrzen procesu CR3=0x";
         for (int i = 0; i < 16; ++i) b[31 + i] = "0123456789ABCDEF"[(pa >> (60 - 4 * i)) & 0xF];
-        /* Faza 4C-D: liczba wolnych ramek PMM w chwili tworzenia - trend w testach cyklu zycia (wycieki). */
-        const char sufiks[] = " wolne_ramki=";
-        size_t n = 47;
-        for (size_t i = 0; sufiks[i]; ++i) b[n++] = sufiks[i];
-        char cyfry[20];
-        size_t k = 0;
-        uint64_t w = pmm_pobierz_wolne_ramki();
-        do { cyfry[k++] = char('0' + w % 10); w /= 10; } while (w && k < sizeof cyfry);
-        while (k && n + 2 < sizeof b) b[n++] = cyfry[--k];
-        b[n++] = '\n';
-        b[n] = 0;
-        SerialLog(b);
+        /* Faza 4C-D: liczba wolnych ramek PMM w chwili tworzenia - trend w testach cyklu zycia (wycieki).
+         * Faza 4C-S2: osobno ramki tablic stron (zywe) oraz stan strefy kodu. */
+        const char* sufiksy[5] = {" wolne_ramki=", " tablice=", " zapieczetowane=", " regiony_kodu=", " kwarantanna="};
+        const uint64_t wartosci[5] = {pmm_pobierz_wolne_ramki(), g_tablice_przydzielone - g_tablice_zwolnione,
+                                      g_ramki_kodu.st.zapieczetowane_teraz, g_ramki_kodu.liczba_regionow,
+                                      g_ramki_kodu.st.kwarantanna};
+        char b2[200];
+        size_t n = 0;
+        for (size_t i = 0; i < 47; ++i) b2[n++] = b[i];
+        for (size_t s2 = 0; s2 < 5; ++s2) {
+            for (size_t i = 0; sufiksy[s2][i] && n + 1 < sizeof b2; ++i) b2[n++] = sufiksy[s2][i];
+            char cyfry[20];
+            size_t k = 0;
+            uint64_t w = wartosci[s2];
+            do { cyfry[k++] = char('0' + w % 10); w /= 10; } while (w && k < sizeof cyfry);
+            while (k && n + 2 < sizeof b2) b2[n++] = cyfry[--k];
+        }
+        b2[n++] = '\n';
+        b2[n] = 0;
+        SerialLog(b2);
     }
 
     return nowe_pml4;
@@ -2620,6 +2860,25 @@ extern "C" void ZniszczPrzestrzenAdresowaProcesu(
         do_zniszczenia,
         4
     );
+
+    {   /* Faza 4C-S2: bilans po zniszczeniu (ramki PMM, zywe tablice stron, strefa kodu). */
+        const char* sufiksy[4] = {"[VMM] po zniszczeniu wolne_ramki=", " tablice=", " zapieczetowane=", " kwarantanna="};
+        const uint64_t wartosci[4] = {pmm_pobierz_wolne_ramki(), g_tablice_przydzielone - g_tablice_zwolnione,
+                                      g_ramki_kodu.st.zapieczetowane_teraz, g_ramki_kodu.st.kwarantanna};
+        char b[160];
+        size_t n = 0;
+        for (size_t s2 = 0; s2 < 4; ++s2) {
+            for (size_t i = 0; sufiksy[s2][i] && n + 1 < sizeof b; ++i) b[n++] = sufiksy[s2][i];
+            char cyfry[20];
+            size_t k = 0;
+            uint64_t w = wartosci[s2];
+            do { cyfry[k++] = char('0' + w % 10); w /= 10; } while (w && k < sizeof cyfry);
+            while (k && n + 2 < sizeof b) b[n++] = cyfry[--k];
+        }
+        b[n++] = '\n';
+        b[n] = 0;
+        SerialLog(b);
+    }
 }
 
 /*
@@ -3334,3 +3593,221 @@ extern "C" void vmm_test_mutacja_4cd(int etap) {
 }
 #endif
 
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX && defined(BURSZTYN_TEST_4CS2) && BURSZTYN_TEST_4CS2
+/* =========================================================================
+ * FAZA 4C-S2 - WYLACZNIE WARIANT TESTOWY (BURSZTYN_TEST_WX=1 + BURSZTYN_TEST_4CS2=1): sprzetowe egzekwowanie
+ * fizycznego W^X ramek kodu aplikacji. Wszystkie zapisy kontrolne trafiaja w RAMKE OFIARNA (wlasna ramka strefy kodu,
+ * zmapowana U+X tylko w przestrzeniach ofiarnych bez procesu) - zawodna ochrona nie zmieni kodu zadnej aplikacji.
+ * Wyjatki obsluguje ten sam hak co 4C-S (vmm_sonda_obsluz): wektor, kod bledu, CR2, wznowienie za instrukcja.
+ * ========================================================================= */
+namespace {
+int g4_ok = 0, g4_bledy = 0;
+void w4(bool ok, const char* nazwa) {
+    char b[200]; size_t n = 0;
+    auto t = [&](const char* x) { while (*x && n + 1 < sizeof b) b[n++] = *x++; };
+    t("[SONDA-4CS2] "); t(nazwa); t(ok ? " WYNIK=OK\n" : " WYNIK=FAIL\n");
+    b[n] = 0;
+    SerialLog(b);
+    if (ok) ++g4_ok; else ++g4_bledy;
+}
+bool trafiona(uint64_t kod, uint64_t cr2) {
+    return g_sonda.trafiona && g_sonda.wektor == 14 && g_sonda.kod == kod && g_sonda.cr2 == cr2;
+}
+void z4(uint64_t a, uint64_t kod, const char* nazwa) {   // zapis kontrolny: oczekiwany #PF z kodem `kod`
+    zapis(a);
+    sonda_log(nazwa, 14, kod, a);
+    w4(trafiona(kod, a), nazwa);
+}
+uint64_t hhdm(void* pa) { return BAZA_MAPOWANIA_FIZYCZNEGO + reinterpret_cast<uint64_t>(pa); }
+bool tozsamosc_w(uint64_t* pml4, void* pa) {   // czy pod VA == PA stoi alias nadzorcy tej ramki
+    const uint64_t a = reinterpret_cast<uint64_t>(pa);
+    const uint64_t e = VmmDiagWpisLiscia(pml4, a);
+    return a < (1ULL << 32) && (e & PTE_PRESENT) && !(e & PTE_USER) && (e & MASKA_ADRESU_4K) == a;
+}
+uint64_t va_testowe() {   // wolne VA uzytkownika w bazie (wiec i w swiezym klonie), powyzej identity-mapy
+    for (uint64_t va = 0x0000000500000000ULL; va < 0x0000000600000000ULL; va += 0x10000000ULL)
+        if (VmmZakresWolnyWBazie(va, va + 0x2000)) return va;
+    return 0;
+}
+void log_liczby(const char* tekst, const uint64_t* v, size_t n) {
+    char b[240]; size_t k = 0;
+    auto t = [&](const char* x) { while (*x && k + 1 < sizeof b) b[k++] = *x++; };
+    auto d = [&](uint64_t z) { char c[24]; int m = 0; do { c[m++] = char('0' + z % 10); z /= 10; } while (z); while (m && k + 1 < sizeof b) b[k++] = c[--m]; };
+    t("[SONDA-4CS2] "); t(tekst);
+    for (size_t i = 0; i < n; ++i) { t(i ? "," : " "); d(v[i]); }
+    t("\n"); b[k] = 0;
+    SerialLog(b);
+}
+void log_stat(const char* tekst) {
+    /* Kolejnosc: regiony, zapieczetowane, pieczecie, odpieczetowania, porazki_pieczetowania, kwarantanna,
+     * odmowy_mapowan, odmowy_pmm, tablice_przydzielone, tablice_zwolnione, wolne_ramki_pmm. */
+    uint64_t st[10];
+    VmmDiagStatystykiRamekKodu(st);
+    const uint64_t v[11] = {st[0], st[1], st[2], st[3], st[4], st[5], st[6], st[7], st[8], st[9], pmm_pobierz_wolne_ramki()};
+    char b[120]; size_t k = 0;
+    for (const char* x = tekst; *x && k + 1 < sizeof b; ++x) b[k++] = *x;
+    for (const char* x = " stat="; *x && k + 1 < sizeof b; ++x) b[k++] = *x;
+    b[k] = 0;
+    log_liczby(b, v, 11);
+}
+} // namespace
+
+/* Sondy N1..N12 (kolejnosc = cykl zycia ramki). */
+extern "C" void vmm_test_4cs2_sondy() {
+    SerialLog("[SONDA-4CS2] start: fizyczne W^X ramek kodu aplikacji (ramka ofiarna)\n");
+    log_stat("stan poczatkowy");
+    uint64_t* const baza = bazowe_pml4_jadra;
+    uint64_t* const biezace = static_cast<uint64_t*>(PobierzAktualnePML4());
+    const uint64_t VA = va_testowe();
+    uint64_t* A = static_cast<uint64_t*>(UtworzPrzestrzenAdresowaProcesu());
+    w4(A && VA, "N0 przestrzen ofiarna A i wolne VA uzytkownika");
+    if (!A || !VA) return;
+    void* zwykla = ZaalokujRamke();
+    w4(zwykla && !VmmMapujNowaStroneWPrzestrzeniProcesu(A, reinterpret_cast<void*>(VA), zwykla, false, true),
+       "N1 U+X zwyklej (niezapieczetowanej) ramki: odmowa");
+    w4(zwykla && !VmmZapieczetujRamkeKodu(zwykla), "N1 pieczetowanie ramki spoza INICJALIZACJA: odmowa");
+    void* f = VmmZaalokujRamkeKodu();
+    w4(f && VmmDiagStanRamkiKodu(f) == 1, "N2 ramka strefy kodu w stanie INICJALIZACJA");
+    if (!f) return;
+    // Inicjalizacja: zapis przez HHDM dziala, wykonanie przez kazdy alias - NX (#PF 0x11).
+    zapis(hhdm(f));
+    w4(!g_sonda.trafiona, "N2 INICJALIZACJA: zapis przez HHDM dozwolony");
+    volatile uint8_t* h = reinterpret_cast<volatile uint8_t*>(hhdm(f));
+    h[0] = 0xFF; h[1] = 0xE0;                                    // jmp *%rax - brak wyjatku wraca do etykiety
+    skok(hhdm(f));
+    sonda_log("N2 INICJALIZACJA: wykonanie przez HHDM", 14, 0x11, hhdm(f));
+    w4(trafiona(0x11, hhdm(f)), "N2 INICJALIZACJA: wykonanie przez HHDM = NX");
+    if (tozsamosc_w(biezace, f)) {
+        skok(reinterpret_cast<uint64_t>(f));
+        sonda_log("N2 INICJALIZACJA: wykonanie przez tozsamosc", 14, 0x11, reinterpret_cast<uint64_t>(f));
+        w4(trafiona(0x11, reinterpret_cast<uint64_t>(f)), "N2 INICJALIZACJA: wykonanie przez tozsamosc = NX");
+    }
+    w4(!VmmMapujNowaStroneWPrzestrzeniProcesu(A, reinterpret_cast<void*>(VA), f, false, true),
+       "N3 U+X przed zakonczeniem pieczetowania: odmowa");
+    w4(VmmZapieczetujRamkeKodu(f) && VmmDiagStanRamkiKodu(f) == 3, "N4 pieczetowanie (ZAPIECZETOWANA)");
+    w4(!VmmZapieczetujRamkeKodu(f), "N4 ponowne pieczetowanie: odmowa");
+    const uint64_t eh = VmmDiagWpisLiscia(baza, hhdm(f));
+    w4((eh & PTE_PRESENT) && !(eh & PTE_WRITE) && (eh & PTE_NX), "N4 lisc HHDM: R+NX");
+    z4(hhdm(f), 0x3, "N5 zapis nadzorcy przez HHDM zapieczetowanej ramki");
+    const bool tozs = tozsamosc_w(biezace, f);
+    w4(tozs || reinterpret_cast<uint64_t>(f) >= (1ULL << 32), "N6 alias tozsamosci obecny w biezacej przestrzeni");
+    if (tozs) z4(reinterpret_cast<uint64_t>(f), 0x3, "N6 zapis nadzorcy przez tozsamosc zapieczetowanej ramki");
+    const uint64_t VO = ZarezerwowaneVA::VMM_SAMOTEST_NISKIE_START;
+    w4(!ZmapujStrone64Sprawdzona(reinterpret_cast<void*>(VO), f, VMM_FLAGA_OBECNA | VMM_FLAGA_ZAPIS | VMM_FLAGA_NX) &&
+       !ZmapujStrone64Sprawdzona(reinterpret_cast<void*>(VO), f, VMM_FLAGA_OBECNA | VMM_FLAGA_NX) &&
+       VmmDiagWpisLiscia(biezace, VO) == 0, "N7 okno tymczasowe nadzorcy (RW i RO) dla zapieczetowanej ramki: odmowa");
+    w4(!VmmMapujNowaStroneWPrzestrzeniProcesu(A, reinterpret_cast<void*>(VA), f, true, false) &&
+       !VmmMapujNowaStroneWPrzestrzeniProcesu(A, reinterpret_cast<void*>(VA), f, false, false),
+       "N7 mapowanie uzytkownika RW / RO-NX zapieczetowanej ramki: odmowa");
+    w4(VmmMapujNowaStroneWPrzestrzeniProcesu(A, reinterpret_cast<void*>(VA), f, false, true) &&
+       VmmDiagStanRamkiKodu(f) == (3 | (1 << 3)), "N8 U+X zapieczetowanej ramki w A (odwolania=1)");
+    w4(!VmmZwolnijRamkeKodu(f) && VmmDiagStanRamkiKodu(f) == (3 | (1 << 3)),
+       "N9 przywrocenie zapisu przy aktywnym mapowaniu wykonywalnym: odmowa");
+    const uint64_t wolne0 = pmm_pobierz_wolne_ramki();
+    ZwolnijRamke(f);
+    w4(pmm_pobierz_wolne_ramki() == wolne0 && VmmDiagStanRamkiKodu(f) == (3 | (1 << 3)),
+       "N9 PMM odmawia zwrotu zapieczetowanej ramki (straznik)");
+    z4(hhdm(f), 0x3, "N9 po odmowie PMM ramka nadal chroniona (HHDM)");
+    // Wspoldzielenie przez druga przestrzen + przelaczenie kontekstu.
+    uint64_t* B = static_cast<uint64_t*>(UtworzPrzestrzenAdresowaProcesu());
+    w4(B && VmmMapujNowaStroneWPrzestrzeniProcesu(B, reinterpret_cast<void*>(VA), f, false, true) &&
+       VmmDiagStanRamkiKodu(f) == (3 | (2 << 3)), "N10 wspoldzielenie: U+X w B (odwolania=2)");
+    if (B) {
+        const StanPrzerwan irq = wylacz_przerwania();
+        UstawPrzestrzenAdresowa(B);
+        const bool tozs_b = tozsamosc_w(B, f);
+        zapis(hhdm(f));
+        const bool h_b = trafiona(0x3, hhdm(f));
+        bool t_b = true;
+        if (tozs_b) { zapis(reinterpret_cast<uint64_t>(f)); t_b = trafiona(0x3, reinterpret_cast<uint64_t>(f)); }
+        UstawPrzestrzenAdresowa(biezace);
+        przywroc_przerwania(irq);
+        w4(h_b, "N11 po przelaczeniu CR3 na B: zapis przez HHDM = #PF 0x3");
+        w4(t_b, tozs_b ? "N11 po przelaczeniu CR3 na B: zapis przez tozsamosc = #PF 0x3"
+                       : "N11 po przelaczeniu CR3 na B: brak aliasu tozsamosci (strona uzytkownika / brak)");
+        ZniszczPrzestrzenAdresowaProcesu(B);
+        w4(VmmDiagStanRamkiKodu(f) == (3 | (1 << 3)), "N11 zniszczenie B: odwolania=1, ramka nadal zapieczetowana");
+        z4(hhdm(f), 0x3, "N11 po zniszczeniu B zapis przez HHDM nadal zablokowany");
+    }
+    ZniszczPrzestrzenAdresowaProcesu(A);
+    const uint64_t eh2 = VmmDiagWpisLiscia(baza, hhdm(f));
+    w4(VmmDiagStanRamkiKodu(f) == 0 && (eh2 & PTE_WRITE) && (eh2 & PTE_NX),
+       "N12 zniszczenie ostatniej przestrzeni: odpieczetowanie (ZWYKLA, HHDM RW+NX)");
+    // Ponowne uzycie tej samej ramki jako zwyklych danych: zapis dziala, wykonanie nadal NX.
+    void* r = ZaalokujRamkeWZakresie(reinterpret_cast<uint64_t>(f), reinterpret_cast<uint64_t>(f) + 4096);
+    w4(r == f, "N12 ramka wrocila do PMM i zostala ponownie przydzielona");
+    if (r == f) {
+        zapis(hhdm(f));
+        w4(!g_sonda.trafiona, "N12 ponowne uzycie: zapis przez HHDM dozwolony");
+        if (tozsamosc_w(biezace, f)) {
+            zapis(reinterpret_cast<uint64_t>(f));
+            w4(!g_sonda.trafiona, "N12 ponowne uzycie: zapis przez tozsamosc dozwolony");
+        }
+        h[0] = 0xFF; h[1] = 0xE0;
+        skok(hhdm(f));
+        w4(trafiona(0x11, hhdm(f)), "N12 ponowne uzycie: wykonanie przez HHDM = NX");
+        ZwolnijRamke(f);
+    }
+    if (zwykla) ZwolnijRamke(zwykla);
+    log_stat("stan koncowy");
+    char b[96] = "[SONDA-4CS2] KONIEC ok=";
+    size_t n = 23;
+    auto d = [&](int z) { char c[12]; int k = 0; do { c[k++] = char('0' + z % 10); z /= 10; } while (z); while (k) b[n++] = c[--k]; };
+    d(g4_ok);
+    const char* s2 = " bledy=";
+    while (*s2) b[n++] = *s2++;
+    d(g4_bledy);
+    b[n++] = '\n';
+    b[n] = 0;
+    SerialLog(b);
+}
+
+/*
+ * Kontrole negatywne audytu globalnego (runner: --audyt ... --audyt-globalny --audyt-nmi). Ramka ofiarna S zmapowana
+ * U+X w przestrzeni ofiarnej. etap 1: stan czysty (oczekiwane 0 B); etap 2: W=1 w lisciu HHDM ramki (oczekiwane 4096 B,
+ * rodzaj HHDM); etap 3: HHDM przywrocony, W=1 w lisciu tozsamosci ramki WYLACZNIE w przestrzeni bazowej (audyt
+ * per-CR3 przestrzeni ofiarnej: 0 B; globalny: 4096 B miedzy przestrzeniami); etap 4: wycofanie (0 B); etap 0: sprzatanie.
+ * Mutacje dotycza bitu W aliasu - zaden zapis do ramki nie jest wykonywany.
+ */
+namespace { uint64_t* g4_s = nullptr; void* g4_f = nullptr; }
+extern "C" void vmm_test_4cs2_audyt(int etap) {
+    uint64_t* baza = bazowe_pml4_jadra;
+    if (etap == 1) {
+        const uint64_t VA = va_testowe();
+        g4_s = static_cast<uint64_t*>(UtworzPrzestrzenAdresowaProcesu());
+        g4_f = VmmZaalokujRamkeKodu();
+        const bool ok = g4_s && g4_f && VA && VmmZapieczetujRamkeKodu(g4_f) &&
+                        VmmMapujNowaStroneWPrzestrzeniProcesu(g4_s, reinterpret_cast<void*>(VA), g4_f, false, true);
+        w4(ok, "A1 ramka ofiarna zapieczetowana i zmapowana U+X w przestrzeni ofiarnej");
+        log_cr3("4CS2-AUDYT-1 stan czysty", g4_s);
+        czekaj_s(300);
+        return;
+    }
+    if (!g4_s || !g4_f) return;
+    const uint64_t pa = reinterpret_cast<uint64_t>(g4_f);
+    if (etap == 2 || etap == 3 || etap == 4) {
+        BlokadaVMM blokada;
+        uint64_t* lh = wskaznik_liscia_4k(baza, hhdm(g4_f), nullptr);
+        uint64_t* lt = wskaznik_liscia_4k(baza, pa, nullptr);
+        if (lh) { if (etap == 2) *lh |= PTE_WRITE; else *lh &= ~uint64_t(PTE_WRITE); }
+        if (lt && (*lt & MASKA_ADRESU_4K) == pa && !(*lt & PTE_USER)) {
+            if (etap == 3) *lt |= PTE_WRITE; else *lt &= ~uint64_t(PTE_WRITE);
+        }
+        uniewaznij_tlb(hhdm(g4_f));
+        uniewaznij_tlb(pa);
+    }
+    if (etap == 2) { log_cr3("4CS2-AUDYT-2 HHDM W=1", g4_s); czekaj_s(300); }
+    else if (etap == 3) { log_cr3("4CS2-AUDYT-3 tozsamosc W=1 tylko w bazie", g4_s); czekaj_s(300); }
+    else if (etap == 4) { log_cr3("4CS2-AUDYT-4 wycofane", g4_s); czekaj_s(300); }
+    else if (etap == 0) {
+        ZniszczPrzestrzenAdresowaProcesu(g4_s);
+        w4(VmmDiagStanRamkiKodu(g4_f) == 0, "A0 sprzatanie: ramka ofiarna odpieczetowana i zwrocona");
+        g4_s = nullptr;
+        g4_f = nullptr;
+    }
+}
+
+/* Statystyki dla stresu cyklu zycia (kernel.cpp) i znacznik audytu globalnego z synchronizacja NMI. */
+extern "C" void vmm_test_4cs2_stat(const char* tekst) { log_stat(tekst); }
+extern "C" void vmm_test_4cs2_audyt_kamien(const char* tekst) { log_cr3(tekst, bazowe_pml4_jadra); czekaj_s(300); }
+#endif

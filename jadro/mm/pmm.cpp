@@ -1940,6 +1940,39 @@ void* ZaalokujRamke() {
     return nullptr;
 }
 
+void* ZaalokujRamkeWZakresie(uint64_t pa_od, uint64_t pa_do) {
+    BlokadaPMM blokada;
+    if (!pmm_zainicjalizowany || pa_do <= pa_od) return nullptr;
+    uint64_t limit = najwyzsza_znaleziona_ramka;
+    if (limit > MAX_RAMEK) limit = MAX_RAMEK;
+    if (limit > MAX_RAMEK_ALOKOWALNYCH) limit = MAX_RAMEK_ALOKOWALNYCH;
+    const uint64_t od = (pa_od + ROZMIAR_STRONY - 1ULL) / ROZMIAR_STRONY;
+    uint64_t do_ = pa_do / ROZMIAR_STRONY;
+    if (do_ > limit) do_ = limit;
+    for (uint64_t ramka = od == 0 ? 1 : od; ramka < do_; ++ramka) {
+        if (!ramka_dostepna(ramka) || !ramka_wolna(ramka)) continue;
+        ustaw_ramke_zajeta(ramka);
+        return reinterpret_cast<void*>(ramka * ROZMIAR_STRONY);
+    }
+    return nullptr;
+}
+
+/* Faza 4C-S2: straznik zwalniania (vmm.cpp, ramki_kodu.h). Czytany pod BlokadaPMM, bez blokady VMM. */
+static bool (*g_straznik_zwalniania)(uint64_t) = nullptr;
+static uint64_t g_odmowy_straznika = 0;
+extern "C" void pmm_ustaw_straznika_zwalniania(bool (*straznik)(uint64_t pa)) {
+    BlokadaPMM blokada;
+    g_straznik_zwalniania = straznik;
+}
+extern "C" uint64_t pmm_odmowy_straznika_zwalniania() { return g_odmowy_straznika; }
+static bool straznik_odmawia(uint64_t pa) {
+    if (g_straznik_zwalniania && !g_straznik_zwalniania(pa)) {
+        ++g_odmowy_straznika;
+        return true;
+    }
+    return false;
+}
+
 void* ZaalokujCiagleRamki(size_t liczba_ramek) {
     if (liczba_ramek == 0 ||
         liczba_ramek > static_cast<size_t>(MAX_RAMEK_ALOKOWALNYCH)) {
@@ -2031,6 +2064,12 @@ void ZwolnijRamke(
         return;
     }
 
+    /* Faza 4C-S2: ramka kodu zapieczetowana / w przejsciu / w kwarantannie nie wraca do puli (i nie jest zerowana
+     * przez alias HHDM, ktory moze byc tylko do odczytu). */
+    if (straznik_odmawia(adres)) {
+        return;
+    }
+
     /*
      * Higiena pamieci: zwalniana ramka nie moze zachowac tresci poprzedniego
      * wlasciciela. Bez tego kolejny proces dostaje strone z danymi innego
@@ -2096,6 +2135,7 @@ void ZwolnijCiagleRamki(void* adres_fizyczny, size_t liczba_ramek) {
         n > MAX_RAMEK_ALOKOWALNYCH - start) return;
     for (uint64_t i = 0; i < n; ++i) {
         if (!ramka_dostepna(start + i) || ramka_wolna(start + i)) return;
+        if (straznik_odmawia((start + i) * ROZMIAR_STRONY)) return;   // Faza 4C-S2
     }
 
     /*

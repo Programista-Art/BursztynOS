@@ -251,6 +251,12 @@ BURSZTYN_TEST_RING3_SONDY ?= 0
 ifneq ($(filter 1 yes true,$(BURSZTYN_TEST_RING3_SONDY)),)
 KERNEL_CXXFLAGS += -DBURSZTYN_TEST_RING3_SONDY=1
 endif
+# Faza 4C-S2: WYLACZNIE wariant testowy (wymaga BURSZTYN_TEST_WX=1) - natywne sondy ramek kodu aplikacji na ramkach
+# ofiarnych, kontrole negatywne audytu globalnego i stres cyklu zycia procesow (vmm.cpp, kernel.cpp). Domyslnie 0.
+BURSZTYN_TEST_4CS2 ?= 0
+ifneq ($(filter 1 yes true,$(BURSZTYN_TEST_4CS2)),)
+KERNEL_CXXFLAGS += -DBURSZTYN_TEST_4CS2=1
+endif
 # Faza 4C-D: WYLACZNIE diagnostyka - stan naglowka /menedzer_okien.bur w PSF na etapach startu. Domyslnie 0.
 BURSZTYN_DIAG_BUR_NAGLOWEK ?= 0
 ifneq ($(filter 1 yes true,$(BURSZTYN_DIAG_BUR_NAGLOWEK)),)
@@ -3552,6 +3558,14 @@ test-4cs-wx-host:
 	@mkdir -p .brb-build/4c-s
 	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) testy/test_4cs_wx_host.cpp -o .brb-build/4c-s/test-4cs-wx-host
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/4c-s/test-4cs-wx-host $(wildcard $(R4CS_JADRO_ELF))
+
+# Faza 4C-S2: cykl zycia ramek kodu aplikacji (ramki_kodu.h), rozbicie 2 MiB (vmm_zakres.h), polityka 4C-S bez zmian.
+.PHONY: test-4cs2-ramki-kodu-host
+test-4cs2-ramki-kodu-host:
+	@mkdir -p .brb-build/4c-s2
+	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) testy/test_4cs2_ramki_kodu_host.cpp -o .brb-build/4c-s2/test-4cs2-ramki-kodu-host
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/4c-s2/test-4cs2-ramki-kodu-host
+	$(PYTHON) testy/test_audyt_tablic_4cs2.py
 
 .PHONY: test-r1b-wejscie-host
 test-r1b-wejscie-host:

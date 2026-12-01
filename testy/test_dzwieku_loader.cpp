@@ -8,6 +8,7 @@
 #include "bur_v2.h"
 #include "uklad_procesu.h"
 #include "vmm_zakres.h"
+#include "ramki_kodu.h"
 #include "blob_skompresowany.h"
 #include <cstdio>
 #include <cstdlib>
@@ -54,7 +55,42 @@ void* ZaalokujRamke() {
     void* p = std::aligned_alloc(4096, 4096);
     if (p) { std::memset(p, 0xa5, 4096); frames.insert(p); } return p;
 }
-void ZwolnijRamke(void* p) { CHECK(frames.erase(p) == 1); std::free(p); }
+static void straznik_pmm(void* p);
+void ZwolnijRamke(void* p) { straznik_pmm(p); CHECK(frames.erase(p) == 1); std::free(p); }
+/*
+ * Faza 4C-S2: atrapa strefy kodu. Stan ramki kodu jest sledzony w tescie, a decyzje o mapowaniu podejmuje
+ * PRODUKCYJNA polityka RamkiKodu::mapowanie_dozwolone (mapuj_strone_wewnetrznie ponizej). Sprawdza kolejnosc w
+ * loaderze: alokacja ze strefy -> wypelnienie -> pieczec -> U+X; sciezki bledow nie zwalniaja zmapowanej ramki kodu.
+ */
+static std::map<void*, RamkiKodu::Stan> code_frames;
+static std::map<void*, int> code_refs;
+/* Model straznika PMM (pmm_ustaw_straznika_zwalniania): zwykle ZwolnijRamke ramki kodu jest bledem. */
+static void straznik_pmm(void* p) { CHECK(!code_frames.count(p)); }
+extern "C" void* VmmZaalokujRamkeKodu() {
+    void* p = ZaalokujRamke();
+    if (p) code_frames[p] = RamkiKodu::Stan::INICJALIZACJA;
+    return p;
+}
+extern "C" bool VmmZapieczetujRamkeKodu(void* p) {
+    auto it = code_frames.find(p);
+    CHECK(it != code_frames.end() && it->second == RamkiKodu::Stan::INICJALIZACJA);
+    if (it == code_frames.end() || it->second != RamkiKodu::Stan::INICJALIZACJA) return false;
+    it->second = RamkiKodu::Stan::ZAPIECZETOWANA;
+    return true;
+}
+extern "C" bool VmmZwolnijRamkeKodu(void* p) {
+    auto it = code_frames.find(p);
+    CHECK(it != code_frames.end());
+    if (it == code_frames.end() || code_refs[p] != 0) return false;
+    code_frames.erase(it);
+    code_refs.erase(p);
+    ZwolnijRamke(p);
+    return true;
+}
+static RamkiKodu::Stan code_state(uint64_t pa) {
+    auto it = code_frames.find(reinterpret_cast<void*>(pa));
+    return it == code_frames.end() ? RamkiKodu::Stan::ZWYKLA : it->second;
+}
 void* FizycznyZakresDoWirtualnego(uint64_t p, size_t n) {
     CHECK(n <= 4096); CHECK(frames.count(reinterpret_cast<void*>(p)) == 1);
     return reinterpret_cast<void*>(p);
@@ -133,7 +169,11 @@ static bool mapuj_strone_wewnetrznie(uint64_t* root, uint64_t address, uint64_t 
     CHECK(!(address & 4095)); CHECK(frames.count(reinterpret_cast<void*>(pa)));
     if (!map_budget) return false;
     if (map_budget > 0) --map_budget;
+    const bool user = (flags & FLAGA_USER) != 0;
+    const bool exec = user && !(flags & PTE_NX);
+    if (!RamkiKodu::mapowanie_dozwolone(code_state(pa), user, (flags & FLAGA_ZAPIS) != 0, exec)) return false;
     CHECK(spaces[root].emplace(address, Page{reinterpret_cast<uint8_t*>(pa), flags}).second);
+    if (code_state(pa) == RamkiKodu::Stan::ZAPIECZETOWANA) ++code_refs[reinterpret_cast<void*>(pa)];
     return true;
 }
 #include "../.hda-test/repair/vmm_actual.inc"
@@ -147,7 +187,15 @@ bool WirtualnyDoFizycznego(const void* root, uint64_t* out) {
 }
 extern "C" void ZniszczPrzestrzenAdresowaProcesu(void* root) {
     CHECK(root != current_root);
-    for (auto& item : spaces.at(root)) ZwolnijRamke(item.second.bytes);
+    for (auto& item : spaces.at(root)) {
+        void* f = item.second.bytes;
+        if (code_frames.count(f)) {   // 4C-S2: ostatnie odwolanie -> odpieczetowanie -> PMM
+            CHECK(code_frames[f] == RamkiKodu::Stan::ZAPIECZETOWANA && code_refs[f] > 0);
+            if (--code_refs[f] == 0) { code_frames.erase(f); code_refs.erase(f); ZwolnijRamke(f); }
+            continue;
+        }
+        ZwolnijRamke(f);
+    }
     CHECK(spaces.erase(root) == 1); std::free(root);
 }
 bool stos_jadra_przydziel(int pid, uint64_t* base, uint64_t* top) {
@@ -415,7 +463,14 @@ int main(int argc, char** argv) {
     loader_ustaw_podpis_wymagany(false);
     ++scenarios;
     void* root = UtworzPrzestrzenAdresowaProcesu(); UstawPrzestrzenAdresowa(root);
-    void* physical = ZaalokujRamke(); const auto va = reinterpret_cast<void*>(RING3_DEFAULT_TEXT_VA);
+    const auto va = reinterpret_cast<void*>(RING3_DEFAULT_TEXT_VA);
+    // Faza 4C-S2: U+X wylacznie dla zapieczetowanej ramki strefy kodu (zwykla ramka i ramka w INICJALIZACJA odrzucone).
+    void* zwykla = ZaalokujRamke();
+    CHECK(!VmmMapujNowaStroneProcesu(va, zwykla, false, true));
+    ZwolnijRamke(zwykla);
+    void* physical = VmmZaalokujRamkeKodu();
+    CHECK(!VmmMapujNowaStroneProcesu(va, physical, false, true));
+    CHECK(VmmZapieczetujRamkeKodu(physical));
     vmm_zainicjalizowany = false; CHECK(!VmmMapujNowaStroneProcesu(va, physical, false, true));
     vmm_zainicjalizowany = true;
     CHECK(!VmmMapujNowaStroneProcesu(va, nullptr, false, true));

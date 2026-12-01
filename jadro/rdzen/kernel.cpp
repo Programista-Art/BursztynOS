@@ -48,6 +48,61 @@ extern "C" void odblokuj_ekran();
 extern "C" void vmm_test_tlb_4cd();          // Faza 4C-D, wylacznie wariant testowy (vmm.cpp)
 extern "C" void vmm_test_mutacja_4cd(int);
 #endif
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX && defined(BURSZTYN_TEST_4CS2) && BURSZTYN_TEST_4CS2
+/* Faza 4C-S2, WYLACZNIE wariant testowy: sondy ramek kodu, kontrole audytu globalnego, stres cyklu zycia (vmm.cpp). */
+#include "hpet.h"
+#include "pzb.h"
+#include "scheduler.h"
+extern "C" void vmm_test_4cs2_sondy();
+extern "C" void vmm_test_4cs2_audyt(int etap);
+extern "C" void vmm_test_4cs2_stat(const char* tekst);
+extern "C" void vmm_test_4cs2_audyt_kamien(const char* tekst);
+extern "C" int loader_ostatni_pid_uruchomiony(void);
+/* Stres wymaga dzialajacego planisty: "Pulpit gotowy" jest wypisywane w syscallu Menedzera Okien (Ring 0 bez
+ * wywlaszczania), wiec stres wykonuje petla PID 0 (bezczynny PID 0 = przelaczanie kontekstu i sprzatanie). */
+static volatile bool g_diag4cs2_stres_oczekuje = false;
+static void diag4cs2_spij_ms(uint64_t ms) {
+    const uint64_t t0 = czas_monotoniczny_ns();
+    while (czas_monotoniczny_ns() - t0 < ms * 1000000ULL) asm volatile("pause");
+}
+/* 20 cykli: trzy reprezentatywne aplikacje BUR v2 zywe jednoczesnie, potem WYMUSZONE zakonczenie (BWS 97 - sciezka
+ * scheduler_zazadaj_zakonczenia) i oczekiwanie na zniszczenie przestrzeni w kontekscie timera. Po kazdym cyklu bilans:
+ * ramki PMM, tablice stron, ramki zapieczetowane, regiony strefy, kwarantanna. */
+static void diag4cs2_stres() {
+    static const char* const aplikacje[3] = {"/programy/kalkulator.cebula/kalkulator.bur",
+                                             "/programy/notatnik.cebula/notatnik.bur",
+                                             "/programy/kalendarz.cebula/kalendarz.bur"};
+    const uint64_t przestrzenie0 = VmmDiagLiczbaPrzestrzeni();
+    for (int cykl = 1; cykl <= 20; ++cykl) {
+        int pid[3] = {0, 0, 0};
+        int uruchomione = 0;
+        for (int i = 0; i < 3; ++i) {
+            if (bws_uruchom_program_z_pliku(aplikacje[i], PZB_UZYTKOWNIK, PRAWO_GUI, false)) {
+                pid[i] = loader_ostatni_pid_uruchomiony();
+                ++uruchomione;
+            }
+        }
+        diag4cs2_spij_ms(1500);
+        if (cykl == 3) vmm_test_4cs2_audyt_kamien("4CS2-STRES-ZYWE trzy aplikacje");
+        for (int i = 0; i < 3; ++i) if (pid[i] > 0) (void)scheduler_zazadaj_zakonczenia(pid[i]);
+        const uint64_t t0 = czas_monotoniczny_ns();
+        while (VmmDiagLiczbaPrzestrzeni() > przestrzenie0 && czas_monotoniczny_ns() - t0 < 15000000000ULL)
+            diag4cs2_spij_ms(50);
+        char tekst[64] = "STRES cykl=";
+        size_t n = 11;
+        if (cykl >= 10) tekst[n++] = char('0' + cykl / 10);
+        tekst[n++] = char('0' + cykl % 10);
+        const char* r = " uruchomione=";
+        while (*r) tekst[n++] = *r++;
+        tekst[n++] = char('0' + uruchomione);
+        const char* z = VmmDiagLiczbaPrzestrzeni() > przestrzenie0 ? " ZYWE-PO-LIMICIE" : " zniszczone";
+        while (*z) tekst[n++] = *z++;
+        tekst[n] = 0;
+        vmm_test_4cs2_stat(tekst);
+    }
+    vmm_test_4cs2_audyt_kamien("4CS2-STRES-KONIEC wszystkie zakonczone");
+}
+#endif
 #include "ahci.h"
 #include "instalator.h"
 #include "virtio_input_activation_diag.h"
@@ -2858,7 +2913,15 @@ extern "C" bool system_potwierdz_gotowosc_pulpitu(int pid) {
 
     wypisz_log("[SYSTEM] Pulpit gotowy.");
     wypisz_log("System operacyjny gotowy!");
-#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX && defined(BURSZTYN_TEST_4CS2) && BURSZTYN_TEST_4CS2
+    {   // Faza 4C-S2, wylacznie wariant testowy (vmm.cpp): sondy, kontrole audytu globalnego, stres cyklu zycia.
+        vmm_test_4cs2_audyt_kamien("4CS2-AUDYT-PULPIT pulpit gotowy");
+        vmm_test_4cs2_sondy();
+        static const int etapy_audytu[5] = {1, 2, 3, 4, 0};
+        for (int etap : etapy_audytu) vmm_test_4cs2_audyt(etap);
+        g_diag4cs2_stres_oczekuje = true;   // stres i znacznik konca: petla PID 0 (start_jadra)
+    }
+#elif defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
     {   // Faza 4C-D, wylacznie wariant testowy: TLB i natywne kontrole negatywne audytora (vmm.cpp).
         vmm_test_tlb_4cd();
         vmm_test_mutacja_4cd(1);
@@ -2913,6 +2976,7 @@ static void diag_ring3_sondy_uruchom() {
     struct { char tryb; uint64_t cel; } sondy[] = {
         {'c', 0}, {'r', tekst}, {'w', dane}, {'x', tekst}, {'r', hhdm(tekst)}, {'w', hhdm(dane)},
         {'w', reinterpret_cast<uint64_t>(diag_r3_cel_ro)}, {'r', 0x500000000ULL /* sterta jadra */},
+        {'t', 0},   /* Faza 4C-S2: zapis do wlasnego .text (cel liczony w procesie) */
     };
     char log[200];
     size_t p = 0;
@@ -3758,6 +3822,14 @@ extern "C" [[noreturn]] void kernel_main_natywny(const KontraktPamieci::Kontrakt
          * bracket is inert in normal builds and does not alter scheduling.
          * CLI makes the begin/sti-hlt transition atomic with respect to IRQs.
          */
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX && defined(BURSZTYN_TEST_4CS2) && BURSZTYN_TEST_4CS2
+        if (g_diag4cs2_stres_oczekuje) {   // Faza 4C-S2, wylacznie wariant testowy
+            g_diag4cs2_stres_oczekuje = false;
+            diag4cs2_spij_ms(30000);       // sondy Ring 3 (uruchomione przy pulpicie) koncza sie i sa sprzatane
+            diag4cs2_stres();
+            wypisz_log("[SONDA-4CS2] TESTY ZAKONCZONE");
+        }
+#endif
         asm volatile("cli" ::: "memory");
         gui_perf_idle_begin();
         scheduler_bezczynnosc_poczatek();   // Menedzer zadan: HLT to bezczynnosc, nie praca PID 0
