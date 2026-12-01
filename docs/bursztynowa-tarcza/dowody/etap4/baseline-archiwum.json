@@ -1,0 +1,7 @@
+{
+  "zrodla_poczatkowo_niesledzone": 14,
+  "zachowane_oryginalne_bajty": 14,
+  "brakujace": {},
+  "sha256_archiwum": "82ffdd412a1f4c7a877dc129b0f34116c914430908477c5807e5aa13cf8cccf4",
+  "metoda": "Pliki niezmienione odczytano z workspace; zmienione odzyskano wyłącznie z wyników odczytu narzędzi tej sesji i przyjęto po dokładnej zgodności SHA-256 z baseline. Nie zapisywano treści sesji ani instrukcji do archiwum. Jeden test odtworzono przez odwrócenie zmian etapu 4 i także przyjęto wyłącznie po dokładnej zgodności SHA-256."
+}

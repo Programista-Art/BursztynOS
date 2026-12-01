@@ -1,4 +1,5 @@
 #include "pzb_domeny.h"
+#include "pzb_delegacja.h"
 #include "uklad_procesu.h"
 #include "diagnostyka_systemu.h"
 #include "ekran.h"
@@ -101,7 +102,7 @@ constexpr uint64_t CLIPBOARD_GLOBAL_MAX = 2ULL * 1024ULL * 1024ULL;
 constexpr uint32_t SOCKET_IO_MAX = 64U * 1024U;
 
 bool ma_prawo(const proces_t& p, uint64_t prawo) {
-    return (p.uprawnienia & static_cast<uint64_t>(PRAWA_ZNANE) & prawo) == prawo;
+    return (PzbDelegacja::ogranicz_prawa(p,p.uprawnienia & static_cast<uint64_t>(PRAWA_ZNANE)) & prawo) == prawo;
 }
 
 uint64_t utworz_handle(uint32_t indeks, uint32_t generacja) {
@@ -403,6 +404,8 @@ struct IpcWiadomosc {
     uint64_t nadawca;
     uint64_t generacja_nadawcy;
     uint64_t domena_nadawcy;
+    uint64_t epoka_nadawcy;
+    uint64_t zagniezdzona;
     uint64_t shm_handle;
     uint32_t flagi;
     uint32_t rozmiar;
@@ -462,6 +465,7 @@ uint64_t ipc_create() {
 
 // Staly endpoint jadra korzysta z BWS 69; odpowiedz tylko do wlasciciela.
 uint64_t ipc_tapety(const proces_t& proces, uint64_t desc_user) {
+    if(!PzbDelegacja::wazny(proces)){Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;}
     BwsIpcWyslij desc{};
     TapetyZadanie req{};
     if (!skopiuj_z_przestrzeni_uzytkownika(&desc, reinterpret_cast<const void*>(desc_user), sizeof(desc)) ||
@@ -507,7 +511,15 @@ uint64_t ipc_tapety(const proces_t& proces, uint64_t desc_user) {
     return 1;
 }
 
+static uint64_t jawne_ograniczenia(const proces_t& p){
+    return p.pid?PzbDomeny::tabela.ograniczenia({uint32_t(p.pid),scheduler_generacja_procesu(int(p.pid))}):0;
+}
+static bool zapis_uslugi_odrzucony(const proces_t& p){
+    if(PzbDelegacja::wazny(p)&&!(jawne_ograniczenia(p)&PRAWO_PLIKI_ZAPISZ))return false;
+    Tarcza::rejestruj(p,Tarcza::DELEGACJA);return true;
+}
 uint64_t ipc_ekran(const proces_t& proces, uint64_t desc_user) {
+    if(!PzbDelegacja::wazny(proces)){Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;}
     BwsIpcWyslij desc{};
     EkranZadanie req{};
     if (!skopiuj_z_przestrzeni_uzytkownika(&desc, reinterpret_cast<const void*>(desc_user), sizeof(desc)) ||
@@ -516,6 +528,10 @@ uint64_t ipc_ekran(const proces_t& proces, uint64_t desc_user) {
         !skopiuj_z_przestrzeni_uzytkownika(&req, reinterpret_cast<const void*>(desc.dane), sizeof(req))) return 0;
     IpcEndpoint* cel = endpoint_z_handle(req.odpowiedz);
     if (!cel || cel->owner_pid != aktualny_pid || !cel->kolejka || cel->count >= IPC_KOLEJKA_MAX) return 0;
+    if(req.operacja==EKRAN_TEST && (jawne_ograniczenia(proces)&(PRAWO_PLIKI_CZYTAJ|PRAWO_PLIKI_ZAPISZ|PRAWO_USTAWIENIA_APLIKACJI))){
+        Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;
+    }
+    if((req.operacja==EKRAN_ZASTOSUJ||req.operacja==EKRAN_ZACHOWAJ)&&zapis_uslugi_odrzucony(proces))return 0;
     auto* odpowiedz = static_cast<EkranOdpowiedz*>(kmalloc(sizeof(EkranOdpowiedz)));
     if (!odpowiedz) return 0;
     bool ok = ekran_obsluz(proces, req, odpowiedz);
@@ -536,6 +552,7 @@ uint64_t ipc_ekran(const proces_t& proces, uint64_t desc_user) {
 }
 
 uint64_t ipc_instalator(const proces_t& proces,uint64_t user){
+    if(!PzbDelegacja::wazny(proces)){Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;}
     BwsIpcWyslij d{};InstalatorZadanie r{};
     if(!skopiuj_z_przestrzeni_uzytkownika(&d,(const void*)user,sizeof(d))||d.wersja!=1||d.zarezerwowane||d.flagi||d.shm_handle||
        d.rozmiar!=sizeof(r)||!d.dane||!skopiuj_z_przestrzeni_uzytkownika(&r,(const void*)d.dane,sizeof(r)))return 0;
@@ -573,6 +590,9 @@ uint64_t ipc_send(uint64_t endpoint_handle, uint64_t desc_user) {
     msg.generacja_nadawcy = scheduler_generacja_procesu(aktualny_pid);
     const auto* polityka = PzbDomeny::tabela.proces({static_cast<uint32_t>(aktualny_pid),msg.generacja_nadawcy});
     msg.domena_nadawcy = polityka?polityka->domena:0;
+    const auto* domena=PzbDomeny::tabela.domena(msg.domena_nadawcy);
+    msg.epoka_nadawcy=domena?domena->epoka:0;
+    msg.zagniezdzona=PzbDelegacja::aktywny(tablica_procesow[aktualny_pid]);
     msg.shm_handle = desc.shm_handle;
     msg.flagi = desc.flagi;
     msg.rozmiar = desc.rozmiar;
@@ -598,15 +618,18 @@ uint64_t ipc_send(uint64_t endpoint_handle, uint64_t desc_user) {
     return 1;
 }
 
-uint64_t ipc_receive(uint64_t endpoint_handle, uint64_t out_user, bool tozsamosc=false) {
-    const size_t bytes=tozsamosc?sizeof(BwsIpcOdbierzTozsamosc):sizeof(BwsIpcOdbierz);
+uint64_t ipc_receive(uint64_t endpoint_handle, uint64_t out_user, uint32_t wersja=0) {
+    const size_t bytes=wersja==2?sizeof(BwsIpcOdbierzZlecenie):wersja==1?sizeof(BwsIpcOdbierzTozsamosc):sizeof(BwsIpcOdbierz);
+    const PzbDomeny::Tozsamosc odbiorca{uint32_t(aktualny_pid),scheduler_generacja_procesu(aktualny_pid)};
+    if(wersja==2&&(PzbDelegacja::konteksty.pobierz(odbiorca)||PzbDomeny::tabela.blokada(odbiorca)))return 0;
     IpcEndpoint* e = endpoint_z_handle(endpoint_handle);
     if (!e || e->owner_pid != aktualny_pid || e->count == 0 || out_user == 0 ||
         !czy_bezpieczny_zakres_uzytkownika_do_zapisu(
             reinterpret_cast<void*>(out_user), bytes)) return 0;
     const IpcWiadomosc& msg = e->kolejka[e->tail];
     if(msg.rozmiar>BWS_IPC_MAX_DANYCH || (msg.rozmiar && !msg.dane))return 0;
-    BwsIpcOdbierzTozsamosc odpowiedz{};
+    BwsIpcOdbierzZlecenie zlecenie{};
+    auto& odpowiedz=zlecenie.tozsamosc;
     BwsIpcOdbierz& out=odpowiedz.wiadomosc;
     out.wersja = BWS_NOWOCZESNE_ABI_WERSJA;
     out.flagi = msg.flagi;
@@ -623,8 +646,31 @@ uint64_t ipc_receive(uint64_t endpoint_handle, uint64_t out_user, bool tozsamosc
         scheduler_generacja_procesu(static_cast<int>(msg.nadawca))==msg.generacja_nadawcy;
     odpowiedz.kontekst_aktualny=PzbDomeny::tabela.aktualny_kontekst(nadawca,msg.domena_nadawcy,zywy);
     if(odpowiedz.kontekst_aktualny)odpowiedz.prawa_biezace=PzbDomeny::tabela.efektywne(nadawca);
+    if(wersja==2){
+        const auto* rp=PzbDomeny::tabela.proces(odbiorca);
+        const auto* d=PzbDomeny::tabela.domena(msg.domena_nadawcy);
+        zlecenie.epoka_nadania=msg.epoka_nadawcy;zlecenie.epoka_biezaca=d?d->epoka:0;
+        zlecenie.domena_odbiorcy=rp?rp->domena:0;
+        using namespace PzbDelegacja;
+        uint32_t status=DOZWOLONA;
+        if(!zywy||!odpowiedz.kontekst_aktualny)status=MARTWY_NADAWCA;
+        else if(nadawca.pid==odbiorca.pid&&nadawca.generacja==odbiorca.generacja)status=NIEOBSLUGIWANY;
+        else if(!rp||rp->domena!=msg.domena_nadawcy)status=INNA_DOMENA;
+        else if(!d||!msg.epoka_nadawcy||d->epoka!=msg.epoka_nadawcy)status=STARA_EPOKA;
+        else if(msg.zagniezdzona)status=ZAGNIEZDZONA;
+        else if(tablica_procesow[aktualny_pid].poziom_zaufania<PZB_UZYTKOWNIK||
+                tablica_procesow[msg.nadawca].poziom_zaufania<PZB_UZYTKOWNIK||
+                (PzbDomeny::tabela.ograniczenia(nadawca)&~PzbDomeny::tabela.ograniczenia(odbiorca)))status=NIEOBSLUGIWANY;
+        zlecenie.status=status;
+        zlecenie.zlecenie=konteksty.otworz(odbiorca,nadawca,msg.domena_nadawcy,msg.epoka_nadawcy,endpoint_handle,scheduler_pobierz_tick(),status);
+        if(!zlecenie.zlecenie)return 0;
+        if(status!=DOZWOLONA)Tarcza::rejestruj(tablica_procesow[aktualny_pid],Tarcza::DELEGACJA);
+    }
     if (!skopiuj_do_przestrzeni_uzytkownika(
-            reinterpret_cast<void*>(out_user), &odpowiedz, bytes)) return 0;
+            reinterpret_cast<void*>(out_user), &zlecenie, bytes)) {
+        if(wersja==2)PzbDelegacja::konteksty.zakoncz(odbiorca,zlecenie.zlecenie);
+        return 0;
+    }
 
     if ((msg.flagi & BWS_IPC_ZAWIERA_SHM) != 0) {
         uint32_t oi = 0;
@@ -640,6 +686,11 @@ uint64_t ipc_receive(uint64_t endpoint_handle, uint64_t out_user, bool tozsamosc
     e->tail = (e->tail + 1U) % IPC_KOLEJKA_MAX;
     --e->count;
     return 1;
+}
+
+uint64_t ipc_finish(uint64_t token,uint64_t wersja,uint64_t rezerwa1,uint64_t rezerwa2){
+    if(wersja!=1||rezerwa1||rezerwa2)return 0;
+    return PzbDelegacja::konteksty.zakoncz({uint32_t(aktualny_pid),scheduler_generacja_procesu(aktualny_pid)},token)?1:0;
 }
 
 uint64_t ipc_close(uint64_t handle) {
@@ -686,7 +737,7 @@ bool sciezka_pasuje(const char* baza, const char* zmiana) {
 
 uint64_t watch_dispatch(proces_t& proces, uint64_t op, uint64_t arg,
                         uint64_t mask64) {
-    if (!ma_prawo(proces, PRAWO_PLIKI_CZYTAJ)) return 0;
+    if (!ma_prawo(proces, PRAWO_PLIKI_CZYTAJ)) {Tarcza::rejestruj(proces,PzbDelegacja::wazny(proces)?Tarcza::PLIKI:Tarcza::DELEGACJA);return 0;}
     if (op == BWS_FILE_WATCH_DODAJ) {
         const uint32_t mask = static_cast<uint32_t>(mask64);
         if (static_cast<uint64_t>(mask) != mask64 || mask == 0 ||
@@ -881,17 +932,18 @@ uint32_t socket_generacja = 0;
 
 bool socket_handle_ok(uint64_t handle) {
     uint32_t i = 0, gen = 0;
-    return !siec_operacja_trwa() && dekoduj_handle(handle, 1, &i, &gen) && i == 0 &&
-           socket_stan.aktywny && socket_stan.generacja == gen &&
-           socket_stan.owner_pid == aktualny_pid &&
-           socket_stan.owner_generacja == scheduler_generacja_procesu(aktualny_pid);
+    if(siec_operacja_trwa()||!dekoduj_handle(handle,1,&i,&gen)||i!=0||!socket_stan.aktywny||socket_stan.generacja!=gen)return false;
+    const bool wlasciciel=socket_stan.owner_pid==aktualny_pid &&
+        socket_stan.owner_generacja == scheduler_generacja_procesu(aktualny_pid);
+    if(!wlasciciel&&aktualny_pid>0&&aktualny_pid<int(MAKS_PROCESOW))Tarcza::rejestruj(tablica_procesow[aktualny_pid],Tarcza::WLASNOSC);
+    return wlasciciel;
 }
 
 uint64_t socket_create(proces_t& p, uint64_t typ) {
     if (!ma_prawo(p, PRAWO_SIEC) || typ != BWS_SOCKET_TCP_IPV4 ||
         socket_stan.aktywny || siec_operacja_trwa() || tcp_gniazdo_otwarte()) return 0;
+    if(socket_generacja==UINT32_MAX)return 0; // uchwyt nie odzyskuje waznosci po zawinieciu
     uint32_t gen = ++socket_generacja;
-    if (gen == 0) gen = ++socket_generacja;
     socket_stan = {true, false, gen, aktualny_pid, scheduler_generacja_procesu(aktualny_pid)};
     return utworz_handle(0, gen);
 }
@@ -1045,7 +1097,7 @@ uint64_t procesy_lista(proces_t& p, uint64_t out_user, uint64_t max64) {
         w.pid = static_cast<uint32_t>(pid);
         w.stan = static_cast<uint32_t>(q.stan);
         w.poziom_pzb = q.poziom_zaufania;
-        w.uprawnienia = q.uprawnienia;
+        w.uprawnienia = PzbDelegacja::ogranicz_prawa(q,q.uprawnienia);
 
         const uint64_t heap_base = uklady_procesow[pid].wersja == 2
             ? uklady_procesow[pid].sterta_baza : RING3_HEAP_BASE;
@@ -1154,7 +1206,8 @@ bool zmierz_pamiec(int pid, const SchedulerSlotMigawki& slot, PamiecProcesu::Wyn
     return VmmPoliczPamiecProcesu(q.przestrzen_adresowa, w);
 }
 
-uint64_t procesy_migawka(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t wersja) {
+uint64_t procesy_migawka(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t wersja,uint64_t opcje=0) {
+    if(opcje&~BWS_PROCESY_BEZ_POMIARU_PAMIECI)return BWS_MIGAWKA_ZLY_BUFOR;
     if (!wolno_zarzadzac_procesami_v2(p) && !Tarcza::uprawniony(p.uprawnienia, p.poziom_zaufania))
         return BWS_MIGAWKA_BRAK_UPRAWNIEN;
     if (wersja != BWS_PROCESY_V2_ABI) return BWS_MIGAWKA_ZLA_WERSJA;
@@ -1201,7 +1254,7 @@ uint64_t procesy_migawka(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t
         w.stan = static_cast<uint32_t>(s.stan);
         w.generacja = s.generacja;
         w.poziom_pzb = s.poziom;
-        w.uprawnienia = s.uprawnienia;
+        w.uprawnienia = PzbDelegacja::ogranicz_prawa(tablica_procesow[pid],s.uprawnienia);
         w.czas_cpu_ns = s.cpu_ns;
         w.czas_startu_ns = s.czas_startu_ns;
         for (size_t i = 0; i + 1 < sizeof(w.sciezka) && s.sciezka[i]; ++i) w.sciezka[i] = s.sciezka[i];
@@ -1214,7 +1267,7 @@ uint64_t procesy_migawka(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t
         if (wolno_zarzadzac_procesami_v2(p) && w.ochrona == BWS_OCHRONA_BRAK) w.flagi |= BWS_PROC_MOZNA_ZAKONCZYC;
         if (pid == 0) continue;                            // pamiec jadra nie jest przypisywana PID 0
         PamiecProcesu::Wynik pam{};
-        if (s.stan != PROCES_ZABLOKOWANY && zmierz_pamiec(pid, s, &pam)) {
+        if (!(opcje&BWS_PROCESY_BEZ_POMIARU_PAMIECI) && s.stan != PROCES_ZABLOKOWANY && zmierz_pamiec(pid, s, &pam)) {
             w.flagi |= BWS_PROC_PAMIEC_ZMIERZONA;
             if (pam.duze_strony || pam.pominiete_tablice) w.flagi |= BWS_PROC_PAMIEC_NIEPELNA;
             w.pamiec_prywatna_bajtow = pam.prywatna_bajtow;
@@ -1239,7 +1292,8 @@ uint64_t procesy_migawka(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t
  * zadnych sond sprzetu poza odczytem stanu lacza, ktory sterownik i tak udostepnia. Sekcja bez przerwan
  * obejmuje wylacznie kopiowanie licznikow do bufora BSS (kopia do Ring 3 po niej).
  */
-uint64_t urzadzenia_telemetria(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t wersja) {
+uint64_t urzadzenia_telemetria(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t wersja,uint64_t opcje=0) {
+    if(opcje&~BWS_PROCESY_BEZ_POMIARU_PAMIECI)return BWS_MIGAWKA_ZLY_BUFOR;
     if (!wolno_zarzadzac_procesami_v2(p)) return BWS_TELEMETRIA_BRAK_UPRAWNIEN;
     if (wersja != BWS_URZADZENIA_V1_ABI) return BWS_TELEMETRIA_ZLA_WERSJA;
     if (!UrzadzeniaTelemetria::bufor_poprawny(bufor, rozmiar, sizeof(BwsUrzadzeniaOdpowiedz)) ||
@@ -1316,7 +1370,8 @@ uint64_t urzadzenia_telemetria(proces_t& p, uint64_t bufor, uint64_t rozmiar, ui
  * BWS 106: skumulowane liczniki I/O kazdej zywej generacji procesu (rozliczanie_io.h). Migawka tabeli i generacji
  * slotow w jednej sekcji bez przerwan, wiec wpis zawsze opisuje generacje, ktora w tej chwili zajmuje slot.
  */
-uint64_t procesy_io(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t wersja) {
+uint64_t procesy_io(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t wersja,uint64_t opcje=0) {
+    if(opcje&~BWS_PROCESY_BEZ_POMIARU_PAMIECI)return BWS_MIGAWKA_ZLY_BUFOR;
     if (!wolno_zarzadzac_procesami_v2(p)) return BWS_TELEMETRIA_BRAK_UPRAWNIEN;
     if (wersja != BWS_PROCESY_IO_V1_ABI) return BWS_TELEMETRIA_ZLA_WERSJA;
     if (!UrzadzeniaTelemetria::bufor_poprawny(bufor, rozmiar, sizeof(BwsProcesyIoOdpowiedz)) ||
@@ -1649,6 +1704,7 @@ extern "C" int okna_podrzedne_wlasciciel(int pid) {
 extern "C" void bws_nowoczesne_posprzataj_proces(int pid, bool aktywny_cr3) {
     if (pid <= 0 || pid >= static_cast<int>(PZB_MAKS_PROCESOW)) return;
 
+    PzbDelegacja::konteksty.usun({uint32_t(pid),scheduler_generacja_procesu(pid)});
     PzbDomeny::usun(pid);
     siec_operacja_posprzataj(pid);
     ekran_posprzataj_proces(pid);
@@ -2083,8 +2139,9 @@ extern "C" uint64_t bws_nowoczesne_obsluz(
                  : ipc_send(a1, a2))));
         case BWS_IPC_RECEIVE: return ipc_receive(a1, a2);
         case BWS_IPC_ODBIERZ_TOZSAMOSC:
-            if(a4!=1 || a3<sizeof(BwsIpcOdbierzTozsamosc))return 0;
-            return ipc_receive(a1,a2,true);
+            if((a4!=1&&a4!=2)||a3<(a4==2?sizeof(BwsIpcOdbierzZlecenie):sizeof(BwsIpcOdbierzTozsamosc)))return 0;
+            return ipc_receive(a1,a2,uint32_t(a4));
+        case BWS_PZB_ZLECENIE_ZAKONCZ: return ipc_finish(a1,a2,a3,a4);
         case BWS_IPC_CLOSE: return ipc_close(a1);
         case BWS_FILE_WATCH: return watch_dispatch(*proces, a1, a2, a3);
         case BWS_CLIPBOARD_ENUM: return clipboard_enum(*proces, a1, a2, a3);
@@ -2133,7 +2190,7 @@ extern "C" uint64_t bws_nowoczesne_obsluz(
         case BWS_SOCKET_CLOSE: return socket_close(*proces, a1);
         case BWS_PROCESY_LISTA: return procesy_lista(*proces, a1, a2);
         case BWS_PROCES_ZABIJ: return proces_zabij(*proces, a1);
-        case BWS_PROCESY_MIGAWKA: return procesy_migawka(*proces, a1, a2, a3);
+        case BWS_PROCESY_MIGAWKA: return procesy_migawka(*proces, a1, a2, a3,a4);
         case BWS_PROCES_ZAKONCZ: return proces_zakoncz_v2(*proces, a1, a2);
         case BWS_URZADZENIA_TELEMETRIA: return urzadzenia_telemetria(*proces, a1, a2, a3);
         case BWS_ZASOBNIK_STAN: return zasobnik_stan(*proces, a1, a2, a3);
@@ -2145,12 +2202,15 @@ extern "C" uint64_t bws_nowoczesne_obsluz(
         case BWS_OTA_STATUS:
             return aktualizacja_bws_status(proces, a1);
         case BWS_OTA_POLECENIE:
+            if((a1==BWS_OTA_CMD_SPRAWDZ||a1==BWS_OTA_CMD_POBIERZ||a1==BWS_OTA_CMD_INSTALUJ||a1==BWS_OTA_CMD_POTWIERDZ_ROZRUCH)&&zapis_uslugi_odrzucony(*proces))return BWS_OTA_BLAD_BRAK_UPRAWNIEN;
             return aktualizacja_bws_polecenie(proces, static_cast<uint32_t>(a1), a2);
         case BWS_BSF_CONFIG:
+            if(a1==1&&zapis_uslugi_odrzucony(*proces))return 0;
             return bsf_config_request(proces,a1,a2,a3);
         case BWS_MOTYW_POBIERZ:
             return motyw_bws_pobierz(proces, a1);
         case BWS_MOTYW_POLECENIE:
+            if((a1==MOTYW_CMD_USTAW||a1==MOTYW_CMD_ZATWIERDZ)&&zapis_uslugi_odrzucony(*proces))return 0;
             return motyw_bws_polecenie(proces, static_cast<uint32_t>(a1), a2, a3);
         case BWS_PULPIT_GOTOWY:
             return bws_potwierdz_pulpit_gotowy(*proces);

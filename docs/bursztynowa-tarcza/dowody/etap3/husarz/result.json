@@ -1,0 +1,25 @@
+{
+  "boot_environment": "UEFI",
+  "result": "PASS",
+  "mode": "javascript-storage-only",
+  "kernel_sha256": "a5ef1d70c40f6fb7a2ff5898b80e1b1b4c6da18ff9c1f195a7129c442d25d418",
+  "iso_sha256": "863e324f51b079fdce8d52fccfef96a8a6c9b006174fd98d1a56721a12f1bb24",
+  "storage": true,
+  "no_guest_fault": true,
+  "http_requests": [
+    "/js-storage.html",
+    "/js-storage.html",
+    "/js-session.html",
+    "/js-session.html",
+    "/js-storage.html",
+    "/js-session.html",
+    "/js-storage.html",
+    "/js-storage.html",
+    "/js-session.html",
+    "/js-storage.html",
+    "/js-session.html",
+    "/js-storage.html",
+    "/js-session.html",
+    "/js-storage.html"
+  ]
+}

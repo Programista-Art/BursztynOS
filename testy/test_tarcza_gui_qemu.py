@@ -24,11 +24,11 @@ try:
     g.wait(lambda: observer.value('tarcza_odswiezanie_probki','<Q')>0,'pomiar odswiezenia',30)
     print('POMIAR: odswiezenie BWS i model, ns',observer.value('tarcza_odswiezanie_ns','<Q'),'probki',observer.value('tarcza_odswiezanie_probki','<Q'),flush=True)
     x,y,w,h=observer.window()
-    g.click(x+150,y+80);g.screenshot('03-aplikacje')
-    g.click(x+200,y+145)
-    g.click(x+270,y+80);g.screenshot('04-uprawnienia')
-    g.click(x+640,y+80);g.screenshot('05-szczegoly')
-    g.click(x+450,y+80);g.screenshot('06-zdarzenia')
+    g.click(x+150,y+100);g.screenshot('03-aplikacje')
+    g.click(x+200,y+162)
+    g.click(x+270,y+100);g.screenshot('04-uprawnienia')
+    g.click(x+640,y+100);g.screenshot('05-szczegoly')
+    g.click(x+450,y+100);g.screenshot('06-zdarzenia')
     # Najpierw zamkniecie bez zmiany geometrii; rozmiar wymaga osobnego przebiegu.
     print('INFO: geometria Tarczy',observer.window(),flush=True)
     g.click(135,g.h-20)
@@ -65,6 +65,13 @@ try:
     g.screenshot('11-ponowne-otwarcie')
     print('PASS: ponowne otwarcie po zamknieciu',flush=True)
     assert resize_ok, 'Nie potwierdzono zmiany rozmiaru Tarczy'
+    if '--etap4' in sys.argv:
+        for query,elf,title in [('eksplorator','eksplorator.elf','Eksplorator Plików'),('notatnik','notatnik.elf','Notatnik'),('zada','menedzer_zadan.elf','Menedżer zadań')]:
+            g.launch(query);app=g.observer(elf,title);g.wait(lambda:bool(app.pid()),'start '+title,60)
+            time.sleep(1);g.screenshot('normal-'+query.replace(' ','-'));ax,ay,aw,ah=app.window();g.click(ax+aw-16,ay+14)
+            g.wait(lambda:not app.pid(),'zamknięcie '+title,30);print('PASS: zwykły '+title+' — start i zamknięcie',flush=True)
+        assert all(s not in g.serial_path.read_text(errors='replace') for s in g.faults)
+
 
 
 finally:

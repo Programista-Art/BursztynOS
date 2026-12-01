@@ -1,0 +1,1596 @@
+{
+  "opis": "Koncowy spis obecnych artefaktow, nie wszystkie zostaly wytworzone w tym etapie. Logi dokumentuja wykonane budowy; sumy podano dla finalnego jadra, dev ISO i pieciu zwyklych aplikacji. Kontrolowane proby pozostaja lokalnie w .tarcza-test/etap3/proby, poza zwyklym obrazem.",
+  "pliki": [
+    {
+      "plik": ".ring3-brotli/common/constants.o",
+      "rozmiar": 1064
+    },
+    {
+      "plik": ".ring3-brotli/common/context.o",
+      "rozmiar": 3008
+    },
+    {
+      "plik": ".ring3-brotli/common/dictionary.o",
+      "rozmiar": 124592
+    },
+    {
+      "plik": ".ring3-brotli/common/platform.o",
+      "rozmiar": 1352
+    },
+    {
+      "plik": ".ring3-brotli/common/shared_dictionary.o",
+      "rozmiar": 2136
+    },
+    {
+      "plik": ".ring3-brotli/common/transform.o",
+      "rozmiar": 3992
+    },
+    {
+      "plik": ".ring3-brotli/dec/bit_reader.o",
+      "rozmiar": 2040
+    },
+    {
+      "plik": ".ring3-brotli/dec/decode.o",
+      "rozmiar": 49416
+    },
+    {
+      "plik": ".ring3-brotli/dec/huffman.o",
+      "rozmiar": 4312
+    },
+    {
+      "plik": ".ring3-brotli/dec/state.o",
+      "rozmiar": 3144
+    },
+    {
+      "plik": "BursztynOS-dev.iso",
+      "rozmiar": 54294528,
+      "sha256": "885946239abb78d41112aff48f449f05c4f2877b77674a20181a777a7930694e"
+    },
+    {
+      "plik": "ac97.o",
+      "rozmiar": 382408
+    },
+    {
+      "plik": "acpi.o",
+      "rozmiar": 45680
+    },
+    {
+      "plik": "ahci.o",
+      "rozmiar": 156080
+    },
+    {
+      "plik": "aktualizacja.o",
+      "rozmiar": 316688
+    },
+    {
+      "plik": "aktualizacje.bin",
+      "rozmiar": 286480
+    },
+    {
+      "plik": "aktualizacje.bin.bz",
+      "rozmiar": 134777
+    },
+    {
+      "plik": "aktualizacje.elf",
+      "rozmiar": 346608
+    },
+    {
+      "plik": "aktualizacje_blob.o",
+      "rozmiar": 135424
+    },
+    {
+      "plik": "aktualizacje_tmp.o",
+      "rozmiar": 210088
+    },
+    {
+      "plik": "apic.o",
+      "rozmiar": 56880
+    },
+    {
+      "plik": "bezpieczenstwo.o",
+      "rozmiar": 35248
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/aes.o",
+      "rozmiar": 11504
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/aesni.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/arc4.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/aria.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/asn1parse.o",
+      "rozmiar": 5920
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/asn1write.o",
+      "rozmiar": 5776
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/base64.o",
+      "rozmiar": 2344
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/bignum.o",
+      "rozmiar": 36632
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/blowfish.o",
+      "rozmiar": 7296
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/camellia.o",
+      "rozmiar": 7360
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ccm.o",
+      "rozmiar": 5368
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/certs.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/chacha20.o",
+      "rozmiar": 3520
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/chachapoly.o",
+      "rozmiar": 4768
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/cipher.o",
+      "rozmiar": 7768
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/cipher_wrap.o",
+      "rozmiar": 18688
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/cmac.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/constant_time.o",
+      "rozmiar": 3528
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ctr_drbg.o",
+      "rozmiar": 6552
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/debug.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/des.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/dhm.o",
+      "rozmiar": 8168
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ecdh.o",
+      "rozmiar": 5576
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ecdsa.o",
+      "rozmiar": 10008
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ecjpake.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ecp.o",
+      "rozmiar": 34928
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ecp_curves.o",
+      "rozmiar": 21032
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/entropy.o",
+      "rozmiar": 4104
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/entropy_poll.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/error.o",
+      "rozmiar": 28536
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/gcm.o",
+      "rozmiar": 5240
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/havege.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/hkdf.o",
+      "rozmiar": 3696
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/hmac_drbg.o",
+      "rozmiar": 5080
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/md.o",
+      "rozmiar": 9664
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/md2.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/md4.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/md5.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/memory_buffer_alloc.o",
+      "rozmiar": 4176
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/mps_reader.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/mps_trace.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/net_sockets.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/nist_kw.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/oid.o",
+      "rozmiar": 17920
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/padlock.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/pem.o",
+      "rozmiar": 3528
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/pk.o",
+      "rozmiar": 4680
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/pk_wrap.o",
+      "rozmiar": 9264
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/pkcs11.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/pkcs12.o",
+      "rozmiar": 5920
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/pkcs5.o",
+      "rozmiar": 5440
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/pkparse.o",
+      "rozmiar": 17032
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/pkwrite.o",
+      "rozmiar": 8912
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/platform.o",
+      "rozmiar": 2600
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/platform_util.o",
+      "rozmiar": 1264
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/poly1305.o",
+      "rozmiar": 3680
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto_aead.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto_cipher.o",
+      "rozmiar": 824
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto_client.o",
+      "rozmiar": 824
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto_driver_wrappers.o",
+      "rozmiar": 832
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto_ecp.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto_hash.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto_mac.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto_rsa.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto_se.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto_slot_management.o",
+      "rozmiar": 832
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_crypto_storage.o",
+      "rozmiar": 824
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/psa_its_file.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ripemd160.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/rsa.o",
+      "rozmiar": 27200
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/rsa_internal.o",
+      "rozmiar": 7328
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/sha1.o",
+      "rozmiar": 8720
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/sha256.o",
+      "rozmiar": 8016
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/sha512.o",
+      "rozmiar": 7128
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ssl_cache.o",
+      "rozmiar": 2896
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ssl_ciphersuites.o",
+      "rozmiar": 5432
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ssl_cli.o",
+      "rozmiar": 16320
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ssl_cookie.o",
+      "rozmiar": 3256
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ssl_msg.o",
+      "rozmiar": 21888
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ssl_srv.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ssl_ticket.o",
+      "rozmiar": 3528
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ssl_tls.o",
+      "rozmiar": 38888
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/ssl_tls13_keys.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/threading.o",
+      "rozmiar": 816
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/timing.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/version.o",
+      "rozmiar": 1032
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/version_features.o",
+      "rozmiar": 8368
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/x509.o",
+      "rozmiar": 9680
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/x509_create.o",
+      "rozmiar": 7552
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/x509_crl.o",
+      "rozmiar": 8096
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/x509_crt.o",
+      "rozmiar": 28016
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/x509_csr.o",
+      "rozmiar": 5864
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/x509write_crt.o",
+      "rozmiar": 9976
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/x509write_csr.o",
+      "rozmiar": 6392
+    },
+    {
+      "plik": "biblioteki/mbedtls/library/xtea.o",
+      "rozmiar": 1504
+    },
+    {
+      "plik": "blokowy.o",
+      "rozmiar": 98856
+    },
+    {
+      "plik": "bochs_vbe.o",
+      "rozmiar": 40416
+    },
+    {
+      "plik": "boot.o",
+      "rozmiar": 4712
+    },
+    {
+      "plik": "bsf2_bidi.o",
+      "rozmiar": 12176
+    },
+    {
+      "plik": "bsf2_layout.o",
+      "rozmiar": 30944
+    },
+    {
+      "plik": "bsf2_otl.o",
+      "rozmiar": 49888
+    },
+    {
+      "plik": "bsf2_props.o",
+      "rozmiar": 8768
+    },
+    {
+      "plik": "bsf2_shape.o",
+      "rozmiar": 13864
+    },
+    {
+      "plik": "bsf2_unicode_bws.o",
+      "rozmiar": 3584
+    },
+    {
+      "plik": "bsf_bitmap.o",
+      "rozmiar": 40320
+    },
+    {
+      "plik": "bsf_core.o",
+      "rozmiar": 165256
+    },
+    {
+      "plik": "bsf_runtime.o",
+      "rozmiar": 88280
+    },
+    {
+      "plik": "bsf_terminal.o",
+      "rozmiar": 2824
+    },
+    {
+      "plik": "btp.o",
+      "rozmiar": 45616
+    },
+    {
+      "plik": "btp_ring3.o",
+      "rozmiar": 6768
+    },
+    {
+      "plik": "bufory_grafiki.o",
+      "rozmiar": 18008
+    },
+    {
+      "plik": "bursztyn_gui.o",
+      "rozmiar": 493952
+    },
+    {
+      "plik": "bursztyn_gui_base.o",
+      "rozmiar": 87664
+    },
+    {
+      "plik": "bursztyn_gui_minimal.o",
+      "rozmiar": 79264
+    },
+    {
+      "plik": "bursztyn_gui_minimal_base.o",
+      "rozmiar": 74280
+    },
+    {
+      "plik": "bws_nowoczesne.o",
+      "rozmiar": 462664
+    },
+    {
+      "plik": "cytaty_blob.o",
+      "rozmiar": 928
+    },
+    {
+      "plik": "czcionka_systemowa.o",
+      "rozmiar": 172808
+    },
+    {
+      "plik": "demo_ui.bin",
+      "rozmiar": 405960
+    },
+    {
+      "plik": "demo_ui.bin.bz",
+      "rozmiar": 191143
+    },
+    {
+      "plik": "demo_ui.elf",
+      "rozmiar": 509736
+    },
+    {
+      "plik": "demo_ui_blob.o",
+      "rozmiar": 191768
+    },
+    {
+      "plik": "demo_ui_tmp.o",
+      "rozmiar": 553136
+    },
+    {
+      "plik": "diagnostyka.bin",
+      "rozmiar": 365288
+    },
+    {
+      "plik": "diagnostyka.bin.bz",
+      "rozmiar": 173580
+    },
+    {
+      "plik": "diagnostyka.elf",
+      "rozmiar": 451136
+    },
+    {
+      "plik": "diagnostyka_blob.o",
+      "rozmiar": 174224
+    },
+    {
+      "plik": "diagnostyka_systemu.o",
+      "rozmiar": 67720
+    },
+    {
+      "plik": "diagnostyka_systemu_boot.o",
+      "rozmiar": 267752
+    },
+    {
+      "plik": "diagnostyka_systemu_bws.o",
+      "rozmiar": 11936
+    },
+    {
+      "plik": "diagnostyka_tmp.o",
+      "rozmiar": 424184
+    },
+    {
+      "plik": "dma.o",
+      "rozmiar": 8144
+    },
+    {
+      "plik": "dzwiek_blob.o",
+      "rozmiar": 616
+    },
+    {
+      "plik": "e1000.o",
+      "rozmiar": 116680
+    },
+    {
+      "plik": "ekran.bin",
+      "rozmiar": 396560
+    },
+    {
+      "plik": "ekran.bin.bz",
+      "rozmiar": 182127
+    },
+    {
+      "plik": "ekran.elf",
+      "rozmiar": 465560
+    },
+    {
+      "plik": "ekran.o",
+      "rozmiar": 200920
+    },
+    {
+      "plik": "ekran_blob.o",
+      "rozmiar": 182744
+    },
+    {
+      "plik": "ekran_format.o",
+      "rozmiar": 28368
+    },
+    {
+      "plik": "ekran_format_ring3.o",
+      "rozmiar": 4088
+    },
+    {
+      "plik": "ekran_powitalny.o",
+      "rozmiar": 530144
+    },
+    {
+      "plik": "ekran_tmp.o",
+      "rozmiar": 362000
+    },
+    {
+      "plik": "eksplorator.bin",
+      "rozmiar": 465896
+    },
+    {
+      "plik": "eksplorator.bin.bz",
+      "rozmiar": 216719
+    },
+    {
+      "plik": "eksplorator.elf",
+      "rozmiar": 578352
+    },
+    {
+      "plik": "eksplorator_blob.o",
+      "rozmiar": 217360
+    },
+    {
+      "plik": "eksplorator_tmp.o",
+      "rozmiar": 684352
+    },
+    {
+      "plik": "entropia.o",
+      "rozmiar": 8448
+    },
+    {
+      "plik": "fpu.o",
+      "rozmiar": 9984
+    },
+    {
+      "plik": "fpu_probe.bin",
+      "rozmiar": 16384
+    },
+    {
+      "plik": "fpu_probe.bin.bz",
+      "rozmiar": 2427
+    },
+    {
+      "plik": "fpu_probe.elf",
+      "rozmiar": 24680
+    },
+    {
+      "plik": "fpu_probe_blob.o",
+      "rozmiar": 3064
+    },
+    {
+      "plik": "fpu_probe_tmp.o",
+      "rozmiar": 4072
+    },
+    {
+      "plik": "gdt.o",
+      "rozmiar": 16736
+    },
+    {
+      "plik": "grafika.o",
+      "rozmiar": 804752
+    },
+    {
+      "plik": "grajek.bin",
+      "rozmiar": 528856,
+      "sha256": "45f7f1e43e67e51a5545f13356bc9fb6f5edef0492a03205fa3338381a27826a"
+    },
+    {
+      "plik": "grajek.bin.bz",
+      "rozmiar": 264554
+    },
+    {
+      "plik": "grajek.elf",
+      "rozmiar": 655568
+    },
+    {
+      "plik": "grajek_blob.o",
+      "rozmiar": 265184
+    },
+    {
+      "plik": "grajek_mp3_tmp.o",
+      "rozmiar": 80128
+    },
+    {
+      "plik": "grajek_tmp.o",
+      "rozmiar": 696416
+    },
+    {
+      "plik": "grajek_zasoby_blob.o",
+      "rozmiar": 506856
+    },
+    {
+      "plik": "hda.o",
+      "rozmiar": 473296
+    },
+    {
+      "plik": "hda_diag.o",
+      "rozmiar": 170368
+    },
+    {
+      "plik": "hda_transport.o",
+      "rozmiar": 158560
+    },
+    {
+      "plik": "heap.o",
+      "rozmiar": 44432
+    },
+    {
+      "plik": "hid_pointer.o",
+      "rozmiar": 57824
+    },
+    {
+      "plik": "hpet.o",
+      "rozmiar": 30872
+    },
+    {
+      "plik": "husarz_worker.bin",
+      "rozmiar": 255560,
+      "sha256": "1196a87e513e72bf65d2572a434b5e5779b2a240b8f466a22bafc806c67c7235"
+    },
+    {
+      "plik": "husarz_worker.bin.bz",
+      "rozmiar": 129838
+    },
+    {
+      "plik": "husarz_worker.elf",
+      "rozmiar": 282200
+    },
+    {
+      "plik": "husarz_worker_blob.o",
+      "rozmiar": 130480
+    },
+    {
+      "plik": "husarz_worker_tmp.o",
+      "rozmiar": 453352
+    },
+    {
+      "plik": "idt.o",
+      "rozmiar": 154336
+    },
+    {
+      "plik": "ikona_app_aktualizacje_blob.o",
+      "rozmiar": 16480
+    },
+    {
+      "plik": "ikona_app_demo_ui_blob.o",
+      "rozmiar": 14784
+    },
+    {
+      "plik": "ikona_app_diagnostyka_blob.o",
+      "rozmiar": 10728
+    },
+    {
+      "plik": "ikona_app_eksplorator_blob.o",
+      "rozmiar": 18416
+    },
+    {
+      "plik": "ikona_app_grajek_blob.o",
+      "rozmiar": 16352
+    },
+    {
+      "plik": "ikona_app_husarz_blob.o",
+      "rozmiar": 41584
+    },
+    {
+      "plik": "ikona_app_kalendarz_blob.o",
+      "rozmiar": 9696
+    },
+    {
+      "plik": "ikona_app_kalkulator_blob.o",
+      "rozmiar": 33096
+    },
+    {
+      "plik": "ikona_app_kontrolki2_blob.o",
+      "rozmiar": 11040
+    },
+    {
+      "plik": "ikona_app_kontrolki3_blob.o",
+      "rozmiar": 25200
+    },
+    {
+      "plik": "ikona_app_kontrolki4_blob.o",
+      "rozmiar": 12544
+    },
+    {
+      "plik": "ikona_app_menedzer_zadan_blob.o",
+      "rozmiar": 14384
+    },
+    {
+      "plik": "ikona_app_notatnik_blob.o",
+      "rozmiar": 13032
+    },
+    {
+      "plik": "ikona_app_obrazy_blob.o",
+      "rozmiar": 22936
+    },
+    {
+      "plik": "ikona_app_shell_blob.o",
+      "rozmiar": 33576
+    },
+    {
+      "plik": "ikona_app_snake_blob.o",
+      "rozmiar": 18456
+    },
+    {
+      "plik": "ikona_app_tapety_blob.o",
+      "rozmiar": 32160
+    },
+    {
+      "plik": "ikona_app_tarcza_blob.o",
+      "rozmiar": 1160
+    },
+    {
+      "plik": "ikona_app_test_dzwieku_blob.o",
+      "rozmiar": 18856
+    },
+    {
+      "plik": "ikona_app_testy_blob.o",
+      "rozmiar": 14632
+    },
+    {
+      "plik": "ikona_app_ustawienia_blob.o",
+      "rozmiar": 36200
+    },
+    {
+      "plik": "ikona_app_ustawienia_ekranu_blob.o",
+      "rozmiar": 30504
+    },
+    {
+      "plik": "ikona_folder_blob.o",
+      "rozmiar": 14032
+    },
+    {
+      "plik": "ikona_nav_dalej_blob.o",
+      "rozmiar": 808
+    },
+    {
+      "plik": "ikona_nav_wgore_blob.o",
+      "rozmiar": 792
+    },
+    {
+      "plik": "ikona_nav_wstecz_blob.o",
+      "rozmiar": 824
+    },
+    {
+      "plik": "ikona_plik_blob.o",
+      "rozmiar": 10304
+    },
+    {
+      "plik": "ikona_png_ring3.o",
+      "rozmiar": 5504
+    },
+    {
+      "plik": "ikona_uruchomponownie_blob.o",
+      "rozmiar": 5640
+    },
+    {
+      "plik": "ikona_uspij_blob.o",
+      "rozmiar": 6408
+    },
+    {
+      "plik": "ikona_zablokuj_blob.o",
+      "rozmiar": 18824
+    },
+    {
+      "plik": "ikona_zamknij_blob.o",
+      "rozmiar": 4832
+    },
+    {
+      "plik": "ikona_zasilania_blob.o",
+      "rozmiar": 6600
+    },
+    {
+      "plik": "image_png_ring3.o",
+      "rozmiar": 54760
+    },
+    {
+      "plik": "image_ring3.o",
+      "rozmiar": 88968
+    },
+    {
+      "plik": "input_device.o",
+      "rozmiar": 98256
+    },
+    {
+      "plik": "instalator.bin",
+      "rozmiar": 356112
+    },
+    {
+      "plik": "instalator.bin.bz",
+      "rozmiar": 164975
+    },
+    {
+      "plik": "instalator.elf",
+      "rozmiar": 416688
+    },
+    {
+      "plik": "instalator.o",
+      "rozmiar": 195704
+    },
+    {
+      "plik": "instalator_blob.o",
+      "rozmiar": 165608
+    },
+    {
+      "plik": "instalator_tmp.o",
+      "rozmiar": 284144
+    },
+    {
+      "plik": "kalendarz.bin",
+      "rozmiar": 286312
+    },
+    {
+      "plik": "kalendarz.bin.bz",
+      "rozmiar": 137350
+    },
+    {
+      "plik": "kalendarz.elf",
+      "rozmiar": 350064
+    },
+    {
+      "plik": "kalendarz_blob.o",
+      "rozmiar": 137984
+    },
+    {
+      "plik": "kalendarz_tmp.o",
+      "rozmiar": 224688
+    },
+    {
+      "plik": "kalkulator.bin",
+      "rozmiar": 266952
+    },
+    {
+      "plik": "kalkulator.bin.bz",
+      "rozmiar": 126910
+    },
+    {
+      "plik": "kalkulator.elf",
+      "rozmiar": 323112
+    },
+    {
+      "plik": "kalkulator_blob.o",
+      "rozmiar": 127544
+    },
+    {
+      "plik": "kalkulator_tmp.o",
+      "rozmiar": 160904
+    },
+    {
+      "plik": "kernel.o",
+      "rozmiar": 964512
+    },
+    {
+      "plik": "klawiatura.o",
+      "rozmiar": 62144
+    },
+    {
+      "plik": "kontrolki2.bin",
+      "rozmiar": 363544
+    },
+    {
+      "plik": "kontrolki2.bin.bz",
+      "rozmiar": 171269
+    },
+    {
+      "plik": "kontrolki2.elf",
+      "rozmiar": 451336
+    },
+    {
+      "plik": "kontrolki2_blob.o",
+      "rozmiar": 171904
+    },
+    {
+      "plik": "kontrolki2_tmp.o",
+      "rozmiar": 436448
+    },
+    {
+      "plik": "kontrolki3.bin",
+      "rozmiar": 378232
+    },
+    {
+      "plik": "kontrolki3.bin.bz",
+      "rozmiar": 179189
+    },
+    {
+      "plik": "kontrolki3.elf",
+      "rozmiar": 473632
+    },
+    {
+      "plik": "kontrolki3blob.o",
+      "rozmiar": 179824
+    },
+    {
+      "plik": "kontrolki3tmp.o",
+      "rozmiar": 467512
+    },
+    {
+      "plik": "kontrolki4.bin",
+      "rozmiar": 524336
+    },
+    {
+      "plik": "kontrolki4.bin.bz",
+      "rozmiar": 234444
+    },
+    {
+      "plik": "kontrolki4.elf",
+      "rozmiar": 664992
+    },
+    {
+      "plik": "kontrolki4blob.o",
+      "rozmiar": 235080
+    },
+    {
+      "plik": "kontrolki4tmp.o",
+      "rozmiar": 876656
+    },
+    {
+      "plik": "loader.o",
+      "rozmiar": 218520
+    },
+    {
+      "plik": "logo_png_blob.o",
+      "rozmiar": 79024
+    },
+    {
+      "plik": "mbedtls_port.o",
+      "rozmiar": 22304
+    },
+    {
+      "plik": "menedzer_okien.bin",
+      "rozmiar": 604816
+    },
+    {
+      "plik": "menedzer_okien.bin.bz",
+      "rozmiar": 262074
+    },
+    {
+      "plik": "menedzer_okien.elf",
+      "rozmiar": 749480
+    },
+    {
+      "plik": "menedzer_okien_blob.o",
+      "rozmiar": 262728
+    },
+    {
+      "plik": "menedzer_okien_tmp.o",
+      "rozmiar": 958280
+    },
+    {
+      "plik": "menedzer_zadan.bin",
+      "rozmiar": 364160
+    },
+    {
+      "plik": "menedzer_zadan.bin.bz",
+      "rozmiar": 174647
+    },
+    {
+      "plik": "menedzer_zadan.elf",
+      "rozmiar": 445744
+    },
+    {
+      "plik": "menedzer_zadan_blob.o",
+      "rozmiar": 175296
+    },
+    {
+      "plik": "menedzer_zadan_tmp.o",
+      "rozmiar": 426216
+    },
+    {
+      "plik": "motyw.o",
+      "rozmiar": 117840
+    },
+    {
+      "plik": "mysz.o",
+      "rozmiar": 84488
+    },
+    {
+      "plik": "network_device.o",
+      "rozmiar": 27176
+    },
+    {
+      "plik": "notatnik.bin",
+      "rozmiar": 434296
+    },
+    {
+      "plik": "notatnik.bin.bz",
+      "rozmiar": 204810
+    },
+    {
+      "plik": "notatnik.elf",
+      "rozmiar": 545872
+    },
+    {
+      "plik": "notatnik_blob.o",
+      "rozmiar": 205448
+    },
+    {
+      "plik": "notatnik_tmp.o",
+      "rozmiar": 630144
+    },
+    {
+      "plik": "ohci.o",
+      "rozmiar": 110576
+    },
+    {
+      "plik": "okno_informacyjne.bin",
+      "rozmiar": 280080
+    },
+    {
+      "plik": "okno_informacyjne.bin.bz",
+      "rozmiar": 134079
+    },
+    {
+      "plik": "okno_informacyjne.elf",
+      "rozmiar": 342528
+    },
+    {
+      "plik": "okno_informacyjne_blob.o",
+      "rozmiar": 134736
+    },
+    {
+      "plik": "okno_informacyjne_tmp.o",
+      "rozmiar": 203408
+    },
+    {
+      "plik": "pci.o",
+      "rozmiar": 117744
+    },
+    {
+      "plik": "pcm440.bin",
+      "rozmiar": 270664
+    },
+    {
+      "plik": "pcm440.bin.bz",
+      "rozmiar": 128229
+    },
+    {
+      "plik": "pcm440.elf",
+      "rozmiar": 327536
+    },
+    {
+      "plik": "pcm440_blob.o",
+      "rozmiar": 128856
+    },
+    {
+      "plik": "pcm440_tmp.o",
+      "rozmiar": 165552
+    },
+    {
+      "plik": "pcm660.bin",
+      "rozmiar": 270664
+    },
+    {
+      "plik": "pcm660.bin.bz",
+      "rozmiar": 128187
+    },
+    {
+      "plik": "pcm660.elf",
+      "rozmiar": 327536
+    },
+    {
+      "plik": "pcm660_blob.o",
+      "rozmiar": 128816
+    },
+    {
+      "plik": "pcm660_tmp.o",
+      "rozmiar": 165440
+    },
+    {
+      "plik": "pmm.o",
+      "rozmiar": 120632
+    },
+    {
+      "plik": "podglad_jpeg_ring3.o",
+      "rozmiar": 23008
+    },
+    {
+      "plik": "podpis_paczki.o",
+      "rozmiar": 25544
+    },
+    {
+      "plik": "przegladarka.bin",
+      "rozmiar": 709144,
+      "sha256": "1e2747b3ba6769ad15b8ce0b5b7835302e0772aca08ae4848e24e32688cfa709"
+    },
+    {
+      "plik": "przegladarka.bin.bz",
+      "rozmiar": 372115
+    },
+    {
+      "plik": "przegladarka.elf",
+      "rozmiar": 863312
+    },
+    {
+      "plik": "przegladarka_blob.o",
+      "rozmiar": 372760
+    },
+    {
+      "plik": "przegladarka_obrazow.bin",
+      "rozmiar": 512120
+    },
+    {
+      "plik": "przegladarka_obrazow.bin.bz",
+      "rozmiar": 241585
+    },
+    {
+      "plik": "przegladarka_obrazow.elf",
+      "rozmiar": 636880
+    },
+    {
+      "plik": "przegladarka_obrazow_blob.o",
+      "rozmiar": 242256
+    },
+    {
+      "plik": "przegladarka_obrazow_tmp.o",
+      "rozmiar": 685608
+    },
+    {
+      "plik": "przegladarka_tmp.o",
+      "rozmiar": 1292672
+    },
+    {
+      "plik": "przerwania.o",
+      "rozmiar": 20168
+    },
+    {
+      "plik": "psf.o",
+      "rozmiar": 426288
+    },
+    {
+      "plik": "pzb_delegacja.o",
+      "rozmiar": 22480
+    },
+    {
+      "plik": "pzb_domeny.o",
+      "rozmiar": 57616
+    },
+    {
+      "plik": "repro.bin",
+      "rozmiar": 12288
+    },
+    {
+      "plik": "repro.bin.bz",
+      "rozmiar": 1542
+    },
+    {
+      "plik": "repro.elf",
+      "rozmiar": 19768
+    },
+    {
+      "plik": "repro_blob.o",
+      "rozmiar": 2160
+    },
+    {
+      "plik": "repro_tmp.o",
+      "rozmiar": 7016
+    },
+    {
+      "plik": "ring3.o",
+      "rozmiar": 1024
+    },
+    {
+      "plik": "ring3_ssp.o",
+      "rozmiar": 1480
+    },
+    {
+      "plik": "scheduler.o",
+      "rozmiar": 160976
+    },
+    {
+      "plik": "shell.bin",
+      "rozmiar": 291000
+    },
+    {
+      "plik": "shell.bin.bz",
+      "rozmiar": 141835
+    },
+    {
+      "plik": "shell.elf",
+      "rozmiar": 356784
+    },
+    {
+      "plik": "shell_blob.o",
+      "rozmiar": 142456
+    },
+    {
+      "plik": "shell_tmp.o",
+      "rozmiar": 245024
+    },
+    {
+      "plik": "siec.o",
+      "rozmiar": 289944
+    },
+    {
+      "plik": "skladacz_obrazu.o",
+      "rozmiar": 589888
+    },
+    {
+      "plik": "snake.bin",
+      "rozmiar": 300688
+    },
+    {
+      "plik": "snake.bin.bz",
+      "rozmiar": 142778
+    },
+    {
+      "plik": "snake.elf",
+      "rozmiar": 369624
+    },
+    {
+      "plik": "snake_blob.o",
+      "rozmiar": 143400
+    },
+    {
+      "plik": "snake_tmp.o",
+      "rozmiar": 248976
+    },
+    {
+      "plik": "sponsorzy_blob.o",
+      "rozmiar": 1104
+    },
+    {
+      "plik": "stack_protector.o",
+      "rozmiar": 41528
+    },
+    {
+      "plik": "storage_format.o",
+      "rozmiar": 335968
+    },
+    {
+      "plik": "stos_jadra.o",
+      "rozmiar": 77000
+    },
+    {
+      "plik": "syscall.o",
+      "rozmiar": 1144
+    },
+    {
+      "plik": "syscalls.o",
+      "rozmiar": 559232
+    },
+    {
+      "plik": "system_operacyjny.bin",
+      "rozmiar": 14631056,
+      "sha256": "ed65755b86b6124cb03a8eed86eb0c34452ae5fd74fc1eed6a52d08e99aee8bd"
+    },
+    {
+      "plik": "tapety.bin",
+      "rozmiar": 452472
+    },
+    {
+      "plik": "tapety.bin.bz",
+      "rozmiar": 219007
+    },
+    {
+      "plik": "tapety.elf",
+      "rozmiar": 562584
+    },
+    {
+      "plik": "tapety.o",
+      "rozmiar": 285160
+    },
+    {
+      "plik": "tapety_blob.o",
+      "rozmiar": 219632
+    },
+    {
+      "plik": "tapety_tmp.o",
+      "rozmiar": 567816
+    },
+    {
+      "plik": "tarcza.bin",
+      "rozmiar": 345432,
+      "sha256": "44ecd1fce91159090b657903ad6bd966271ee5e375ddaa7ff41be9d9f0a83760"
+    },
+    {
+      "plik": "tarcza.bin.bz",
+      "rozmiar": 163071
+    },
+    {
+      "plik": "tarcza.elf",
+      "rozmiar": 422768
+    },
+    {
+      "plik": "tarcza_blob.o",
+      "rozmiar": 163696
+    },
+    {
+      "plik": "tarcza_tmp.o",
+      "rozmiar": 367472
+    },
+    {
+      "plik": "test.bin",
+      "rozmiar": 712464,
+      "sha256": "aeee54b5d1dcf8b079b70adfdda60f9403f683e67013f14e6295a14d425d625e"
+    },
+    {
+      "plik": "test.bin.bz",
+      "rozmiar": 328544
+    },
+    {
+      "plik": "test.elf",
+      "rozmiar": 880184
+    },
+    {
+      "plik": "test_blob.o",
+      "rozmiar": 329160
+    },
+    {
+      "plik": "test_dzwieku.bin",
+      "rozmiar": 361888
+    },
+    {
+      "plik": "test_dzwieku.bin.bz",
+      "rozmiar": 170684
+    },
+    {
+      "plik": "test_dzwieku.elf",
+      "rozmiar": 443240
+    },
+    {
+      "plik": "test_dzwieku_blob.o",
+      "rozmiar": 171328
+    },
+    {
+      "plik": "test_dzwieku_tmp.o",
+      "rozmiar": 426048
+    },
+    {
+      "plik": "test_tmp.o",
+      "rozmiar": 1324640
+    },
+    {
+      "plik": "tls.o",
+      "rozmiar": 94312
+    },
+    {
+      "plik": "tss.o",
+      "rozmiar": 18728
+    },
+    {
+      "plik": "uefi_gop.o",
+      "rozmiar": 14376
+    },
+    {
+      "plik": "usb.o",
+      "rozmiar": 5704
+    },
+    {
+      "plik": "usb_hid.o",
+      "rozmiar": 22432
+    },
+    {
+      "plik": "ustawienia.bin",
+      "rozmiar": 379824
+    },
+    {
+      "plik": "ustawienia.elf",
+      "rozmiar": 471064
+    },
+    {
+      "plik": "ustawienia_blob.o",
+      "rozmiar": 380448
+    },
+    {
+      "plik": "ustawienia_tmp.o",
+      "rozmiar": 451992
+    },
+    {
+      "plik": "virtio_blk.o",
+      "rozmiar": 216096
+    },
+    {
+      "plik": "virtio_gpu.o",
+      "rozmiar": 378216
+    },
+    {
+      "plik": "virtio_input.o",
+      "rozmiar": 250872
+    },
+    {
+      "plik": "virtio_net.o",
+      "rozmiar": 136120
+    },
+    {
+      "plik": "virtio_pci.o",
+      "rozmiar": 149512
+    },
+    {
+      "plik": "virtio_rng.o",
+      "rozmiar": 76320
+    },
+    {
+      "plik": "virtqueue.o",
+      "rozmiar": 44376
+    },
+    {
+      "plik": "vmm.o",
+      "rozmiar": 228688
+    },
+    {
+      "plik": "webfont_ring3.o",
+      "rozmiar": 23456
+    },
+    {
+      "plik": "wsparcie_mecenasi_blob.o",
+      "rozmiar": 712
+    },
+    {
+      "plik": "wsparcie_sponsorzy_blob.o",
+      "rozmiar": 736
+    },
+    {
+      "plik": "wsparcie_wkladtworczy_blob.o",
+      "rozmiar": 760
+    },
+    {
+      "plik": "wyjscie_audio.o",
+      "rozmiar": 35680
+    },
+    {
+      "plik": "xhci.o",
+      "rozmiar": 1964008
+    },
+    {
+      "plik": "xhci_ring.o",
+      "rozmiar": 11648
+    },
+    {
+      "plik": "zegar-rtc.o",
+      "rozmiar": 40136
+    }
+  ]
+}

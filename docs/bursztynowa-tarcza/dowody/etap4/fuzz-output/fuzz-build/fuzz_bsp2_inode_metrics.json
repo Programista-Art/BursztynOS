@@ -1,0 +1,10 @@
+{
+  "target": "fuzz_bsp2_inode",
+  "executions": 2508,
+  "seed_corpus_count": 8,
+  "final_corpus_count": 31,
+  "unique_edges": 1232,
+  "regressions_verified": 0,
+  "elapsed_ms": 7552,
+  "crashes_found": 0
+}

@@ -1,3 +1,152 @@
+> Aktualizacja: [etap 4 — utwardzenie i audyt v2](raport-etap4.md). Poniższy raport etapu 3 zachowano historycznie.
+
+# Bursztynowa Tarcza — etap 3, zarządzanie runtime — 1 grudnia 2026
+
+**Zarządzanie czterema obsługiwanymi kategoriami ograniczeń runtime: PASS w opisanych scenariuszach hostowych i rzeczywistym GUI QEMU. Pełna gotowość Tarczy 1.0: PARTIAL. Wydanie produkcyjne: BLOCKED przez niezmieniony audyt metadanych GRUB.** Nie wdrożono trwałej polityki, uwierzytelnienia człowieka ani pełnej izolacji przepływu danych między niezależnymi aplikacjami. Poniższe wyniki zastępują wcześniejszy status blokady modelu lokalnego operatora; wcześniejsze raporty pozostają zapisem historycznym.
+
+## Stan repozytorium i kontynuacja
+
+Praca odbywała się wyłącznie na `feature/tarcza`, początkowy commit `6879a9c7f4f27813b13fb2e44dfc71383387672d`. Przed etapem 3 zastano zmieniony raport oraz nieśledzone dowody weryfikacji pipeline’u. Nie odrzucano tych zmian. [Stan początkowy](dowody/etap3/stan-poczatkowy.json) wskazuje również pełny lokalny inwentarz sum źródeł. Wznowienie sesji `01a22dca-708c-7582-9d0f-18812942b2cb` zastało niezacommitowaną implementację etapu 3 po przerwaniu limitem użycia. Kontynuowano regresje i dokumentację, zachowując istniejący kod.
+
+W chwili wznowienia pozostało około 417 GiB miejsca. Nie tworzono repozytorium, gałęzi ani worktree, nie przełączano gałęzi, nie wykonywano merge, cherry-pick, commit, push, stash, reset lub clean. Początkowy wykaz etapu 3 nie zawiera usuniętego `biblioteki/mbedtls/library/Makefile`; pliku nie odtwarzano. Historyczne usunięcie ze starszych etapów nie zostało przypisane bieżącej implementacji. Pełny końcowy inwentarz, obejmujący także pliki nieśledzone, znajduje się w [inwentarzu](dowody/etap3/inwentarz.json), a wynik kontroli whitespace w [git diff --check](dowody/etap3/git-diff-check.txt).
+
+## Zaimplementowane zachowanie i niezmienniki
+
+- Bit 11 pozostaje inspekcją. Nowy bit 12 `PRAWO_ZARZADZANIE_POLITYKA` wymaga kernelowo zweryfikowanego obrazu Tarczy, właściwej generacji procesu, PZB 3 i chronionej domeny. Sama nazwa, manifest, bit inspekcji lub PZB 3 nie upoważniają do mutacji. Sidecar loadera dotyczy skrótu tego samego bufora obrazu, który został wczytany.
+- Zatwierdzony model lokalnego operatora korzysta ze sprzętowego routera wejścia i fokusu. Tożsamość obrazu nie jest uwierzytelnieniem człowieka. Przygotowanie i zatwierdzenie wymagają dwóch świeżych interakcji. Token wiąże operatora, cel PID/generacja/domena, rewizję i dokładną maskę, jest jednorazowy i ma TTL. Stare zdarzenie wyjęte później z kolejki nie jest nowym potwierdzeniem.
+- BWS 115 v1 przygotowuje, potwierdza i anuluje mutację/przywrócenie. BWS 113 v2 pokazuje dodatkowe dane domen, zachowując v1. BWS 114 v2 odbiera wiadomość z ograniczającym kontekstem zlecenia, zachowując formaty 70 i 114 v1. BWS 116 kończy tylko własny zakres zlecenia. Pierwszy wolny numer to 117. Szczegółowe rozmiary, statusy i warunki walidacji zawiera [architektura](architektura.md).
+- Istniejące domeny PZB pozostają autorytatywne. Maska efektywna to baza AND NOT (własna OR odziedziczona OR domenowa). Potomkowie dziedziczą ograniczenia mimo praw z manifestu, a domena żyje po zakończeniu rodzica. Publiczna mutacja nie zmienia PZB ani bazowego pułapu i nie obejmuje chronionej infrastruktury.
+- Cofnięcie sieci zamyka objęte TCP i zwalnia globalny zasób przed publikacją maski. Zajęta operacja lub nieudany cleanup nie daje pozornego sukcesu. Przywrócenie pozwala otworzyć nowe połączenie; stary uchwyt pozostaje nieważny.
+- Kontrolki obejmują sieć, ogólny odczyt, ogólny zapis oraz osobną ścieżkę własnych ustawień. Ogólny zapis może nadal pozwalać na zapis prywatnego katalogu; osobne ustawienia mogą nadal pozwalać na niego po cofnięciu ogólnego zapisu. Odebranie obu ścieżek wymaga obu ograniczeń. Zachowano wyjątki czcionek GUI i ochronę obiektów PZB. Nie dodano ACL, osobnych praw tworzenia/usuwania ani zmian BSP2.
+- Przekazania argumentów i typowanego schowka plikowego bez protokołu zakończenia tworzą ograniczone rezerwacje. Zmiana maski źródła zwraca ZAJETY do zakończenia całej domeny odbiorcy. Dalsze przekazania przenoszą zależność; śmierć samego odbiorcy przy żyjących potomkach nie wystarcza. Nie zakazuje się globalnie IPC lub SHM.
+- Pracownik Husarza odbiera ograniczający kontekst 114 v2 w tej samej domenie. Jądro ponownie sprawdza nadawcę, generację, domenę, epokę, TTL i ograniczenia przy operacji zasobowej. Cofnięcie i późniejsze przywrócenie trwale unieważniają stare zlecenie. Zagnieżdżanie takiego zakresu jest jawnie odrzucane. RAII pracownika kończy zakres także na ścieżkach błędu.
+- GUI pokazuje cel, domenę i członków, wymaga potwierdzenia, nie publikuje optymistycznego wyniku i ponownie odczytuje stan jądra. Zamknięcie Tarczy nie usuwa ograniczeń. Przywrócenie usuwa tylko obsługiwaną maskę domenową; nie nadaje brakujących praw bazowych i nie usuwa ochrony obowiązkowej.
+
+Inwentarz usług i punktów egzekwowania, ABI, reguły rezerwacji i ograniczenia gwarancji zapisano w istniejącej [architekturze](architektura.md). Zaktualizowano [instrukcję po polsku](instrukcja.md).
+
+## Macierz weryfikacji etapu 3
+
+| Zachowanie | Status | Dowód i granice |
+|---|---|---|
+| Autoryzacja zarządzania, odrębna od inspekcji | PASS | Rzeczywisty handler 115 hosta, loader, maski startowe, mutacje autoryzacji; QEMU odrzuca zwykłą aplikację. |
+| Walidacja błędnych wskaźników autoryzowanego procesu | PASS | Kontrolowany obraz Tarczy przechodzi zwykłą weryfikację obrazu, następnie wykonuje błędne wskaźniki/wersje 112/113/115. Brak testowego wyjątku w autoryzacji jądra. |
+| Domeny, generacje, pułap, potomkowie, wyczerpanie | PASS | Model i rzeczywisty adapter ASan/UBSan, testy rezerwacji/cykli, PID reuse i błędów; QEMU potwierdza odmowę potomka z manifestem. |
+| Potwierdzenie, anulowanie, brak optymistycznego GUI | PASS | Testy bramki i GUI hosta, 20 cykli modalnych; rzeczywiste anulowanie i potwierdzanie w QEMU. Próby IPC nie są uznawane za wejście operatora. |
+| Zachowana integracja i geometria zwykłej Tarczy | PASS | [Końcowy zwykły obraz](dowody/etap3/gui-zwykly-obraz.txt): pulpit po 19,5 s, start z menu Start i Bezpieczeństwa w Ustawieniach, karty, szerokość 1000 → 855 px, zamknięcie i ponowne otwarcie. |
+| Sieć przez rzeczywistą Tarczę | PASS | Aktywne TCP → anulowanie bez zmiany → cofnięcie → odmowa → odzyskanie przez inną domenę → zamknięcie/otwarcie Tarczy → przywrócenie → nowe TCP. Stary uchwyt nieważny. |
+| Trzy kontrolki plikowe przez GUI | PASS | Dla każdej: działa → potwierdzone ograniczenie → odmowa rzeczywistego BWS → przywrócenie → dozwolona operacja. Host: 2051 asercji rzeczywistych handlerów. |
+| Starsze przekazania do obcej domeny | PASS | QEMU: ZAJETY bez fałszywego cofnięcia; po zakończeniu domeny odbiorcy mutacja skuteczna. Host: potomkowie odbiorcy, dalsze przekazania, cykle i pojemność. |
+| Zakolejkowane i odebrane zlecenia 114 v2 | PASS | Rzeczywista kolejka IPC hosta i QEMU: stary zakres nie odzyskuje prawa po przywróceniu domeny; po 116 i nowym zleceniu operacja działa. Host sprawdza także TTL, martwego nadawcę, obcy token i zagnieżdżenie. |
+| Zgodność zwykłego Husarza i jego pracownika | PASS | LocalStorage: przeładowanie, współdzielenie między kartami, izolacja origin i trzy ponowne uruchomienia procesu. SessionStorage: oddzielne karty i wygaśnięcie z procesem. [Wynik](dowody/etap3/husarz/result.json) zawiera sumy faktycznie testowanego zwykłego obrazu; brak błędu gościa. |
+| Dziennik 112 | PARTIAL | Stałe 64 wpisy, milion odmów hosta, sekwencje i nadpisania; dodano faktyczne gałęzie odmów/zmian. Brak pełnego pokrycia wszystkich historycznych odmów OS, celu mutacji i agregacji w ABI v1. |
+| ASan/UBSan i wykrywanie wycieków | PASS w wykonanym zakresie | Brak zgłoszeń w końcowych regresjach. Leak detection włączone dla domen, operatora, adaptera 115, IPC/TCP i GUI; istniejące fixture dziennika/PSF/file-watch pozostawiają je wyłączone. |
+| Mutacje | PASS | 12 operator/autoryzacja/zlecenie + 8 domeny/TCP + 4 starsze Tarcza. Każdy mutant kompiluje się i powoduje porażkę testu; błąd kompilacji nie jest wykryciem. |
+| Pipeline Gemini | PASS | `make check-tools`, build deweloperski GCC 13, 13 testów systemu budowania; zachowane skanery i izolacja profili. |
+| Produkcyjne wydanie | BLOCKED | Sześć znalezisk GRUB w aktualnym obrazie; cztery historyczne rozszerzyły się o dwa moduły BIOS. Nie zmieniono audytu, GRUB ani kryteriów; nie ma akceptacji produkcyjnej. |
+| Trwała polityka i uwierzytelnione sesje | NOT RUN | Poza zatwierdzonym zakresem; mechanizmów nie zaimplementowano. |
+| Pełna gotowość Tarczy 1.0 i bezpieczeństwo całego OS | PARTIAL | Sukces dotyczy obsługiwanego zarządzania runtime, nie kompletnego produktu lub dowodu braku podatności. |
+
+## QEMU, regresje i odtwarzanie
+
+Kontrolowany przebieg używa QEMU 10.2.1, TCG, jednego CPU, 2048 MiB RAM i OVMF. Podłączane jest tylko deweloperskie ISO readonly; brak dysku produkcyjnego, dokumentów użytkownika lub współdzielonego zapisywalnego VARS. Serwer hosta na localhost otrzymuje wyłącznie syntetyczne dane. Obrazy testowe zawierają zwykłe kontrolowane aplikacje PZB 4. Wariant autoryzowanej Tarczy dodaje wyłącznie próby BWS przed oryginalnym wejściem; cały obraz jest normalnie haszowany przez istniejący build. Nie ma obejścia autoryzacji w jądrze.
+
+`test_tarcza_etap3.py` buduje kontrolowane aplikacje, wykonuje rzeczywiste GUI i w `finally` wymusza regenerację zwykłych blobów oraz `iso-dev`. Nie pozostawia prób w normalnych artefaktach: [porównanie SHA-256](dowody/etap3/zwykle-obrazy-przywrocone.json) potwierdziło bajtową zgodność pięciu zwykłych obrazów aplikacji przed i po kontrolowanym przebiegu. Końcowy wrapper zakończył się kodem 0; wszystkie scenariusze sieci, plików i delegacji przeszły ponownie na bieżącym kodzie. Logi i zrzuty zapisano w [dowodach etapu 3](dowody/etap3/). Przebieg graficzny: [log](dowody/etap3/qemu-etap3.txt), [serial](dowody/etap3/qemu/serial.log), [potwierdzenie przywrócenia](dowody/etap3/qemu/08-przywrocenie-potwierdzenie.png), [ograniczona sieć](dowody/etap3/qemu/06-siec-ograniczona.png), [odczyt](dowody/etap3/qemu/10-odczyt-odmowa.png), [zapis](dowody/etap3/qemu/11-zapis-odmowa.png), [ustawienia](dowody/etap3/qemu/12-ustawienia-odmowa.png), [stare zlecenie](dowody/etap3/qemu/15-stare-zlecenie-nie-odzyskuje-praw.png).
+
+Końcowe regresje obejmują ponadto: politykę startu 74 kontrole, ochronę binariów 140 asercji, ochronę ścieżek 35, ustawienia pulpitu 254, przenoszenie BWS 438, natywne przenoszenie 138, BSP2/storage 10512, usuwanie rekurencyjne 9193, obserwację plików 28 i dzierżawę sieci 7693. Diagnostyka HDA: 241 i 187 kontroli; rzeczywiste BWS 89/90 z modelem HDA: 8 scenariuszy, 2156 kontroli. Testy HDA nie są testami fizycznego sprzętu. Logi zawierają dokładne polecenia i ustawienia sanitizerów.
+
+Podczas wznowienia usunięto dwie przyczyny fałszywych niepowodzeń infrastruktury: test przenoszenia nie dostarczał zastępnika istniejącego walidatora wskaźników po rozszerzeniu schowka; test Husarza otwierał Aktualizacje przez dawne współrzędne pulpitu, a następnie próbował rozpoznać czerwony przycisk na białym pikselu znaku X. Użyto natywnego wyszukiwania Husarza w menu Start i kontroli czerwonego tła przycisku. Nie usunięto sprawdzenia ramki ani kryteriów scenariusza danych przeglądarki. Poprzednie nieudane przebiegi zachowano lokalnie i nie policzono ich jako PASS. Starsze błędy testu file-watch rozwiązano przez dołączenie produkcyjnego walidatora PZB do testów komponentów.
+
+Odtwarzanie z katalogu repozytorium:
+
+```sh
+make check-tools
+python3 narzedzia/test_build_system.py -v
+make -j4 all
+make -j4 iso-dev
+make test-tarcza-host test-tarcza-ui-host test-pzb-domeny-host test-pzb-fs-host test-pzb-socket-host
+make test-pzb-operator-host test-pzb-zarzadzanie-host test-pzb-delegacja-host test-tarcza-zarzadzanie-ui-host
+python3 testy/test_pzb_operator_mutacje.py
+python3 testy/test_pzb_domeny_mutacje.py
+python3 testy/test_tarcza_mutacje.py
+python3 testy/test_tarcza_etap3.py
+python3 testy/test_tarcza_gui_qemu.py BursztynOS-dev.iso .tarcza-test/etap3/gui-final
+python3 testy/test_husarz_qemu.py --iso BursztynOS-dev.iso --javascript-storage-only --output .tarcza-test/etap3/qemu-husarz-acceptance --timeout 720
+make test-launch-policy-host test-system-binary-protection-host test-ochrona-sciezek-host
+make test-desktop-settings-host test-filesystem-move-host test-recursive-delete-host test-file-watch-host test-network-lease-host test-hda-diag
+git diff --check
+```
+
+Docelowe CC/CXX i domyślne hostowe GCC/G++: **13.4.0-10ubuntu1, wersja 13.4.0**. Nie przełączano systemowych alternatives ani nie używano innego kompilatora do obrazu OS. Starszy test mutacji Tarczy uruchamia domyślny hostowy `g++`; jego tymczasowe programy nie są obiektami OS. Nie wykonywano pełnego zestawu wszystkich testów repozytorium ani testu fizycznego sprzętu. Nie uruchamiano ponownie produkcyjnego `make iso`; aktualny pełny raport audytu pochodzi z niezmienionej bramki `iso-dev`.
+
+## Koszty i granice gwarancji
+
+Pomiar kontrolowanego obrazu Tarczy w QEMU TCG obejmuje 32 wywołania rzeczywistego BWS 103: suma 271233750 ns, minimum 7947530 ns, maksimum 19916990 ns, średnia około 8,476 ms. Surowe pola znajdują się w [pomiarze](dowody/etap3/qemu/pomiar-103.json). To pojedynczy przebieg bez próbki bazowej, czas obserwowany w gościu obejmujący istniejący pomiar pamięci procesu, nie koszt samej nowej bramki PZB ani wydajność fizycznego sprzętu. Obserwacja odmowy TCP po zatwierdzeniu trwała około 2,074 s (jedna próbka); obejmuje pętlę aplikacji testowej, wejście i odrysowanie, więc nie jest czystą latencją mutacji. Hostowy benchmark miliona wpisów dziennika również nie mierzy syscalla.
+
+W zwykłym obrazie zaobserwowano jedno odświeżenie BWS i modelu GUI: 72177120 ns, około 72,18 ms. Nie obejmuje to pełnego renderowania i nie jest reprezentatywnym rozkładem latencji interfejsu. Pomiar pochodzi z QEMU TCG, nie ze sprzętu fizycznego.
+
+Stałe struktury: domeny/rezerwacje 3728 B, zakresy zleceń 1160 B, bramka operatora 2056 B, dziennik 2072 B. Metadane IPC rosną o 16 B na wiadomość, maksymalnie 8192 B. Brak alokacji, formatowania, zapisu na dysk i sieci w loggerze. Krótkie operacje tabel zachowują kontrakt jednego CPU. Operacje sieci mogą oddawać CPU, więc wymagają dzierżawy i ponownej walidacji po cleanup. SMP wymaga przyszłej synchronizacji tabel, epok, publikacji masek i kolejek; nie wdrażano SMP.
+
+Rezerwacje bez protokołu zakończenia są celowo zachowawcze: wcześniejszy odbiór przez pulpit może uniemożliwiać mutację do zakończenia sesji. Zlecenia 114 v2 dotyczą wspólnej domeny procesów PZB >=4; nie są uniwersalnym upoważnieniem dowolnej usługi uprzywilejowanej. Nie blokuje się danych już odczytanych, wcześniejszej transmisji, wyjątków czcionek ani dobrowolnej współpracy niezależnych aplikacji. Dziennik jest częściowy, może utracić historię przy nadpisywaniu i nie zawiera celu mutacji w ABI v1. Polityka nie przeżywa całej domeny ani restartu.
+
+## Pliki, podsystemy zastrzeżone i integracja
+
+Źródła jądra zmieniono w istniejących `jadro/bws/{bws_api.h,bws_nowoczesne.cpp,bws_nowoczesne.h,pzb.h,pzb_domeny.cpp,pzb_domeny.h,pzb_polityka_api.h,syscalls.cpp,tarcza.h,uruchamianie_polityka.h}` i minimalnie w `jadro/fs/loader.cpp`. Dodano `pzb_operator.h` i `pzb_delegacja.h/.cpp`. Loader rozszerzono tylko o sidecar autoryzacji i kontrolę delegowanych argumentów; nie zmienia to alokacji pamięci, mapowań ani mechanizmu uruchamiania CPU.
+
+GUI: `programy/tarcza/okno.h`, `programy/ustawienia/layout.h`, `programy/husarz/worker.inc`. Makefile rozszerzono o obiekt i testy PZB oraz zależności testów używających produkcyjnych handlerów. Skrypty Gemini, fingerprint toolchainu, reguły kompilatora, rozdział ISO/dysków/VARS i produkcyjny audyt zachowano. Nowe źródła testowe oraz wszystkie modyfikacje i dowody są wymienione indywidualnie w inwentarzu, nie tylko przez diff stat.
+
+[Porównanie sum](dowody/etap3/chronione-i-pipeline.json) z początkiem etapu 3 obejmuje 59 plików chronionych/pipeline’u i nie wykazuje różnic. Kontrola Git nie wskazuje zmian PMM, VMM, HHDM, CR3, tablic stron, mapowań, skryptów linkera, bootloadera, wejścia jądra/przerwań, schedulera, ASLR, NX, W^X, SMEP, SMAP, stack canary ani bazowej izolacji Ring 3. Istniejące user-copy i walidatory są wywoływane, ich implementacji nie edytowano. Układ `proces_t` pozostał bez zmian.
+
+Potencjalne konflikty tekstowe integracji: Makefile, dispatchery BWS, `pzb.h` i loader. Nie deklaruje się braku konfliktów z BRB bez rzeczywistej przyszłej integracji; nie porównywano ani nie scalano tej gałęzi. Artefakty deweloperskie i testowe pozostają oddzielne od produkcyjnego ISO i dysków.
+
+Końcowy commit pozostał `6879a9c7f4f27813b13fb2e44dfc71383387672d`, gałąź `feature/tarcza`. Kod i dokumentacja pozostają niezacommitowane. Nie ma nowych usuniętych plików śledzonych. Pełny [status Git](dowody/etap3/git-status.txt) rozróżnia modyfikacje i nowe pliki, [inwentarz](dowody/etap3/inwentarz.json) podaje ich nazwy i sumy, a [artefakty](dowody/etap3/artefakty.json) zawierają wykaz wygenerowanych obiektów/obrazów. `git diff --check`: PASS, kod 0.
+
+---
+
+# Weryfikacja nowego pipeline’u przed etapem 3 — 1 grudnia 2026
+
+**Pipeline i zachowana inspekcja: PASS w poniższym zakresie. Implementacja etapu 3: BLOCKED — brak treści jego wymagań w dostępnej rozmowie i dokumentacji.** Wysłano prośbę o treść lub ścieżkę; nie utożsamiono polecenia kontynuacji z zatwierdzeniem wcześniejszych otwartych decyzji architektonicznych. Publiczne mutacje polityki pozostają wyłączone. Poniższe wyniki nie oznaczają ukończenia Tarczy 1.0.
+
+Stan początkowy: gałąź `feature/tarcza`, commit `6879a9c7f4f27813b13fb2e44dfc71383387672d`, czyste drzewo, około 417 GiB wolnego miejsca. Zmiany Tarczy są już w commicie `e4c03d1`; pipeline Gemini w bieżącym HEAD. [Stan i sumy plików pipeline’u](dowody/pipeline-2026-12-01/stan-poczatkowy.json). Nie modyfikowano Makefile, skryptów Gemini, README ani dokumentacji budowania. Sumy wszystkich sześciu plików commita Gemini i skanera produkcyjnego pozostały zgodne. Nie zmieniano gałęzi, nie tworzono worktree, nie wykonano commitów ani operacji odrzucających zmiany.
+
+| Kontrola wykonana w tej sesji | Status | Dowód i granice |
+|---|---|---|
+| `make check-tools` | PASS | Domyślne CC/CXX oraz hostowe GCC/G++ 13.4.0; narzędzia dostępne. |
+| `python3 narzedzia/test_build_system.py -v` | PASS | 13/13, w tym odrzucenie niewspieranego kompilatora, starego raportu i błędów ekstrakcji. |
+| `make -j4 all` | PASS | Przyrostowy build z domyślnym toolchainem, bez override i bez clean; nie deklaruje pełnej wymuszonej przebudowy w tej sesji. |
+| Obiekty docelowe niezgodne z GCC 13 | PASS | Skaner nie znalazł niezgodnych wersji w swoim obsługiwanym zakresie. Nie jest to dowód pochodzenia obiektów bez sekcji `.comment`. |
+| `make -j4 iso-dev` | PASS | `BursztynOS-dev.iso`, 662 pliki i pełny raport sześciu znalezisk; to sukces celu deweloperskiego, nie akceptacja wydania. |
+| Ścisły audyt tego samego ISO | FAIL — oczekiwane | Oryginalny skaner zwraca 1, sześć znalezisk GRUB. `make iso` nie był uruchamiany ponownie. |
+| Regresje hostowe Tarczy i domen | PASS | Pięć celów Make, sześć programów testowych, ASan/UBSan; zakres i leak detection poniżej. |
+| Tarcza na nowym ISO w QEMU | PASS | Pulpit, Start, karty, otwarcie z Bezpieczeństwa w Ustawieniach, zmiana rozmiaru, zamknięcie i ponowne otwarcie. Nie jest to nowy test cofnięcia praw w QEMU. |
+| Izolacja profili deweloperskich | PASS w kontroli receptur | Dry-run obu celów wskazuje dev ISO i `wirtualny_dysk_dev.img`; osobny `.bursztyn_ovmf_vars_dev.fd` dla pflash. Samych interaktywnych celów run nie uruchamiano. |
+| Nowe wymagania etapu 3 i autoryzacja zarządzania | BLOCKED | Nie otrzymano tekstu etapu ani rozstrzygnięcia wcześniejszego pytania o operatora. |
+
+Aktualne znaleziska dotyczą `boot/grub/i386-pc/{gcry_hwfeatures,pubkey}.mod`, `boot/grub/x86_64-efi/{gcry_hwfeatures,pubkey}.mod` oraz dwóch ciągów w `boot/installer/BOOTX64.EFI`. W porównaniu ze starszym raportem czterech znalezisk obecny obraz zawiera dodatkowe dwa wskazania w modułach BIOS. Nie wyłączono skanera, nie zmieniono kryteriów i nie ukryto znalezisk. [Raport dev](dowody/pipeline-2026-12-01/audyt-dev.json), [bezpośredni audyt ścisły](dowody/pipeline-2026-12-01/audyt-scisly.json).
+
+QEMU 10.2.1, TCG, jeden CPU, 2048 MiB RAM, OVMF monolityczne `/usr/share/ovmf/OVMF.fd`. Istniejący harness GUI podłącza wyłącznie `BursztynOS-dev.iso` jako nośnik readonly; nie podłącza dysku produkcyjnego ani deweloperskiego i nie używa zapisywalnego współdzielonego magazynu VARS. Nie zmieniono izolacji Gemini. Dla interaktywnych uruchomień obowiązują nowe cele `make runuefi-dev` i `make run-dev`. [Kontrola](dowody/pipeline-2026-12-01/weryfikacja.json).
+
+Regresje hostowe: dziennik/autoryzacja (milion wpisów), GUI, model domen, rzeczywisty adapter, rzeczywiste handlery plikowe (2035 asercji) oraz TCP/Tapety. ASan/UBSan bez zgłoszeń. Leak detection włączone dla GUI, modelu, adaptera i TCP; wyłączone w istniejącym fixture dziennika i PSF. Test pipeline’u tworzy celowo obiekt GCC 15 w tymczasowym katalogu jako negatywny fixture wykrywania niezgodności; nie włącza go do artefaktów OS i nie stosuje GCC 15 jako fallbacku. [Log hostowy](dowody/pipeline-2026-12-01/regresje-host.txt), [13 testów pipeline’u](dowody/pipeline-2026-12-01/test-build-system.txt).
+
+GUI: pulpit po 17,3 s; pojedyncza obserwacja odświeżenia BWS i modelu 63 676 160 ns, bez renderowania. Nie jest to pełna latencja pojedynczego syscalla ani wynik reprezentatywnego benchmarku. [Log GUI](dowody/pipeline-2026-12-01/gui.txt), [serial](dowody/pipeline-2026-12-01/gui-serial.txt), [aplikacje](dowody/pipeline-2026-12-01/gui-03-aplikacje.png), [maski](dowody/pipeline-2026-12-01/gui-04-uprawnienia.png), [Ustawienia](dowody/pipeline-2026-12-01/gui-08b-bezpieczenstwo.png).
+
+Polecenia odtworzenia:
+
+```sh
+make check-tools
+python3 narzedzia/test_build_system.py -v
+make -j4 all
+make -j4 iso-dev
+make test-tarcza-host test-tarcza-ui-host test-pzb-domeny-host test-pzb-fs-host test-pzb-socket-host
+python3 testy/test_tarcza_gui_qemu.py BursztynOS-dev.iso .tarcza-test/pipeline-2026-12-01/gui
+python3 narzedzia/verifyreleasemetadata.py BursztynOS-dev.iso --output .tarcza-test/pipeline-2026-12-01/audyt-scisly.json
+```
+
+Ostatnia komenda powinna obecnie zakończyć się kodem 1. Wszystkie nowe budowy/booty tej sesji korzystały z pipeline’u deweloperskiego i nowego obrazu; nie tworzono ręcznie ISO przez grub-mkrescue. PMM, VMM, HHDM, CR3, tablice stron, linker, bootloader i mechanizmy izolacji pozostały bez zmian. Zmieniono wyłącznie niniejszy raport i dodano dowody; wcześniejsze raporty, kod oraz testy zachowano. `git diff --check`: kod 0. Nie wykonano nowych mutacji ani testów egzekwowania w QEMU, ponieważ nie zmieniano kodu polityki.
+
+Poniżej pozostawiono raport poprzedniego etapu. Jego polecenia diagnostycznego ręcznego budowania ISO i stan Git mają znaczenie historyczne; przy dalszych pracach obowiązuje pipeline deweloperski opisany powyżej.
+
+---
+
 # Bursztynowa Tarcza — etap drugi rozwoju
 
 **Wynik: PARTIAL. Domeny Ograniczeń PZB działają w jądrze, lecz publiczne zarządzanie polityką pozostaje BLOCKED.** Nie zatwierdzono modelu autoryzacji człowieka i nie zamknięto wszystkich dróg delegowania przez pulpit/usługi. Nie dodano bitu zarządzania ani pozornych przełączników. Inspekcja i wcześniejsze integracje pozostały działające. Pełny cel wersji 1.0 nie został osiągnięty.

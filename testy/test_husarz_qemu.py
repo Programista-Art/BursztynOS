@@ -730,20 +730,16 @@ def main():
                 key('ret')
                 wait(lambda:screenshot('fpu-shell-probe').crop((300,116,930,142)).tobytes()!=shell_header,'FPU launcher shell closed',60)
                 screenshot('fpu-shell-closed')
-            move(320,28)
-            hmp('mouse_button 2'); time.sleep(.2); hmp('mouse_button 0'); time.sleep(.5)
-            def launch_menu_visible():
-                im=screenshot('browser-launch-menu-probe')
-                r,g,b=im.getpixel((350,55))
-                return 25<r<80 and abs(r-g)<12 and abs(g-b)<16
-            wait(launch_menu_visible,'native desktop context menu submitted',180,interval=1)
-            screenshot('browser-launch-menu')
-            click(345,43)  # Open after native popup submission.
+            # Wyszukiwanie po nazwie nie zalezy od ukladu skrotow pulpitu.
+            # Dawne wspolrzedne otwieraly Aktualizacje zamiast Husarza.
+            launch_start('husarz')
             if not args.fault_probe:
                 def browser_ready():
                     im = screenshot('browser-opening')
-                    r, g, b = im.getpixel((883, 114))
-                    return r > 150 and g < 130 and b < 130
+                    # Srodek przycisku jest bialym znakiem X; sprawdz tlo,
+                    # zachowujac wymaganie rzeczywiscie opublikowanej ramki.
+                    return sum(r > 150 and g < 130 and b < 130
+                               for r, g, b in im.crop((875, 105, 893, 123)).getdata()) > 100
                 wait(browser_ready, 'first complete native browser frame',240)
             screenshot('browser-open')
             if args.font_size_matrix_only:
@@ -1432,7 +1428,7 @@ def main():
                     for restart in range(3):
                         click(frame['x']+frame['w']-17,frame['y']+14)
                         wait(lambda:not browser_ready(),'browser window closed before restart',90)
-                        move(320,28);hmp('mouse_button 2');time.sleep(.2);hmp('mouse_button 0');time.sleep(.5);click(345,43)
+                        launch_start('husarz')
                         wait(browser_ready,'browser restart after localStorage write '+str(restart))
                         navigate('js-session.html');marker(green,'browser restart destroys sessionStorage')
                         navigate('js-storage.html');marker(blue,'localStorage survives browser restart')

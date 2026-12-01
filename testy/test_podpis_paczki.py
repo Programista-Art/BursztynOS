@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Hermetic test key; production trust configuration is never replaced."""
 from pathlib import Path
-import ctypes.util
 import os
 import shlex
 import subprocess
@@ -24,11 +23,20 @@ database = subprocess.run(['make', '-qp'], cwd=root, text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 includes = next(line.split(':=', 1)[1] for line in database.splitlines()
                 if line.startswith('HOST_INCLUDES := '))
-library = ctypes.util.find_library('mbedcrypto')
-if not library:
-    raise RuntimeError('Host libmbedcrypto (Mbed TLS 2.x) is required')
-run(['g++', '-std=c++17', '-O1', '-g', '-fsanitize=address,undefined',
+# Compile the same vendored Mbed TLS 2.x sources with host sanitizers.
+# A system Mbed TLS 3.x shared library has a different ABI (including rsa_context).
+config=out/'podpis_host_config.h'
+config.write_text("#pragma once\n"+"\n".join("#define "+n for n in [
+ 'MBEDTLS_BIGNUM_C','MBEDTLS_RSA_C','MBEDTLS_PKCS1_V15','MBEDTLS_SHA256_C','MBEDTLS_MD_C','MBEDTLS_OID_C'])+"\n")
+flags=['-std=c99','-O1','-g','-fsanitize=address,undefined','-fno-pie','-fno-omit-frame-pointer',
+ '-include','limits.h','-ffunction-sections','-fdata-sections','-I.signature-test','-Ibiblioteki/mbedtls/include',
+ '-DMBEDTLS_CONFIG_FILE="podpis_host_config.h"']
+objects=[]
+for name in ['rsa','rsa_internal','bignum','sha256','md','oid','platform_util','constant_time']:
+ obj=out/(name+'-host.o');objects.append(obj)
+ run([os.environ.get('HOST_CC','gcc-13'),*flags,'-c','biblioteki/mbedtls/library/'+name+'.c','-o',obj])
+run([os.environ.get('HOST_CXX','g++-13'), '-std=c++17', '-O1', '-g', '-fsanitize=address,undefined',
      '-fno-pie', '-no-pie', '-I.signature-test', *shlex.split(includes),
-     '-Ibiblioteki/mbedtls/include', 'testy/test_podpis_paczki_host.cpp',
-     '-Wl,-l:' + library, '-o', out / 'test-signature'])
+     '-DMBEDTLS_CONFIG_FILE="podpis_host_config.h"','-Ibiblioteki/mbedtls/include',
+     'testy/test_podpis_paczki_host.cpp',*objects,'-Wl,--gc-sections','-o',out/'test-signature'])
 run([out / 'test-signature', 'test_dzwieku.bin', out / 'test.podpis'])

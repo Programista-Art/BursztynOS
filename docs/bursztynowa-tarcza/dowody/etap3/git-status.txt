@@ -1,0 +1,135 @@
+ M Makefile
+ M docs/bursztynowa-tarcza/architektura.md
+ M docs/bursztynowa-tarcza/instrukcja.md
+ M docs/bursztynowa-tarcza/raport.md
+ M jadro/bws/bws_api.h
+ M jadro/bws/bws_nowoczesne.cpp
+ M jadro/bws/bws_nowoczesne.h
+ M jadro/bws/pzb.h
+ M jadro/bws/pzb_domeny.cpp
+ M jadro/bws/pzb_domeny.h
+ M jadro/bws/pzb_polityka_api.h
+ M jadro/bws/syscalls.cpp
+ M jadro/bws/tarcza.h
+ M jadro/bws/uruchamianie_polityka.h
+ M jadro/fs/loader.cpp
+ M programy/husarz/worker.inc
+ M programy/tarcza/okno.h
+ M programy/ustawienia/layout.h
+ M testy/pzb_fs_harness.h
+ M testy/test_hda_bws_isolation.cpp
+ M testy/test_husarz_qemu.py
+ M testy/test_menedzer_zadan_host.cpp
+ M testy/test_move_authorization.cpp
+ M testy/test_pzb_domeny_mutacje.py
+ M testy/test_pzb_domeny_runtime.cpp
+ M testy/test_pzb_fs_host.cpp
+ M testy/test_pzb_socket_host.cpp
+ M testy/test_tarcza_gui_qemu.py
+ M testy/test_tarcza_ui_host.cpp
+ M testy/test_uruchamianie_polityka.cpp
+ M testy/test_zasobnik_host.cpp
+?? docs/bursztynowa-tarcza/dowody/etap3/artefakty.json
+?? docs/bursztynowa-tarcza/dowody/etap3/audyt-dev.json
+?? docs/bursztynowa-tarcza/dowody/etap3/baseline-host.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/build-all.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/check-tools.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/chronione-i-pipeline.json
+?? docs/bursztynowa-tarcza/dowody/etap3/git-diff-check.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/git-diff-stat.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/git-status.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/01-pulpit.png
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/02-tarcza.png
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/03-aplikacje.png
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/04-uprawnienia.png
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/05-szczegoly.png
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/06-zdarzenia.png
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/08-ustawienia.png
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/08b-bezpieczenstwo.png
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/09-tarcza-z-ustawien.png
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/10-zmiana-rozmiaru.png
+?? docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/11-ponowne-otwarcie.png
+?? docs/bursztynowa-tarcza/dowody/etap3/husarz/browser-open.png
+?? docs/bursztynowa-tarcza/dowody/etap3/husarz/http-requests.json
+?? docs/bursztynowa-tarcza/dowody/etap3/husarz/result.json
+?? docs/bursztynowa-tarcza/dowody/etap3/inwentarz.json
+?? docs/bursztynowa-tarcza/dowody/etap3/mutacje-domeny.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/mutacje-operator.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/mutacje-tarcza.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu-etap3.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu-husarz-pierwotny-fail.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu-husarz.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/01-przeglad.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/02-aplikacje.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/03-uprawnienia.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/04-potwierdzenie.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/05-potwierdzenie-ponowne.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/06-siec-ograniczona.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/07-ponowne-otwarcie-ograniczenia.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/08-przywrocenie-potwierdzenie.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/09-przywrocone-uprawnienia.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/10-odczyt-odmowa.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/10-odczyt-potwierdzenie.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/10-odczyt-przywrocenie.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/11-zapis-odmowa.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/11-zapis-potwierdzenie.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/11-zapis-przywrocenie.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/12-ustawienia-odmowa.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/12-ustawienia-potwierdzenie.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/12-ustawienia-przywrocenie.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/13-obca-delegacja-zajeta.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/14-delegacja-zakonczona-ograniczenie.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/15-kontekst-przywrocenie.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/15-stare-zlecenie-nie-odzyskuje-praw.png
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/pomiar-103.json
+?? docs/bursztynowa-tarcza/dowody/etap3/qemu/serwer.json
+?? docs/bursztynowa-tarcza/dowody/etap3/regresje-hda-bws.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/regresje-hda.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/regresje-host.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/regresje-integracja.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/regresje-pierwotny-linker-fail.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/regresje-przenoszenie.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/stan-poczatkowy.json
+?? docs/bursztynowa-tarcza/dowody/etap3/test-build-system.txt
+?? docs/bursztynowa-tarcza/dowody/etap3/weryfikacja.json
+?? docs/bursztynowa-tarcza/dowody/etap3/zwykle-obrazy-przywrocone.json
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-dev.json
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-scisly.json
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-scisly.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/build-all.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/check-tools.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-diff-check.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-diff-stat.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-status.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-03-aplikacje.png
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-04-uprawnienia.png
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-08b-bezpieczenstwo.png
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-10-zmiana-rozmiaru.png
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-11-ponowne-otwarcie.png
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-serial.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/iso-dev.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/pliki-sesji.json
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/podsystemy-zastrzezone.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/regresje-host.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/run-dev-plan.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/runuefi-dev-plan.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/stan-poczatkowy.json
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/test-build-system.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/wersje.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/weryfikacja.json
+?? jadro/bws/pzb_delegacja.cpp
+?? jadro/bws/pzb_delegacja.h
+?? jadro/bws/pzb_operator.h
+?? testy/pzb_kontekst_fixture.cpp
+?? testy/tarcza/buduj_proby.py
+?? testy/tarcza/proba_runtime.cpp
+?? testy/tarcza/wskazniki.cpp
+?? testy/test_pzb_delegacja_host.cpp
+?? testy/test_pzb_operator_host.cpp
+?? testy/test_pzb_operator_mutacje.py
+?? testy/test_pzb_zarzadzanie_host.cpp
+?? testy/test_tarcza_etap3.py
+?? testy/test_tarcza_runtime_qemu.py
+?? testy/test_tarcza_zarzadzanie_ui.cpp

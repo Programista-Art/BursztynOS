@@ -1,0 +1,10 @@
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_dziennik_v2.cpp -o .tarcza-test/etap4/dziennik-v2
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap4/dziennik-v2
+PASS: v2 aggregation, all identity keys, flood isolation, overwrite occurrences, v1 ABI; logger=67640 snapshot=65584 B
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_pzb_fs_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap2/fs-host
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cchzV8Sd.o: in function `Tarcza::rejestruj_polityke(proces const&, unsigned int, unsigned int, unsigned int, unsigned long)':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../jadro/bws/syscalls.cpp:3359:(.text._ZN6Tarcza18rejestruj_politykeERK6procesjjjm+0x42c): undefined reference to `hpet_dostepny()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../jadro/bws/syscalls.cpp:3359:(.text._ZN6Tarcza18rejestruj_politykeERK6procesjjjm+0x435): undefined reference to `czas_monotoniczny_ns()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../jadro/bws/syscalls.cpp:3359:(.text._ZN6Tarcza18rejestruj_politykeERK6procesjjjm+0x470): undefined reference to `hpet_dostepny()'
+collect2: error: ld returned 1 exit status
+make: *** [Makefile:3685: test-pzb-fs-host] Error 1

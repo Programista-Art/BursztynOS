@@ -1,0 +1,7 @@
+{
+  "chronione": 57,
+  "zmienione": [],
+  "pipeline": 6,
+  "pipeline_zmienione": [],
+  "uwaga": "Makefile: wyłącznie dopisane cele hostowe etapu 4; loader poza listą, jawne utwardzenie roli Tarczy."
+}

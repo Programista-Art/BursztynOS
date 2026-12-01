@@ -1,0 +1,60 @@
+{
+  "testy_hostowe": {
+    "status": "PASS",
+    "log": "regresje-host.txt"
+  },
+  "regresje_integracyjne": {
+    "status": "PASS",
+    "log": "regresje-integracja.txt"
+  },
+  "przenoszenie": {
+    "status": "PASS",
+    "log": "regresje-przenoszenie.txt"
+  },
+  "mutacje": {
+    "status": "PASS",
+    "liczba": 24,
+    "logi": [
+      "mutacje-operator.txt",
+      "mutacje-domeny.txt",
+      "mutacje-tarcza.txt"
+    ]
+  },
+  "pipeline": {
+    "status": "PASS",
+    "liczba_testow": 13,
+    "log": "test-build-system.txt"
+  },
+  "qemu_zarzadzanie": {
+    "status": "PASS",
+    "kod_wyjscia": 0,
+    "log": "qemu-etap3.txt"
+  },
+  "qemu_zwykle_gui": {
+    "status": "PASS",
+    "kod_wyjscia": 0,
+    "log": "gui-zwykly-obraz.txt"
+  },
+  "qemu_husarz": {
+    "status": "PASS",
+    "kod_wyjscia": 0,
+    "wynik": "husarz/result.json"
+  },
+  "zwykle_obrazy_aplikacji": {
+    "status": "PASS",
+    "liczba": 5,
+    "dowod": "zwykle-obrazy-przywrocone.json"
+  },
+  "produkcja": {
+    "status": "BLOCKED",
+    "znaleziska": 6,
+    "dowod": "audyt-dev.json",
+    "uwaga": "Nie wykonywano ponownie make iso; to pelny audyt z iso-dev."
+  },
+  "pelny_test_repozytorium": {
+    "status": "NOT RUN"
+  },
+  "sprzet_fizyczny": {
+    "status": "NOT RUN"
+  }
+}

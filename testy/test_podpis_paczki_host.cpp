@@ -78,6 +78,11 @@ int main(int argc, char** argv) {
         assert(ident(nullptr, 0));                       // signature only
         Wpis other = entry; other.skrot[0] ^= 1;
         assert(ident(&other, 1));                        // stale table entry, valid signature (update)
+        // Signature-only update does not authenticate the role Tarcza.
+        uint8_t digest[32]{};assert(podpis_sha256(payload.data(),payload.size(),digest));
+        Wpis role[]={entry};assert(TozsamoscSystemowa::skrot_wbudowany_zgodny(role,"/test.bur",digest,payload.size()));
+        role[0]=other;assert(!TozsamoscSystemowa::skrot_wbudowany_zgodny(role,"/test.bur",digest,payload.size()));
+        role[0]=entry;assert(!TozsamoscSystemowa::skrot_wbudowany_zgodny(role,"/programy/tarcza.cebula/tarcza.bur",digest,payload.size()));
         payload[0] ^= 1;
         assert(!ident(&other, 1) && !ident(nullptr, 0)); // tampered + stale signature: refused
         payload[0] ^= 1;

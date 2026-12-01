@@ -1,0 +1,7 @@
+PASS: test wykrył mutację — brak sprawdzenia prawa
+PASS: test wykrył mutację — dopuszczenie PZB użytkownika
+Traceback (most recent call last):
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_tarcza_mutacje.py", line 16, in <module>
+    assert old in source
+           ^^^^^^^^^^^^^
+AssertionError

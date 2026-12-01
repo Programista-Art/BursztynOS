@@ -1,0 +1,14 @@
+gcc-13 --version
+gcc-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0
+g++-13 --version
+g++-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0
+x86_64-linux-gnu-gcc-13 --version
+x86_64-linux-gnu-gcc-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0
+x86_64-linux-gnu-g++-13 --version
+x86_64-linux-gnu-g++-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0
+g++ --version
+g++ (Ubuntu 13.4.0-10ubuntu1) 13.4.0
+ld --version
+GNU ld (GNU Binutils for Ubuntu) 2.46
+qemu-system-x86_64 --version
+QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.3)

@@ -75,9 +75,10 @@ inline bool notatnik(const char* path, bool directory) {
     return tekstowy(path, directory) && uruchom_program_z_argumentem_uzytkownika(
         "/programy/notatnik.cebula/notatnik.bur", path);
 }
-inline bool schowek_gotowy(BwsSchowekPlikow* record) {
-    return record && pobierz_schowek_plikow(record) &&
-        record->wersja == BWS_SCHOWEK_WERSJA && record->sciezka[0] == '/' &&
+inline bool schowek_gotowy(BwsSchowekPlikow* record,bool dane=false) {
+    // Menu potrzebuje tylko stanu; nie pobiera ścieżki ani nie tworzy delegacji.
+    return record && (dane?pobierz_schowek_plikow(record):bws_wywolaj(53,reinterpret_cast<uint64_t>(record),0,0,1)==1) &&
+        record->wersja == BWS_SCHOWEK_WERSJA && (dane?record->sciezka[0]=='/':record->zarezerwowane>0) &&
         (record->operacja == BWS_SCHOWEK_COPY || record->operacja == BWS_SCHOWEK_CUT);
 }
 enum class WynikWklejenia { OK, Pusty, Blad };
@@ -85,7 +86,7 @@ struct RaportWklejenia {uint32_t wykonane=0,wszystkie=0;char blad[512]{};};
 inline WynikWklejenia wklej(const char* directory,RaportWklejenia* report=nullptr) {
     if(report)*report={};
     BwsSchowekPlikow record{};
-    if(!schowek_gotowy(&record))return WynikWklejenia::Pusty;
+    if(!schowek_gotowy(&record,true))return WynikWklejenia::Pusty;
     uint32_t count=record.zarezerwowane?record.zarezerwowane:1;
     if(count>BWS_SCHOWEK_MAX_PLIKOW)return WynikWklejenia::Blad;
     if(report)report->wszystkie=count;

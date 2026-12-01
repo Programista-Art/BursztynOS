@@ -31,15 +31,18 @@
     if (!worker_send(parent,hello)) bws_zakoncz_proces();
     uint64_t last=gui_czas_monotoniczny_ns();
     for (;;) {
-        BwsIpcOdbierz incoming{};
-        if (!ipc_receive(endpoint,&incoming)) {
+        BwsIpcOdbierzZlecenie received{};
+        auto& incoming=received.tozsamosc.wiadomosc;
+        if (!bws_wywolaj(BWS_IPC_ODBIERZ_TOZSAMOSC,endpoint,reinterpret_cast<uint64_t>(&received),sizeof received,2)) {
             bws_zdarzenie event{};
             gui_czekaj_na_zdarzenie_z_timeoutem(&event,250);
             uint64_t now=gui_czas_monotoniczny_ns();
             if (now && last && now-last>UINT64_C(120000000000)) break;
             continue;
         }
-        if (incoming.rozmiar!=sizeof(Husarz::WorkerMessage)) continue;
+        // W kazdej sciezce zakoncz zakres, takze po blednym nonce lub zerwaniu SHM.
+        struct ZakresZlecenia {uint64_t token;~ZakresZlecenia(){bws_wywolaj(BWS_PZB_ZLECENIE_ZAKONCZ,token,1,0,0);}} zakres{received.zlecenie};
+        if (incoming.rozmiar!=sizeof(Husarz::WorkerMessage)) {if(incoming.shm_handle)shm_close(incoming.shm_handle);continue;}
         Husarz::WorkerMessage message{}; memcpy(&message,incoming.dane,sizeof(message));
         if (message.magic!=Husarz::AsyncMagic || message.nonce!=nonce) { if(incoming.shm_handle)shm_close(incoming.shm_handle); continue; }
         if (message.type==4) break;
@@ -47,7 +50,7 @@
         auto *payload=static_cast<Husarz::WorkerPayload*>(shm_map(incoming.shm_handle,BWS_SHM_READ|BWS_SHM_WRITE));
         if (!payload) { shm_close(incoming.shm_handle); continue; }
         uint32_t storage_input_size=payload->size;payload->success=payload->size=payload->width=payload->height=0;
-        if (payload->magic==Husarz::AsyncMagic && payload->request==message.request &&
+        if (received.status==1 && payload->magic==Husarz::AsyncMagic && payload->request==message.request &&
             Husarz::length(payload->url,sizeof(payload->url))<sizeof(payload->url)) {
             if(payload->kind==uint32_t(Husarz::RequestKind::StorageRead)||payload->kind==uint32_t(Husarz::RequestKind::StorageWrite)){
                 auto origin=Husarz::Origin::parse(payload->url);auto *s=new Husarz::StorageNamespace;auto *candidate=new Husarz::StorageNamespace;auto *disk=new uint8_t[Husarz::StorageDiskCapacity]{};

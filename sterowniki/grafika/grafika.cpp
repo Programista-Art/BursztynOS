@@ -31,6 +31,7 @@
 #include "sterowniki/czas/hpet.h"
 #include "skladacz_obrazu.h"
 #include "bws_zdarzenia.h"
+#include "jadro/bws/pzb_wejscie.h"
 #include "bws_nowoczesne.h"
 #include "heap.h"
 #include "scheduler.h"
@@ -2735,6 +2736,7 @@ extern "C" bool zaktualizuj_klawisz_fizyczny_gui(
     bool wcisniety,
     uint32_t modyfikatory
 ) {
+    const bool nowa_akcja=PzbWejscie::router.klawisz(kod,wcisniety);
     const bool tab=(kod&BWS_KEY_SOURCE_USB)?(kod&255U)==43U:
         !(kod&BWS_KEY_SOURCE_E0) && (kod&127U)==15U;
     if(tab && !wcisniety && system_tab_down){system_tab_down=false;return true;}
@@ -2760,6 +2762,7 @@ extern "C" bool zaktualizuj_klawisz_fizyczny_gui(
     if (aktywny_pid_gui <= 0) return false;
     bws_zdarzenie e{};
     e.typ = BWS_ZDARZENIE_KLAWISZ_FIZYCZNY;
+    e.dx = nowa_akcja ? 1 : 0; // źródło potwierdzenia: nowy make, nigdy repeat/znak
     e.x = wcisniety ? 1 : 0;
     e.przyciski = modyfikatory;
     e.kod = kod;
@@ -2908,6 +2911,7 @@ static void ustaw_focus_gui(int pid) {
     if (stary > 0)
         (void)skladacz_obrazu_ustaw_popup_aplikacji(
             stary, false, 0, 0, 0, 0);
+    PzbWejscie::router.zmiana_fokusu(znacznik_zdarzenia());
     aktywny_pid_gui = pid;
     kursor_plane_ksztalt_brudny = true;
 #if BURSZTYN_DEBUG_GUI_INPUT
@@ -4335,7 +4339,7 @@ extern "C" void bws_gui_usun_stan_procesu(int pid) {
     if (capture_pid_gui == pid) capture_pid_gui = -1;
     if (motion_hover_pid_gui == pid) motion_hover_pid_gui = -1;
     if (aktywny_pid_gui == pid) {
-        aktywny_pid_gui = -1;
+        ustaw_focus_gui(-1);
         int best=-1,best_z=-2147483647;
         for(int i=1;i<SKLADACZ_MAKS_WARSTW;++i){warstwa_obrazu*w=pobierz_warstwe(i);if(w&&(w->z_order>best_z||(w->z_order==best_z&&i>best))){best=i;best_z=w->z_order;}}
         if(best>0)ustaw_focus_gui(best);

@@ -1,0 +1,817 @@
+{
+  "commit": "6879a9c7f4f27813b13fb2e44dfc71383387672d",
+  "galaz": "feature/tarcza",
+  "pliki": [
+    {
+      "plik": "Makefile",
+      "istnieje": true,
+      "rozmiar": 191811,
+      "sha256": "d904097e047e035a22a1597f1382510cc4c058acbbc8bf98af3ed537d4194f8a"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/architektura.md",
+      "istnieje": true,
+      "rozmiar": 19273,
+      "sha256": "47b593239fb9b63dc66cecb45b84b946517ea5314a91b1de50ea5f3cd841acc4"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/artefakty.json",
+      "istnieje": true,
+      "rozmiar": 30551,
+      "sha256": "3857ccf789a3a2f53b64c61da93509a1024f22e2c0c0ce6589e3bb789187b784"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/audyt-dev.json",
+      "istnieje": true,
+      "rozmiar": 1866277,
+      "sha256": "f11e171f497617d03efafd71240c9f757403aee013881123b87a37ff83a6a31e"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/baseline-host.txt",
+      "istnieje": true,
+      "rozmiar": 4441,
+      "sha256": "8207e859e9291119db8198dfdd1f9d3339a5de60283c802e609b1328018edf29"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/build-all.txt",
+      "istnieje": true,
+      "rozmiar": 18021,
+      "sha256": "90b7bb8e2749c7494026f185417ca5717746b0dc740ec9c20ebd0b5db3de94b2"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/check-tools.txt",
+      "istnieje": true,
+      "rozmiar": 387,
+      "sha256": "900ee66ff8e5210436d1c17060932e638b83173253f535f1aa05fb7c73973a9b"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/chronione-i-pipeline.json",
+      "istnieje": true,
+      "rozmiar": 175,
+      "sha256": "edc85cdec581c3484014c2f3b5548df4a8f50ca843100f16cabaf7bdbbeeb80a"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/git-diff-check.txt",
+      "istnieje": true,
+      "rozmiar": 15,
+      "sha256": "f6e4679debe35eb94dea1e74052fb6c5e8ae33d5f2927a8b021e78114ccc495b"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/git-diff-stat.txt",
+      "istnieje": true,
+      "rozmiar": 1786,
+      "sha256": "9a2647a0bf96b34aa1c536cebfb030335f98fb536d478371513b06cbdae2afbc"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/git-status.txt",
+      "istnieje": true,
+      "rozmiar": 7613,
+      "sha256": "18ddcd50bfc895c9b8917f14d41b905366bbcd3910f912a77f8d1bda6ccb5c02"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz.txt",
+      "istnieje": true,
+      "rozmiar": 330,
+      "sha256": "30b1d11515be8ae8936d9f3b7144f4e5ebf61c0f4cca16f2bcbb407b424442ce"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/01-pulpit.png",
+      "istnieje": true,
+      "rozmiar": 363635,
+      "sha256": "f002dcc42c4ca3566caa688a003eed24a4f4f81b7253b551a368717d1be04037"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/02-tarcza.png",
+      "istnieje": true,
+      "rozmiar": 331680,
+      "sha256": "7905f26631d18cb8086a05779b784cc7d46e98d9253ff918f262cb85c604a07b"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/03-aplikacje.png",
+      "istnieje": true,
+      "rozmiar": 321427,
+      "sha256": "6771262fdd5d665a65070ca8d21fdad30fe63faf3e639b5ae6a9c0aae1608c9f"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/04-uprawnienia.png",
+      "istnieje": true,
+      "rozmiar": 361666,
+      "sha256": "f7ddc6e68f20f8a2944f0548cc402520ade05037208baee5a240af9d6ac132ed"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/05-szczegoly.png",
+      "istnieje": true,
+      "rozmiar": 331159,
+      "sha256": "9c119b754c08944d182c0ebbe3c36b5c5c46c3b58ff664d91264ba1a7577430d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/06-zdarzenia.png",
+      "istnieje": true,
+      "rozmiar": 317579,
+      "sha256": "544bd4fbf85e1e300209cd8a1a3bdf4a7c6790f98b728305987b0ad2b1a06bdf"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/08-ustawienia.png",
+      "istnieje": true,
+      "rozmiar": 350458,
+      "sha256": "38bcfd0f98f6d405b1053d8d51755148035a94f66703b803d375f13ce1b82084"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/08b-bezpieczenstwo.png",
+      "istnieje": true,
+      "rozmiar": 313152,
+      "sha256": "f70763758d13fa5caf59d5e4fcf394ee0c9c51d710b5fd17dbf35485a2f7f48f"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/09-tarcza-z-ustawien.png",
+      "istnieje": true,
+      "rozmiar": 312848,
+      "sha256": "fb624995f4256123ac524472422731f4caeb36cf805681cdfb04297ccbb80568"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/10-zmiana-rozmiaru.png",
+      "istnieje": true,
+      "rozmiar": 333836,
+      "sha256": "4c1326035aae41edd9e359203cf49bc9c41e2dd02c7fb4d3142bcfdb7a58fd69"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/gui-zwykly-obraz/11-ponowne-otwarcie.png",
+      "istnieje": true,
+      "rozmiar": 333577,
+      "sha256": "59dd7d3ae2fd1fd6f8e27b17f0b2c5b76288d913696f5869fdf582de6aa1ccf5"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/husarz/browser-open.png",
+      "istnieje": true,
+      "rozmiar": 543308,
+      "sha256": "200b589ab9e2605268c7e642f3702beff2da33690a283d716eb78f805795c17f"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/husarz/http-requests.json",
+      "istnieje": true,
+      "rozmiar": 311,
+      "sha256": "82957a6fed71b681480dfc6eedb52f35a769aeacd3eb3824de1bd858755d7c6f"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/husarz/result.json",
+      "istnieje": true,
+      "rozmiar": 667,
+      "sha256": "969a3b0ff7a2a3bc9b5d36e86cf60f7b323cf91790d6c8f13feb7a1e1d2a4cf7"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/inwentarz.json",
+      "istnieje": true,
+      "rozmiar": null,
+      "sha256": null
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/mutacje-domeny.txt",
+      "istnieje": true,
+      "rozmiar": 532,
+      "sha256": "b1e3d0848b4e3f757922bcea2c2be942337237ad71c643c8c3d6426ba6a0076d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/mutacje-operator.txt",
+      "istnieje": true,
+      "rozmiar": 630,
+      "sha256": "4f2ddb9e1b155306ef525ec2026192b48fc3afe2325aa5c7595ee02b60bbe950"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/mutacje-tarcza.txt",
+      "istnieje": true,
+      "rozmiar": 240,
+      "sha256": "1ecb6f6d68c852d067f2a6d4edf58d6ae828af900aa377ff6fadc938f5ec793c"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu-etap3.txt",
+      "istnieje": true,
+      "rozmiar": 43379,
+      "sha256": "6e6a21d9875001c8dae075f1b4558f487d80e7342d93cd5d27bd35fa26a229f2"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu-husarz-pierwotny-fail.txt",
+      "istnieje": true,
+      "rozmiar": 617,
+      "sha256": "1f8939c9cb2acae08d3a9c039278b5b191c1217333dad5553f8543dd16613089"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu-husarz.txt",
+      "istnieje": true,
+      "rozmiar": 942,
+      "sha256": "0233888ecd973d06dffab2adcfd22250a4b88215fea04aaa1198246e0af2f0cd"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/01-przeglad.png",
+      "istnieje": true,
+      "rozmiar": 333566,
+      "sha256": "70f9c9366c99d3ad21a91ce98614f85d2c9ea03edbbfb084f96922b7e4854218"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/02-aplikacje.png",
+      "istnieje": true,
+      "rozmiar": 328994,
+      "sha256": "bb14fa9afdddf4de77bb94e9c3af28e0620368a537ad3ea18d73d595ee658981"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/03-uprawnienia.png",
+      "istnieje": true,
+      "rozmiar": 370723,
+      "sha256": "b580c303b87c0f404cec0fcaa20cea121e53664eea2b2610520049516b5b20cd"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/04-potwierdzenie.png",
+      "istnieje": true,
+      "rozmiar": 371633,
+      "sha256": "9982e499042d17cba364a2356654c39864e6c295d3610ebb0a806d95f3a53eae"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/05-potwierdzenie-ponowne.png",
+      "istnieje": true,
+      "rozmiar": 366430,
+      "sha256": "8b3d31beb5f155cb6dcc4af4f65287a94a293920bf2f971962f90ed3f61a799b"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/06-siec-ograniczona.png",
+      "istnieje": true,
+      "rozmiar": 364983,
+      "sha256": "c40ab2322191f1bbe07ed140e76f23f21a386d312582dd3ff4a31690fdd45999"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/07-ponowne-otwarcie-ograniczenia.png",
+      "istnieje": true,
+      "rozmiar": 371260,
+      "sha256": "3f6c8860803b4e85463c2d9587524ab574d116ca1e9425d7851ef350d299634f"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/08-przywrocenie-potwierdzenie.png",
+      "istnieje": true,
+      "rozmiar": 332972,
+      "sha256": "722bca025f955ec8aeb5cfad076e90d9208d04058e79d392c8a85ec3c9b6698f"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/09-przywrocone-uprawnienia.png",
+      "istnieje": true,
+      "rozmiar": 365389,
+      "sha256": "e3f511168e071bdda84425f8cc8cf8239d5613b89081e145307e576754644bc0"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/10-odczyt-odmowa.png",
+      "istnieje": true,
+      "rozmiar": 365448,
+      "sha256": "43e903b7a0c70d02336b16f33839ac04b78a046eec48df4daa0c8179ec99470c"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/10-odczyt-potwierdzenie.png",
+      "istnieje": true,
+      "rozmiar": 329135,
+      "sha256": "248b7c23b2e0dd123de18fbac0b01f7ea8ce3370b81f274e414e66f312d2025d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/10-odczyt-przywrocenie.png",
+      "istnieje": true,
+      "rozmiar": 365644,
+      "sha256": "101ce515ef7c4f0e44c43d9a0378a3d20b5ef5868b7922470f4b90c585e121ed"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/11-zapis-odmowa.png",
+      "istnieje": true,
+      "rozmiar": 367308,
+      "sha256": "fde4f0f1efa5b203c9910939db83bfe835ed54ae7278c2339275b9806b81f794"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/11-zapis-potwierdzenie.png",
+      "istnieje": true,
+      "rozmiar": 373084,
+      "sha256": "1ebb4704ede576e81037410334563f7f7da2c6869ba5338cc63835a774e6d975"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/11-zapis-przywrocenie.png",
+      "istnieje": true,
+      "rozmiar": 367550,
+      "sha256": "dee106b7a8a2a1b096163ddd34f0dd0baef32aa83197bb236ba4766847303f6c"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/12-ustawienia-odmowa.png",
+      "istnieje": true,
+      "rozmiar": 366218,
+      "sha256": "fbdc3a2b947eee1109276fe3eafd9fbbf7c4a8aacb2e8ac4d5559a78b62308ae"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/12-ustawienia-potwierdzenie.png",
+      "istnieje": true,
+      "rozmiar": 371960,
+      "sha256": "1715a6db6c5bc3048d3ed2badae4038803ec5c12407170d76cd12aedb18f0bf4"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/12-ustawienia-przywrocenie.png",
+      "istnieje": true,
+      "rozmiar": 366391,
+      "sha256": "9a333311f358295571a45734f8814bdccb5f74c904d64dbf088bc4dfe8e70126"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/13-obca-delegacja-zajeta.png",
+      "istnieje": true,
+      "rozmiar": 370123,
+      "sha256": "4572ea9fb163e1361494a56010623778aa0b930b4e13a7a71c284fcf9c65a95e"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/14-delegacja-zakonczona-ograniczenie.png",
+      "istnieje": true,
+      "rozmiar": 365583,
+      "sha256": "5fca64d36aa2fcf452e7b6a8e9210cc697d3641d3c7c3c0202e9bcc9ad993191"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/15-kontekst-przywrocenie.png",
+      "istnieje": true,
+      "rozmiar": 367707,
+      "sha256": "ec60da82c7ecd66747dcb216f046a19dfd02d502d985c015ce48e17b22d177f5"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/15-stare-zlecenie-nie-odzyskuje-praw.png",
+      "istnieje": true,
+      "rozmiar": 366264,
+      "sha256": "1f4669e6a5778d5dbc20a919b55e016fcd9407de1e7b5d0b2cb555f61bfd45be"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/pomiar-103.json",
+      "istnieje": true,
+      "rozmiar": 117,
+      "sha256": "3c5ff8a81a4f3f04af2ff0d9d2600385368c007eb9cdb484441aa22d274e1f2f"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/qemu/serwer.json",
+      "istnieje": true,
+      "rozmiar": 1246,
+      "sha256": "77986cf7e7f3e2748739ca27376e952638781e7ec2dd00a0f159e5d1873583fe"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/regresje-hda-bws.txt",
+      "istnieje": true,
+      "rozmiar": 789,
+      "sha256": "0680212ac00d8baa0c87f513370afa09c678f081c5b182f3ef1604c3582f4c5e"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/regresje-hda.txt",
+      "istnieje": true,
+      "rozmiar": 1017,
+      "sha256": "c879195f3d098b90d73e8e344263f732845c88ca45d8211969205c29b6a62a7d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/regresje-host.txt",
+      "istnieje": true,
+      "rozmiar": 6885,
+      "sha256": "ff6e2835708e234abdd490a58b1e77efe201d9af81d6610c12f59cb5523893da"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/regresje-integracja.txt",
+      "istnieje": true,
+      "rozmiar": 4583,
+      "sha256": "964c6935ebc7aa9b94e10725925eed0c7b4b0987b275d7c9b28a4f799e43604b"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/regresje-pierwotny-linker-fail.txt",
+      "istnieje": true,
+      "rozmiar": 6270,
+      "sha256": "c11a22243c0f768ca7aa523c78ebe49741ee22d87907b1df35477d022f616fe9"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/regresje-przenoszenie.txt",
+      "istnieje": true,
+      "rozmiar": 1505,
+      "sha256": "bb776b9ec9c99dc99886e9a826fb81318da2516972416153ba64092f625b471a"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/stan-poczatkowy.json",
+      "istnieje": true,
+      "rozmiar": 2066,
+      "sha256": "fc79fb9c15f74d6d7fe2e9f48439cde280806f79260275b7c78adedaace13ba1"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/test-build-system.txt",
+      "istnieje": true,
+      "rozmiar": 1766,
+      "sha256": "f3f3f26977adf77c2681a4ea5ab9dbe43b0f200932f423bfc3ca05fb23eab668"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/weryfikacja.json",
+      "istnieje": true,
+      "rozmiar": 1245,
+      "sha256": "0cec2e0c232d345077a7aebda1ac347cd4c4b5363fa81ccbda23b2ec51a9e7e6"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/etap3/zwykle-obrazy-przywrocone.json",
+      "istnieje": true,
+      "rozmiar": 919,
+      "sha256": "bda86874aced788dca0f08d2f4b10963eba3db90967decce26d713e107d95141"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-dev.json",
+      "istnieje": true,
+      "rozmiar": 1866278,
+      "sha256": "bf3d29b310bb612bae46018686cf2d6415fe10c1dcb969744c34f77053bd695d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-scisly.json",
+      "istnieje": true,
+      "rozmiar": 1866278,
+      "sha256": "bf3d29b310bb612bae46018686cf2d6415fe10c1dcb969744c34f77053bd695d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-scisly.txt",
+      "istnieje": true,
+      "rozmiar": 89,
+      "sha256": "2e4bdd30ae8a7096736c892270e7cd0b545180c0ce1ff89d69c18d9eb1ced0d8"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/build-all.txt",
+      "istnieje": true,
+      "rozmiar": 7979,
+      "sha256": "3d99ce7b70ede8196698596d36c10af16f49700249f244ec2b1a17c57eb57eb9"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/check-tools.txt",
+      "istnieje": true,
+      "rozmiar": 387,
+      "sha256": "900ee66ff8e5210436d1c17060932e638b83173253f535f1aa05fb7c73973a9b"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-diff-check.txt",
+      "istnieje": true,
+      "rozmiar": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-diff-stat.txt",
+      "istnieje": true,
+      "rozmiar": 114,
+      "sha256": "fa29859642be87a1fb64ee888302d3d1f3a8e6fcd7580387dcc7874d80cc9b48"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-status.txt",
+      "istnieje": true,
+      "rozmiar": 1851,
+      "sha256": "2ddeda194e549fe1e36a71844f333ade5a64aedbbe2f8a9ad1a0ade034a3538d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-03-aplikacje.png",
+      "istnieje": true,
+      "rozmiar": 315337,
+      "sha256": "900f36edc3207c252d69cbe912c410d595ded5eadba6825391169b38ede7f98d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-04-uprawnienia.png",
+      "istnieje": true,
+      "rozmiar": 351477,
+      "sha256": "4326cfb33a9902817624c88447009f10ed4088c18bff2f63d3920fd1fccce3fe"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-08b-bezpieczenstwo.png",
+      "istnieje": true,
+      "rozmiar": 311808,
+      "sha256": "ddcf356148d08a5532fd3e8febe92ec4f84924a594bc3b26cb1309ced0193efb"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-10-zmiana-rozmiaru.png",
+      "istnieje": true,
+      "rozmiar": 327897,
+      "sha256": "69eae5c4c37b79e015ff3fce2a0755e25115078138144fa4fb34f3b1bcc95217"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-11-ponowne-otwarcie.png",
+      "istnieje": true,
+      "rozmiar": 325727,
+      "sha256": "9d2c4cf601163971367076e3b9fa9b383452614555549da1ee4dfc718df1cd16"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-serial.txt",
+      "istnieje": true,
+      "rozmiar": 20935,
+      "sha256": "d222d7844205a81b21b519f5122e6d88e990727e0fa226a505e6a7695d27bfab"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui.txt",
+      "istnieje": true,
+      "rozmiar": 330,
+      "sha256": "61f6fd0b1659ae0076f91cc8578ea136eb17852a016de6b349640fd8d1435316"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/iso-dev.txt",
+      "istnieje": true,
+      "rozmiar": 12477,
+      "sha256": "e467d8bcf6ae5429781a317aab5ac21a9a36919d8a5597324039d8f075a57e7c"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/pliki-sesji.json",
+      "istnieje": true,
+      "rozmiar": 5996,
+      "sha256": "1e8054bb2f5d006e368953caf03aa2d89cca234cf37cdc6f6be4c7aecfc26622"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/podsystemy-zastrzezone.txt",
+      "istnieje": true,
+      "rozmiar": 7,
+      "sha256": "79720f9b027f3f2efd0e6b066b34bc92b2585c294ca56b1d1fdd500f2e75ed5b"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/regresje-host.txt",
+      "istnieje": true,
+      "rozmiar": 3452,
+      "sha256": "85d65c2549b41ad70eba79c89157374356fd91cde14861e48fb60ac2af81e948"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/run-dev-plan.txt",
+      "istnieje": true,
+      "rozmiar": 183730,
+      "sha256": "b9592739c4ae6e2e0ce2c2eb2964927c2e5082e9814ed0a6dd323b0a65ed5d11"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/runuefi-dev-plan.txt",
+      "istnieje": true,
+      "rozmiar": 185093,
+      "sha256": "817b854f98186db687357d0c3086c91e66e937614c860615fe01903c1e32af84"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/stan-poczatkowy.json",
+      "istnieje": true,
+      "rozmiar": 827,
+      "sha256": "8121ae1b180081c2e52cac39a3c8a37546426308ecddaa4f6a174c7ffcb1db1a"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/test-build-system.txt",
+      "istnieje": true,
+      "rozmiar": 1766,
+      "sha256": "43cef67b93e191babb47a22d99fb3f34e3eb9cd9e351521374d6b4c5b99c2698"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/wersje.txt",
+      "istnieje": true,
+      "rozmiar": 488,
+      "sha256": "e74caeca22b7baa54354dd8f7d5ef024651f507df72569aed3f9e47fa4db3b23"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/weryfikacja.json",
+      "istnieje": true,
+      "rozmiar": 259,
+      "sha256": "d9e0e5a946c113abd08274af907793a91ebb3cd81aed5a768cc6d7cb206dfec0"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/instrukcja.md",
+      "istnieje": true,
+      "rozmiar": 4688,
+      "sha256": "2199249e7d4a259b7b7702527926291ff672e92e4024885625f56aea9a9fa7ea"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/raport.md",
+      "istnieje": true,
+      "rozmiar": 65642,
+      "sha256": "80c0db61f858719881b7b009527652c25523808c45d0e653a0665d7007a42349"
+    },
+    {
+      "plik": "jadro/bws/bws_api.h",
+      "istnieje": true,
+      "rozmiar": 7095,
+      "sha256": "4d358faa3ac677a05b5d1cf39ee122c926cc7b9b64f9454503f68d28e3b4bd5a"
+    },
+    {
+      "plik": "jadro/bws/bws_nowoczesne.cpp",
+      "istnieje": true,
+      "rozmiar": 101181,
+      "sha256": "5bee0135c112f7f0e70b9c071e3bc1532793a8b15aa0a07d59cde093e0c3016c"
+    },
+    {
+      "plik": "jadro/bws/bws_nowoczesne.h",
+      "istnieje": true,
+      "rozmiar": 3630,
+      "sha256": "1410d8f937825b446845a4bd15a3a994008028d4ad3071762238ea377a3faba8"
+    },
+    {
+      "plik": "jadro/bws/pzb.h",
+      "istnieje": true,
+      "rozmiar": 14195,
+      "sha256": "4ac918fbdbfc3c8d602aa6fcd1f7a4f7dde8b5dc6d4903c10f01f1673fc4da44"
+    },
+    {
+      "plik": "jadro/bws/pzb_delegacja.cpp",
+      "istnieje": true,
+      "rozmiar": 992,
+      "sha256": "08145dd0cd03d3bb20bc98dfb863b8bd2459e8b587e50a366723a6edfdc63a7e"
+    },
+    {
+      "plik": "jadro/bws/pzb_delegacja.h",
+      "istnieje": true,
+      "rozmiar": 2216,
+      "sha256": "37a1ba00bc89610d8247abb4ce9a5cd965b52258c760503f3a52cdb05de80e82"
+    },
+    {
+      "plik": "jadro/bws/pzb_domeny.cpp",
+      "istnieje": true,
+      "rozmiar": 3292,
+      "sha256": "368e5393396b65b11e3ce6fe8fb4a350b9d65f16f9a30bb6abe5d3c82e5e4a6e"
+    },
+    {
+      "plik": "jadro/bws/pzb_domeny.h",
+      "istnieje": true,
+      "rozmiar": 7087,
+      "sha256": "2cd9250a1982a3a8b967d1766279ea338e387a5513facd0fb396fcaa0240efcd"
+    },
+    {
+      "plik": "jadro/bws/pzb_operator.h",
+      "istnieje": true,
+      "rozmiar": 2524,
+      "sha256": "49382f5343220ce157b12e328b8fc3bf5c42eb1ad24db604a8e694233feb2dc2"
+    },
+    {
+      "plik": "jadro/bws/pzb_polityka_api.h",
+      "istnieje": true,
+      "rozmiar": 2753,
+      "sha256": "4eb98cf4d6b0d6c285be5ee4be4e70ad3465efecb3a04b6b877d0b03bd8fd15c"
+    },
+    {
+      "plik": "jadro/bws/syscalls.cpp",
+      "istnieje": true,
+      "rozmiar": 140313,
+      "sha256": "fd9f5047a05f32ed50baf1bbf3507915cdb69eda13589857b24dbbf684f9dc31"
+    },
+    {
+      "plik": "jadro/bws/tarcza.h",
+      "istnieje": true,
+      "rozmiar": 2260,
+      "sha256": "84be59ce8c895176ddb96b86e321a2e516ce01a9f51b93b04f83d2f48b234a43"
+    },
+    {
+      "plik": "jadro/bws/uruchamianie_polityka.h",
+      "istnieje": true,
+      "rozmiar": 7114,
+      "sha256": "b6d43d6106809317f56a88a7408cef8904e367ab5122a7f7cecb607804154a52"
+    },
+    {
+      "plik": "jadro/fs/loader.cpp",
+      "istnieje": true,
+      "rozmiar": 69270,
+      "sha256": "c490f98ff425f1ff1421c7df2a3526160c319aafd72a1f0910f63bae798cd1c2"
+    },
+    {
+      "plik": "programy/husarz/worker.inc",
+      "istnieje": true,
+      "rozmiar": 11167,
+      "sha256": "96badf3f4bce81ed84b328b2edb6c3d4421667ebd60353472d28ae48e7081e8a"
+    },
+    {
+      "plik": "programy/tarcza/okno.h",
+      "istnieje": true,
+      "rozmiar": 26368,
+      "sha256": "d36cd9c753c3e4ad77e5a8e89b1858ff279c2e76febaeb6d6cd7b37f31b52c07"
+    },
+    {
+      "plik": "programy/ustawienia/layout.h",
+      "istnieje": true,
+      "rozmiar": 8165,
+      "sha256": "bd21cd40a7eabd181fa5522e116dd8b3cc84fd4f2cee37de9df2ca3753659e6d"
+    },
+    {
+      "plik": "testy/pzb_fs_harness.h",
+      "istnieje": true,
+      "rozmiar": 3503,
+      "sha256": "92ec33b26832ea62f73f92e5cfaeb744427103bfcdefcd35dcc92369cc708b08"
+    },
+    {
+      "plik": "testy/pzb_kontekst_fixture.cpp",
+      "istnieje": true,
+      "rozmiar": 769,
+      "sha256": "93cf8d071509953a74f66a67af99b550cfb7f89418744ab8886dd6374295efc7"
+    },
+    {
+      "plik": "testy/tarcza/buduj_proby.py",
+      "istnieje": true,
+      "rozmiar": 3259,
+      "sha256": "4e80a4803873f8c1b132ea3647ce74a6b0efd0fea390c82c2a422f3c820879d6"
+    },
+    {
+      "plik": "testy/tarcza/proba_runtime.cpp",
+      "istnieje": true,
+      "rozmiar": 6295,
+      "sha256": "5fed9d7f6d24dc5ec4b440d8e34088d76432272e5325794aad61e6324bbe8c28"
+    },
+    {
+      "plik": "testy/tarcza/wskazniki.cpp",
+      "istnieje": true,
+      "rozmiar": 2850,
+      "sha256": "2ec37e641d70b324d6afb4f254d1d6b43396af089e69380fad09ea55480fad29"
+    },
+    {
+      "plik": "testy/test_hda_bws_isolation.cpp",
+      "istnieje": true,
+      "rozmiar": 9191,
+      "sha256": "f02d541c42bca5940cb528461152f129b53974ef3a8933ac713cfdbd5be19a8f"
+    },
+    {
+      "plik": "testy/test_husarz_qemu.py",
+      "istnieje": true,
+      "rozmiar": 123632,
+      "sha256": "19be3505109596c12cb7a58474b572a947b52765599b13e6eec6854f2e20ae4c"
+    },
+    {
+      "plik": "testy/test_menedzer_zadan_host.cpp",
+      "istnieje": true,
+      "rozmiar": 104880,
+      "sha256": "16a24f62dfedb13a26ad09dd3b6e0ca6492b9a28501bee769bdd79d2d8e3a946"
+    },
+    {
+      "plik": "testy/test_move_authorization.cpp",
+      "istnieje": true,
+      "rozmiar": 5070,
+      "sha256": "74a4065e1eb60e2e1e2e98c5e83dd204f82263c3f70f56a0aec4aa62886a3113"
+    },
+    {
+      "plik": "testy/test_pzb_delegacja_host.cpp",
+      "istnieje": true,
+      "rozmiar": 2186,
+      "sha256": "59b16949484c808a210b752b5a6d0d34799a725cac2283b24449b5f4a5bcd7f6"
+    },
+    {
+      "plik": "testy/test_pzb_domeny_mutacje.py",
+      "istnieje": true,
+      "rozmiar": 3180,
+      "sha256": "56b8bfa28f95ec8fc9efa948860bcc90bf7f04f027ed78302011956e6b06e0cd"
+    },
+    {
+      "plik": "testy/test_pzb_domeny_runtime.cpp",
+      "istnieje": true,
+      "rozmiar": 2322,
+      "sha256": "bc00c33009e87f4767ab2a5a37f37b696502a3ea1ce70946e24b2634c753c02d"
+    },
+    {
+      "plik": "testy/test_pzb_fs_host.cpp",
+      "istnieje": true,
+      "rozmiar": 5013,
+      "sha256": "0d57b1f660db117bc52f65f1c0ae73afaa7dbf5939b338eacb4c36e58f8b164d"
+    },
+    {
+      "plik": "testy/test_pzb_operator_host.cpp",
+      "istnieje": true,
+      "rozmiar": 4688,
+      "sha256": "594d6ed7e0eb9c99d2b55929216ec894edc435beb869592f097b145c3e4de812"
+    },
+    {
+      "plik": "testy/test_pzb_operator_mutacje.py",
+      "istnieje": true,
+      "rozmiar": 3749,
+      "sha256": "aa80406c6e414b33c1d253b5757dba38a2f58474e7aefbc27785b30066a949a2"
+    },
+    {
+      "plik": "testy/test_pzb_socket_host.cpp",
+      "istnieje": true,
+      "rozmiar": 7141,
+      "sha256": "d40a97e842f100039497b86ba15fb7c941f1369dda260b8df797128e3300fed1"
+    },
+    {
+      "plik": "testy/test_pzb_zarzadzanie_host.cpp",
+      "istnieje": true,
+      "rozmiar": 4348,
+      "sha256": "6bf973e9cefa59eabd14ad33b16927595433736ec6cefe0985c49652009d3086"
+    },
+    {
+      "plik": "testy/test_tarcza_etap3.py",
+      "istnieje": true,
+      "rozmiar": 720,
+      "sha256": "cfd87c8f0cb8dac9b8254b7dbd5e17a1a314eaeb0ae1967765df8913921e8efa"
+    },
+    {
+      "plik": "testy/test_tarcza_gui_qemu.py",
+      "istnieje": true,
+      "rozmiar": 2961,
+      "sha256": "3482c6b8219dfd8f8714a5464e2ad0d24fb2dfc755313e7cc52144f82c3192cd"
+    },
+    {
+      "plik": "testy/test_tarcza_runtime_qemu.py",
+      "istnieje": true,
+      "rozmiar": 9680,
+      "sha256": "6c8ce4f9ad979a9a709c0f13ae62eb9d16c52d3fd23e37a921146b82248cd83d"
+    },
+    {
+      "plik": "testy/test_tarcza_ui_host.cpp",
+      "istnieje": true,
+      "rozmiar": 1522,
+      "sha256": "dc9bd15c1a58088b45929c8cf35150fed069e3f11cb2d5ca4033109daabfe305"
+    },
+    {
+      "plik": "testy/test_tarcza_zarzadzanie_ui.cpp",
+      "istnieje": true,
+      "rozmiar": 2886,
+      "sha256": "f4b7c8d7309e2ea70349dd4f01980e56fadfa30d38954b3386b700ee9e40cc07"
+    },
+    {
+      "plik": "testy/test_uruchamianie_polityka.cpp",
+      "istnieje": true,
+      "rozmiar": 4177,
+      "sha256": "29a3c1800c8f0a6bd2335e0fb0edb69d19fb8e8c9dd7de4675a1e51aae1640f2"
+    },
+    {
+      "plik": "testy/test_zasobnik_host.cpp",
+      "istnieje": true,
+      "rozmiar": 42348,
+      "sha256": "9ebc9138939739e10b6884937829b36ee160c0a2db505da21c8c45fa00685d64"
+    }
+  ],
+  "uwaga": "Finalna migawka zmian sledzonych i nieignorowanych plikow niesledzonych; bez sumy wlasnej inwentarza. Artefakty ignorowane wymieniono osobno w artefakty.json."
+}

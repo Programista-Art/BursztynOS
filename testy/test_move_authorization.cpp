@@ -12,6 +12,7 @@ bool blokowy_zapis_instalatora() {return false;}
 bool skopiuj_string_z_uzytkownika(char* dst,const char* src,size_t n) {if(std::strlen(src)>=n)return false;std::strcpy(dst,src);return true;}
 bool skopiuj_do_przestrzeni_uzytkownika(void* dst,const void* src,size_t size) {memcpy(dst,src,size);return true;}
 bool czy_bezpieczny_zakres_uzytkownika_do_zapisu(void* p,size_t) {return p!=nullptr;}
+bool bws_vmm_sprawdz_zakres_uzytkownika(const void* p,size_t,bool) {return p!=nullptr;}
 static unsigned notifications=0;
 bool scheduler_dodaj_zdarzenie(int,const bws_zdarzenie*) {++notifications;return true;}
 uint64_t scheduler_pobierz_tick() {return 1;}

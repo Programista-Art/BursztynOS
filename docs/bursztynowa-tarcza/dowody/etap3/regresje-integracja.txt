@@ -1,0 +1,27 @@
+g++-13 -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Ijadro/bws testy/test_uruchamianie_polityka.cpp -o .bsf-test/launchpolicy
+UBSAN_OPTIONS=halt_on_error=1 .bsf-test/launchpolicy
+uruchamianie_polityka: 74 checks, 0 failures
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_system_binary_protection.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .installertest/test-system-binary-protection
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .installertest/test-system-binary-protection
+System binary protection: 140 assertions PASS (production BWS + RAM PSF)
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ochrona_sciezek_host.cpp -o .bsf-test/ochrona-sciezek
+UBSAN_OPTIONS=halt_on_error=1 .bsf-test/ochrona-sciezek
+PASS test_ochrona_sciezek_host: 35 checks, 0 failed
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_desktop_settings_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-desktop-settings
+ASAN_OPTIONS=detect_leaks=0 .installertest/test-desktop-settings
+Desktop settings/overflow production BWS/PZB: 254/254 PASS (RAM PSF)
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -Wall -Wextra -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibiblioteki/mbedtls/include -DBURSZTYN_PSF_HOST_TEST -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_recursive_delete_host.cpp jadro/fs/storage_format.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-recursive-delete
+In file included from testy/test_recursive_delete_host.cpp:2:
+testy/../jadro/bws/syscalls.cpp: In function ‘uint64_t {anonymous}::bws_uruchom(proces_t&, uint64_t, uint64_t)’:
+testy/../jadro/bws/syscalls.cpp:2052:49: warning: enumerated and non-enumerated type in conditional expression [-Wextra]
+ 2052 |         g_blad_uruchomienia[rodzic.pid] = wynik ? uruchamianie::BLAD_BRAK : kod;
+      |                                           ~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+testy/../jadro/bws/syscalls.cpp: At global scope:
+testy/../jadro/bws/syscalls.cpp:776:6: warning: ‘bool {anonymous}::plik_bur_w_korzeniu(const char*)’ defined but not used [-Wunused-function]
+  776 | bool plik_bur_w_korzeniu(const char* sciezka) { return OchronaSciezek::plik_bur_w_korzeniu(sciezka); }
+      |      ^~~~~~~~~~~~~~~~~~~
+ASAN_OPTIONS=detect_leaks=0 .installertest/test-recursive-delete
+Recursive delete / PZB / PSF / I/O: 9193/9193 PASS (29 fixtures)
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen testy/test_network_lease.cpp -o .husarz-test/network-lease
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .husarz-test/network-lease
+Native network transport ownership: 7693 checks PASS

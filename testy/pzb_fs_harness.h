@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+proces_t tablica_procesow[MAKS_PROCESOW]{};
 void* kmalloc(size_t n) {return std::malloc(n);}
 void kfree(void* p) {std::free(p);}
 void wypisz_log(const char*) {}
@@ -45,3 +46,8 @@ static const char GOOD[]="TRUSTED-BYTES";
 static const char EVIL[]="EVIL-REPLACEMENT-BYTES";
 static uint64_t write_all(proces_t& p,const char* path,const char* data){return bws_zapisz_plik(p,(uint64_t)path,(uint64_t)data,strlen(data));}
 static uint64_t launch_path(proces_t& p,const char* path) {return bws_uruchom(p,(uint64_t)path,0);}
+
+#ifndef BURSZTYN_PZB_ZEGAR
+bool hpet_dostepny(){return false;}
+uint64_t czas_monotoniczny_ns(){return 0;}
+#endif

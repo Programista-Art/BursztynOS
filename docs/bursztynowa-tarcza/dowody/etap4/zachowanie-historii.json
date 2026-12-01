@@ -1,0 +1,18 @@
+{
+  "docs/bursztynowa-tarcza/raport.md": {
+    "historyczny_tekst_zachowany": true,
+    "dodany_prefiks_bajtow": 120
+  },
+  "docs/bursztynowa-tarcza/architektura.md": {
+    "historyczny_tekst_zachowany": true,
+    "dodany_prefiks_bajtow": 247
+  },
+  "docs/bursztynowa-tarcza/instrukcja.md": {
+    "historyczny_tekst_zachowany": true,
+    "dodany_prefiks_bajtow": 1422
+  },
+  "Makefile": {
+    "zastana_tresc_zachowana": true,
+    "zmiana_etapu4": "tylko dopisane cele hostowe"
+  }
+}

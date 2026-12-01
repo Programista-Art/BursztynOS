@@ -1,0 +1,162 @@
+{
+  "commit_poczatkowy": "6879a9c7f4f27813b13fb2e44dfc71383387672d",
+  "galaz": "feature/tarcza",
+  "stan_poczatkowy": "czysty",
+  "pliki": [
+    {
+      "plik": "docs/bursztynowa-tarcza/raport.md",
+      "status": " M",
+      "rozmiar": 48009,
+      "sha256": "11c1f963afd2a8d38a35f0746b14d4513daf6402c0a73cf0ccd050e292a8d806"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-dev.json",
+      "status": "??",
+      "rozmiar": 1866278,
+      "sha256": "bf3d29b310bb612bae46018686cf2d6415fe10c1dcb969744c34f77053bd695d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-scisly.json",
+      "status": "??",
+      "rozmiar": 1866278,
+      "sha256": "bf3d29b310bb612bae46018686cf2d6415fe10c1dcb969744c34f77053bd695d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-scisly.txt",
+      "status": "??",
+      "rozmiar": 89,
+      "sha256": "2e4bdd30ae8a7096736c892270e7cd0b545180c0ce1ff89d69c18d9eb1ced0d8"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/build-all.txt",
+      "status": "??",
+      "rozmiar": 7979,
+      "sha256": "3d99ce7b70ede8196698596d36c10af16f49700249f244ec2b1a17c57eb57eb9"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/check-tools.txt",
+      "status": "??",
+      "rozmiar": 387,
+      "sha256": "900ee66ff8e5210436d1c17060932e638b83173253f535f1aa05fb7c73973a9b"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-diff-check.txt",
+      "status": "??",
+      "rozmiar": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-diff-stat.txt",
+      "status": "??",
+      "rozmiar": 114,
+      "sha256": "fa29859642be87a1fb64ee888302d3d1f3a8e6fcd7580387dcc7874d80cc9b48"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-status.txt",
+      "status": "??",
+      "rozmiar": 1851,
+      "sha256": "2ddeda194e549fe1e36a71844f333ade5a64aedbbe2f8a9ad1a0ade034a3538d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-03-aplikacje.png",
+      "status": "??",
+      "rozmiar": 315337,
+      "sha256": "900f36edc3207c252d69cbe912c410d595ded5eadba6825391169b38ede7f98d"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-04-uprawnienia.png",
+      "status": "??",
+      "rozmiar": 351477,
+      "sha256": "4326cfb33a9902817624c88447009f10ed4088c18bff2f63d3920fd1fccce3fe"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-08b-bezpieczenstwo.png",
+      "status": "??",
+      "rozmiar": 311808,
+      "sha256": "ddcf356148d08a5532fd3e8febe92ec4f84924a594bc3b26cb1309ced0193efb"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-10-zmiana-rozmiaru.png",
+      "status": "??",
+      "rozmiar": 327897,
+      "sha256": "69eae5c4c37b79e015ff3fce2a0755e25115078138144fa4fb34f3b1bcc95217"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-11-ponowne-otwarcie.png",
+      "status": "??",
+      "rozmiar": 325727,
+      "sha256": "9d2c4cf601163971367076e3b9fa9b383452614555549da1ee4dfc718df1cd16"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-serial.txt",
+      "status": "??",
+      "rozmiar": 20935,
+      "sha256": "d222d7844205a81b21b519f5122e6d88e990727e0fa226a505e6a7695d27bfab"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui.txt",
+      "status": "??",
+      "rozmiar": 330,
+      "sha256": "61f6fd0b1659ae0076f91cc8578ea136eb17852a016de6b349640fd8d1435316"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/iso-dev.txt",
+      "status": "??",
+      "rozmiar": 12477,
+      "sha256": "e467d8bcf6ae5429781a317aab5ac21a9a36919d8a5597324039d8f075a57e7c"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/pliki-sesji.json",
+      "status": "??",
+      "uwaga": "Pominięto własną sumę i rozmiar inwentarza."
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/podsystemy-zastrzezone.txt",
+      "status": "??",
+      "rozmiar": 7,
+      "sha256": "79720f9b027f3f2efd0e6b066b34bc92b2585c294ca56b1d1fdd500f2e75ed5b"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/regresje-host.txt",
+      "status": "??",
+      "rozmiar": 3452,
+      "sha256": "85d65c2549b41ad70eba79c89157374356fd91cde14861e48fb60ac2af81e948"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/run-dev-plan.txt",
+      "status": "??",
+      "rozmiar": 183730,
+      "sha256": "b9592739c4ae6e2e0ce2c2eb2964927c2e5082e9814ed0a6dd323b0a65ed5d11"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/runuefi-dev-plan.txt",
+      "status": "??",
+      "rozmiar": 185093,
+      "sha256": "817b854f98186db687357d0c3086c91e66e937614c860615fe01903c1e32af84"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/stan-poczatkowy.json",
+      "status": "??",
+      "rozmiar": 827,
+      "sha256": "8121ae1b180081c2e52cac39a3c8a37546426308ecddaa4f6a174c7ffcb1db1a"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/test-build-system.txt",
+      "status": "??",
+      "rozmiar": 1766,
+      "sha256": "43cef67b93e191babb47a22d99fb3f34e3eb9cd9e351521374d6b4c5b99c2698"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/wersje.txt",
+      "status": "??",
+      "rozmiar": 488,
+      "sha256": "e74caeca22b7baa54354dd8f7d5ef024651f507df72569aed3f9e47fa4db3b23"
+    },
+    {
+      "plik": "docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/weryfikacja.json",
+      "status": "??",
+      "rozmiar": 259,
+      "sha256": "d9e0e5a946c113abd08274af907793a91ebb3cd81aed5a768cc6d7cb206dfec0"
+    }
+  ]
+}

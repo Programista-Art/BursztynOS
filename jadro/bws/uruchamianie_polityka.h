@@ -30,7 +30,7 @@ struct AplikacjaSystemowa {
 
 inline constexpr AplikacjaSystemowa kAplikacjeSystemowe[] = {
     {"/programy/tarcza.cebula/tarcza.bur", PZB_ZAUFANE,
-     PRAWO_GUI | PRAWO_PLIKI_CZYTAJ | PRAWO_INSPEKCJA_BEZPIECZENSTWA},
+     PRAWO_GUI | PRAWO_PLIKI_CZYTAJ | PRAWO_INSPEKCJA_BEZPIECZENSTWA | PRAWO_ZARZADZANIE_POLITYKA},
     {"/programy/ustawienia.cebula/ustawienia.bur", PZB_ZAUFANE,
      PRAWO_GUI | PRAWO_PLIKI_CZYTAJ | PRAWO_PLIKI_ZAPISZ | PRAWO_SYSTEM_CONFIG},
     {"/programy/diagnostyka.cebula/diagnostyka.bur", PZB_ZAUFANE,

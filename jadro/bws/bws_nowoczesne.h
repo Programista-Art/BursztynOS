@@ -63,6 +63,13 @@ struct BwsIpcOdbierzTozsamosc {
     uint32_t kontekst_aktualny, rezerwa;
 };
 static_assert(sizeof(BwsIpcOdbierzTozsamosc)==576,"ABI IPC tozsamosc");
+// BWS 114 v2: odbior jednego zlecenia z ograniczajacym kontekstem PZB. Konczy BWS 116.
+struct BwsIpcOdbierzZlecenie {
+    BwsIpcOdbierzTozsamosc tozsamosc;
+    uint64_t epoka_nadania,epoka_biezaca,domena_odbiorcy,zlecenie;
+    uint32_t status,rezerwa;
+};
+static_assert(sizeof(BwsIpcOdbierzZlecenie)==616,"ABI zlecenia IPC");
 
 enum BwsFileWatchOperacja : uint32_t {
     BWS_FILE_WATCH_DODAJ = 1,

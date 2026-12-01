@@ -1,0 +1,26 @@
+ M docs/bursztynowa-tarcza/raport.md
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-dev.json
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-scisly.json
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/audyt-scisly.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/build-all.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/check-tools.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-diff-check.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-diff-stat.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/git-status.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-03-aplikacje.png
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-04-uprawnienia.png
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-08b-bezpieczenstwo.png
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-10-zmiana-rozmiaru.png
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-11-ponowne-otwarcie.png
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui-serial.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/gui.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/iso-dev.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/pliki-sesji.json
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/podsystemy-zastrzezone.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/regresje-host.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/run-dev-plan.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/runuefi-dev-plan.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/stan-poczatkowy.json
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/test-build-system.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/wersje.txt
+?? docs/bursztynowa-tarcza/dowody/pipeline-2026-12-01/weryfikacja.json

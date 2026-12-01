@@ -1,0 +1,5 @@
+[TOOLCHAIN OK] CC=x86_64-linux-gnu-gcc-13 (x86_64-linux-gnu-gcc-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0)
+[TOOLCHAIN OK] CXX=x86_64-linux-gnu-g++-13 (x86_64-linux-gnu-g++-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0)
+[TOOLCHAIN OK] HOST_CC=gcc-13 (gcc-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0)
+[TOOLCHAIN OK] HOST_CXX=g++-13 (g++-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0)
+[OK] Podstawowe narzedzia sa dostepne.

@@ -1,0 +1,1963 @@
+diff --git a/Makefile b/Makefile
+index c1bbf67..045bb9f 100644
+--- a/Makefile
++++ b/Makefile
+@@ -489,7 +489,7 @@ MENEDZER_OKIEN_LINKER := programy/menedzer_okien/menedzer_okien_linker.ld
+ # ============================================================================
+ 
+ MBEDTLS_SRCS := $(wildcard biblioteki/mbedtls/library/*.c)
+-MBEDTLS_OBJS := pzb_domeny.o $(MBEDTLS_SRCS:.c=.o)
++MBEDTLS_OBJS := pzb_domeny.o pzb_delegacja.o $(MBEDTLS_SRCS:.c=.o)
+ 
+ # ============================================================================
+ # 7. OBIEKTY JADRA
+@@ -2322,7 +2322,7 @@ syscalls.o grafika.o skladacz_obrazu.o: jadro/gui/move_trace.h
+ .PHONY: test-filesystem-move-host
+ test-filesystem-move-host: installer-unit-test
+ 	@mkdir -p .installertest
+-	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_move_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-move-authorization
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_move_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-move-authorization
+ 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-move-authorization
+ 
+ bursztyn_gui.o syscalls.o: jadro/bws/bws_pliki.h jadro/gui/motyw.h
+@@ -2342,7 +2342,7 @@ test-file-popup-host:
+ .PHONY: test-desktop-settings-host
+ test-desktop-settings-host:
+ 	@mkdir -p .installertest
+-	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_desktop_settings_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-desktop-settings
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_desktop_settings_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-desktop-settings
+ 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-desktop-settings
+ 
+ .PHONY: test-startup-visibility
+@@ -2473,7 +2473,7 @@ PSF_BOOTSTRAP_HOST_FLAGS := -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ib
+ .PHONY: test-gui-text-input-host test-recursive-delete-host test-file-watch-host
+ test-file-watch-host:
+ 	@mkdir -p .installertest
+-	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_file_watch_host.cpp -o .installertest/test-file-watch
++	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_file_watch_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-file-watch
+ 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-file-watch
+ test-gui-text-input-host:
+ 	@mkdir -p .bursztyn-ui-test
+@@ -2481,7 +2481,7 @@ test-gui-text-input-host:
+ 	ASAN_OPTIONS=detect_leaks=0 .bursztyn-ui-test/test-gui-text-input
+ test-recursive-delete-host:
+ 	@mkdir -p .installertest
+-	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_recursive_delete_host.cpp jadro/fs/storage_format.cpp -o .installertest/test-recursive-delete
++	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_recursive_delete_host.cpp jadro/fs/storage_format.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-recursive-delete
+ 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-recursive-delete
+ .PHONY: test-psf-bootstrap-host
+ test-psf-bootstrap-host:
+@@ -3028,7 +3028,7 @@ test-display-geometry-host: $(filter-out .wm-test/runtime-host/testy/test_splash
+ 
+ test-display-snapshot-host:
+ 	@mkdir -p .wm-test
+-	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_display_snapshot.cpp -Wl,--gc-sections -o .wm-test/display-snapshot
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_display_snapshot.cpp -Wl,--gc-sections jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .wm-test/display-snapshot
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) UBSAN_OPTIONS=halt_on_error=1 .wm-test/display-snapshot
+ 
+ # Keep new retained-paint dependencies explicit for checkouts carrying older .d files.
+@@ -3507,7 +3507,7 @@ loader.o: $(SKROTY_SYSTEMOWE_H) jadro/fs/tozsamosc_systemowa.h jadro/fs/tozsamos
+ .PHONY: test-system-binary-protection-host
+ test-system-binary-protection-host:
+ 	@mkdir -p .installertest
+-	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_system_binary_protection.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-system-binary-protection
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_system_binary_protection.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .installertest/test-system-binary-protection
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .installertest/test-system-binary-protection
+ 
+ .PHONY: test-launch-policy-host
+@@ -3677,12 +3677,12 @@ test-pzb-domeny-host:
+ .PHONY: test-pzb-socket-host
+ test-pzb-socket-host:
+ 	@mkdir -p .tarcza-test/etap2
+-	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_socket_host.cpp -o .tarcza-test/etap2/socket-host
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_socket_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap2/socket-host
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/socket-host
+ .PHONY: test-pzb-fs-host
+ test-pzb-fs-host:
+ 	@mkdir -p .tarcza-test/etap2
+-	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_pzb_fs_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .tarcza-test/etap2/fs-host
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_pzb_fs_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap2/fs-host
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/fs-host
+ 
+ # Wszystkie obiekty docelowe (jadro + Ring 3 + mbedTLS + Brotli) zaleza od
+@@ -3703,3 +3703,31 @@ TOOLCHAIN_TRACKED_OBJS := \
+ 	repro_tmp.o ring3_ssp.o shell_tmp.o snake_tmp.o tapety_tmp.o tarcza_tmp.o \
+ 	test_dzwieku_tmp.o test_tmp.o ustawienia_tmp.o webfont_ring3.o
+ $(TOOLCHAIN_TRACKED_OBJS): $(TOOLCHAIN_CONFIG)
++
++.PHONY: test-pzb-operator-host
++test-pzb-operator-host:
++	@mkdir -p .tarcza-test/etap3
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_operator_host.cpp -o .tarcza-test/etap3/operator-host
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/operator-host
++
++.PHONY: test-pzb-zarzadzanie-host
++test-pzb-zarzadzanie-host:
++	@mkdir -p .tarcza-test/etap3
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_zarzadzanie_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap3/zarzadzanie-host
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-host
++
++.PHONY: test-tarcza-zarzadzanie-ui-host
++test-tarcza-zarzadzanie-ui-host:
++	@mkdir -p .tarcza-test/etap3
++	$(HOST_CXX) $(HOST_INCLUDES) -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_zarzadzanie_ui.cpp -o .tarcza-test/etap3/zarzadzanie-ui
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-ui
++
++# Konteksty zlecen PZB, bez zmiany ABI procesu ani profili ISO.
++pzb_delegacja.o: jadro/bws/pzb_delegacja.cpp jadro/bws/pzb_delegacja.h
++	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
++
++.PHONY: test-pzb-delegacja-host
++test-pzb-delegacja-host:
++	@mkdir -p .tarcza-test/etap3
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_delegacja_host.cpp -o .tarcza-test/etap3/delegacja-host
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/delegacja-host
+diff --git a/docs/bursztynowa-tarcza/architektura.md b/docs/bursztynowa-tarcza/architektura.md
+index 834a191..2d20d74 100644
+--- a/docs/bursztynowa-tarcza/architektura.md
++++ b/docs/bursztynowa-tarcza/architektura.md
+@@ -1,110 +1,124 @@
+-# Bursztynowa Tarcza — architektura wdrożonej inspekcji
++# Bursztynowa Tarcza — architektura etapu 3
+ 
+-Stan etapu drugiego: jądro utrzymuje Domeny Ograniczeń PZB i prywatny adapter cofania praw. Publiczne zarządzanie i przywracanie praw są niedostępne do zatwierdzenia modelu operatora. Inspekcja pozostaje funkcją użytkową; egzekwowanie nowych ograniczeń sprawdzono w kontrolowanych konfiguracjach testowych. Nie jest to ukończona wersja 1.0 ani izolacja przepływu informacji. Poniżej opisano najpierw zachowany interfejs inspekcji, następnie rozszerzenie domen.
++Tarcza jest natywnym interfejsem Ring 3 do PZB. Jądro utrzymuje i egzekwuje politykę niezależnie od okna. Etap 3 dodaje zarządzanie **ulotnymi ograniczeniami domen**, nie trwałe polityki aplikacji ani zmianę poziomu PZB. Wyniki wykonanych weryfikacji i ich granice opisuje [raport](raport.md). Historyczne raporty etapów 1 i 2 zachowano w tym samym pliku.
+ 
+-## Zaufanie i interfejsy
++## Model zaufania i autoryzacja
+ 
+-Jądro i loader są zaufane. Obraz Tarczy jest weryfikowany istniejącym mechanizmem SHA-256 aplikacji systemowych. Manifest dyskowy nie nadaje prawa inspekcji. To prawo, bit 11 istniejącej maski PZB, jest w PRAWA_ZNANE i PRAWA_UPRZYWILEJOWANE; parser manifestu nie rozpoznaje jego nazwy. Zwykłe dzieci mają usuwane prawa uprzywilejowane. Tabela uruchamiania nadaje Tarczy PZB 3, GUI, odczyt plików i inspekcję. Tarcza nie otrzymuje SYSTEM_CONFIG ani prawa zarządzania procesami. Istniejące procesy z pełną maską praw jądra pozostają zaufanymi administratorami; nie jest to model uwierzytelniania człowieka i nie dodano hasła administratora.
++Właściciel zatwierdził model **lokalnego operatora zaufanej sesji graficznej**. Każda osoba uprawniona do korzystania z tej lokalnej sesji może przez zweryfikowaną Tarczę zarządzać obsługiwanymi ograniczeniami runtime. Nie jest to uwierzytelnienie człowieka ani administratora. Nie dodano haseł, kont ani sesji wieloużytkownikowych. Przyszłe uwierzytelnienie może dołożyć warunek w bramce jądra.
+ 
+-BWS 103 zachowuje ABI v2, rozmiary i dotychczasowe uprawnienia. Dodatkowo akceptuje prawo inspekcji z PZB <=3. Dla samego czytnika nie ustawia flagi możliwości kończenia procesu. Autoryzacja BWS 104 i starszego BWS 97 nie została rozszerzona.
++Zaufane są jądro, loader, wbudowana tabela skrótów systemowych, router sprzętowego wejścia, Menedżer okien i kod zweryfikowanej Tarczy. Niezaufane są dane Ring 3, manifesty dyskowe, ścieżki podane przez aplikację, PID bez generacji, treść IPC i SHM oraz argumenty BWS. Nie zakłada się kompromitacji samego jądra lub zaufanego obrazu Tarczy. Nie zapewnia się izolacji przepływu informacji między świadomie współpracującymi niezależnymi aplikacjami ani ochrony przed socjotechniką imitującą wygląd okna.
+ 
+-BWS 10 dodatkowo dopuszcza wąską delegację z Ustawień do Tarczy: PZB <=3, SYSTEM_CONFIG, kernelowa ścieżka obrazu Ustawień i dokładna ścieżka Tarczy. Dla tej delegacji arg2 musi być zerem. Nie nadaje to ogólnego prawa uruchamiania. Obraz celu nadal wymaga wbudowanego SHA-256, prawa i poziom pochodzą z istniejącej tabeli. Żaden inny cel nie przechodzi tą ścieżką. Testy obejmują poziomy 0–255, brak prawa, innego wywołującego, inny cel i niekanoniczny alias.
++Poziomy z `pzb.h` pozostają bez zmian: 0 jądro, 1 sterowniki, 2 usługi systemowe, 3 aplikacje zaufane, 4 aplikacje użytkownika, 5 piaskownica. Poziom, maska praw, tożsamość wykonywalnego obrazu, tożsamość procesu i prawa obiektu są różnymi warunkami.
+ 
+-BWS 112, BWS_TARCZA_ZDARZENIA:
++Bit 11 `PRAWO_INSPEKCJA_BEZPIECZENSTWA` zachowuje wyłącznie inspekcję. Nowy bit 12 `PRAWO_ZARZADZANIE_POLITYKA` jest uprzywilejowany; parser manifestu nie nadaje go. Tabela `uruchamianie_polityka.h` przyznaje go wyłącznie Tarczy. Loader usuwa go z innych obrazów, również ładowanych szeroką maską. Zarządzanie wymaga łącznie:
+ 
+-- arg1: bufor zapisywalny w Ring 3, arg2: co najmniej 2064 bajty, arg3: wersja 1; arg4 niewykorzystywany.
+-- Wyniki: 1 sukces, 2 brak uprawnień, 3 błędny bufor, 4 błędna wersja.
+-- Autoryzacja przed odczytem argumentów bufora. Brak uprawnień rejestruje odmowę i nie ujawnia stanu dziennika.
+-- Kopia do użytkownika przez istniejący skopiuj_do_przestrzeni_uzytkownika. Nie używa mnożenia rozmiaru od użytkownika. Nie eksportuje struktur procesu, adresów ani wskaźników.
+-- Odpowiedź: uint32 wersja, liczba; uint64 nadpisane; 64 wpisy po 32 bajty. Nieaktywna część jest zerowana.
+-- Wpis: uint64 sekwencja i generacja; uint32 PID, PZB, numer BWS, kategoria (1 sieć, 2 inspekcja). Sekwencja jest monotoniczna, nie jest czasem kalendarzowym. Po UINT64_MAX zapis ustaje, decyzje nadal obowiązują.
++- PZB 3 i bitu 12;
++- sidecaru loadera potwierdzającego SHA-256 **tego samego wczytanego bufora**, związany z PID i generacją;
++- chronionej, niezarządzalnej domeny instancji Tarczy.
+ 
+-Żaden publiczny interfejs nie mutuje polityki. Nie ma numeru BWS do zmiany praw ani poziomu PZB. Nie przeniesiono aplikacji do Ring 0. Nie zmieniono istniejących numerów, numer 99 pozostał trwale błędny. Rozszerzenia 113 i 114 opisano poniżej; pierwszy wolny numer to 115.
++Sama nazwa, ścieżka, PZB 3, SYSTEM_CONFIG lub bit inspekcji nie wystarczają. Jedyna inicjalizacja z całym `PRAWA_ZNANE` dotyczy PID 0; istniejące aplikacje mają jawne maski. Bit 12 nie trafił do Menedżera okien, Ustawień ani innych zaufanych aplikacji. Tarcza uruchomiona przez zwykłą domenę dziedziczy jej ograniczenia i **nie otrzymuje zarządzania**, zachowując inspekcję. Nie dostaje sieci, zapisu, kończenia procesów lub ogólnego uruchamiania programów.
+ 
+-## Odmowy i zasoby
++## Zaufana interakcja
+ 
+-W dispatcherze przed istniejącymi handlerami rejestrowany jest brak PRAWO_SIEC dla 11, 12, 13, 28–31, 79–83, 94–95. Wynik pozostaje 0 jak w istniejących handlerach. Oryginalne kontrole właściciela, parametrów i praw nadal działają. Nowa kontrola nie jest firewall'em ani mechanizmem zarządzania prawem sieci. Nasłuchiwanie i accept nie istnieją w publicznym ABI.
++BWS 37/38 rejestrują dla autoryzowanej Tarczy tylko poprawnie skopiowane zdarzenia sprzętowego routera: zwolnienie myszy lub klawisz. Wymagany jest aktualny fokus, wiek do 5 s i prawidłowy znacznik pochodzenia. IPC_READY, drag, TIMER i wiadomości o oknach nie są aktywacją. Nie istnieje komenda IPC Tarczy zmieniająca politykę. Samo ustawienie tytułu podobnego do Tarczy niczego nie autoryzuje.
+ 
+-Bufor ma 2072 bajty, odczytowy bufor odpowiedzi 2064 bajty w BSS. Odmowa zapisuje jeden wpis O(1), bez alokacji, formatowania, operacji dyskowej lub wywołania GUI. Nadpisanie zwiększa licznik. Zapis i odczyt opierają się na istniejącym, jednoprocesorowym, niewywłaszczanym wykonaniu BWS w Ring 0, jak inne statyczne bufory tego modułu. Rozbudowa do SMP wymaga synchronizacji. Nie stosować tego kontraktu do loggera z IRQ.
++Przygotowanie BWS 115 zużywa świeżą interakcję. Zwrócony token jest jednorazowy, związany z procesem operatora i jego generacją, celem PID/generacja/domena, rewizją oraz dokładną maską. Termin to 7500 ticków, obecnie 30 s. Zatwierdzenie wymaga **nowej** interakcji wygenerowanej po przygotowaniu; stary klawisz dopiero wyjęty z kolejki nie wystarcza. Przed mutacją ponownie sprawdza się cel, członkostwo i rewizję. Zmiana składu domeny wymaga ponownego potwierdzenia. Anulowanie usuwa tylko oczekujące potwierdzenie tego operatora.
+ 
+-Dziennik nie zawiera ścieżek, adresów IP, treści użytkownika ani skrótów dokumentów. PID/generacja identyfikują sesję procesu, nie trwałą aplikację. Dziennik nie jest kompletnym zapisem wszystkich odmów PZB. Etap drugi dodaje wybrane rzeczywiste odmowy plikowe i delegowania; pokrycie nadal nie obejmuje wszystkich ścieżek, w tym wszystkich błędów własności gniazda. Jest lokalny i ulotny.
++Natywne okno dialogowe pokazuje nazwę, PID, generację, domenę, rewizję, członków i zmianę każdej maski. Domyślnym przyciskiem jest Anuluj. Nazwa prezentowana w potwierdzeniu ma usuwane znaki sterujące i znaki sterowania kierunkiem tekstu. Jądro egzekwuje związek potwierdzenia ze zmianą; GUI jest zaufane w kwestii treści dialogu. Dialog nie jest uwierzytelnieniem człowieka ani mechanizmem bezpiecznej sekwencji uwagi.
+ 
+-## Interfejs i żywotność
++## Domeny i życie procesu
+ 
+-BursztynUI: Okno, Karty, TabelaWirtualna, WidokPrzewijany, Etykieta i Przycisk. Model procesów jest współdzielony z Menedżerem zadań, zachowuje wybór po PID/generacji i usuwa go po ponownym wykorzystaniu PID. Nazwy/ścieżki są wyłącznie opisami. Rodzic, deklaracja manifestu i historyczna domyślna maska pozostają niedostępne. Bazowe i efektywne prawa oraz maski domeny pochodzą z BWS 113. Pamięć jest pokazywana wyłącznie przy fladze pomiaru z jądra.
++Istniejąca tabela `pzb_domeny.h/.cpp` ma 16 slotów procesów i 16 domen. Nie zmieniono `proces_t`, schedulera ani mapowania pamięci. Slot przechowuje generację, domenę, bazę oraz własną i odziedziczoną maskę. Domena ma niepowtarzany 64-bitowy identyfikator, maskę, członków, referencje, rewizję i epokę polityki.
+ 
+-Odświeżanie co 250 ticków (~1 s), trzy odczyty BWS (103, 112, 113), bez nowych alokacji w samym pobieraniu danych. Dwa dodatkowe BWS 60 mierzą czas odświeżenia modelu; pomiar nie obejmuje renderowania. BWS 103 nadal może mierzyć tablice pamięci istniejącą funkcją; koszt tej operacji nie został zoptymalizowany ani wyeliminowany. Zadanie działa w pętli GUI, więc nie ma osobnego wątku; pomiar opóźnień na docelowym sprzęcie pozostaje wymagany. Błąd odczytu usuwa widoczne dane zamiast przedstawiać je jako aktualne. Brak danych nie jest statystyką zerowej liczby incydentów.
++`efektywne = bazowe AND NOT (własne OR dziedziczone OR domenowe)`
+ 
+-Filtry dziennika wybierają kategorię oraz zaznaczoną parę PID/generacja. Zmiana kategorii nie wpływa na zapis. Zamknięcie Tarczy nie wpływa na egzekwowanie praw ani dziennik jądra.
++Baza pochodzi z istniejącego BWS/loadera i autoryzacji manifestu. Jawna maska domeny nie może zostać usunięta przez OR manifestu. `proces_t.uprawnienia` jest lustrem wyniku. Obowiązkowe PZB, ochrona obiektów, własność i walidacja argumentów nadal działają niezależnie. Dodatkowy aktywny kontekst zlecenia może tylko dalej ograniczyć operację.
+ 
+-## Niezmienniki i ograniczenia dowodu
++Loader inicjalizuje politykę przed runnable. Błąd przydziału kończy ładowanie; nigdy nie publikuje procesu bez polityki. Wszystkie wrappery, BWS 10 i BWS 101 przechodzą wspólny loader. Start przez PID 0 lub istniejącą zaufaną rolę Menedżera okien tworzy niezależną domenę. Zwykłe uruchomienie, również dziecka systemowego, dziedziczy domenę. Nie zastosowano ślepego AND baz dziecka i rodzica: obecna architektura pozwala autoryzowanemu manifestowi dziecka deklarować inne prawa bazowe. Nadal obowiązują dziedziczone jawne ograniczenia.
+ 
+-1. Inspekcja nie daje prawa zakończenia procesu ani zmiany polityki.
+-2. Brak prawa odczytu dziennika powoduje odmowę przed kopiowaniem odpowiedzi.
+-3. Przepełnienie bufora nie zmienia decyzji odmowy.
+-4. Zdarzenie zachowuje generację; filtr nie przypisuje starego zdarzenia nowemu procesowi.
+-5. Maska praw procesu nie obchodzi obowiązkowych reguł PZB ani ochrony obiektów.
+-6. Nie zapisuje się trwałych przypisań na podstawie samej nazwy/ścieżki.
++Domena pozostaje po śmierci rodzica, dopóki ma członków lub zabezpieczone referencje. PID jest zawsze łączony z generacją; ID domeny i tokeny nie zawijają się. Wyjście usuwa zakres zlecenia i członkostwo przez istniejący cleanup BWS. Wyczerpanie tabel/liczników powoduje odmowę. Rewizja zmienia się przy członkostwie i polityce; **epoka** zmienia się przy zmianie maski, także jej usunięciu, nie przy samym utworzeniu rodzeństwa. Model testuje również własne/odziedziczone maski; GUI nie ma publicznej mutacji własnej maski procesu.
+ 
+-Testy hostowe nie stanowią dowodu bezpieczeństwa całego OS. Macierz wykonanych weryfikacji znajduje się w raporcie. W szczególności pełne zarządzanie prawami i wymagania akceptacji 1.0 pozostają niespełnione.
++## Delegowanie: zakres rzeczywistej gwarancji
+ 
++Rozróżniamy bezpośrednią operację BWS, potomka domeny, obsługiwane zlecenie usługi i dobrowolne przekazanie danych między niezależnymi aplikacjami. Same metadane nadawcy nie nadają zastępcy uprawnień. Nie przekształcono dowolnego IPC lub SHM w system izolacji przepływu danych.
+ 
+-## Domeny Ograniczeń PZB
++### Przekazania bez protokołu zakończenia
+ 
+-`pzb_domeny.h/.cpp` dodają 16 slotów polityki oraz 16 domen, łącznie 1032 B. `proces_t`, scheduler, generacje schedulera i mechanizmy pamięci pozostają bez zmian. Slot wiąże PID z generacją, identyfikatorem domeny, bazową maską, ograniczeniami własnymi i odziedziczonymi ograniczeniami procesu. Domena zawiera niepowtarzany 64-bitowy identyfikator, maskę oraz liczbę członków. Wyzerowanie ostatniego członka zwalnia wpis. Identyfikator nie zawija się: wyczerpanie licznika powoduje odmowę utworzenia domeny.
++Argumenty do istniejącej obcej instancji oraz typowany schowek plikowy mogą pozostawić pracę w pamięci odbiorcy. Kernel rejestruje takie zaakceptowane przekazanie jako **rezerwację**, a nie token nadający prawa. Jest 32 wpisów. Przekazanie do następnej domeny przenosi również wcześniejsze zależności; przydział jest atomowo sprawdzany przed skutkiem. Zarezerwowany zakres blokuje zmianę odpowiedniej maski nadawcy wynikiem ZAJETY, dopóki nie skończy się **cała domena odbiorcy**. Śmierć tylko odbiorcy przy żyjących potomkach nie wystarcza. Źródłowa domena jest utrzymywana referencją, a cykle bez żywych odbiorców są sprzątane.
+ 
+-Efektywne = bazowe AND NOT (własne OR dziedziczone OR domenowe). Bazowe pochodzą z dotychczasowej decyzji BWS/loadera, nie z nowego modelu uprawnień. `proces_t.uprawnienia` jest lustrem efektywnej maski, dzięki czemu istniejące predykaty PZB i serwisy nadal korzystają z jednego źródła decyzji. Obowiązkowe PZB, własność i ochrona obiektów nadal działają niezależnie. Nowa domena nie nadaje żadnego prawa.
++Już ograniczony nadawca nie może wysłać argumentu do obcej domeny. Przekazanie do uruchomionej infrastruktury PZB <=3 jest odrzucone; obecne uprzywilejowane aplikacje nie mają konsumentów takich argumentów plikowych. Sama aktywacja okna bez argumentu pozostaje dostępna. Schowek plikowy wiąże nadawcę z generacją, domeną i rewizją, ponownie sprawdza ograniczenia i dostępność całego bufora przed odbiorem. Cofnięcie i przywrócenie nie ożywia starej publikacji; trzeba opublikować ją ponownie. Odebrany wcześniej rezultat utrzymuje rezerwację.
+ 
+-Obsługiwane maski: PRAWO_SIEC, PRAWO_PLIKI_CZYTAJ, PRAWO_PLIKI_ZAPISZ, PRAWO_USTAWIENIA_APLIKACJI. Samo odjęcie ogólnego zapisu nie usuwa osobnego prawa własnych ustawień. Odczyt nie obejmuje wyjątków dla zasobów czcionek GUI i nie usuwa danych już dostarczonych aplikacji. Nie dodano ACL ścieżek ani nowego formatu BSP2.
++To celowo konserwatywny kontrakt. Jeśli odbiorcą był pulpit, brak protokołu zakończenia może wymagać zakończenia sesji/systemu przed skuteczną zmianą. GUI nie deklaruje w takim przypadku aktywnego ograniczenia. Tekstowy/MIME schowek i ogólne IPC/SHM pozostają kanałami danych współpracujących aplikacji.
+ 
+-Loader rejestruje politykę po rezerwacji generacji, przed budową i publikacją gotowego procesu. Nie zmienia kodu budowania przestrzeni adresowej. Błędy ładowania zwalniają politykę; istniejący cleanup BWS usuwa członkostwo przy wyjściu. Przy ponownej rezerwacji slotu usuwany jest wyłącznie jego stary wpis. Żyjący potomkowie utrzymują własne członkostwa i maskę domeny.
++### Ograniczający zakres zlecenia BWS 114 v2
+ 
+-Zwykłe uruchomienia BWS 10 oraz okna podrzędne BWS 101 przechodzą wspólny loader i dziedziczą domenę aktualnego procesu. Dotyczy to również podwyższonych aplikacji z istniejącej tabeli systemowej: zachowują własne prawa bazowe i PZB, ale nie otrzymują wyjątku od jawnych ograniczeń domeny. Nie zastosowano ślepego AND z prawami rodzica. Dziecko może legalnie mieć prawo bazowe, którego rodzic nigdy nie miał; jawna maska domeny nadal je odcina.
++Dla pracownika Husarza w tej samej domenie dodano zakres, który nie nadaje żadnych praw ani nowej roli zaufanej. Tabela ma 16 wpisów, po jednym na proces. Odbiorca wybiera v2; kernel wiąże zakres z rzeczywistym nadawcą PID/generacja, domeną, epoką w chwili wysłania, odbiorcą PID/generacja, endpointem i niepowtarzanym tokenem. Nie przyjmuje tych pól z payloadu.
+ 
+-Bezpośredni start przez kernel PID 0 tworzy nową domenę. Zweryfikowana przez istniejący rozruch rola Menedżera okien (PZB <=2, SYSTEM_CONFIG, URUCHOM_PROGRAM i ścieżka obrazu roli) tworzy osobne domeny aplikacji. Nie ma publicznego tworzenia/zmiany członkostwa. Ten punkt nie rozstrzyga jeszcze pochodzenia wszystkich akcji delegowanych przez pulpit, popupy i przeciąganie. Pełna gwarancja przenoszenia kontekstu przez takie akcje pozostaje niezweryfikowana i blokuje publiczne zarządzanie.
++Odbiór jest dozwolony jako autoryzowane zlecenie tylko pomiędzy żywymi procesami PZB >=4 w tej samej domenie, z aktualną epoką i bez luźniejszych jawnych masek odbiorcy. Kolejka z jądra oznacza przesłania pochodzące z aktywnego zakresu; zagnieżdżone delegowanie jest jawnie nieobsługiwane. Jednoczesny drugi zakres odbiorcy jest odrzucany. Nie jest to ogólny token upoważniający zaufane serwisy PZB 0–3.
+ 
+-Przekazanie argumentu do istniejącej instancji nie scala domen. Ograniczony inicjator może przekazać argument tylko w tej samej domenie; przekazanie do niezależnej domeny jest odrzucane przed zmianą argumentu. Brak ograniczeń zachowuje dotychczasowe zachowanie. Domyślne przywrócenie wewnętrznego modelu oznacza wyzerowanie maski domeny, nigdy nadanie praw poza bazą ani usunięcie maski dziedziczonej procesu. Modelowe maski własne są testowane, lecz nie mają publicznego interfejsu ustawiania.
++Każda późniejsza operacja zasobowa sprawdza żywotność pierwotnego nadawcy, generacje, domenę, aktualne ograniczenia i epokę. Zmiana i przywrócenie polityki unieważniają dawny zakres trwale. TTL zakresu od odbioru to 30000 ticków, obecnie 120 s. Nieaktualny/nieobsługiwany zakres odbiera cztery zarządzane kategorie operacji; GUI i cleanup pozostają dostępne. Nie można rozpoczynać zagnieżdżonego programu lub mutacji polityki z aktywnego zakresu. BWS 116 kończy tylko własny zakres o pasującym tokenie/generacji, również po utracie praw. Nowa praca wymaga nowego odbioru. Odbiorca nie uzyskuje prawa przekraczającego swoją bazę; dotychczasowe bazowe uprawnienia autoryzowanego manifestu pracownika nie są zmieniane ani nadawane przez IPC.
+ 
+-## Autoryzacja operatora pozostaje otwarta
++Husarz zachowuje dotychczasowe sprawdzanie nonce, typu, rozmiaru i SHM. Zakres kończy strażnik RAII na wszystkich ścieżkach. Odrzucone zlecenie zwraca aplikacji niepowodzenie zamiast zawieszać oczekiwanie. Kernelowe kontrole chronią również operacje po zmianie epoki już po odebraniu żądania. Inspekcja 103/113 pokazuje dodatkowo ograniczony wynik i flagę unieważnionego zlecenia.
+ 
+-Bit 11 nadal oznacza wyłącznie inspekcję. Nie dodano bitu zarządzania ani publicznego syscalla mutacji. BWS 113 zwraca `zarzadzanie_dostepne=0`. Prywatne `PzbDomeny::zastosuj` może wywołać tylko kod jądra; testy używają osobno linkowanego fixture, nie produkcyjnego backdoora. W produkcyjnym obrazie nie ma symboli `__wrap_*`.
++### Inwentarz zastępców
+ 
+-W analizowanym kodzie nie znaleziono autorytatywnej, uwierzytelnionej sesji administratora. SHA-256 ustala tożsamość obrazu, nie człowieka. Do właściciela skierowano pytanie o model lokalnego operatora; brak odpowiedzi nie jest zgodą.
++| Ścieżka | Inicjator i punkt egzekwowania | Kontrakt |
++|---|---|---|
++| Start/skróty/popup pulpitu | sprzętowe wejście -> WM -> BWS 10 -> loader | Niezależny start operatora. WM nie posiada endpointu polecenia „uruchom” dla aplikacji. |
++| BWS 10/101 zwykłej aplikacji | bieżący proces -> loader | Dziedziczenie domeny, jawne maski nieusuwalne manifestem. |
++| Istniejąca instancja/argument | bieżący proces -> loader_przekaz_argument_uruchomionemu | Kontrola generacji/domeny; obca praca utrzymuje rezerwację. |
++| Przeciąganie BWS 49/50 | rzeczywisty proces źródłowy -> BWS 50 | Przeniesienie wykonuje kernel z prawami źródła, sprawdza oba obiekty; zdarzenie WM tylko odświeża. |
++| Schowek plikowy 52/53 | nadawca zweryfikowany przez kernel -> odbiorca | Ponowna kontrola plus rezerwacja pracy już przekazanej. |
++| Tapety / Ekran, stałe endpointy BWS 69 | bieżący proces -> kernelowy handler | Jawne ograniczenia przed usługą; zmiana tapet wymaga braku maski zapisu/ustawień, odczyt stanu nie udaje zapisu. Test ekranu z maskami plikowymi jest odrzucany; APPLY/SAVE respektują zapis. |
++| Instalator | bieżący proces, istniejący właściciel PID/CR3, tryb instalacji i SYSTEM_CONFIG | Chroniona infrastruktura, brak publicznego proxy zwykłej aplikacji; mechanizmy bez zmian. |
++| OTA, BSF config, motyw | bieżący proces -> istniejący BWS usługi | Rzeczywiste komendy zmieniające stan respektują dodatkowy jawny zakaz ogólnego zapisu. Pierwotne uprawnienia usługi pozostają wymagane. |
++| Husarz worker | kernelowe IPC 114 v2, SHM danych | Wspólna domena, epoka i ograniczający zakres; nonce nadal wymagany. |
++| Dowolne niezależne IPC/SHM/MIME | aplikacje o własnych bazowych prawach | Dane i świadoma współpraca, bez obietnicy pełnej izolacji informacji. |
+ 
+-Wariant A: właściciel zatwierdza lokalny model zaufanej aplikacji. Osobny bit zarządzania, np. wolny bit 12, otrzymałaby wyłącznie zweryfikowana Tarcza, z kernelową kontrolą PID/generacji i potwierdzaniem rozszerzenia dostępu w GUI. Każdy człowiek mogący obsługiwać tę lokalną sesję byłby operatorem; to nie jest uwierzytelnienie administratora.
++## Sieć i punkt skuteczności
+ 
+-Wariant B: pozostawić inspekcję do czasu osobnego projektu autorytatywnych sesji. Wariant C: ograniczone, krótkotrwałe upoważnienia po potwierdzeniu przez zaufany pulpit, związane z celem i zmianą; nadal wymaga świadomej decyzji o zaufaniu do lokalnego operatora. Żadnego z tych wariantów nie włączono bez zgody.
++PRAWOSIEC jest sprawdzane dla BWS 11 ping, 12/28 DNS, 13 HTTP do pliku, 29/30 HTTP(S), 31 diagnostyka TLS, 94/95 bufory 64-bit oraz 79–82 TCP. Publicznych listen/accept nie ma. BWS 83 pozwala właścicielowi zamknąć zasób po cofnięciu prawa.
+ 
+-Jedynym procesem z wszystkimi PRAWA_ZNANE w analizowanych inicjalizacjach jest PID 0. Menedżer okien ma maskę jawną, bez bitu 11. Bity zarządzania nie zostały automatycznie nadane żadnej aplikacji. Nie dodano kont, haseł ani globalnych alternatyw kompilatora.
++Adapter domeny serializuje mutacje. Zajęta dzierżawa DNS/HTTP/HTTPS/TCP powoduje ZAJETY, bez sukcesu w tle. Dla każdej tożsamości w domenie cofnięcie sieci odłącza uchwyt TCP, sprawdza PID i generację, wykonuje protokołowy cleanup i zwalnia globalny zasób. Po możliwym oddaniu CPU ponownie waliduje rewizję/cel. Dopiero publikacja maski domeny i luster praw jest punktem skuteczności. Nieudany cleanup zwraca błąd, nie zatwierdza ograniczenia. W razie zmiany celu zamknięta już sesja może pozostać zamknięta, choć polityka nie została opublikowana.
+ 
+-## Revokacja i operacje oczekujące
++Nie można cofnąć danych już wysłanych. FIN/ACK i inne działania protokołowego cleanup należą do jądra. Przywrócenie nie odtwarza uchwytu; licznik uchwytów nie zawija się. Inny właściciel/generacja nie jest zamykany. Nie dodano firewalla, filtrów IP lub domen. Pełne testy pozytywne wszystkich protokołów i każdego stanu timeout pozostają osobnym zakresem weryfikacji.
+ 
+-Prywatny adapter odmawia zmiany, gdy `siec_operacja_trwa()`. HTTP/TLS/DNS mogą jawnie oddawać CPU; żądanie zmiany nie jest wtedy sukcesem ani odroczoną obietnicą. Należy ponowić je po zakończeniu bieżącej operacji. To ograniczenie dotyczy obecnego wewnętrznego adaptera, nie niedostępnego jeszcze GUI zarządzania.
++## Pliki i dokładna semantyka kontrolek
+ 
+-Dla aktywnego gniazda dodano generację procesu właściciela, niezależną od generacji uchwytu. Cofnięcie sprawdza PID i generację, przejmuje istniejącą dzierżawę sieciową, odłącza uchwyt przed protokołowym close i zwalnia sesję TCP. Cleanup nie wymaga prawa sieci. Inna generacja lub inny właściciel nie jest zamykany. BWS 83 pozwala właścicielowi zamknąć zasób bez PRAWO_SIEC. Po cleanup adapter ponownie sprawdza cel i publikuje maski członków; to jest punkt skuteczności. Jeśli cel zniknie podczas oczekiwania, zmiana nie jest publikowana; zamknięta sesja pozostaje zamknięta.
++| Kontrolka ograniczenia | Rzeczywisty zakres |
++|---|---|
++| Dostęp do sieci | Przyszłe operacje sieciowe wskazane wyżej oraz unieważnienie TCP domeny po skutecznym zatwierdzeniu. |
++| Odczyt plików | Ogólne odczyty, rozmiar, metadane, katalogi, fragmenty i obserwacja plików. Zachowane jawne wyjątki zasobów czcionek z PRAWO_GUI. Nie usuwa pamięci już odczytanej ani kanałów współpracy. |
++| Ogólny zapis plików | Tworzenie, zapis, usuwanie, zmiana nazwy, katalog, przenoszenie, kopiowanie, fragmenty i plik pobrania. Osobne prawo własnych ustawień nadal może pozwalać na zapis do prywatnego katalogu. |
++| Własne ustawienia aplikacji | Usuwa osobną, istniejącą ścieżkę prywatnego zapisu. Jeśli nadal jest ogólne prawo zapisu, może ono pozwalać na te same operacje. Aby odebrać obie ścieżki, zaznaczyć oba ograniczenia. |
+ 
+-Nie można cofnąć danych wcześniej wysłanych lub zakolejkowanych do transmisji. FIN/ACK i inne czynności protokołowego cleanup są działaniem jądra. Test QEMU z lokalnym serwerem potwierdził dane przed cofnięciem, odmowę wysyłania po nim i odzyskanie globalnego zasobu przez inny proces. Nie pokryto wszystkich stanów oczekiwania DNS/HTTP/HTTPS na rzeczywistym połączeniu.
++BWS 2,3,5–8,44,46–48,49/50,55,59,72,98 oraz zapis HTTP 13 korzystają z bieżących predykatów. Nie ma publicznego trwałego deskryptora pliku wymagającego osobnego unieważnienia. Każda kolejna operacja ścieżkowa weryfikuje maskę i obiekt. Nie dodano ACL, osobnych praw tworzenia/usuwania, prefiksów autoryzujących katalog lub zmian formatu BSP2. Zachowano ochronę /system, /jadro, /programy, /gry, /aktualizacje, /sloty i obrazów, normalizację, poziomy obiektów oraz istniejące reguły prywatnych ustawień.
+ 
+-Publiczne BWS plikowe są operacjami ścieżkowymi, bez eksportowanych trwałych deskryptorów plików. Kolejna operacja sprawdza nowe lustro praw. Bufor już odczytany przez aplikację nie znika. Istniejące obserwatory plików ponownie sprawdzają prawo odczytu przed powiadomieniem. SHM i schowek pozostają mechanizmami współpracy, nie są blokowane globalnie.
++Przywrócenie usuwa tylko maskę domenową z obsługiwanego zakresu, nigdy bazę, PZB, maski własne/odziedziczone lub reguły obiektowe. Chronione domeny systemowe nie są celami publicznej mutacji. Zamknięcie Tarczy nie zmienia polityki. Zakończenie całej domeny lub restart usuwa ulotną politykę; przyszły niezależny start otrzyma dotychczasową bazę. Trwała tożsamość/polityka i bezpieczny zapis pozostają poza tym etapem.
+ 
+-## IPC, mediacja i granice przepływu informacji
++## BWS i kompatybilność
+ 
+-Stary BWS 70 zachowuje dokładnie 544 B. Nowy BWS 114: `(endpoint, bufor, rozmiar>=576, wersja=1)` zwraca starą wiadomość oraz generację nadawcy, domenę, bieżącą maskę i flagę aktualności. Metadane zapisuje kernel przy wysyłaniu. Przy odbiorze martwy nadawca lub ponownie użyty PID daje nieaktualny kontekst i prawa 0. Przy żyjącym nadawcy odczytywane są bieżące ograniczenia, nie przesłana przez użytkownika maska. Nie wykorzystuje się wskaźników z payloadu jako tożsamości. Sprawdzany jest rozmiar wiadomości i dostępność całego bufora.
++| BWS | ABI i wynik |
++|---|---|
++| 103 | Dotychczasowe v2 bez zmiany rozmiarów; bit 11 daje inspekcję, nie kończenie procesów. |
++| 112 | Wersja 1, bufor co najmniej 2064 B, kody 1 sukces/2 brak prawa/3 bufor/4 wersja. 64 wpisy, PID/generacja/PZB/BWS/kategoria/sekwencja i licznik nadpisań. |
++| 113 v1 | Zachowane 1040 B i kody 1–4. |
++| 113 v2 | Co najmniej 1312 B: nagłówek 32 B, 16 wpisów po 80 B. Dostępność zarządzania, pojemność/wolne domeny, obsługiwana maska, pola v1, rewizja, flagi: 1 zarządzalna, 2 rezerwacja delegacji, 4 unieważniony zakres, 8 aktywny zakres. Reszta zerowana. |
++| 114 v1 | Zachowane 576 B: stary IPC 544 B + zweryfikowana tożsamość. Nie nadaje autorytetu. |
++| 114 v2 | `(endpoint, bufor, >=616 B, 2)`: v1 + epoka nadania/bieżąca, domena odbiorcy, token zakresu, status i rezerwa. Wynik 1 oznacza odebraną wiadomość; **status 1** oznacza dozwolone zlecenie. 2 martwy nadawca, 3 stara epoka, 4 obca domena, 5 zagnieżdżenie, 6 nieobsługiwane. Odrzucona wiadomość nadal ma zakres blokujący zasoby do cleanup. Błąd copyout nie usuwa wiadomości i usuwa nowy zakres. |
++| 115 | `(żądanie*, dokładnie 56 B, wersja=1, rezerwa=0)`. Struktura: 4 x u32 (wersja, operacja, PID, zero), 5 x u64 (generacja, domena, rewizja, maska, token). Operacje 1 przygotuj, 2 przygotuj domyślne, 3 zatwierdź, 4 anuluj. Przygotowanie zwraca token >=1024. |
++| 116 | `(token, wersja=1, 0, 0)`, bez wskaźników. Wynik 1: zakończono własny zakres; 0: brak/dane niepoprawne. Nie mutuje domeny ani nie nadaje praw. |
+ 
+-Te metadane nie są tokenem delegacji. Nie nadają odbiorcy prawa do działania za nadawcę i nie przenoszą automatycznie pierwotnego inicjatora przez zagnieżdżone przesłania. Wiadomości ogólne nie utrzymują domeny przy życiu, bo nie stanowią autoryzowanych operacji zasobowych; martwy kontekst jest jawnie nieaktualny. Dane nadal mogą zostać doręczone jako dane. Stary BWS 70 nie otrzymuje automatycznie ochrony aplikacyjnego protokołu, który traktuje PID jako autorytet.
++115: 1 OK, 2 BRAK_UPRAWNIEN, 3 ZLY_BUFOR, 4 ZLA_WERSJA, 5 BRAK_CELU, 6 NIEAKTUALNE, 7 NIEOBSLUGIWANE, 8 CHRONIONY, 9 ZAJETY, 10 BLAD, 11 BRAK_INTERAKCJI, 12 ZLE_POTWIERDZENIE, 13 COFNIECIE_NIEUDANE. Szczegóły wiązania są w `pzb_polityka_api.h` i `pzb_operator.h`. Autoryzacja poprzedza user-copy, zakres pamięci sprawdzają istniejące interfejsy. Nie zmieniono ich implementacji. Numery starszych BWS i trwale błędny numer 99 zachowano; pierwszy wolny to 117.
+ 
+-Współpracująca niezależna aplikacja nadal może świadomie przesłać plik lub dane przez IPC/SHM/schowek. To nie jest izolacja przepływu informacji. Nie dowiedziono, że każdy rozważany proxy jest osiągalną podatnością: Husarz worker sprawdza nonce, a nowe uruchomienia jego procesu dziedziczą domenę. Nie modyfikowano Husarza w celu dopasowania kompilatora.
++## Dziennik i koszty
+ 
+-Mediowane operacje z pewnym inicjatorem: wspólny loader i przekazywanie argumentów oraz synchroniczny kernelowy endpoint Tapet, który już otrzymuje rzeczywisty proces wywołujący. Dla Tapet jawne ograniczenie odczytu blokuje dostęp; jawne ograniczenie ogólnego/prywatnego zapisu blokuje operacje zmieniające tapetę i utrwalające wybór. Sam odczyt stanu nie jest blokowany maską zapisu. Brak jawnych masek zachowuje dotychczasową semantykę. Testuje się rzeczywistą bramkę IPC z mockiem wykonawcy grafiki.
++ABI 112 pozostaje bez zmian. Kategorie 1–16 oznaczają: sieć, inspekcja, pliki, zasób chroniony, jawne ograniczenie, delegacja, zmiana polityki, nieuprawnione zarządzanie, nieaktualna polityka, zasób zajęty, przywrócenie, niepoprawne żądanie, odrzucone potwierdzenie, nieudany cleanup, wewnętrzny błąd polityki, własność zasobu. Rejestruje się rzeczywistą gałąź odmowy, nie dowolny wynik 0. Nie wszystkie stare błędy PZB są instrumentowane; nie jest to pełny audyt wszystkich operacji OS.
+ 
+-Pozostałe protokoły usług, popupy/pulpit, nested delegation oraz pełna mediacja dowolnych serwerów są PARTIAL/BLOCKED. Konkretny kierunek dalszy: jawnie oznaczone endpointy usług z ograniczonym zbiorem operacji, niepodrabialne konteksty PID/generacja/domena/rewizja, ponowna walidacja przy dequeue i wykonaniu oraz ograniczone referencje dla autoryzowanych operacji. Taki kontrakt wymaga migracji wskazanych usług i decyzji właściciela; nie zaimplementowano go jako ukrytej globalnej blokady IPC.
++Zmianę publiczną zapisuje PID/generacja operatora; adapter zapisuje też decyzję kernelową PID 0/BWS 0. ABI v1 nie zawiera celu zmiany, ścieżki, zasobu ani liczby powtórzeń. Nie należy ich rekonstruować z sąsiednich wpisów. Informacja o aktualnej polityce pochodzi z 113. Wybrano zachowanie prostego bufora zamiast niezgodnej agregacji: napastnik może wyprzeć historię, lecz nie wyłączyć odmów. Nie ma dysku, sieci, alokacji, formatowania ani sekretów w ścieżce loggera.
+ 
+-## Inspekcja polityki i log
++Pamięć statyczna: tabela domen/rezerwacji 3728 B, tabela zakresów 1160 B, bramka operatora 2056 B, dziennik 2072 B. Przyrost metadanych wiadomości IPC to 16 B na wiadomość, maksymalnie 8192 B dla 32 kolejek po 16 wpisów. Brak nowych nieograniczonych struktur. Rezerwacje mają ograniczone przejście po 32 wpisach/16 domenach poza gorącą ścieżką. Brak zakresu zlecenia oznacza szybki test bez zegara lub przeszukiwania domen. Aktywny zakres wykonuje ograniczone sprawdzenie tożsamości i maksymalnie 16 domen.
+ 
+-BWS 113: `(bufor, rozmiar>=1040, wersja=1)` wymaga bitu inspekcji i PZB <=3, stosuje kody 1–4 jak BWS 112. Nagłówek 16 B: wersja, liczba, dostępność zarządzania, rezerwa. Do 16 rekordów po 64 B: PID, liczba członków, generacja, domena, bazowe, własne, dziedziczone, domenowe, efektywne. Wszystko jest zerowane przed kopiowaniem. Deklaracja manifestu nie jest eksportowana ani utożsamiana z bazą. Nie ma surowych struktur lub adresów.
++Kontrakt pozostaje jednoprocesorowy. Krótkie operacje tabel nie oddają CPU. Sieć może oddawać CPU; blokada mutacji/dzierżawa i ponowna walidacja po cleanup są obowiązkowe. Przyszłe SMP wymaga wspólnej synchronizacji tabel, epok, publikacji masek, kolejek i dziennika. Nie wdrożono SMP, nowego planisty ani zmian mechanizmów pamięci.
+ 
+-BWS 112 nadal ma 2064 B i wersję 1. Kategorie 1 sieć i 2 inspekcja zachowano, dodano 3 pliki, 4 zasób chroniony PZB, 5 jawne ograniczenie, 6 odrzucone delegowanie, 7 wewnętrzna zmiana polityki. Nie ma nowych pól ani reinterpretacji. Wewnętrzne zmiany zapisuje kernel jako PID 0, generacja 0, BWS 0; nie udaje się uwierzytelnionego operatora ani pełnych danych celu.
+-
+-Wybrane odmowy są rejestrowane w gałęziach rzeczywiście odmawiających uprawnień; nie wyciąga się ich z dowolnego wyniku 0. Pokrycie plikowe i usługowe nadal jest częściowe. Bufor pozostaje 64-elementowy, z licznikiem nadpisań i monotoniczną sekwencją. Nie wdrożono agregacji ani liczników powtórzeń: napastnik może wyprzeć historię, lecz nie wyłączyć kontroli. W przyszłości agregacja wymaga wersjonowanego formatu z liczbą wystąpień i zakresem sekwencji.
+-
+-Odczyty i zapisy samej tabeli/bufora nie oddają CPU. Cleanup TCP może oddawać CPU, lecz utrzymuje dzierżawę; po nim cel jest ponownie walidowany. Ten kontrakt dotyczy jednego CPU. SMP wymaga przyszłej synchronizacji tabeli, maskowania procesów i kolejki; nie implementowano SMP.
++GUI pobiera 103/112/113 okresowo co około sekundę i po mutacji. Nie raportuje sukcesu przed potwierdzeniem jądra. Wybrany PID jest związany z generacją; błąd/wyjście usuwa wybór. Operacja jest ograniczona liczbą 16 procesów, ale odczyt 103 nadal mierzy pamięć przez istniejący mechanizm i może opóźniać pętlę GUI. Wyniki TCG w raporcie nie są latencją rzeczywistego sprzętu; benchmark loggera hostowego nie mierzy syscalla.
+diff --git a/docs/bursztynowa-tarcza/instrukcja.md b/docs/bursztynowa-tarcza/instrukcja.md
+index 6c2a443..2b2042d 100644
+--- a/docs/bursztynowa-tarcza/instrukcja.md
++++ b/docs/bursztynowa-tarcza/instrukcja.md
+@@ -1,18 +1,36 @@
+ # Korzystanie z Bursztynowej Tarczy
+ 
+-Uruchom „Bursztynowa Tarcza” z menu Start albo wybierz „Otwórz Bursztynową Tarczę” w sekcji Bezpieczeństwo w Ustawieniach; dotychczasowy przycisk na stronie System również pozostał. Skrót jest także na pulpicie. Ta wersja umożliwia inspekcję bezpieczeństwa; nie pozwala zmieniać ani przywracać praw aplikacji.
++Uruchom „Bursztynowa Tarcza” z menu Start, skrótu pulpitu lub przyciskiem „Otwórz Bursztynową Tarczę” w sekcji Bezpieczeństwo w Ustawieniach. Zachowano również przycisk na stronie System.
+ 
+-Wybierz proces na karcie Aplikacje. PID razem z generacją odróżnia uruchomienia. Jeśli aplikacja zakończy się, wybór znika. Karta Uprawnienia pokazuje maskę przyznaną procesowi. „Przyznane przez jądro” nie oznacza dostępu do każdego pliku: nadal obowiązują reguły PZB i ochrona zasobów. Brak ogólnego prawa odczytu nie wyłącza wyjątków dla zasobów czcionek GUI.
++Ta wersja używa modelu lokalnego operatora: osoba korzystająca z zaufanej sesji graficznej może przez zweryfikowaną Tarczę zmieniać obsługiwane ograniczenia. Nie jest to uwierzytelnienie administratora. Instancja uruchomiona przez zwykłą aplikację może mieć wyłącznie inspekcję; wtedy uruchom Tarczę z zaufanego pulpitu.
+ 
+-Szczegóły procesu pokazują dane udostępnione przez jądro. Niedostępne pola są oznaczone wprost. Nie można zmieniać poziomu PZB. Poziomy 0–5 oznaczają kolejno jądro, sterowniki, usługi systemowe, aplikacje zaufane, aplikacje użytkownika i piaskownicę.
++Na karcie Aplikacje wybierz proces. Nazwa jest opisem; PID i generacja odróżniają uruchomienia. Jeśli proces zakończy się lub PID zostanie wykorzystany ponownie, wybór znika. Nagłówki tabel pozwalają sortować; dalsze kolumny można przewijać poziomo.
+ 
+-Zdarzenia bezpieczeństwa obejmują ostatnie 64 bezpośrednie odmowy sieci za brak prawa oraz odmowy odczytu dziennika. Zakres plikowy i usługowy jest częściowy. Numer BWS określa wywołanie; sekwencja określa kolejność, nie czas zegarowy. Użyj filtru procesu i kategorii. Zdarzenia starej generacji nie są przypisywane nowemu procesowi o tym samym PID. Licznik nadpisanych wpisów wskazuje utraconą historię.
++Karta Uprawnienia pokazuje wybraną aplikację, PID, generację, PZB, domenę i liczbę procesów. Tabela rozróżnia prawa bazowe i efektywne oraz ograniczenia własne, odziedziczone i domenowe. Brak prawa w bazie oznacza, że przywrócenie go nie nada. Reguły ochrony obiektów PZB pozostają obowiązujące. Nie można zmienić poziomu PZB ani ograniczyć chronionej infrastruktury systemowej.
+ 
+-Dane odświeżają się co około sekundę; przycisk Odśwież pobiera je od razu. Błąd odczytu oznacza niedostępność danych, a nie brak incydentów. Zamknięcie okna nie wyłącza ochrony jądra. Dziennik znika po restarcie i nie jest wysyłany na zewnątrz.
++Aby ograniczyć dostęp:
+ 
++1. Zaznacz odpowiednią kategorię ograniczenia. Zaznaczenie oznacza zakaz, nie przyznanie prawa.
++2. Wybierz „Zastosuj ograniczenia”.
++3. Przeczytaj potwierdzenie: cel, domenę, procesy objęte zmianą i różnice masek. Zmiana obejmuje **całą domenę**, także już działających potomków.
++4. Zatwierdź lub anuluj. Anulowanie pozostawia politykę bez zmian. Przy zmianie składu/polityki domeny albo wygaśnięciu potwierdzenia odśwież i potwierdź ponownie.
++5. Odczytaj wynik jądra. Dopiero potwierdzona i odczytana polityka jest obowiązującym stanem; samo zaznaczenie pola nie włącza ograniczenia.
+ 
+-W etapie drugim karta Uprawnienia pokazuje także prawa bazowe i maski własne, odziedziczone oraz wspólnej domeny, pobrane z jądra. Nazwa, PID, generacja, domena i liczba jej procesów opisują zaznaczoną aplikację. Przewiń tabelę poziomo, aby zobaczyć dalsze kolumny. „—” oznacza brak danego bitu w pokazanej masce, nie brak wszystkich możliwych operacji na zasobach.
++Kategorie mają następujący zakres:
+ 
+-Publiczne zmienianie ograniczeń i przywracanie praw są nadal niedostępne. Nie zatwierdzono jeszcze modelu autoryzacji człowieka obsługującego Tarczę. Zweryfikowany obraz programu nie jest zalogowanym administratorem. Nie ma trwałych polityk: niezależny start aplikacji z pulpitu tworzy nową domenę, a żyjące potomstwo poprzedniej zachowuje jej stan.
++- Sieć: blokuje nowe operacje sieciowe i po skutecznym zatwierdzeniu unieważnia TCP domeny. Danych wcześniej wysłanych nie można wycofać.
++- Odczyt plików: blokuje ogólne odczyty i informacje plikowe. Wyjątki czcionek GUI i dane już w pamięci pozostają dostępne.
++- Ogólny zapis plików: obejmuje także tworzenie, usuwanie, zmiany nazw, przenoszenie i kopiowanie. Osobne prawo własnych ustawień może nadal pozwalać na zapis prywatnego katalogu.
++- Własne ustawienia: ogranicza osobną ścieżkę prywatnego zapisu. Jeśli aplikacja nadal ma ogólne prawo zapisu, może ono pozwalać na ten sam zapis. Aby odebrać obie ścieżki, zaznacz oba pola.
+ 
+-Zdarzenia obejmują teraz również wybrane odmowy plikowe, ochronę zasobów, odrzucone delegowanie oraz wewnętrzne zmiany polityki jądra. BWS 0 w takim zdarzeniu nie oznacza wywołania użytkownika. Nie wszystkie usługi są objęte rejestracją. Nie ma agregacji liczby powtórzeń; licznik nadpisań pokazuje utratę historii.
++„Zasób zajęty” oznacza, że zmiana **nie została zatwierdzona**. Zakończ trwającą operację sieciową lub domenę aplikacji, która wcześniej przyjęła obce argumenty/pliki, i ponów. Przy starszych przekazaniach do pulpitu może być wymagane zakończenie sesji/systemu; nie ma automatycznego odwołania już przekazanej pracy. Nie usuwaj ręcznie plików ani konfiguracji, aby obejść ten komunikat.
++
++„Przywróć domyślne uprawnienia” wymaga potwierdzenia. Usuwa obsługiwane ograniczenia domenowe; nie usuwa maski własnej/odziedziczonej ani ochrony PZB i nie przekracza pierwotnej bazy. Nowe połączenia trzeba otworzyć normalnie. Stare uchwyty TCP, unieważnione zlecenia i stare publikacje schowka nie odzyskują ważności.
++
++Polityka jest **wyłącznie runtime**. Zamknięcie lub ponowne otwarcie Tarczy jej nie usuwa. Kończy się po wygaśnięciu całej domeny i nie jest zachowywana po restarcie ani dla przyszłego niezależnego uruchomienia aplikacji. Nie jest to trwała polityka instalowanego programu. Nie zapewnia pełnej izolacji świadomie współpracujących aplikacji.
++
++Przegląd pokazuje dane jądra: procesy, domeny, wolne wpisy, ograniczone domeny i zdarzenia. Niedostępne dane są opisane wprost. Szczegóły procesu pokazują wyłącznie dostępne pola, a czas CPU ma czytelne jednostki. Poziomy 0–5 oznaczają jądro, sterowniki, usługi, aplikacje zaufane, użytkownika i piaskownicę.
++
++Zdarzenia bezpieczeństwa zawierają ostatnie 64 zarejestrowane decyzje, m.in. odmowy sieci/plików/delegowania, zarządzanie i przywracanie. Filtruj po kategorii lub wybranej parze PID/generacja. Sekwencja oznacza kolejność, nie czas zegarowy. Licznik nadpisanych wpisów wskazuje utraconą historię. Dziennik jest częściowy, ulotny i lokalny; nie wysyła danych na zewnątrz. Nie zawiera treści plików lub pakietów.
++
++Dane odświeżają się co około sekundę i po zmianie. Błąd odczytu nie oznacza braku incydentów. Nie ma wskaźnika gwarantującego całkowite bezpieczeństwo systemu. Testy i ograniczenia tej wersji opisuje [raport](raport.md).
+diff --git a/docs/bursztynowa-tarcza/raport.md b/docs/bursztynowa-tarcza/raport.md
+index 17e65fb..c89a3c2 100644
+--- a/docs/bursztynowa-tarcza/raport.md
++++ b/docs/bursztynowa-tarcza/raport.md
+@@ -1,3 +1,150 @@
++# Bursztynowa Tarcza — etap 3, zarządzanie runtime — 1 grudnia 2026
++
++**Zarządzanie czterema obsługiwanymi kategoriami ograniczeń runtime: PASS w opisanych scenariuszach hostowych i rzeczywistym GUI QEMU. Pełna gotowość Tarczy 1.0: PARTIAL. Wydanie produkcyjne: BLOCKED przez niezmieniony audyt metadanych GRUB.** Nie wdrożono trwałej polityki, uwierzytelnienia człowieka ani pełnej izolacji przepływu danych między niezależnymi aplikacjami. Poniższe wyniki zastępują wcześniejszy status blokady modelu lokalnego operatora; wcześniejsze raporty pozostają zapisem historycznym.
++
++## Stan repozytorium i kontynuacja
++
++Praca odbywała się wyłącznie na `feature/tarcza`, początkowy commit `6879a9c7f4f27813b13fb2e44dfc71383387672d`. Przed etapem 3 zastano zmieniony raport oraz nieśledzone dowody weryfikacji pipeline’u. Nie odrzucano tych zmian. [Stan początkowy](dowody/etap3/stan-poczatkowy.json) wskazuje również pełny lokalny inwentarz sum źródeł. Wznowienie sesji `01a22dca-708c-7582-9d0f-18812942b2cb` zastało niezacommitowaną implementację etapu 3 po przerwaniu limitem użycia. Kontynuowano regresje i dokumentację, zachowując istniejący kod.
++
++W chwili wznowienia pozostało około 417 GiB miejsca. Nie tworzono repozytorium, gałęzi ani worktree, nie przełączano gałęzi, nie wykonywano merge, cherry-pick, commit, push, stash, reset lub clean. Początkowy wykaz etapu 3 nie zawiera usuniętego `biblioteki/mbedtls/library/Makefile`; pliku nie odtwarzano. Historyczne usunięcie ze starszych etapów nie zostało przypisane bieżącej implementacji. Pełny końcowy inwentarz, obejmujący także pliki nieśledzone, znajduje się w [inwentarzu](dowody/etap3/inwentarz.json), a wynik kontroli whitespace w [git diff --check](dowody/etap3/git-diff-check.txt).
++
++## Zaimplementowane zachowanie i niezmienniki
++
++- Bit 11 pozostaje inspekcją. Nowy bit 12 `PRAWO_ZARZADZANIE_POLITYKA` wymaga kernelowo zweryfikowanego obrazu Tarczy, właściwej generacji procesu, PZB 3 i chronionej domeny. Sama nazwa, manifest, bit inspekcji lub PZB 3 nie upoważniają do mutacji. Sidecar loadera dotyczy skrótu tego samego bufora obrazu, który został wczytany.
++- Zatwierdzony model lokalnego operatora korzysta ze sprzętowego routera wejścia i fokusu. Tożsamość obrazu nie jest uwierzytelnieniem człowieka. Przygotowanie i zatwierdzenie wymagają dwóch świeżych interakcji. Token wiąże operatora, cel PID/generacja/domena, rewizję i dokładną maskę, jest jednorazowy i ma TTL. Stare zdarzenie wyjęte później z kolejki nie jest nowym potwierdzeniem.
++- BWS 115 v1 przygotowuje, potwierdza i anuluje mutację/przywrócenie. BWS 113 v2 pokazuje dodatkowe dane domen, zachowując v1. BWS 114 v2 odbiera wiadomość z ograniczającym kontekstem zlecenia, zachowując formaty 70 i 114 v1. BWS 116 kończy tylko własny zakres zlecenia. Pierwszy wolny numer to 117. Szczegółowe rozmiary, statusy i warunki walidacji zawiera [architektura](architektura.md).
++- Istniejące domeny PZB pozostają autorytatywne. Maska efektywna to baza AND NOT (własna OR odziedziczona OR domenowa). Potomkowie dziedziczą ograniczenia mimo praw z manifestu, a domena żyje po zakończeniu rodzica. Publiczna mutacja nie zmienia PZB ani bazowego pułapu i nie obejmuje chronionej infrastruktury.
++- Cofnięcie sieci zamyka objęte TCP i zwalnia globalny zasób przed publikacją maski. Zajęta operacja lub nieudany cleanup nie daje pozornego sukcesu. Przywrócenie pozwala otworzyć nowe połączenie; stary uchwyt pozostaje nieważny.
++- Kontrolki obejmują sieć, ogólny odczyt, ogólny zapis oraz osobną ścieżkę własnych ustawień. Ogólny zapis może nadal pozwalać na zapis prywatnego katalogu; osobne ustawienia mogą nadal pozwalać na niego po cofnięciu ogólnego zapisu. Odebranie obu ścieżek wymaga obu ograniczeń. Zachowano wyjątki czcionek GUI i ochronę obiektów PZB. Nie dodano ACL, osobnych praw tworzenia/usuwania ani zmian BSP2.
++- Przekazania argumentów i typowanego schowka plikowego bez protokołu zakończenia tworzą ograniczone rezerwacje. Zmiana maski źródła zwraca ZAJETY do zakończenia całej domeny odbiorcy. Dalsze przekazania przenoszą zależność; śmierć samego odbiorcy przy żyjących potomkach nie wystarcza. Nie zakazuje się globalnie IPC lub SHM.
++- Pracownik Husarza odbiera ograniczający kontekst 114 v2 w tej samej domenie. Jądro ponownie sprawdza nadawcę, generację, domenę, epokę, TTL i ograniczenia przy operacji zasobowej. Cofnięcie i późniejsze przywrócenie trwale unieważniają stare zlecenie. Zagnieżdżanie takiego zakresu jest jawnie odrzucane. RAII pracownika kończy zakres także na ścieżkach błędu.
++- GUI pokazuje cel, domenę i członków, wymaga potwierdzenia, nie publikuje optymistycznego wyniku i ponownie odczytuje stan jądra. Zamknięcie Tarczy nie usuwa ograniczeń. Przywrócenie usuwa tylko obsługiwaną maskę domenową; nie nadaje brakujących praw bazowych i nie usuwa ochrony obowiązkowej.
++
++Inwentarz usług i punktów egzekwowania, ABI, reguły rezerwacji i ograniczenia gwarancji zapisano w istniejącej [architekturze](architektura.md). Zaktualizowano [instrukcję po polsku](instrukcja.md).
++
++## Macierz weryfikacji etapu 3
++
++| Zachowanie | Status | Dowód i granice |
++|---|---|---|
++| Autoryzacja zarządzania, odrębna od inspekcji | PASS | Rzeczywisty handler 115 hosta, loader, maski startowe, mutacje autoryzacji; QEMU odrzuca zwykłą aplikację. |
++| Walidacja błędnych wskaźników autoryzowanego procesu | PASS | Kontrolowany obraz Tarczy przechodzi zwykłą weryfikację obrazu, następnie wykonuje błędne wskaźniki/wersje 112/113/115. Brak testowego wyjątku w autoryzacji jądra. |
++| Domeny, generacje, pułap, potomkowie, wyczerpanie | PASS | Model i rzeczywisty adapter ASan/UBSan, testy rezerwacji/cykli, PID reuse i błędów; QEMU potwierdza odmowę potomka z manifestem. |
++| Potwierdzenie, anulowanie, brak optymistycznego GUI | PASS | Testy bramki i GUI hosta, 20 cykli modalnych; rzeczywiste anulowanie i potwierdzanie w QEMU. Próby IPC nie są uznawane za wejście operatora. |
++| Zachowana integracja i geometria zwykłej Tarczy | PASS | [Końcowy zwykły obraz](dowody/etap3/gui-zwykly-obraz.txt): pulpit po 19,5 s, start z menu Start i Bezpieczeństwa w Ustawieniach, karty, szerokość 1000 → 855 px, zamknięcie i ponowne otwarcie. |
++| Sieć przez rzeczywistą Tarczę | PASS | Aktywne TCP → anulowanie bez zmiany → cofnięcie → odmowa → odzyskanie przez inną domenę → zamknięcie/otwarcie Tarczy → przywrócenie → nowe TCP. Stary uchwyt nieważny. |
++| Trzy kontrolki plikowe przez GUI | PASS | Dla każdej: działa → potwierdzone ograniczenie → odmowa rzeczywistego BWS → przywrócenie → dozwolona operacja. Host: 2051 asercji rzeczywistych handlerów. |
++| Starsze przekazania do obcej domeny | PASS | QEMU: ZAJETY bez fałszywego cofnięcia; po zakończeniu domeny odbiorcy mutacja skuteczna. Host: potomkowie odbiorcy, dalsze przekazania, cykle i pojemność. |
++| Zakolejkowane i odebrane zlecenia 114 v2 | PASS | Rzeczywista kolejka IPC hosta i QEMU: stary zakres nie odzyskuje prawa po przywróceniu domeny; po 116 i nowym zleceniu operacja działa. Host sprawdza także TTL, martwego nadawcę, obcy token i zagnieżdżenie. |
++| Zgodność zwykłego Husarza i jego pracownika | PASS | LocalStorage: przeładowanie, współdzielenie między kartami, izolacja origin i trzy ponowne uruchomienia procesu. SessionStorage: oddzielne karty i wygaśnięcie z procesem. [Wynik](dowody/etap3/husarz/result.json) zawiera sumy faktycznie testowanego zwykłego obrazu; brak błędu gościa. |
++| Dziennik 112 | PARTIAL | Stałe 64 wpisy, milion odmów hosta, sekwencje i nadpisania; dodano faktyczne gałęzie odmów/zmian. Brak pełnego pokrycia wszystkich historycznych odmów OS, celu mutacji i agregacji w ABI v1. |
++| ASan/UBSan i wykrywanie wycieków | PASS w wykonanym zakresie | Brak zgłoszeń w końcowych regresjach. Leak detection włączone dla domen, operatora, adaptera 115, IPC/TCP i GUI; istniejące fixture dziennika/PSF/file-watch pozostawiają je wyłączone. |
++| Mutacje | PASS | 12 operator/autoryzacja/zlecenie + 8 domeny/TCP + 4 starsze Tarcza. Każdy mutant kompiluje się i powoduje porażkę testu; błąd kompilacji nie jest wykryciem. |
++| Pipeline Gemini | PASS | `make check-tools`, build deweloperski GCC 13, 13 testów systemu budowania; zachowane skanery i izolacja profili. |
++| Produkcyjne wydanie | BLOCKED | Sześć znalezisk GRUB w aktualnym obrazie; cztery historyczne rozszerzyły się o dwa moduły BIOS. Nie zmieniono audytu, GRUB ani kryteriów; nie ma akceptacji produkcyjnej. |
++| Trwała polityka i uwierzytelnione sesje | NOT RUN | Poza zatwierdzonym zakresem; mechanizmów nie zaimplementowano. |
++| Pełna gotowość Tarczy 1.0 i bezpieczeństwo całego OS | PARTIAL | Sukces dotyczy obsługiwanego zarządzania runtime, nie kompletnego produktu lub dowodu braku podatności. |
++
++## QEMU, regresje i odtwarzanie
++
++Kontrolowany przebieg używa QEMU 10.2.1, TCG, jednego CPU, 2048 MiB RAM i OVMF. Podłączane jest tylko deweloperskie ISO readonly; brak dysku produkcyjnego, dokumentów użytkownika lub współdzielonego zapisywalnego VARS. Serwer hosta na localhost otrzymuje wyłącznie syntetyczne dane. Obrazy testowe zawierają zwykłe kontrolowane aplikacje PZB 4. Wariant autoryzowanej Tarczy dodaje wyłącznie próby BWS przed oryginalnym wejściem; cały obraz jest normalnie haszowany przez istniejący build. Nie ma obejścia autoryzacji w jądrze.
++
++`test_tarcza_etap3.py` buduje kontrolowane aplikacje, wykonuje rzeczywiste GUI i w `finally` wymusza regenerację zwykłych blobów oraz `iso-dev`. Nie pozostawia prób w normalnych artefaktach: [porównanie SHA-256](dowody/etap3/zwykle-obrazy-przywrocone.json) potwierdziło bajtową zgodność pięciu zwykłych obrazów aplikacji przed i po kontrolowanym przebiegu. Końcowy wrapper zakończył się kodem 0; wszystkie scenariusze sieci, plików i delegacji przeszły ponownie na bieżącym kodzie. Logi i zrzuty zapisano w [dowodach etapu 3](dowody/etap3/). Przebieg graficzny: [log](dowody/etap3/qemu-etap3.txt), [serial](dowody/etap3/qemu/serial.log), [potwierdzenie przywrócenia](dowody/etap3/qemu/08-przywrocenie-potwierdzenie.png), [ograniczona sieć](dowody/etap3/qemu/06-siec-ograniczona.png), [odczyt](dowody/etap3/qemu/10-odczyt-odmowa.png), [zapis](dowody/etap3/qemu/11-zapis-odmowa.png), [ustawienia](dowody/etap3/qemu/12-ustawienia-odmowa.png), [stare zlecenie](dowody/etap3/qemu/15-stare-zlecenie-nie-odzyskuje-praw.png).
++
++Końcowe regresje obejmują ponadto: politykę startu 74 kontrole, ochronę binariów 140 asercji, ochronę ścieżek 35, ustawienia pulpitu 254, przenoszenie BWS 438, natywne przenoszenie 138, BSP2/storage 10512, usuwanie rekurencyjne 9193, obserwację plików 28 i dzierżawę sieci 7693. Diagnostyka HDA: 241 i 187 kontroli; rzeczywiste BWS 89/90 z modelem HDA: 8 scenariuszy, 2156 kontroli. Testy HDA nie są testami fizycznego sprzętu. Logi zawierają dokładne polecenia i ustawienia sanitizerów.
++
++Podczas wznowienia usunięto dwie przyczyny fałszywych niepowodzeń infrastruktury: test przenoszenia nie dostarczał zastępnika istniejącego walidatora wskaźników po rozszerzeniu schowka; test Husarza otwierał Aktualizacje przez dawne współrzędne pulpitu, a następnie próbował rozpoznać czerwony przycisk na białym pikselu znaku X. Użyto natywnego wyszukiwania Husarza w menu Start i kontroli czerwonego tła przycisku. Nie usunięto sprawdzenia ramki ani kryteriów scenariusza danych przeglądarki. Poprzednie nieudane przebiegi zachowano lokalnie i nie policzono ich jako PASS. Starsze błędy testu file-watch rozwiązano przez dołączenie produkcyjnego walidatora PZB do testów komponentów.
++
++Odtwarzanie z katalogu repozytorium:
++
++```sh
++make check-tools
++python3 narzedzia/test_build_system.py -v
++make -j4 all
++make -j4 iso-dev
++make test-tarcza-host test-tarcza-ui-host test-pzb-domeny-host test-pzb-fs-host test-pzb-socket-host
++make test-pzb-operator-host test-pzb-zarzadzanie-host test-pzb-delegacja-host test-tarcza-zarzadzanie-ui-host
++python3 testy/test_pzb_operator_mutacje.py
++python3 testy/test_pzb_domeny_mutacje.py
++python3 testy/test_tarcza_mutacje.py
++python3 testy/test_tarcza_etap3.py
++python3 testy/test_tarcza_gui_qemu.py BursztynOS-dev.iso .tarcza-test/etap3/gui-final
++python3 testy/test_husarz_qemu.py --iso BursztynOS-dev.iso --javascript-storage-only --output .tarcza-test/etap3/qemu-husarz-acceptance --timeout 720
++make test-launch-policy-host test-system-binary-protection-host test-ochrona-sciezek-host
++make test-desktop-settings-host test-filesystem-move-host test-recursive-delete-host test-file-watch-host test-network-lease-host test-hda-diag
++git diff --check
++```
++
++Docelowe CC/CXX i domyślne hostowe GCC/G++: **13.4.0-10ubuntu1, wersja 13.4.0**. Nie przełączano systemowych alternatives ani nie używano innego kompilatora do obrazu OS. Starszy test mutacji Tarczy uruchamia domyślny hostowy `g++`; jego tymczasowe programy nie są obiektami OS. Nie wykonywano pełnego zestawu wszystkich testów repozytorium ani testu fizycznego sprzętu. Nie uruchamiano ponownie produkcyjnego `make iso`; aktualny pełny raport audytu pochodzi z niezmienionej bramki `iso-dev`.
++
++## Koszty i granice gwarancji
++
++Pomiar kontrolowanego obrazu Tarczy w QEMU TCG obejmuje 32 wywołania rzeczywistego BWS 103: suma 271233750 ns, minimum 7947530 ns, maksimum 19916990 ns, średnia około 8,476 ms. Surowe pola znajdują się w [pomiarze](dowody/etap3/qemu/pomiar-103.json). To pojedynczy przebieg bez próbki bazowej, czas obserwowany w gościu obejmujący istniejący pomiar pamięci procesu, nie koszt samej nowej bramki PZB ani wydajność fizycznego sprzętu. Obserwacja odmowy TCP po zatwierdzeniu trwała około 2,074 s (jedna próbka); obejmuje pętlę aplikacji testowej, wejście i odrysowanie, więc nie jest czystą latencją mutacji. Hostowy benchmark miliona wpisów dziennika również nie mierzy syscalla.
++
++W zwykłym obrazie zaobserwowano jedno odświeżenie BWS i modelu GUI: 72177120 ns, około 72,18 ms. Nie obejmuje to pełnego renderowania i nie jest reprezentatywnym rozkładem latencji interfejsu. Pomiar pochodzi z QEMU TCG, nie ze sprzętu fizycznego.
++
++Stałe struktury: domeny/rezerwacje 3728 B, zakresy zleceń 1160 B, bramka operatora 2056 B, dziennik 2072 B. Metadane IPC rosną o 16 B na wiadomość, maksymalnie 8192 B. Brak alokacji, formatowania, zapisu na dysk i sieci w loggerze. Krótkie operacje tabel zachowują kontrakt jednego CPU. Operacje sieci mogą oddawać CPU, więc wymagają dzierżawy i ponownej walidacji po cleanup. SMP wymaga przyszłej synchronizacji tabel, epok, publikacji masek i kolejek; nie wdrażano SMP.
++
++Rezerwacje bez protokołu zakończenia są celowo zachowawcze: wcześniejszy odbiór przez pulpit może uniemożliwiać mutację do zakończenia sesji. Zlecenia 114 v2 dotyczą wspólnej domeny procesów PZB >=4; nie są uniwersalnym upoważnieniem dowolnej usługi uprzywilejowanej. Nie blokuje się danych już odczytanych, wcześniejszej transmisji, wyjątków czcionek ani dobrowolnej współpracy niezależnych aplikacji. Dziennik jest częściowy, może utracić historię przy nadpisywaniu i nie zawiera celu mutacji w ABI v1. Polityka nie przeżywa całej domeny ani restartu.
++
++## Pliki, podsystemy zastrzeżone i integracja
++
++Źródła jądra zmieniono w istniejących `jadro/bws/{bws_api.h,bws_nowoczesne.cpp,bws_nowoczesne.h,pzb.h,pzb_domeny.cpp,pzb_domeny.h,pzb_polityka_api.h,syscalls.cpp,tarcza.h,uruchamianie_polityka.h}` i minimalnie w `jadro/fs/loader.cpp`. Dodano `pzb_operator.h` i `pzb_delegacja.h/.cpp`. Loader rozszerzono tylko o sidecar autoryzacji i kontrolę delegowanych argumentów; nie zmienia to alokacji pamięci, mapowań ani mechanizmu uruchamiania CPU.
++
++GUI: `programy/tarcza/okno.h`, `programy/ustawienia/layout.h`, `programy/husarz/worker.inc`. Makefile rozszerzono o obiekt i testy PZB oraz zależności testów używających produkcyjnych handlerów. Skrypty Gemini, fingerprint toolchainu, reguły kompilatora, rozdział ISO/dysków/VARS i produkcyjny audyt zachowano. Nowe źródła testowe oraz wszystkie modyfikacje i dowody są wymienione indywidualnie w inwentarzu, nie tylko przez diff stat.
++
++[Porównanie sum](dowody/etap3/chronione-i-pipeline.json) z początkiem etapu 3 obejmuje 59 plików chronionych/pipeline’u i nie wykazuje różnic. Kontrola Git nie wskazuje zmian PMM, VMM, HHDM, CR3, tablic stron, mapowań, skryptów linkera, bootloadera, wejścia jądra/przerwań, schedulera, ASLR, NX, W^X, SMEP, SMAP, stack canary ani bazowej izolacji Ring 3. Istniejące user-copy i walidatory są wywoływane, ich implementacji nie edytowano. Układ `proces_t` pozostał bez zmian.
++
++Potencjalne konflikty tekstowe integracji: Makefile, dispatchery BWS, `pzb.h` i loader. Nie deklaruje się braku konfliktów z BRB bez rzeczywistej przyszłej integracji; nie porównywano ani nie scalano tej gałęzi. Artefakty deweloperskie i testowe pozostają oddzielne od produkcyjnego ISO i dysków.
++
++Końcowy commit pozostał `6879a9c7f4f27813b13fb2e44dfc71383387672d`, gałąź `feature/tarcza`. Kod i dokumentacja pozostają niezacommitowane. Nie ma nowych usuniętych plików śledzonych. Pełny [status Git](dowody/etap3/git-status.txt) rozróżnia modyfikacje i nowe pliki, [inwentarz](dowody/etap3/inwentarz.json) podaje ich nazwy i sumy, a [artefakty](dowody/etap3/artefakty.json) zawierają wykaz wygenerowanych obiektów/obrazów. `git diff --check`: PASS, kod 0.
++
++---
++
++# Weryfikacja nowego pipeline’u przed etapem 3 — 1 grudnia 2026
++
++**Pipeline i zachowana inspekcja: PASS w poniższym zakresie. Implementacja etapu 3: BLOCKED — brak treści jego wymagań w dostępnej rozmowie i dokumentacji.** Wysłano prośbę o treść lub ścieżkę; nie utożsamiono polecenia kontynuacji z zatwierdzeniem wcześniejszych otwartych decyzji architektonicznych. Publiczne mutacje polityki pozostają wyłączone. Poniższe wyniki nie oznaczają ukończenia Tarczy 1.0.
++
++Stan początkowy: gałąź `feature/tarcza`, commit `6879a9c7f4f27813b13fb2e44dfc71383387672d`, czyste drzewo, około 417 GiB wolnego miejsca. Zmiany Tarczy są już w commicie `e4c03d1`; pipeline Gemini w bieżącym HEAD. [Stan i sumy plików pipeline’u](dowody/pipeline-2026-12-01/stan-poczatkowy.json). Nie modyfikowano Makefile, skryptów Gemini, README ani dokumentacji budowania. Sumy wszystkich sześciu plików commita Gemini i skanera produkcyjnego pozostały zgodne. Nie zmieniano gałęzi, nie tworzono worktree, nie wykonano commitów ani operacji odrzucających zmiany.
++
++| Kontrola wykonana w tej sesji | Status | Dowód i granice |
++|---|---|---|
++| `make check-tools` | PASS | Domyślne CC/CXX oraz hostowe GCC/G++ 13.4.0; narzędzia dostępne. |
++| `python3 narzedzia/test_build_system.py -v` | PASS | 13/13, w tym odrzucenie niewspieranego kompilatora, starego raportu i błędów ekstrakcji. |
++| `make -j4 all` | PASS | Przyrostowy build z domyślnym toolchainem, bez override i bez clean; nie deklaruje pełnej wymuszonej przebudowy w tej sesji. |
++| Obiekty docelowe niezgodne z GCC 13 | PASS | Skaner nie znalazł niezgodnych wersji w swoim obsługiwanym zakresie. Nie jest to dowód pochodzenia obiektów bez sekcji `.comment`. |
++| `make -j4 iso-dev` | PASS | `BursztynOS-dev.iso`, 662 pliki i pełny raport sześciu znalezisk; to sukces celu deweloperskiego, nie akceptacja wydania. |
++| Ścisły audyt tego samego ISO | FAIL — oczekiwane | Oryginalny skaner zwraca 1, sześć znalezisk GRUB. `make iso` nie był uruchamiany ponownie. |
++| Regresje hostowe Tarczy i domen | PASS | Pięć celów Make, sześć programów testowych, ASan/UBSan; zakres i leak detection poniżej. |
++| Tarcza na nowym ISO w QEMU | PASS | Pulpit, Start, karty, otwarcie z Bezpieczeństwa w Ustawieniach, zmiana rozmiaru, zamknięcie i ponowne otwarcie. Nie jest to nowy test cofnięcia praw w QEMU. |
++| Izolacja profili deweloperskich | PASS w kontroli receptur | Dry-run obu celów wskazuje dev ISO i `wirtualny_dysk_dev.img`; osobny `.bursztyn_ovmf_vars_dev.fd` dla pflash. Samych interaktywnych celów run nie uruchamiano. |
++| Nowe wymagania etapu 3 i autoryzacja zarządzania | BLOCKED | Nie otrzymano tekstu etapu ani rozstrzygnięcia wcześniejszego pytania o operatora. |
++
++Aktualne znaleziska dotyczą `boot/grub/i386-pc/{gcry_hwfeatures,pubkey}.mod`, `boot/grub/x86_64-efi/{gcry_hwfeatures,pubkey}.mod` oraz dwóch ciągów w `boot/installer/BOOTX64.EFI`. W porównaniu ze starszym raportem czterech znalezisk obecny obraz zawiera dodatkowe dwa wskazania w modułach BIOS. Nie wyłączono skanera, nie zmieniono kryteriów i nie ukryto znalezisk. [Raport dev](dowody/pipeline-2026-12-01/audyt-dev.json), [bezpośredni audyt ścisły](dowody/pipeline-2026-12-01/audyt-scisly.json).
++
++QEMU 10.2.1, TCG, jeden CPU, 2048 MiB RAM, OVMF monolityczne `/usr/share/ovmf/OVMF.fd`. Istniejący harness GUI podłącza wyłącznie `BursztynOS-dev.iso` jako nośnik readonly; nie podłącza dysku produkcyjnego ani deweloperskiego i nie używa zapisywalnego współdzielonego magazynu VARS. Nie zmieniono izolacji Gemini. Dla interaktywnych uruchomień obowiązują nowe cele `make runuefi-dev` i `make run-dev`. [Kontrola](dowody/pipeline-2026-12-01/weryfikacja.json).
++
++Regresje hostowe: dziennik/autoryzacja (milion wpisów), GUI, model domen, rzeczywisty adapter, rzeczywiste handlery plikowe (2035 asercji) oraz TCP/Tapety. ASan/UBSan bez zgłoszeń. Leak detection włączone dla GUI, modelu, adaptera i TCP; wyłączone w istniejącym fixture dziennika i PSF. Test pipeline’u tworzy celowo obiekt GCC 15 w tymczasowym katalogu jako negatywny fixture wykrywania niezgodności; nie włącza go do artefaktów OS i nie stosuje GCC 15 jako fallbacku. [Log hostowy](dowody/pipeline-2026-12-01/regresje-host.txt), [13 testów pipeline’u](dowody/pipeline-2026-12-01/test-build-system.txt).
++
++GUI: pulpit po 17,3 s; pojedyncza obserwacja odświeżenia BWS i modelu 63 676 160 ns, bez renderowania. Nie jest to pełna latencja pojedynczego syscalla ani wynik reprezentatywnego benchmarku. [Log GUI](dowody/pipeline-2026-12-01/gui.txt), [serial](dowody/pipeline-2026-12-01/gui-serial.txt), [aplikacje](dowody/pipeline-2026-12-01/gui-03-aplikacje.png), [maski](dowody/pipeline-2026-12-01/gui-04-uprawnienia.png), [Ustawienia](dowody/pipeline-2026-12-01/gui-08b-bezpieczenstwo.png).
++
++Polecenia odtworzenia:
++
++```sh
++make check-tools
++python3 narzedzia/test_build_system.py -v
++make -j4 all
++make -j4 iso-dev
++make test-tarcza-host test-tarcza-ui-host test-pzb-domeny-host test-pzb-fs-host test-pzb-socket-host
++python3 testy/test_tarcza_gui_qemu.py BursztynOS-dev.iso .tarcza-test/pipeline-2026-12-01/gui
++python3 narzedzia/verifyreleasemetadata.py BursztynOS-dev.iso --output .tarcza-test/pipeline-2026-12-01/audyt-scisly.json
++```
++
++Ostatnia komenda powinna obecnie zakończyć się kodem 1. Wszystkie nowe budowy/booty tej sesji korzystały z pipeline’u deweloperskiego i nowego obrazu; nie tworzono ręcznie ISO przez grub-mkrescue. PMM, VMM, HHDM, CR3, tablice stron, linker, bootloader i mechanizmy izolacji pozostały bez zmian. Zmieniono wyłącznie niniejszy raport i dodano dowody; wcześniejsze raporty, kod oraz testy zachowano. `git diff --check`: kod 0. Nie wykonano nowych mutacji ani testów egzekwowania w QEMU, ponieważ nie zmieniano kodu polityki.
++
++Poniżej pozostawiono raport poprzedniego etapu. Jego polecenia diagnostycznego ręcznego budowania ISO i stan Git mają znaczenie historyczne; przy dalszych pracach obowiązuje pipeline deweloperski opisany powyżej.
++
++---
++
+ # Bursztynowa Tarcza — etap drugi rozwoju
+ 
+ **Wynik: PARTIAL. Domeny Ograniczeń PZB działają w jądrze, lecz publiczne zarządzanie polityką pozostaje BLOCKED.** Nie zatwierdzono modelu autoryzacji człowieka i nie zamknięto wszystkich dróg delegowania przez pulpit/usługi. Nie dodano bitu zarządzania ani pozornych przełączników. Inspekcja i wcześniejsze integracje pozostały działające. Pełny cel wersji 1.0 nie został osiągnięty.
+diff --git a/jadro/bws/bws_api.h b/jadro/bws/bws_api.h
+index 80898ed..0b08d2b 100644
+--- a/jadro/bws/bws_api.h
++++ b/jadro/bws/bws_api.h
+@@ -166,7 +166,9 @@ enum BwsNumer : uint64_t {
+     BWS_TARCZA_ZDARZENIA = 112,
+     BWS_PZB_POLITYKA_MIGAWKA = 113,
+     BWS_IPC_ODBIERZ_TOZSAMOSC = 114,
+-    BWS_PIERWSZY_WOLNY = 115
++    BWS_PZB_ZARZADZANIE = 115,
++    BWS_PZB_ZLECENIE_ZAKONCZ = 116,
++    BWS_PIERWSZY_WOLNY = 117
+ };
+ 
+ /* Additive ABI for buffers above 4 GiB. Arguments 1..3 retain BWS29/30
+diff --git a/jadro/bws/bws_nowoczesne.cpp b/jadro/bws/bws_nowoczesne.cpp
+index 01d9d4e..b962171 100644
+--- a/jadro/bws/bws_nowoczesne.cpp
++++ b/jadro/bws/bws_nowoczesne.cpp
+@@ -1,4 +1,5 @@
+ #include "pzb_domeny.h"
++#include "pzb_delegacja.h"
+ #include "uklad_procesu.h"
+ #include "diagnostyka_systemu.h"
+ #include "ekran.h"
+@@ -101,7 +102,7 @@ constexpr uint64_t CLIPBOARD_GLOBAL_MAX = 2ULL * 1024ULL * 1024ULL;
+ constexpr uint32_t SOCKET_IO_MAX = 64U * 1024U;
+ 
+ bool ma_prawo(const proces_t& p, uint64_t prawo) {
+-    return (p.uprawnienia & static_cast<uint64_t>(PRAWA_ZNANE) & prawo) == prawo;
++    return (PzbDelegacja::ogranicz_prawa(p,p.uprawnienia & static_cast<uint64_t>(PRAWA_ZNANE)) & prawo) == prawo;
+ }
+ 
+ uint64_t utworz_handle(uint32_t indeks, uint32_t generacja) {
+@@ -403,6 +404,8 @@ struct IpcWiadomosc {
+     uint64_t nadawca;
+     uint64_t generacja_nadawcy;
+     uint64_t domena_nadawcy;
++    uint64_t epoka_nadawcy;
++    uint64_t zagniezdzona;
+     uint64_t shm_handle;
+     uint32_t flagi;
+     uint32_t rozmiar;
+@@ -462,6 +465,7 @@ uint64_t ipc_create() {
+ 
+ // Staly endpoint jadra korzysta z BWS 69; odpowiedz tylko do wlasciciela.
+ uint64_t ipc_tapety(const proces_t& proces, uint64_t desc_user) {
++    if(!PzbDelegacja::wazny(proces)){Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;}
+     BwsIpcWyslij desc{};
+     TapetyZadanie req{};
+     if (!skopiuj_z_przestrzeni_uzytkownika(&desc, reinterpret_cast<const void*>(desc_user), sizeof(desc)) ||
+@@ -507,7 +511,15 @@ uint64_t ipc_tapety(const proces_t& proces, uint64_t desc_user) {
+     return 1;
+ }
+ 
++static uint64_t jawne_ograniczenia(const proces_t& p){
++    return p.pid?PzbDomeny::tabela.ograniczenia({uint32_t(p.pid),scheduler_generacja_procesu(int(p.pid))}):0;
++}
++static bool zapis_uslugi_odrzucony(const proces_t& p){
++    if(PzbDelegacja::wazny(p)&&!(jawne_ograniczenia(p)&PRAWO_PLIKI_ZAPISZ))return false;
++    Tarcza::rejestruj(p,Tarcza::DELEGACJA);return true;
++}
+ uint64_t ipc_ekran(const proces_t& proces, uint64_t desc_user) {
++    if(!PzbDelegacja::wazny(proces)){Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;}
+     BwsIpcWyslij desc{};
+     EkranZadanie req{};
+     if (!skopiuj_z_przestrzeni_uzytkownika(&desc, reinterpret_cast<const void*>(desc_user), sizeof(desc)) ||
+@@ -516,6 +528,10 @@ uint64_t ipc_ekran(const proces_t& proces, uint64_t desc_user) {
+         !skopiuj_z_przestrzeni_uzytkownika(&req, reinterpret_cast<const void*>(desc.dane), sizeof(req))) return 0;
+     IpcEndpoint* cel = endpoint_z_handle(req.odpowiedz);
+     if (!cel || cel->owner_pid != aktualny_pid || !cel->kolejka || cel->count >= IPC_KOLEJKA_MAX) return 0;
++    if(req.operacja==EKRAN_TEST && (jawne_ograniczenia(proces)&(PRAWO_PLIKI_CZYTAJ|PRAWO_PLIKI_ZAPISZ|PRAWO_USTAWIENIA_APLIKACJI))){
++        Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;
++    }
++    if((req.operacja==EKRAN_ZASTOSUJ||req.operacja==EKRAN_ZACHOWAJ)&&zapis_uslugi_odrzucony(proces))return 0;
+     auto* odpowiedz = static_cast<EkranOdpowiedz*>(kmalloc(sizeof(EkranOdpowiedz)));
+     if (!odpowiedz) return 0;
+     bool ok = ekran_obsluz(proces, req, odpowiedz);
+@@ -536,6 +552,7 @@ uint64_t ipc_ekran(const proces_t& proces, uint64_t desc_user) {
+ }
+ 
+ uint64_t ipc_instalator(const proces_t& proces,uint64_t user){
++    if(!PzbDelegacja::wazny(proces)){Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;}
+     BwsIpcWyslij d{};InstalatorZadanie r{};
+     if(!skopiuj_z_przestrzeni_uzytkownika(&d,(const void*)user,sizeof(d))||d.wersja!=1||d.zarezerwowane||d.flagi||d.shm_handle||
+        d.rozmiar!=sizeof(r)||!d.dane||!skopiuj_z_przestrzeni_uzytkownika(&r,(const void*)d.dane,sizeof(r)))return 0;
+@@ -573,6 +590,9 @@ uint64_t ipc_send(uint64_t endpoint_handle, uint64_t desc_user) {
+     msg.generacja_nadawcy = scheduler_generacja_procesu(aktualny_pid);
+     const auto* polityka = PzbDomeny::tabela.proces({static_cast<uint32_t>(aktualny_pid),msg.generacja_nadawcy});
+     msg.domena_nadawcy = polityka?polityka->domena:0;
++    const auto* domena=PzbDomeny::tabela.domena(msg.domena_nadawcy);
++    msg.epoka_nadawcy=domena?domena->epoka:0;
++    msg.zagniezdzona=PzbDelegacja::aktywny(tablica_procesow[aktualny_pid]);
+     msg.shm_handle = desc.shm_handle;
+     msg.flagi = desc.flagi;
+     msg.rozmiar = desc.rozmiar;
+@@ -598,15 +618,18 @@ uint64_t ipc_send(uint64_t endpoint_handle, uint64_t desc_user) {
+     return 1;
+ }
+ 
+-uint64_t ipc_receive(uint64_t endpoint_handle, uint64_t out_user, bool tozsamosc=false) {
+-    const size_t bytes=tozsamosc?sizeof(BwsIpcOdbierzTozsamosc):sizeof(BwsIpcOdbierz);
++uint64_t ipc_receive(uint64_t endpoint_handle, uint64_t out_user, uint32_t wersja=0) {
++    const size_t bytes=wersja==2?sizeof(BwsIpcOdbierzZlecenie):wersja==1?sizeof(BwsIpcOdbierzTozsamosc):sizeof(BwsIpcOdbierz);
++    const PzbDomeny::Tozsamosc odbiorca{uint32_t(aktualny_pid),scheduler_generacja_procesu(aktualny_pid)};
++    if(wersja==2&&PzbDelegacja::konteksty.pobierz(odbiorca))return 0;
+     IpcEndpoint* e = endpoint_z_handle(endpoint_handle);
+     if (!e || e->owner_pid != aktualny_pid || e->count == 0 || out_user == 0 ||
+         !czy_bezpieczny_zakres_uzytkownika_do_zapisu(
+             reinterpret_cast<void*>(out_user), bytes)) return 0;
+     const IpcWiadomosc& msg = e->kolejka[e->tail];
+     if(msg.rozmiar>BWS_IPC_MAX_DANYCH || (msg.rozmiar && !msg.dane))return 0;
+-    BwsIpcOdbierzTozsamosc odpowiedz{};
++    BwsIpcOdbierzZlecenie zlecenie{};
++    auto& odpowiedz=zlecenie.tozsamosc;
+     BwsIpcOdbierz& out=odpowiedz.wiadomosc;
+     out.wersja = BWS_NOWOCZESNE_ABI_WERSJA;
+     out.flagi = msg.flagi;
+@@ -623,8 +646,30 @@ uint64_t ipc_receive(uint64_t endpoint_handle, uint64_t out_user, bool tozsamosc
+         scheduler_generacja_procesu(static_cast<int>(msg.nadawca))==msg.generacja_nadawcy;
+     odpowiedz.kontekst_aktualny=PzbDomeny::tabela.aktualny_kontekst(nadawca,msg.domena_nadawcy,zywy);
+     if(odpowiedz.kontekst_aktualny)odpowiedz.prawa_biezace=PzbDomeny::tabela.efektywne(nadawca);
++    if(wersja==2){
++        const auto* rp=PzbDomeny::tabela.proces(odbiorca);
++        const auto* d=PzbDomeny::tabela.domena(msg.domena_nadawcy);
++        zlecenie.epoka_nadania=msg.epoka_nadawcy;zlecenie.epoka_biezaca=d?d->epoka:0;
++        zlecenie.domena_odbiorcy=rp?rp->domena:0;
++        using namespace PzbDelegacja;
++        uint32_t status=DOZWOLONA;
++        if(!zywy||!odpowiedz.kontekst_aktualny)status=MARTWY_NADAWCA;
++        else if(!rp||rp->domena!=msg.domena_nadawcy)status=INNA_DOMENA;
++        else if(!d||!msg.epoka_nadawcy||d->epoka!=msg.epoka_nadawcy)status=STARA_EPOKA;
++        else if(msg.zagniezdzona)status=ZAGNIEZDZONA;
++        else if(tablica_procesow[aktualny_pid].poziom_zaufania<PZB_UZYTKOWNIK||
++                tablica_procesow[msg.nadawca].poziom_zaufania<PZB_UZYTKOWNIK||
++                (PzbDomeny::tabela.ograniczenia(nadawca)&~PzbDomeny::tabela.ograniczenia(odbiorca)))status=NIEOBSLUGIWANY;
++        zlecenie.status=status;
++        zlecenie.zlecenie=konteksty.otworz(odbiorca,nadawca,msg.domena_nadawcy,msg.epoka_nadawcy,endpoint_handle,scheduler_pobierz_tick(),status);
++        if(!zlecenie.zlecenie)return 0;
++        if(status!=DOZWOLONA)Tarcza::rejestruj(tablica_procesow[aktualny_pid],Tarcza::DELEGACJA);
++    }
+     if (!skopiuj_do_przestrzeni_uzytkownika(
+-            reinterpret_cast<void*>(out_user), &odpowiedz, bytes)) return 0;
++            reinterpret_cast<void*>(out_user), &zlecenie, bytes)) {
++        if(wersja==2)PzbDelegacja::konteksty.zakoncz(odbiorca,zlecenie.zlecenie);
++        return 0;
++    }
+ 
+     if ((msg.flagi & BWS_IPC_ZAWIERA_SHM) != 0) {
+         uint32_t oi = 0;
+@@ -686,7 +731,7 @@ bool sciezka_pasuje(const char* baza, const char* zmiana) {
+ 
+ uint64_t watch_dispatch(proces_t& proces, uint64_t op, uint64_t arg,
+                         uint64_t mask64) {
+-    if (!ma_prawo(proces, PRAWO_PLIKI_CZYTAJ)) return 0;
++    if (!ma_prawo(proces, PRAWO_PLIKI_CZYTAJ)) {Tarcza::rejestruj(proces,PzbDelegacja::wazny(proces)?Tarcza::PLIKI:Tarcza::DELEGACJA);return 0;}
+     if (op == BWS_FILE_WATCH_DODAJ) {
+         const uint32_t mask = static_cast<uint32_t>(mask64);
+         if (static_cast<uint64_t>(mask) != mask64 || mask == 0 ||
+@@ -881,17 +926,18 @@ uint32_t socket_generacja = 0;
+ 
+ bool socket_handle_ok(uint64_t handle) {
+     uint32_t i = 0, gen = 0;
+-    return !siec_operacja_trwa() && dekoduj_handle(handle, 1, &i, &gen) && i == 0 &&
+-           socket_stan.aktywny && socket_stan.generacja == gen &&
+-           socket_stan.owner_pid == aktualny_pid &&
+-           socket_stan.owner_generacja == scheduler_generacja_procesu(aktualny_pid);
++    if(siec_operacja_trwa()||!dekoduj_handle(handle,1,&i,&gen)||i!=0||!socket_stan.aktywny||socket_stan.generacja!=gen)return false;
++    const bool wlasciciel=socket_stan.owner_pid==aktualny_pid &&
++        socket_stan.owner_generacja == scheduler_generacja_procesu(aktualny_pid);
++    if(!wlasciciel&&aktualny_pid>0&&aktualny_pid<int(MAKS_PROCESOW))Tarcza::rejestruj(tablica_procesow[aktualny_pid],Tarcza::WLASNOSC);
++    return wlasciciel;
+ }
+ 
+ uint64_t socket_create(proces_t& p, uint64_t typ) {
+     if (!ma_prawo(p, PRAWO_SIEC) || typ != BWS_SOCKET_TCP_IPV4 ||
+         socket_stan.aktywny || siec_operacja_trwa() || tcp_gniazdo_otwarte()) return 0;
++    if(socket_generacja==UINT32_MAX)return 0; // uchwyt nie odzyskuje waznosci po zawinieciu
+     uint32_t gen = ++socket_generacja;
+-    if (gen == 0) gen = ++socket_generacja;
+     socket_stan = {true, false, gen, aktualny_pid, scheduler_generacja_procesu(aktualny_pid)};
+     return utworz_handle(0, gen);
+ }
+@@ -1045,7 +1091,7 @@ uint64_t procesy_lista(proces_t& p, uint64_t out_user, uint64_t max64) {
+         w.pid = static_cast<uint32_t>(pid);
+         w.stan = static_cast<uint32_t>(q.stan);
+         w.poziom_pzb = q.poziom_zaufania;
+-        w.uprawnienia = q.uprawnienia;
++        w.uprawnienia = PzbDelegacja::ogranicz_prawa(q,q.uprawnienia);
+ 
+         const uint64_t heap_base = uklady_procesow[pid].wersja == 2
+             ? uklady_procesow[pid].sterta_baza : RING3_HEAP_BASE;
+@@ -1201,7 +1247,7 @@ uint64_t procesy_migawka(proces_t& p, uint64_t bufor, uint64_t rozmiar, uint64_t
+         w.stan = static_cast<uint32_t>(s.stan);
+         w.generacja = s.generacja;
+         w.poziom_pzb = s.poziom;
+-        w.uprawnienia = s.uprawnienia;
++        w.uprawnienia = PzbDelegacja::ogranicz_prawa(tablica_procesow[pid],s.uprawnienia);
+         w.czas_cpu_ns = s.cpu_ns;
+         w.czas_startu_ns = s.czas_startu_ns;
+         for (size_t i = 0; i + 1 < sizeof(w.sciezka) && s.sciezka[i]; ++i) w.sciezka[i] = s.sciezka[i];
+@@ -1649,6 +1695,7 @@ extern "C" int okna_podrzedne_wlasciciel(int pid) {
+ extern "C" void bws_nowoczesne_posprzataj_proces(int pid, bool aktywny_cr3) {
+     if (pid <= 0 || pid >= static_cast<int>(PZB_MAKS_PROCESOW)) return;
+ 
++    PzbDelegacja::konteksty.usun({uint32_t(pid),scheduler_generacja_procesu(pid)});
+     PzbDomeny::usun(pid);
+     siec_operacja_posprzataj(pid);
+     ekran_posprzataj_proces(pid);
+@@ -2083,8 +2130,11 @@ extern "C" uint64_t bws_nowoczesne_obsluz(
+                  : ipc_send(a1, a2))));
+         case BWS_IPC_RECEIVE: return ipc_receive(a1, a2);
+         case BWS_IPC_ODBIERZ_TOZSAMOSC:
+-            if(a4!=1 || a3<sizeof(BwsIpcOdbierzTozsamosc))return 0;
+-            return ipc_receive(a1,a2,true);
++            if((a4!=1&&a4!=2)||a3<(a4==2?sizeof(BwsIpcOdbierzZlecenie):sizeof(BwsIpcOdbierzTozsamosc)))return 0;
++            return ipc_receive(a1,a2,uint32_t(a4));
++        case BWS_PZB_ZLECENIE_ZAKONCZ:
++            if(a2!=1||a3||a4)return 0;
++            return PzbDelegacja::konteksty.zakoncz({uint32_t(aktualny_pid),scheduler_generacja_procesu(aktualny_pid)},a1)?1:0;
+         case BWS_IPC_CLOSE: return ipc_close(a1);
+         case BWS_FILE_WATCH: return watch_dispatch(*proces, a1, a2, a3);
+         case BWS_CLIPBOARD_ENUM: return clipboard_enum(*proces, a1, a2, a3);
+@@ -2145,12 +2195,15 @@ extern "C" uint64_t bws_nowoczesne_obsluz(
+         case BWS_OTA_STATUS:
+             return aktualizacja_bws_status(proces, a1);
+         case BWS_OTA_POLECENIE:
++            if((a1==BWS_OTA_CMD_SPRAWDZ||a1==BWS_OTA_CMD_POBIERZ||a1==BWS_OTA_CMD_INSTALUJ||a1==BWS_OTA_CMD_POTWIERDZ_ROZRUCH)&&zapis_uslugi_odrzucony(*proces))return BWS_OTA_BLAD_BRAK_UPRAWNIEN;
+             return aktualizacja_bws_polecenie(proces, static_cast<uint32_t>(a1), a2);
+         case BWS_BSF_CONFIG:
++            if(a1==1&&zapis_uslugi_odrzucony(*proces))return 0;
+             return bsf_config_request(proces,a1,a2,a3);
+         case BWS_MOTYW_POBIERZ:
+             return motyw_bws_pobierz(proces, a1);
+         case BWS_MOTYW_POLECENIE:
++            if((a1==MOTYW_CMD_USTAW||a1==MOTYW_CMD_ZATWIERDZ)&&zapis_uslugi_odrzucony(*proces))return 0;
+             return motyw_bws_polecenie(proces, static_cast<uint32_t>(a1), a2, a3);
+         case BWS_PULPIT_GOTOWY:
+             return bws_potwierdz_pulpit_gotowy(*proces);
+diff --git a/jadro/bws/bws_nowoczesne.h b/jadro/bws/bws_nowoczesne.h
+index 2ee6965..00750f1 100644
+--- a/jadro/bws/bws_nowoczesne.h
++++ b/jadro/bws/bws_nowoczesne.h
+@@ -63,6 +63,13 @@ struct BwsIpcOdbierzTozsamosc {
+     uint32_t kontekst_aktualny, rezerwa;
+ };
+ static_assert(sizeof(BwsIpcOdbierzTozsamosc)==576,"ABI IPC tozsamosc");
++// BWS 114 v2: odbior jednego zlecenia z ograniczajacym kontekstem PZB. Konczy BWS 116.
++struct BwsIpcOdbierzZlecenie {
++    BwsIpcOdbierzTozsamosc tozsamosc;
++    uint64_t epoka_nadania,epoka_biezaca,domena_odbiorcy,zlecenie;
++    uint32_t status,rezerwa;
++};
++static_assert(sizeof(BwsIpcOdbierzZlecenie)==616,"ABI zlecenia IPC");
+ 
+ enum BwsFileWatchOperacja : uint32_t {
+     BWS_FILE_WATCH_DODAJ = 1,
+diff --git a/jadro/bws/pzb.h b/jadro/bws/pzb.h
+index ea93101..420f43f 100644
+--- a/jadro/bws/pzb.h
++++ b/jadro/bws/pzb.h
+@@ -88,6 +88,9 @@
+  * Tylko tabela uwierzytelnionych aplikacji systemowych, nigdy manifest. */
+ #define PRAWO_INSPEKCJA_BEZPIECZENSTWA (UINT64_C(1) << 11)
+ 
++/* Zarzadzanie runtime: tylko zweryfikowana Tarcza w niezaleznej domenie zaufanego pulpitu. */
++#define PRAWO_ZARZADZANIE_POLITYKA (UINT64_C(1) << 12)
++
+ #define PRAWA_BRAK UINT64_C(0)
+ 
+ /*
+@@ -109,7 +112,8 @@
+      PRAWO_USTAWIENIA_APLIKACJI | \
+      PRAWO_OKNO_PODRZEDNE | \
+      PRAWO_ZARZADZANIE_PROCESAMI | \
+-     PRAWO_INSPEKCJA_BEZPIECZENSTWA)
++     PRAWO_INSPEKCJA_BEZPIECZENSTWA | \
++     PRAWO_ZARZADZANIE_POLITYKA)
+ 
+ /*
+  * Prawa o szczegolnie wysokim ryzyku.
+@@ -122,7 +126,8 @@
+      PRAWO_STEROWNIK     | \
+      PRAWO_DEBUG         | \
+      PRAWO_ZARZADZANIE_PROCESAMI | \
+-     PRAWO_INSPEKCJA_BEZPIECZENSTWA)
++     PRAWO_INSPEKCJA_BEZPIECZENSTWA | \
++     PRAWO_ZARZADZANIE_POLITYKA)
+ 
+ /* =========================================================================
+  * 3. STALE DESKRYPTORA PROCESU
+diff --git a/jadro/bws/pzb_domeny.cpp b/jadro/bws/pzb_domeny.cpp
+index ae165c9..30a2498 100644
+--- a/jadro/bws/pzb_domeny.cpp
++++ b/jadro/bws/pzb_domeny.cpp
+@@ -1,6 +1,7 @@
+ #include "pzb_domeny.h"
+ #include "scheduler.h"
+ #include "tarcza.h"
++#include "pzb_polityka_api.h"
+ #include "uruchamianie_polityka.h"
+ extern bool siec_operacja_trwa();
+ namespace PzbDomeny {
+@@ -20,26 +21,44 @@ bool inicjalizuj(int pid,uint64_t bazowe,uint8_t poziom){
+             (uruchamianie::rowne(r.sciezka_pliku,"/menedzer_okien.bur") ||
+              uruchamianie::rowne(r.sciezka_pliku,"/programy/menedzer_okien.cebula/menedzer_okien.bur"));
+     }
++    // Zarzadzanie nie przechodzi do zwyklych potomkow ani domen aplikacji.
++    if(!niezalezna){const auto* p=tabela.proces(tozsamosc(aktualny_pid));
++        const auto* d=p?tabela.domena(p->domena):nullptr;
++        if(!d||d->zarzadzalna)bazowe &= ~PRAWO_ZARZADZANIE_POLITYKA;
++    }
+     return tabela.dodaj(t,tozsamosc(aktualny_pid),bazowe,niezalezna,poziom>=PZB_UZYTKOWNIK);
+ }
+ void usun(int pid){tabela.usun(tozsamosc(pid));}
+ uint64_t efektywne(int pid){return tabela.efektywne(tozsamosc(pid));}
+-bool zastosuj(Tozsamosc cel,uint64_t id,uint64_t maska){
++bool zastosuj(Tozsamosc cel,uint64_t id,uint64_t maska){return zastosuj_wersje(cel,id,maska,0)==PzbPolityka::OK;}
++uint64_t zastosuj_wersje(Tozsamosc cel,uint64_t id,uint64_t maska,uint64_t rewizja){
++    using namespace PzbPolityka;
++    static bool trwa=false;
++    if(trwa)return ZAJETY;
+     const auto* p=tabela.proces(cel);const auto* d=tabela.domena(id);
+-    if(!p||p->domena!=id||!d||!d->zarzadzalna||(maska&~DOZWOLONE))return false;
+-    if(siec_operacja_trwa())return false;
++    if(!p||p->domena!=id||!d)return NIEAKTUALNE;
++    if(!d->zarzadzalna)return CHRONIONY;
++    if(maska&~DOZWOLONE)return NIEOBSLUGIWANE;
++    if(rewizja&&d->rewizja!=rewizja)return NIEAKTUALNE;
++    if(d->rewizja==UINT64_MAX)return BLAD;
++    if(tabela.ma_delegacje(id,d->ograniczenia^maska))return ZAJETY;
++    if(siec_operacja_trwa())return ZAJETY;
+     // HTTP moze jawnie oddac CPU. Busy odracza zmiane do konca operacji.
+     // Punktem skutecznosci jest ponizsza publikacja masek po cleanup TCP.
++    const uint64_t oczekiwana=d->rewizja;
++    struct Straznik {bool& b;Straznik(bool&v):b(v){b=true;}~Straznik(){b=false;}} straznik(trwa);
+     for(int pid=1;pid<int(MAKS);++pid){
+         const auto t=tozsamosc(pid);const auto* s=tabela.proces(t);
+-        if(s&&s->domena==id && (maska&PRAWO_SIEC) && !bws_socket_cofnij(t.pid,t.generacja))return false;
++        if(s&&s->domena==id && (maska&PRAWO_SIEC) && !bws_socket_cofnij(t.pid,t.generacja))return COFNIECIE_NIEUDANE;
+     }
+-    if(!tabela.ustaw_domeny(cel,id,maska))return false;
++    d=tabela.domena(id);
++    if(!d||d->rewizja!=oczekiwana)return NIEAKTUALNE;
++    if(!tabela.ustaw_domeny(cel,id,maska))return NIEAKTUALNE;
+     for(int pid=1;pid<int(MAKS);++pid){
+         const auto t=tozsamosc(pid);const auto* s=tabela.proces(t);
+         if(s&&s->domena==id)tablica_procesow[pid].uprawnienia=tabela.efektywne(t);
+     }
+     Tarcza::dziennik.dodaj(0,0,PZB_JADRO,0,Tarcza::ZMIANA_POLITYKI);
+-    return true;
++    return OK;
+ }
+ }
+diff --git a/jadro/bws/pzb_domeny.h b/jadro/bws/pzb_domeny.h
+index e4c20d9..d4db919 100644
+--- a/jadro/bws/pzb_domeny.h
++++ b/jadro/bws/pzb_domeny.h
+@@ -10,11 +10,14 @@ struct Tozsamosc {uint32_t pid;uint64_t generacja;};
+ struct Slot {
+     uint64_t generacja, domena, bazowe, wlasne, dziedziczone;
+ };
+-struct Domena {uint64_t id, ograniczenia;uint32_t czlonkowie;bool zarzadzalna;};
++struct Domena {uint64_t id, ograniczenia;uint32_t czlonkowie;bool zarzadzalna;uint64_t rewizja=1;uint32_t referencje=0;uint64_t epoka=1;};
++// Obce argumenty nie maja protokolu zakonczenia: rezerwacja trwa do konca domeny odbiorcy.
++struct Delegacja {uint64_t id,domena,rewizja,zakres;Tozsamosc od,do_;uint64_t odbiorca_domena;};
+ class Tabela {
+     Slot procesy_[MAKS]{};
+     Domena domeny_[MAKS]{};
+     uint64_t nastepna_=1;
++    Delegacja delegacje_[32]{};uint64_t nastepna_delegacja_=1;
+ public:
+     const Slot* proces(Tozsamosc t) const {
+         return t.pid>0 && t.pid<MAKS && t.generacja && procesy_[t.pid].generacja==t.generacja
+@@ -26,8 +29,14 @@ public:
+     }
+     void usun(Tozsamosc t){
+         const auto* p=proces(t);if(!p)return;
+-        uint64_t id=p->domena;procesy_[t.pid]={};
+-        for(auto& d:domeny_)if(d.id==id){if(d.czlonkowie && --d.czlonkowie==0)d={};break;}
++        const uint64_t id=p->domena;procesy_[t.pid]={};
++        for(auto& d:domeny_)if(d.id==id){if(d.czlonkowie)--d.czlonkowie;if(d.rewizja!=UINT64_MAX)++d.rewizja;break;}
++        // Odbiorca mogl utworzyc potomkow. Praca konczy sie dopiero z ostatnim czlonkiem jego domeny.
++        for(auto& c:delegacje_)if(c.id){const auto* d=domena(c.odbiorca_domena);
++            if(!d||!d->czlonkowie){for(auto& x:domeny_)if(x.id==c.domena){if(x.referencje)--x.referencje;break;}c={};}
++        }
++        // Cykle delegacji nie utrzymuja domen bez zywych odbiorcow.
++        for(auto& d:domeny_)if(d.id&&!d.czlonkowie&&!d.referencje)d={};
+     }
+     bool dodaj(Tozsamosc t,Tozsamosc rodzic,uint64_t bazowe,bool niezalezna,bool zarzadzalna){
+         if(!t.pid||t.pid>=MAKS||!t.generacja||procesy_[t.pid].generacja)return false;
+@@ -35,13 +44,14 @@ public:
+         uint64_t id=0,dziedziczone=0;
+         if(!niezalezna && rodzic.pid){
+             if(!r || !domena(r->domena))return false;
++            if(domena(r->domena)->rewizja==UINT64_MAX)return false;
+             id=r->domena;dziedziczone=r->wlasne|r->dziedziczone;
+         }else{
+             if(!nastepna_ || nastepna_==UINT64_MAX)return false;
+             for(auto& d:domeny_)if(!d.id){d={nastepna_++,0,0,zarzadzalna};id=d.id;break;}
+             if(!id)return false;
+         }
+-        for(auto& d:domeny_)if(d.id==id){++d.czlonkowie;break;}
++        for(auto& d:domeny_)if(d.id==id){++d.czlonkowie;++d.rewizja;break;}
+         procesy_[t.pid]={t.generacja,id,bazowe & uint64_t(PRAWA_ZNANE),0,dziedziczone};
+         return true;
+     }
+@@ -55,12 +65,45 @@ public:
+     // Prywatna operacja modelu jadra. Nie stanowi autoryzacji zadania Ring 3.
+     bool ustaw_domeny(Tozsamosc cel,uint64_t id,uint64_t maska){
+         const auto* p=proces(cel);if(!p||p->domena!=id||(maska&~DOZWOLONE))return false;
+-        for(auto& d:domeny_)if(d.id==id && d.zarzadzalna){d.ograniczenia=maska;return true;}
++        for(auto& d:domeny_)if(d.id==id && d.zarzadzalna){if(d.rewizja==UINT64_MAX || d.epoka==UINT64_MAX || ma_delegacje(id,d.ograniczenia^maska))return false;d.ograniczenia=maska;++d.rewizja;++d.epoka;return true;}
+         return false;
+     }
+     bool ustaw_wlasne(Tozsamosc cel,uint64_t maska){
+         if(!proces(cel)||(maska&~DOZWOLONE))return false;
+-        procesy_[cel.pid].wlasne=maska;return true;
++        auto* p=&procesy_[cel.pid];
++        for(auto& d:domeny_)if(d.id==p->domena){if(d.epoka==UINT64_MAX||d.rewizja==UINT64_MAX)return false;++d.epoka;++d.rewizja;p->wlasne=maska;return true;}
++        return false;
++    }
++    uint32_t wolne_domeny() const {uint32_t n=0;for(const auto& d:domeny_)if(!d.id)++n;return n;}
++    bool ma_delegacje(uint64_t id,uint64_t zakres=DOZWOLONE) const {
++        for(const auto& c:delegacje_)if(c.id&&c.domena==id&&(c.zakres&zakres))return true;
++        return false;
++    }
++    bool zarejestruj_delegacje(Tozsamosc od,Tozsamosc do_,uint64_t zakres){
++        const auto* a=proces(od);const auto* b=proces(do_);if(!a||!b||(zakres&~DOZWOLONE))return false;
++        if(a->domena==b->domena || !zakres)return true;
++        if(ograniczenia(od)&zakres)return false;
++        uint64_t potrzebne[MAKS]{};Tozsamosc inicjatorzy[MAKS]{};
++        for(uint32_t i=0;i<MAKS;++i)if(domeny_[i].id==a->domena&&domeny_[i].zarzadzalna){potrzebne[i]=zakres;inicjatorzy[i]=od;}
++        // Domkniecie przechodnie: zagniezdzony odbiorca nie gubi pierwotnego zleceniodawcy.
++        for(const auto& c:delegacje_)if(c.id&&c.odbiorca_domena==a->domena)
++            for(uint32_t i=0;i<MAKS;++i)if(domeny_[i].id==c.domena){potrzebne[i]|=c.zakres&zakres;inicjatorzy[i]=c.od;break;}
++        unsigned wolne=0,nowe=0;for(const auto& c:delegacje_)if(!c.id)++wolne;
++        for(uint32_t i=0;i<MAKS;++i)if(potrzebne[i]){
++            if(domeny_[i].id==b->domena){potrzebne[i]=0;continue;}
++            if(domeny_[i].ograniczenia&potrzebne[i])return false;
++            bool istnieje=false;for(const auto& c:delegacje_)if(c.id&&c.domena==domeny_[i].id&&c.odbiorca_domena==b->domena)istnieje=true;
++            if(!istnieje)++nowe;
++        }
++        if(nowe>wolne || nastepna_delegacja_>UINT64_MAX-nowe)return false;
++        // Po sprawdzeniu pojemnosci publikacja nie moze zawiesc ani oddac CPU.
++        for(uint32_t i=0;i<MAKS;++i)if(potrzebne[i]){
++            auto& d=domeny_[i];Delegacja* cel=nullptr;
++            for(auto& c:delegacje_)if(c.id&&c.domena==d.id&&c.odbiorca_domena==b->domena){cel=&c;break;}
++            if(cel){cel->zakres|=potrzebne[i];continue;}
++            for(auto& c:delegacje_)if(!c.id){c={nastepna_delegacja_++,d.id,d.rewizja,potrzebne[i],inicjatorzy[i],do_,b->domena};++d.referencje;break;}
++        }
++        return true;
+     }
+     bool przekazanie_argumentu(Tozsamosc od,Tozsamosc do_) const {
+         const auto* a=proces(od);const auto* b=proces(do_);
+@@ -78,5 +121,6 @@ void usun(int pid);
+ uint64_t efektywne(int pid);
+ // Tylko jadro; przed publikacja maski zamyka zasoby odebranej sieci.
+ bool zastosuj(Tozsamosc cel,uint64_t domena,uint64_t maska);
++uint64_t zastosuj_wersje(Tozsamosc cel,uint64_t domena,uint64_t maska,uint64_t rewizja);
+ #endif
+ }
+diff --git a/jadro/bws/pzb_polityka_api.h b/jadro/bws/pzb_polityka_api.h
+index 1c6a9ff..78444e4 100644
+--- a/jadro/bws/pzb_polityka_api.h
++++ b/jadro/bws/pzb_polityka_api.h
+@@ -1,6 +1,6 @@
+ #pragma once
+ #include <stdint.h>
+-// Odczyt PZB 113, wersja 1. Brak interfejsu mutacji do czasu autoryzacji operatora.
++// BWS 113: wersja 1 zachowana; wersja 2 dodaje rewizje. BWS 115: potwierdzanie.
+ namespace PzbPolityka {
+ constexpr uint32_t WERSJA=1,MAKS=16;
+ struct Wpis {
+@@ -9,4 +9,32 @@ struct Wpis {
+ };
+ struct Migawka {uint32_t wersja,liczba,zarzadzanie_dostepne,rezerwa;Wpis wpisy[MAKS];};
+ static_assert(sizeof(Wpis)==64 && sizeof(Migawka)==1040,"ABI inspekcji domen PZB");
++// Na tym etapie publicznie zweryfikowana kategoria. Pozostale maski sa tylko inspekcja.
++constexpr uint64_t OBSLUGIWANE=(UINT64_C(1)<<0)|(UINT64_C(1)<<1)|(UINT64_C(1)<<2)|(UINT64_C(1)<<8);
++struct WpisV2 {Wpis p;uint64_t rewizja;uint32_t flagi,rezerwa;};
++constexpr uint32_t ZARZADZALNA=1,DELEGACJA_W_TOKU=2,ZLECENIE_UNIEWAZNIONE=4,KONTEKST_ZLECENIA=8;
++struct MigawkaV2 {uint32_t wersja,liczba,zarzadzanie_dostepne,pojemnosc_domen;uint64_t obslugiwane;uint32_t wolne_domeny,rezerwa;WpisV2 wpisy[MAKS];};
++static_assert(sizeof(WpisV2)==80 && sizeof(MigawkaV2)==1312,"ABI inspekcji 113 v2");
++enum Operacja : uint32_t {PRZYGOTUJ=1,PRZYGOTUJ_DOMYSLNE=2,ZATWIERDZ=3,ANULUJ=4};
++struct Zadanie {uint32_t wersja,operacja,pid,rezerwa;uint64_t generacja,domena,rewizja,ograniczenia,potwierdzenie;};
++static_assert(sizeof(Zadanie)==56,"ABI BWS 115");
++enum Wynik : uint64_t {OK=1,BRAK_UPRAWNIEN=2,ZLY_BUFOR=3,ZLA_WERSJA=4,BRAK_CELU=5,
++    NIEAKTUALNE=6,NIEOBSLUGIWANE=7,CHRONIONY=8,ZAJETY=9,BLAD=10,BRAK_INTERAKCJI=11,ZLE_POTWIERDZENIE=12,COFNIECIE_NIEUDANE=13};
++constexpr uint64_t PIERWSZE_POTWIERDZENIE=1024;
++inline const char* komunikat(uint64_t r){switch(r){
++    case OK:return "Polityka zatwierdzona przez jądro.";
++    case BRAK_UPRAWNIEN:return "Brak uprawnienia zweryfikowanej Tarczy do zarządzania.";
++    case ZLY_BUFOR:return "Niepoprawny bufor żądania.";
++    case ZLA_WERSJA:return "Nieobsługiwana wersja interfejsu.";
++    case BRAK_CELU:return "Proces lub domena już nie istnieje.";
++    case NIEAKTUALNE:return "Proces, skład lub polityka domeny uległy zmianie. Odśwież i potwierdź ponownie.";
++    case NIEOBSLUGIWANE:return "Żądane ograniczenie nie jest publicznie obsługiwane.";
++    case CHRONIONY:return "Chroniona domena systemowa — zmiana niedostępna.";
++    case ZAJETY:return "Trwa operacja sieciowa lub przekazanie do innej aplikacji. Zakończ procesy domeny odbiorcy delegacji i ponów.";
++    case COFNIECIE_NIEUDANE:return "Nie udało się zwolnić zasobu. Ograniczenie nie zostało zatwierdzone.";
++    case BRAK_INTERAKCJI:return "Wymagana nowa lokalna akcja w aktywnym oknie Tarczy.";
++    case ZLE_POTWIERDZENIE:return "Potwierdzenie wygasło lub zostało już wykorzystane.";
++    default:return "Nie udało się zastosować polityki. Odśwież stan.";
++}
++}
+ }
+diff --git a/jadro/bws/syscalls.cpp b/jadro/bws/syscalls.cpp
+index 7b7f699..2f2b9ff 100644
+--- a/jadro/bws/syscalls.cpp
++++ b/jadro/bws/syscalls.cpp
+@@ -1,5 +1,7 @@
+ #include "pzb_domeny.h"
++#include "pzb_delegacja.h"
+ #include "pzb_polityka_api.h"
++#include "pzb_operator.h"
+ #include "tarcza.h"
+ #include "pcm_jadro_api.h"
+ #include "uklad_procesu.h"
+@@ -466,6 +468,9 @@ StanDropProcesu cele_drop[PZB_MAKS_PROCESOW] = {};
+ constexpr uint64_t DROP_WYGASA_PO_TICKACH = 1000ULL;
+ 
+ BwsSchowekPlikow schowek_plikow = {};
++struct PochodzenieSchowka {PzbDomeny::Tozsamosc proces;uint64_t domena,rewizja;};
++static PochodzenieSchowka pochodzenie_schowka{};
++constexpr uint64_t PRAWA_SCHOWKA_PLIKOW=PRAWO_PLIKI_CZYTAJ|PRAWO_PLIKI_ZAPISZ|PRAWO_USTAWIENIA_APLIKACJI;
+ static BwsSchowekPlikow schowek_elementy[BWS_SCHOWEK_MAX_PLIKOW]{};
+ static BwsSchowekPlikow schowek_pending[BWS_SCHOWEK_MAX_PLIKOW]{};
+ uint64_t schowek_generacja = 0;
+@@ -619,11 +624,7 @@ uint64_t znane_prawa(
+      * Zachowuje to kompatybilnosc z obecnym managerem okien, ktory mogl
+      * zostac jeszcze uruchomiony ze stara maska 0xFFFFFFFF.
+      */
+-    return
+-        proces.uprawnienia &
+-        static_cast<uint64_t>(
+-            PRAWA_ZNANE
+-        );
++    return PzbDelegacja::ogranicz_prawa(proces,proces.uprawnienia & static_cast<uint64_t>(PRAWA_ZNANE));
+ }
+ 
+ bool proces_ma_prawo(
+@@ -1671,6 +1672,14 @@ __attribute__((noinline)) uint64_t bws_ustaw_schowek_plikow(proces_t& proces,
+                                   uint64_t arg1, uint64_t arg2,uint64_t requested_count) {
+     if (!proces_ma_prawo(proces, PRAWO_PLIKI_CZYTAJ) ||
+         (arg2 != BWS_SCHOWEK_COPY && arg2 != BWS_SCHOWEK_CUT)) return 0;
++    PochodzenieSchowka pochodzenie{};
++    if(proces.pid){
++        pochodzenie.proces={uint32_t(proces.pid),scheduler_generacja_procesu(int(proces.pid))};
++        const auto* p=PzbDomeny::tabela.proces(pochodzenie.proces);const auto* d=p?PzbDomeny::tabela.domena(p->domena):nullptr;
++        if(!d||(PzbDomeny::tabela.ograniczenia(pochodzenie.proces)&PRAWA_SCHOWKA_PLIKOW)){
++            Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;}
++        pochodzenie.domena=d->id;pochodzenie.rewizja=d->rewizja;
++    }
+     uint64_t count=requested_count?requested_count:1;
+     if(count>BWS_SCHOWEK_MAX_PLIKOW)return 0;
+     // Static staging is protected by the existing clipboard lock. Publication
+@@ -1688,18 +1697,30 @@ __attribute__((noinline)) uint64_t bws_ustaw_schowek_plikow(proces_t& proces,
+         item.wersja=BWS_SCHOWEK_WERSJA;item.operacja=static_cast<uint8_t>(arg2);item.typ=meta.typ;
+         item.zarezerwowane=static_cast<uint32_t>(count);
+     }
+-    ++schowek_generacja;if(!schowek_generacja)++schowek_generacja;
++    if(schowek_generacja==UINT64_MAX)return 0;
++    ++schowek_generacja;pochodzenie_schowka=pochodzenie;
+     for(uint32_t n=0;n<count;++n){schowek_pending[n].generacja=schowek_generacja;schowek_elementy[n]=schowek_pending[n];}
+     schowek_plikow=schowek_elementy[0];return 1;
+ }
+ __attribute__((noinline)) uint64_t bws_pobierz_schowek_plikow(proces_t& proces,uint64_t arg1,uint64_t index,uint64_t generation) {
+     if (!proces_ma_prawo(proces,PRAWO_PLIKI_CZYTAJ) || !arg1 ||
+-        !czy_bezpieczny_zakres_uzytkownika_do_zapisu(reinterpret_cast<void*>(arg1),sizeof(BwsSchowekPlikow)))return 0;
++        (!czy_bezpieczny_zakres_uzytkownika_do_zapisu(reinterpret_cast<void*>(arg1),sizeof(BwsSchowekPlikow)) ||
++         !bws_vmm_sprawdz_zakres_uzytkownika(reinterpret_cast<void*>(arg1),sizeof(BwsSchowekPlikow),true)))return 0;
+     BwsSchowekPlikow copy{};
+     {
+         BlokadaSchowka lock;
+         if(generation && generation!=schowek_plikow.generacja)return 0;
+         if(schowek_plikow.operacja!=BWS_SCHOWEK_PUSTY) {
++            if(pochodzenie_schowka.proces.pid){
++                const auto t=pochodzenie_schowka.proces;const auto* p=PzbDomeny::tabela.proces(t);
++                const auto* d=p?PzbDomeny::tabela.domena(p->domena):nullptr;
++                if(!d||scheduler_generacja_procesu(int(t.pid))!=t.generacja||d->id!=pochodzenie_schowka.domena||d->rewizja!=pochodzenie_schowka.rewizja||
++                   (PzbDomeny::tabela.ograniczenia(t)&PRAWA_SCHOWKA_PLIKOW)){
++                    Tarcza::rejestruj(proces,Tarcza::NIEAKTUALNA_POLITYKA);return 0;}
++                if(proces.pid && !PzbDomeny::tabela.zarejestruj_delegacje(t,
++                    {uint32_t(proces.pid),scheduler_generacja_procesu(int(proces.pid))},PRAWA_SCHOWKA_PLIKOW)){
++                    Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;}
++            }
+             if(index>=schowek_plikow.zarezerwowane)return 0;
+             copy=schowek_elementy[index];
+         } else {if(index)return 0;copy=schowek_plikow;copy.wersja=BWS_SCHOWEK_WERSJA;}
+@@ -3331,10 +3352,77 @@ extern "C" void inicjalizuj_syscalls() {
+ 
+ Tarcza::Dziennik Tarcza::dziennik;
+ void Tarcza::rejestruj(const proces_t& p,uint32_t kategoria){
++    if((kategoria==PLIKI||kategoria==JAWNE_OGRANICZENIE)&&!PzbDelegacja::wazny(p))kategoria=DELEGACJA;
+     dziennik.dodaj(static_cast<uint32_t>(p.pid),scheduler_generacja_procesu(static_cast<int>(p.pid)),
+         p.poziom_zaufania,static_cast<uint32_t>(g_ostatni_bws),kategoria);
+ }
+ 
++extern "C" bool loader_tarcza_zweryfikowana(uint32_t pid,uint64_t generacja);
++static PzbOperator::Bramka bramka_operatora;
++static bool tarcza_zarzadza(const proces_t& p){
++    const uint64_t g=scheduler_generacja_procesu(int(p.pid));
++    const auto* s=PzbDomeny::tabela.proces({uint32_t(p.pid),g});
++    const auto* d=s?PzbDomeny::tabela.domena(s->domena):nullptr;
++    return p.poziom_zaufania==PZB_ZAUFANE && pzb_ma_prawa(&p,PRAWO_ZARZADZANIE_POLITYKA) &&
++        loader_tarcza_zweryfikowana(uint32_t(p.pid),g) && d && !d->zarzadzalna;
++}
++static uint64_t tarcza_chwila(){return hpet_dostepny()?czas_monotoniczny_ns():scheduler_pobierz_tick();}
++static void tarcza_wejscie(const proces_t& p,const bws_zdarzenie& e){
++    // Te typy dostarcza wylacznie kernelowy router sprzetowego wejscia.
++    // IPC/drag/lifecycle nie sa aktywacja operatora.
++    if(!tarcza_zarzadza(p)||bws_gui_aktywny_pid()!=int(p.pid)||
++       (e.typ!=BWS_ZDARZENIE_MYSZ_UP&&e.typ!=BWS_ZDARZENIE_KLAWISZ))return;
++    const uint64_t teraz=tarcza_chwila(),limit=hpet_dostepny()?UINT64_C(5000000000):1250;
++    if(!e.timestamp||e.timestamp>teraz||teraz-e.timestamp>limit)return;
++    bramka_operatora.wejscie({uint32_t(p.pid),scheduler_generacja_procesu(int(p.pid))},scheduler_pobierz_tick(),e.timestamp);
++}
++static uint64_t tarcza_zmien(proces_t& p,uint64_t ptr,uint64_t rozmiar,uint64_t wersja,uint64_t rezerwa){
++    using namespace PzbPolityka;
++    auto odmowa=[&](uint64_t r){uint32_t k=Tarcza::ZARZADZANIE_ODMOWA;
++        if(r==NIEAKTUALNE||r==BRAK_CELU)k=Tarcza::NIEAKTUALNA_POLITYKA;
++        else if(r==ZAJETY)k=Tarcza::ZASOB_ZAJETY;
++        else if(r==ZLY_BUFOR||r==ZLA_WERSJA||r==NIEOBSLUGIWANE)k=Tarcza::NIEPOPRAWNE_ZADANIE;
++        else if(r==CHRONIONY)k=Tarcza::ZASOB_CHRONIONY;
++        else if(r==BRAK_INTERAKCJI||r==ZLE_POTWIERDZENIE)k=Tarcza::POTWIERDZENIE_ODRZUCONE;
++        else if(r==COFNIECIE_NIEUDANE)k=Tarcza::COFNIECIE_ZASOBU_NIEUDANE;
++        else if(r==BLAD)k=Tarcza::BLAD_POLITYKI;
++        Tarcza::rejestruj(p,k);return r;
++    };
++    if(!tarcza_zarzadza(p))return odmowa(BRAK_UPRAWNIEN);
++    if(wersja!=1)return odmowa(ZLA_WERSJA);
++    Zadanie z{};
++    if(rezerwa||rozmiar!=sizeof(z)||!ptr||!skopiuj_z_przestrzeni_uzytkownika(&z,reinterpret_cast<const void*>(ptr),sizeof(z)))return odmowa(ZLY_BUFOR);
++    if(z.wersja!=1||z.rezerwa)return odmowa(ZLA_WERSJA);
++    const PzbDomeny::Tozsamosc operator_{uint32_t(p.pid),scheduler_generacja_procesu(int(p.pid))};
++    if(z.operacja==ANULUJ){bramka_operatora.anuluj(operator_);return OK;}
++    if(z.operacja<PRZYGOTUJ||z.operacja>ZATWIERDZ)return odmowa(NIEOBSLUGIWANE);
++    const PzbDomeny::Tozsamosc cel{z.pid,z.generacja};
++    if(!z.pid||z.pid>=PzbDomeny::MAKS)return odmowa(BRAK_CELU);
++    if(scheduler_generacja_procesu(int(z.pid))!=z.generacja)return odmowa(NIEAKTUALNE);
++    const auto* s=PzbDomeny::tabela.proces(cel);const auto* d=PzbDomeny::tabela.domena(z.domena);
++    if(!s||!d||s->domena!=z.domena)return odmowa(BRAK_CELU);
++    const int stan=__atomic_load_n(&tablica_procesow[z.pid].stan,__ATOMIC_ACQUIRE);
++    if(stan==PROCES_PUSTY||stan==PROCES_KONCZACY||stan==PROCES_ZABLOKOWANY)return odmowa(BRAK_CELU);
++    if(!d->zarzadzalna)return odmowa(CHRONIONY);
++    if((z.ograniczenia^d->ograniczenia)&~OBSLUGIWANE)return odmowa(NIEOBSLUGIWANE);
++    if(d->rewizja!=z.rewizja || !z.rewizja)return odmowa(NIEAKTUALNE);
++    const auto teraz=scheduler_pobierz_tick();const bool fokus=bws_gui_aktywny_pid()==int(p.pid);
++    if(z.operacja==PRZYGOTUJ||z.operacja==PRZYGOTUJ_DOMYSLNE){
++        if(z.potwierdzenie||(z.operacja==PRZYGOTUJ_DOMYSLNE&&(z.ograniczenia&OBSLUGIWANE)))return odmowa(ZLE_POTWIERDZENIE);
++        // Nie usuwaj ograniczen kategorii, ktorych publiczny interfejs nie obsluguje.
++        z.ograniczenia |= d->ograniczenia & ~OBSLUGIWANE;
++        const auto r=bramka_operatora.przygotuj(operator_,z,teraz,fokus,tarcza_chwila());
++        return r>=PIERWSZE_POTWIERDZENIE?r:odmowa(r);
++    }
++    Zadanie przygotowane{};
++    const auto r=bramka_operatora.zatwierdz(operator_,z,teraz,fokus,przygotowane);
++    if(r!=OK)return odmowa(r);
++    const auto wynik=PzbDomeny::zastosuj_wersje(cel,z.domena,z.ograniczenia,z.rewizja);
++    if(wynik!=OK)return odmowa(wynik);
++    Tarcza::rejestruj(p,przygotowane.operacja==PRZYGOTUJ_DOMYSLNE?Tarcza::PRZYWROCENIE:Tarcza::ZMIANA_POLITYKI);
++    return OK;
++}
++
+ static uint64_t obsluga_wywolan_systemowych_impl(
+     uint64_t nr_funkcji,
+     uint64_t arg1,
+@@ -3362,31 +3450,51 @@ static uint64_t obsluga_wywolan_systemowych_impl(
+     proces_t& proces =
+         *proces_ptr;
+ 
++    if(PzbDelegacja::aktywny(proces)&&(nr_funkcji==10||nr_funkcji==101||nr_funkcji==BWS_PZB_ZARZADZANIE)){
++        Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return nr_funkcji==BWS_PZB_ZARZADZANIE?uint64_t(PzbPolityka::BRAK_UPRAWNIEN):UINT64_C(0);
++    }
+     if (nr_funkcji != BWS_SOCKET_CLOSE && Tarcza::sieciowy(nr_funkcji) && !proces_ma_prawo(proces, PRAWO_SIEC)) {
+         Tarcza::dziennik.dodaj(static_cast<uint32_t>(proces.pid),
+             scheduler_generacja_procesu(aktualny_pid), proces.poziom_zaufania,
+             static_cast<uint32_t>(nr_funkcji),
+             (PzbDomeny::tabela.proces({uint32_t(proces.pid),scheduler_generacja_procesu(aktualny_pid)}) &&
+              (PzbDomeny::tabela.ograniczenia({uint32_t(proces.pid),scheduler_generacja_procesu(aktualny_pid)})&PRAWO_SIEC))
+-                ? Tarcza::JAWNE_OGRANICZENIE : Tarcza::SIEC);
++                ? Tarcza::JAWNE_OGRANICZENIE : !PzbDelegacja::wazny(proces)?Tarcza::DELEGACJA:Tarcza::SIEC);
+         return 0;
+     }
++    if(nr_funkcji==BWS_PZB_ZARZADZANIE)return tarcza_zmien(proces,arg1,arg2,arg3,arg4);
+     if (nr_funkcji == BWS_PZB_POLITYKA_MIGAWKA) {
+         if(!Tarcza::uprawniony(proces.uprawnienia,proces.poziom_zaufania)){Tarcza::rejestruj(proces,Tarcza::INSPEKCJA);return Tarcza::BRAK_UPRAWNIEN;}
++        if(arg3==2){
++            if(!arg1||arg2<sizeof(PzbPolityka::MigawkaV2))return Tarcza::ZLY_BUFOR;
++            static PzbPolityka::MigawkaV2 v;v={};v.wersja=2;v.pojemnosc_domen=PzbDomeny::MAKS;
++            v.wolne_domeny=PzbDomeny::tabela.wolne_domeny();v.obslugiwane=PzbPolityka::OBSLUGIWANE;v.zarzadzanie_dostepne=tarcza_zarzadza(proces);
++            for(uint32_t pid=1;pid<PzbDomeny::MAKS;++pid){
++                const PzbDomeny::Tozsamosc t{pid,scheduler_generacja_procesu(pid)};const auto* s=PzbDomeny::tabela.proces(t);if(!s)continue;
++                const int stan=__atomic_load_n(&tablica_procesow[pid].stan,__ATOMIC_ACQUIRE);
++                if(stan==PROCES_PUSTY||stan==PROCES_ZABLOKOWANY||stan==PROCES_KONCZACY)continue;
++                const auto* d=PzbDomeny::tabela.domena(s->domena);if(!d)continue;
++                auto& w=v.wpisy[v.liczba++];w.p={pid,d->czlonkowie,t.generacja,d->id,s->bazowe,s->wlasne,s->dziedziczone,d->ograniczenia,PzbDelegacja::ogranicz_prawa(tablica_procesow[pid],PzbDomeny::tabela.efektywne(t))};
++                w.rewizja=d->rewizja;w.flagi=(d->zarzadzalna?PzbPolityka::ZARZADZALNA:0)|(PzbDomeny::tabela.ma_delegacje(d->id)?PzbPolityka::DELEGACJA_W_TOKU:0)|
++                    (PzbDelegacja::aktywny(tablica_procesow[pid])?PzbPolityka::KONTEKST_ZLECENIA:0)|
++                    (!PzbDelegacja::wazny(tablica_procesow[pid])?PzbPolityka::ZLECENIE_UNIEWAZNIONE:0);
++            }
++            return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1),&v,sizeof v)?Tarcza::OK:Tarcza::ZLY_BUFOR;
++        }
+         if(arg3!=PzbPolityka::WERSJA)return Tarcza::ZLA_WERSJA;
+         if(!arg1||arg2<sizeof(PzbPolityka::Migawka))return Tarcza::ZLY_BUFOR;
+-        static PzbPolityka::Migawka m;m={};m.wersja=PzbPolityka::WERSJA;
++        static PzbPolityka::Migawka m;m={};m.wersja=PzbPolityka::WERSJA;m.zarzadzanie_dostepne=tarcza_zarzadza(proces);
+         for(uint32_t pid=1;pid<PzbPolityka::MAKS;++pid){
+             PzbDomeny::Tozsamosc t{pid,scheduler_generacja_procesu(pid)};
+             const auto* p=PzbDomeny::tabela.proces(t);if(!p)continue;
+             const int stan=__atomic_load_n(&tablica_procesow[pid].stan,__ATOMIC_ACQUIRE);
+             if(stan==PROCES_PUSTY || stan==PROCES_ZABLOKOWANY || stan==PROCES_KONCZACY)continue;
+             const auto* d=PzbDomeny::tabela.domena(p->domena);if(!d)continue;
+-            m.wpisy[m.liczba++]={pid,d->czlonkowie,t.generacja,d->id,p->bazowe,p->wlasne,p->dziedziczone,d->ograniczenia,PzbDomeny::tabela.efektywne(t)};
++            m.wpisy[m.liczba++]={pid,d->czlonkowie,t.generacja,d->id,p->bazowe,p->wlasne,p->dziedziczone,d->ograniczenia,PzbDelegacja::ogranicz_prawa(tablica_procesow[pid],PzbDomeny::tabela.efektywne(t))};
+         }
+         return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1),&m,sizeof m)?Tarcza::OK:Tarcza::ZLY_BUFOR;
+     }
+-    if (nr_funkcji == BWS_IPC_ODBIERZ_TOZSAMOSC)
++    if (nr_funkcji == BWS_IPC_ODBIERZ_TOZSAMOSC || nr_funkcji==BWS_PZB_ZLECENIE_ZAKONCZ)
+         return bws_nowoczesne_obsluz(nr_funkcji,&proces,arg1,arg2,arg3,arg4);
+     if (nr_funkcji == BWS_TARCZA_ZDARZENIA) {
+         if (!Tarcza::uprawniony(proces.uprawnienia, proces.poziom_zaufania)) {
+@@ -4113,9 +4221,9 @@ static uint64_t obsluga_wywolan_systemowych_impl(
+                 return 0;
+             bws_zdarzenie zdarzenie{};
+             if (!scheduler_pobierz_zdarzenie(aktualny_pid, &zdarzenie)) return 0;
+-            return skopiuj_do_przestrzeni_uzytkownika(
+-                       reinterpret_cast<void*>(arg1), &zdarzenie,
+-                       sizeof(zdarzenie)) ? 1ULL : 0ULL;
++            const bool skopiowano=skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1),&zdarzenie,sizeof zdarzenie);
++            if(skopiowano)tarcza_wejscie(proces,zdarzenie);
++            return skopiowano?1:0;
+         }
+ 
+         case 38: {
+@@ -4129,9 +4237,9 @@ static uint64_t obsluga_wywolan_systemowych_impl(
+                 bws_zdarzenie zdarzenie{};
+                 if (scheduler_pobierz_zdarzenie(aktualny_pid, &zdarzenie)) {
+                     asm volatile("sti" ::: "memory");
+-                    return skopiuj_do_przestrzeni_uzytkownika(
+-                               reinterpret_cast<void*>(arg1), &zdarzenie,
+-                               sizeof(zdarzenie)) ? 1ULL : 0ULL;
++                    const bool skopiowano=skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1),&zdarzenie,sizeof zdarzenie);
++                    if(skopiowano)tarcza_wejscie(proces,zdarzenie);
++                    return skopiowano?1:0;
+                 }
+                 if (arg2 > 0 &&
+                     scheduler_zuzyj_wygasly_timeout_zdarzenia(aktualny_pid)) {
+diff --git a/jadro/bws/tarcza.h b/jadro/bws/tarcza.h
+index f91d9c1..46b276d 100644
+--- a/jadro/bws/tarcza.h
++++ b/jadro/bws/tarcza.h
+@@ -1,11 +1,11 @@
+ #pragma once
+-/* Tarcza: tylko inspekcja. Bufor odmow w RAM, zadnych danych zasobow. */
++/* PZB: ograniczony dziennik decyzji w RAM. BWS 112 pozostaje zgodny z wersja 1. */
+ #include <stdint.h>
+ #include "pzb.h"
+ namespace Tarcza {
+ constexpr uint32_t WERSJA = 1, POJEMNOSC = 64;
+ enum Wynik : uint64_t { OK = 1, BRAK_UPRAWNIEN = 2, ZLY_BUFOR = 3, ZLA_WERSJA = 4 };
+-enum Kategoria : uint32_t { SIEC = 1, INSPEKCJA = 2, PLIKI = 3, ZASOB_CHRONIONY = 4, JAWNE_OGRANICZENIE = 5, DELEGACJA = 6, ZMIANA_POLITYKI = 7 };
++enum Kategoria : uint32_t { SIEC = 1, INSPEKCJA = 2, PLIKI = 3, ZASOB_CHRONIONY = 4, JAWNE_OGRANICZENIE = 5, DELEGACJA = 6, ZMIANA_POLITYKI = 7, ZARZADZANIE_ODMOWA = 8, NIEAKTUALNA_POLITYKA = 9, ZASOB_ZAJETY = 10, PRZYWROCENIE = 11, NIEPOPRAWNE_ZADANIE = 12, POTWIERDZENIE_ODRZUCONE = 13, COFNIECIE_ZASOBU_NIEUDANE = 14, BLAD_POLITYKI = 15, WLASNOSC = 16 };
+ struct Zdarzenie {
+     uint64_t sekwencja, generacja;
+     uint32_t pid, pzb, bws, kategoria;
+diff --git a/jadro/bws/uruchamianie_polityka.h b/jadro/bws/uruchamianie_polityka.h
+index 7c77f66..c6287ce 100644
+--- a/jadro/bws/uruchamianie_polityka.h
++++ b/jadro/bws/uruchamianie_polityka.h
+@@ -30,7 +30,7 @@ struct AplikacjaSystemowa {
+ 
+ inline constexpr AplikacjaSystemowa kAplikacjeSystemowe[] = {
+     {"/programy/tarcza.cebula/tarcza.bur", PZB_ZAUFANE,
+-     PRAWO_GUI | PRAWO_PLIKI_CZYTAJ | PRAWO_INSPEKCJA_BEZPIECZENSTWA},
++     PRAWO_GUI | PRAWO_PLIKI_CZYTAJ | PRAWO_INSPEKCJA_BEZPIECZENSTWA | PRAWO_ZARZADZANIE_POLITYKA},
+     {"/programy/ustawienia.cebula/ustawienia.bur", PZB_ZAUFANE,
+      PRAWO_GUI | PRAWO_PLIKI_CZYTAJ | PRAWO_PLIKI_ZAPISZ | PRAWO_SYSTEM_CONFIG},
+     {"/programy/diagnostyka.cebula/diagnostyka.bur", PZB_ZAUFANE,
+diff --git a/jadro/fs/loader.cpp b/jadro/fs/loader.cpp
+index a518aa1..243b1b6 100644
+--- a/jadro/fs/loader.cpp
++++ b/jadro/fs/loader.cpp
+@@ -514,6 +514,10 @@ static void wyzeruj_znane_pola_procesu(
+  * nie wystarcza. Wpis jest czyszczony przy rezerwacji slotu, wiec ponowne uzycie PID go nie dziedziczy.
+  */
+ static bool g_przegladarka_obrazow_zweryfikowana[MAKS_PROCESOW];
++static uint64_t g_tarcza_zweryfikowana[MAKS_PROCESOW]{};
++extern "C" bool loader_tarcza_zweryfikowana(uint32_t pid,uint64_t generacja){
++    return pid>0 && pid<MAKS_PROCESOW && generacja && g_tarcza_zweryfikowana[pid]==generacja;
++}
+ 
+ extern "C" bool loader_przegladarka_obrazow_zweryfikowana(uint64_t pid) {
+     return pid > 0 && pid < MAKS_PROCESOW && g_przegladarka_obrazow_zweryfikowana[pid];
+@@ -576,6 +580,7 @@ static int zarezerwuj_slot_procesu(
+ 
+         wyzeruj_znane_pola_procesu(proces);
+         g_przegladarka_obrazow_zweryfikowana[pid] = false;
++        g_tarcza_zweryfikowana[pid]=0;
+         fpu_reset_process(pid);
+         argument_startowy_procesu[pid][0] = '\0';
+         proces.pid = static_cast<uint64_t>(pid);
+@@ -617,6 +622,7 @@ static void zwolnij_rezerwacje_procesu(
+     proces_t& proces = tablica_procesow[pid];
+ 
+     PzbDomeny::usun(pid);
++    g_tarcza_zweryfikowana[pid]=0;
+     wyzeruj_znane_pola_procesu(proces);
+     argument_startowy_procesu[pid][0] = '\0';
+ 
+@@ -1198,6 +1204,9 @@ static bool uruchom_program_z_pliku_impl(
+     }
+ 
+ #ifndef BURSZTYN_LOADER_HOST_TEST
++    if(!wymagaj_wbudowanego || bzl_poziom!=PZB_ZAUFANE ||
++       !takie_same_sciezki(bezpieczna_sciezka,"/programy/tarcza.cebula/tarcza.bur"))
++        flagi_praw &= ~PRAWO_ZARZADZANIE_POLITYKA;
+     if (!PzbDomeny::inicjalizuj(pid, flagi_praw, bzl_poziom)) {
+         proba.obraz.blad = "no-policy-domain";
+         zwolnij_rezerwacje_procesu(pid);
+@@ -1257,6 +1266,8 @@ static bool uruchom_program_z_pliku_impl(
+         zwolnij_rezerwacje_procesu(pid);
+         return false;
+     }
++    if(wymagaj_wbudowanego && takie_same_sciezki(bezpieczna_sciezka,"/programy/tarcza.cebula/tarcza.bur"))
++        g_tarcza_zweryfikowana[pid]=scheduler_generacja_procesu(pid);
+ #else
+     (void)wymagaj_wbudowanego;
+ #endif
+@@ -1750,11 +1761,22 @@ extern "C" int loader_przekaz_argument_uruchomionemu(
+         if (proces.stan == PROCES_PUSTY || proces.stan == PROCES_KONCZACY)
+             continue;
+         if (takie_same_sciezki(proces.sciezka_pliku, sciezka_pliku)) {
++            // Obce argumenty nie sa protokolem sterowania infrastruktura PZB 0..3.
++            // Obecne programy tych poziomow nie obsluguja argumentow plikowych.
++            const auto* nadawca=PzbDomeny::tabela.proces({uint32_t(aktualny_pid),scheduler_generacja_procesu(aktualny_pid)});
++            const auto* odbiorca=PzbDomeny::tabela.proces({uint32_t(pid),scheduler_generacja_procesu(pid)});
++            if(aktualny_pid>0 && proces.poziom_zaufania<=PZB_ZAUFANE &&
++               (!nadawca||!odbiorca||nadawca->domena!=odbiorca->domena)) {znaleziony=-2;break;}
+             if (aktualny_pid>0 && !PzbDomeny::tabela.przekazanie_argumentu(
+                     {static_cast<uint32_t>(aktualny_pid),scheduler_generacja_procesu(aktualny_pid)},
+                     {static_cast<uint32_t>(pid),scheduler_generacja_procesu(pid)})) {
+                 znaleziony = -2; break;
+             }
++            if(aktualny_pid>0 && !PzbDomeny::tabela.zarejestruj_delegacje(
++                    {uint32_t(aktualny_pid),scheduler_generacja_procesu(aktualny_pid)},
++                    {uint32_t(pid),scheduler_generacja_procesu(pid)},PzbDomeny::DOZWOLONE)){
++                znaleziony=-2;break;
++            }
+             (void)kopiuj_argument_startowy(
+                 argument_startowy_procesu[pid], kopia);
+             znaleziony = pid;
+diff --git a/programy/husarz/worker.inc b/programy/husarz/worker.inc
+index 0dc96ca..4cb9756 100644
+--- a/programy/husarz/worker.inc
++++ b/programy/husarz/worker.inc
+@@ -31,15 +31,18 @@
+     if (!worker_send(parent,hello)) bws_zakoncz_proces();
+     uint64_t last=gui_czas_monotoniczny_ns();
+     for (;;) {
+-        BwsIpcOdbierz incoming{};
+-        if (!ipc_receive(endpoint,&incoming)) {
++        BwsIpcOdbierzZlecenie received{};
++        auto& incoming=received.tozsamosc.wiadomosc;
++        if (!bws_wywolaj(BWS_IPC_ODBIERZ_TOZSAMOSC,endpoint,reinterpret_cast<uint64_t>(&received),sizeof received,2)) {
+             bws_zdarzenie event{};
+             gui_czekaj_na_zdarzenie_z_timeoutem(&event,250);
+             uint64_t now=gui_czas_monotoniczny_ns();
+             if (now && last && now-last>UINT64_C(120000000000)) break;
+             continue;
+         }
+-        if (incoming.rozmiar!=sizeof(Husarz::WorkerMessage)) continue;
++        // W kazdej sciezce zakoncz zakres, takze po blednym nonce lub zerwaniu SHM.
++        struct ZakresZlecenia {uint64_t token;~ZakresZlecenia(){bws_wywolaj(BWS_PZB_ZLECENIE_ZAKONCZ,token,1,0,0);}} zakres{received.zlecenie};
++        if (incoming.rozmiar!=sizeof(Husarz::WorkerMessage)) {if(incoming.shm_handle)shm_close(incoming.shm_handle);continue;}
+         Husarz::WorkerMessage message{}; memcpy(&message,incoming.dane,sizeof(message));
+         if (message.magic!=Husarz::AsyncMagic || message.nonce!=nonce) { if(incoming.shm_handle)shm_close(incoming.shm_handle); continue; }
+         if (message.type==4) break;
+@@ -47,7 +50,7 @@
+         auto *payload=static_cast<Husarz::WorkerPayload*>(shm_map(incoming.shm_handle,BWS_SHM_READ|BWS_SHM_WRITE));
+         if (!payload) { shm_close(incoming.shm_handle); continue; }
+         uint32_t storage_input_size=payload->size;payload->success=payload->size=payload->width=payload->height=0;
+-        if (payload->magic==Husarz::AsyncMagic && payload->request==message.request &&
++        if (received.status==1 && payload->magic==Husarz::AsyncMagic && payload->request==message.request &&
+             Husarz::length(payload->url,sizeof(payload->url))<sizeof(payload->url)) {
+             if(payload->kind==uint32_t(Husarz::RequestKind::StorageRead)||payload->kind==uint32_t(Husarz::RequestKind::StorageWrite)){
+                 auto origin=Husarz::Origin::parse(payload->url);auto *s=new Husarz::StorageNamespace;auto *candidate=new Husarz::StorageNamespace;auto *disk=new uint8_t[Husarz::StorageDiskCapacity]{};
+diff --git a/programy/tarcza/okno.h b/programy/tarcza/okno.h
+index 37b8ba0..f16471f 100644
+--- a/programy/tarcza/okno.h
++++ b/programy/tarcza/okno.h
+@@ -2,10 +2,20 @@
+ #include "../menedzer_zadan/model.h"
+ #include "tarcza.h"
+ #include "pzb_polityka_api.h"
++#include "../../bursztyn_ui/okno_dialogowe.h"
+ namespace TarczaUI {
+ using namespace BursztynUI;
+ using MenedzerZadan::Tekst;
+ using MenedzerZadan::Wiersz;
++inline void nazwa_potwierdzenia(Tekst& t,const char* s){
++    // Kontrolki nie interpretuja nazwy jako polecenia. Odetnij sterowanie wierszami i bidi w potwierdzeniu.
++    for(size_t i=0;s[i];++i){unsigned char c=s[i];
++        if(c==0xe2 && s[i+1] && s[i+2] &&
++           ((static_cast<unsigned char>(s[i+1])==0x80 && ((static_cast<unsigned char>(s[i+2])>=0xaa&&static_cast<unsigned char>(s[i+2])<=0xae)||s[i+2]=='\x8e'||s[i+2]=='\x8f')) ||
++            (static_cast<unsigned char>(s[i+1])==0x81 && static_cast<unsigned char>(s[i+2])>=0xa6&&static_cast<unsigned char>(s[i+2])<=0xa9))){t.dodaj("?");i+=2;continue;}
++        char litera[2]={static_cast<char>(c<32||c==127?' ':c),0};t.dodaj(litera);
++    }
++}
+ inline const char* poziom(uint32_t p) {
+     static const char* n[] = {"0 — Jądro", "1 — Sterowniki", "2 — Usługi systemowe",
+         "3 — Aplikacje zaufane", "4 — Aplikacje użytkownika", "5 — Piaskownica"};
+@@ -24,7 +34,8 @@ inline constexpr Prawo prawa[] = {
+     {PRAWO_USTAWIENIA_APLIKACJI,"Własne ustawienia","Zapis w katalogu ustawień własnej aplikacji według reguł jądra."},
+     {PRAWO_OKNO_PODRZEDNE,"Okno informacyjne","Ograniczone okno potomne według BWS 101."},
+     {PRAWO_ZARZADZANIE_PROCESAMI,"Zarządzanie procesami","Migawki i kończenie procesów z kontrolą generacji i ochrony."},
+-    {PRAWO_INSPEKCJA_BEZPIECZENSTWA,"Inspekcja bezpieczeństwa","Odczyt procesów i ograniczonego dziennika; bez zmiany praw."}
++    {PRAWO_INSPEKCJA_BEZPIECZENSTWA,"Inspekcja bezpieczeństwa","Odczyt procesów i ograniczonego dziennika; bez zmiany praw."},
++    {PRAWO_ZARZADZANIE_POLITYKA,"Zarządzanie polityką","Osobne prawo zweryfikowanej Tarczy; nie pozwala zmieniać poziomu PZB."}
+ };
+ class Dane : public DostawcaDanychTabeli {
+ public:
+@@ -37,6 +48,7 @@ public:
+             if(polityki->wpisy[i].pid==w->pid&&polityki->wpisy[i].generacja==w->generacja)return &polityki->wpisy[i];
+         return nullptr;
+     }
++    void zazadaj_sortowania(size_t k,bool rosnaco) override {if(rodzaj==0)model.ustaw_sortowanie(k==1?MenedzerZadan::Kolumna::Pid:k==4?MenedzerZadan::Kolumna::Stan:MenedzerZadan::Kolumna::Nazwa,rosnaco);}
+     bool tylko_wybrany = false;
+     uint32_t kategoria = 0;
+     Dane(MenedzerZadan::Model& m, int r):model(m),rodzaj(r){}
+@@ -92,6 +104,9 @@ public:
+                 case 3:return poziom(w->poziom);case 4:return MenedzerZadan::nazwa_stanu(w->stan,w->wywolujacy());
+                 case 5:MenedzerZadan::format_czasu(w->cpu_ns,b,cap);break;
+                 case 6:if(!w->pamiec_zmierzona())return "Niedostępna";MenedzerZadan::format_pamieci(w->pamiec(),b,cap);break;
++                case 8:case 9:{const auto* p=polityka(w);if(!p)return "Niedostępne";
++                    if(r==8){t.dodaj("Domena ");t.liczba(p->domena);t.dodaj("; maska ograniczeń ");t.liczba(p->domenowe);}
++                    else {t.dodaj("Bazowa maska sesji: ");t.liczba(p->bazowe);}break;}
+                 default:return "Niedostępne w interfejsie jądra";}}
+         else {const auto* e=zdarzenie(r);if(!e)return "";switch(k){
+             case 0:t.liczba(e->sekwencja);break;case 1:t.liczba(e->pid);break;case 2:t.liczba(e->generacja);break;
+@@ -103,19 +118,50 @@ public:
+                 case Tarcza::ZASOB_CHRONIONY:return "Obowiązkowa ochrona zasobu PZB";
+                 case Tarcza::JAWNE_OGRANICZENIE:return "Jawne ograniczenie PZB";
+                 case Tarcza::DELEGACJA:return "Odrzucone przekazanie operacji";
+-                case Tarcza::ZMIANA_POLITYKI:return "Zmiana polityki przez jądro";
++                case Tarcza::ZMIANA_POLITYKI:return "Zatwierdzona zmiana polityki";
++                case Tarcza::ZARZADZANIE_ODMOWA:return "Odrzucone zarządzanie polityką";
++                case Tarcza::NIEAKTUALNA_POLITYKA:return "Nieaktualny proces lub rewizja domeny";
++                case Tarcza::ZASOB_ZAJETY:return "Odmowa zmiany: zasób lub delegacja w toku";
++                case Tarcza::PRZYWROCENIE:return "Przywrócenie domyślnego dostępu domeny";
++                case Tarcza::NIEPOPRAWNE_ZADANIE:return "Niepoprawny argument, bufor lub wersja żądania";
++                case Tarcza::POTWIERDZENIE_ODRZUCONE:return "Brak świeżej interakcji lub ważnego potwierdzenia";
++                case Tarcza::COFNIECIE_ZASOBU_NIEUDANE:return "Nie udało się cofnąć zasobu — polityka bez zmian";
++                case Tarcza::BLAD_POLITYKI:return "Wewnętrzny błąd zastosowania polityki";
++                case Tarcza::WLASNOSC:return "Zasób należy do innego procesu lub generacji";
+                 default:return "Nieznana kategoria zdarzenia";
+             }}}
+         return b;
+     }
+ };
++// Natywny dialog; dopasowanie geometrii bez obcinania informacji o zmianie.
++class PotwierdzeniePolityki : public OknoDialogowe {
++    int maks_szer_=0,maks_wys_=0;
++public:
++    using OknoDialogowe::OknoDialogowe;
++    bool pokaz(ZarzadcaPopupow& z,Kontrolka* owner=nullptr){
++        const auto r=z.obszar_roboczy_ekranu();maks_szer_=r.szerokosc-24;maks_wys_=r.wysokosc-24;
++        int w=0,h=0;oblicz_geometrie_dialogu(w,h);
++        if(w<=0||h<=0||w>maks_szer_||h>maks_wys_||liczba_linii_>=MAKS_LINII)return false;
++        return OknoDialogowe::pokaz(z,owner);
++    }
++protected:
++    void oblicz_geometrie_dialogu(int& w,int& h)override{
++        if(!maks_szer_){OknoDialogowe::oblicz_geometrie_dialogu(w,h);return;}
++        const SkalaUI s=skala_dpi_;w=780*s;if(w>maks_szer_)w=maks_szer_;
++        if(w<200*s){h=0;return;}
++        podziel_tekst_na_linie(w-100*s);
++        h=116*s+int(liczba_linii_)*(CzcionkaUI::pobierz_wysokosc(s)+4*s);
++        if(h<170*s)h=170*s;
++    }
++};
+ class StronaTekstowa : public WidokPrzewijany {
+     Etykieta* wiersze[16]{};size_t liczba=0;
+ public:
+     explicit StronaTekstowa(const char* tekst){
+         // Etykieta ma ograniczony bufor. Podzial zaufanego opisu na granicach slow.
+         while(*tekst && liczba<16){
+-            while(*tekst=='\n'||*tekst==' ')++tekst;if(!*tekst)break;
++            while(*tekst=='\n'||*tekst==' ')++tekst;
++            if(!*tekst)break;
+             size_t n=0,spacja=0;while(tekst[n]&&tekst[n]!='\n'&&n<220){if(tekst[n]==' ')spacja=n;++n;}
+             if(n==220&&spacja)n=spacja;
+             char czesc[224]{};for(size_t i=0;i<n;++i)czesc[i]=tekst[i];
+@@ -133,19 +179,36 @@ public:
+ class OknoTarczy : public Okno {
+ public:
+     OknoTarczy():Okno("Bursztynowa Tarcza",1000,620),aplikacje(model,0),uprawnienia(model,1),szczegoly(model,2),log(model,3){ustaw_minimalny_rozmiar(640,420);}
+-    ~OknoTarczy() override {auto* p=kontrolka_glowna();ustaw_kontrolke_glowna(nullptr);delete p;}
++    ~OknoTarczy() override {zarzadca_popupow().zamknij();auto* p=kontrolka_glowna();ustaw_kontrolke_glowna(nullptr);delete p;}
+     void init(){
+         auto& root=dodaj<PanelDokowany>();root.ustaw_wypelnienie(Marginesy(8));root.ustaw_odstep(6);
+         stan=&root.dodaj<Etykieta>(Dokowanie::Gora,"Odczyt danych z jądra…");
++        podsumowanie=&root.dodaj<Etykieta>(Dokowanie::Gora,"");
+         auto& btn=root.dodaj<Przycisk>(Dokowanie::Dol,"Odśwież");
+         btn.przy_kliknieciu([](Przycisk*,void* p){static_cast<OknoTarczy*>(p)->odswiez();},this);
+         auto& k=root.dodaj<Karty>(Dokowanie::Wypelnij);
+-        tekst(k,"Przegląd","Bursztynowa Tarcza — inspekcja PZB\n\nDane procesów i praw pochodzą z jądra. Wybierz proces na karcie Aplikacje.\n\nPoziomy zaufania: 0 — jądro, 1 — sterowniki, 2 — usługi systemowe, 3 — aplikacje zaufane, 4 — aplikacje użytkownika, 5 — piaskownica.\n\nMaska procesu nie jest zgodą na każdy zasób: obowiązują też PZB, własność i ochrona obiektów.\n\nTa wersja udostępnia inspekcję. Domeny ograniczeń działają w jądrze. Publiczne zarządzanie i przywracanie praw pozostaje wyłączone do zatwierdzenia autoryzacji operatora.");
++        przeglad=&k;
++        tekst(k,"Przegląd","Bursztynowa Tarcza — inspekcja PZB\n\nDane procesów i praw pochodzą z jądra. Wybierz proces na karcie Aplikacje.\n\nPoziomy zaufania: 0 — jądro, 1 — sterowniki, 2 — usługi systemowe, 3 — aplikacje zaufane, 4 — aplikacje użytkownika, 5 — piaskownica.\n\nMaska procesu nie jest zgodą na każdy zasób: obowiązują też PZB, własność i ochrona obiektów.\n\nZaufana Tarcza umożliwia lokalnemu operatorowi ograniczenie sieci i praw plikowych domeny oraz przywrócenie jej bazowego dostępu. To nie jest uwierzytelnienie administratora. Ograniczenia nie są trwałe.");
+         tabela(k,"Aplikacje",aplikacje);
+-        tabele[0]->przy_zmianie_wyboru([](TabelaWirtualna*,size_t r,void* p){auto* o=static_cast<OknoTarczy*>(p);if(!o->synchronizacja){o->model.wybierz_indeks(r);o->odrysuj();}},this);
++        tabele[0]->przy_zmianie_wyboru([](TabelaWirtualna*,size_t r,void* p){auto* o=static_cast<OknoTarczy*>(p);if(!o->synchronizacja){o->model.wybierz_indeks(r);o->brudne=false;if(o->informacja)o->informacja->ustaw_tekst("Zmiana obejmuje całą domenę. Ogólny zapis nadal pozwala na zapis własnych ustawień; czcionki GUI mają wyjątki odczytu.");o->odrysuj();}},this);
+         auto* panel=new PanelDokowany();
+-        auto& opis=panel->dodaj<Etykieta>(Dokowanie::Gora,"Tylko odczyt. Maska przyznana procesowi; dostęp do zasobu zależy też od PZB i własności.");
++        auto& opis=panel->dodaj<Etykieta>(Dokowanie::Gora,"Wybierz proces. Zmiana obejmuje całą domenę, także istniejących potomków.");
+         wybor=&opis;opis.ustaw_zawijanie(true);opis.ustaw_preferowany_rozmiar({-1,64});
++        auto& akcje=panel->dodaj<Panel>(Dokowanie::Gora,Orientacja::Pozioma);akcje.ustaw_preferowany_rozmiar({-1,36});
++        siec=&akcje.dodaj<PoleWyboru>("Ogranicz dostęp do sieci",false);
++        siec->przy_przelaczeniu([](PoleWyboru*,bool,void* p){auto* o=static_cast<OknoTarczy*>(p);if(!o->synchronizacja)o->brudne=true;},this);
++        zastosuj=&akcje.dodaj<Przycisk>("Zastosuj ograniczenia");
++        zastosuj->przy_kliknieciu([](Przycisk*,void* p){static_cast<OknoTarczy*>(p)->przygotuj(false);},this);
++        domyslne=&akcje.dodaj<Przycisk>("Przywróć domyślne uprawnienia");
++        domyslne->przy_kliknieciu([](Przycisk*,void* p){static_cast<OknoTarczy*>(p)->przygotuj(true);},this);
++        auto& pliki=panel->dodaj<Panel>(Dokowanie::Gora,Orientacja::Pozioma);pliki.ustaw_preferowany_rozmiar({-1,36});
++        czytanie=&pliki.dodaj<PoleWyboru>("Ogranicz odczyt plików",false);
++        zapis=&pliki.dodaj<PoleWyboru>("Ogranicz zapis plików",false);
++        ustawienia=&pliki.dodaj<PoleWyboru>("Ogranicz prawo własnych ustawień",false);
++        PoleWyboru* opcje_plikow[]={czytanie,zapis,ustawienia};
++        for(auto* c:opcje_plikow)c->przy_przelaczeniu([](PoleWyboru*,bool,void* p){auto* o=static_cast<OknoTarczy*>(p);if(!o->synchronizacja)o->brudne=true;},this);
++        informacja=&panel->dodaj<Etykieta>(Dokowanie::Gora,"Zapis ogólny i własne ustawienia to osobne prawa. Działające prawo ogólne nadal pozwala zapisywać ustawienia. Czcionki GUI mają wyjątki odczytu.");
++        informacja->ustaw_zawijanie(true);informacja->ustaw_preferowany_rozmiar({-1,48});
+         tabela_w_panelu(*panel,uprawnienia,1);k.dodaj_karte("Uprawnienia",panel);
+         auto* events=new PanelDokowany();
+         auto& opis_log=events->dodaj<Etykieta>(Dokowanie::Gora,"Zakres częściowy: sieć, inspekcja, wybrane odmowy plikowe i delegowanie. Brak pełnego audytu wszystkich usług.");
+@@ -153,25 +216,33 @@ public:
+         auto& filtr=events->dodaj<Przycisk>(Dokowanie::Gora,"Filtr procesu: wszystkie");
+         filtr.przy_kliknieciu([](Przycisk* b,void* p){auto* o=static_cast<OknoTarczy*>(p);o->log.tylko_wybrany=!o->log.tylko_wybrany;b->ustaw_tekst(o->log.tylko_wybrany?"Filtr procesu: zaznaczony PID i generacja":"Filtr procesu: wszystkie");o->odrysuj();},this);
+         auto& kat=events->dodaj<Przycisk>(Dokowanie::Gora,"Kategoria: wszystkie");
+-        kat.przy_kliknieciu([](Przycisk* b,void* p){auto* o=static_cast<OknoTarczy*>(p);o->log.kategoria=(o->log.kategoria+1)%8;static const char* nazwy[]={"Kategoria: wszystkie","Kategoria: sieć","Kategoria: inspekcja","Kategoria: pliki","Kategoria: zasoby chronione","Kategoria: jawne ograniczenia","Kategoria: delegowanie","Kategoria: zmiana polityki"};b->ustaw_tekst(nazwy[o->log.kategoria]);o->odrysuj();},this);
++        kat.przy_kliknieciu([](Przycisk* b,void* p){auto* o=static_cast<OknoTarczy*>(p);o->log.kategoria=(o->log.kategoria+1)%17;static const char* nazwy[]={"Kategoria: wszystkie","Kategoria: sieć","Kategoria: inspekcja","Kategoria: pliki","Kategoria: zasoby chronione","Kategoria: jawne ograniczenia","Kategoria: delegowanie","Kategoria: zmiana polityki","Kategoria: odmowa zarządzania","Kategoria: nieaktualna polityka","Kategoria: zasób zajęty","Kategoria: przywrócenie","Kategoria: niepoprawne żądanie","Kategoria: odrzucone potwierdzenie","Kategoria: błąd cofnięcia zasobu","Kategoria: błąd polityki","Kategoria: własność zasobu"};b->ustaw_tekst(nazwy[o->log.kategoria]);o->odrysuj();},this);
+         licznik=&events->dodaj<Etykieta>(Dokowanie::Dol,"");
+         tabela_w_panelu(*events,log,3);k.dodaj_karte("Zdarzenia bezpieczeństwa",events);
+         tabela(k,"Szczegóły procesu",szczegoly);
+-        tekst(k,"Ustawienia","Odświeżanie: raz na około sekundę, z uśpieniem między odczytami.\n\nDziennik: ostatnie 64 zdarzenia, wyłącznie w pamięci RAM. Po restarcie jest pusty. Licznik nadpisanych wpisów jest widoczny na karcie zdarzeń.\n\nZmiana poziomu PZB i praw jest niedostępna. Brak trwałej polityki Tarczy. Nie ma ustawień wymagających zapisu.\n\nZamknięcie tego okna nie zmienia decyzji bezpieczeństwa jądra.");
++        tekst(k,"Ustawienia","Odświeżanie: raz na około sekundę, z uśpieniem między odczytami.\n\nDziennik: ostatnie 64 zdarzenia, wyłącznie w pamięci RAM. Po restarcie jest pusty. Licznik nadpisanych wpisów jest widoczny na karcie zdarzeń.\n\nPoziomu PZB nie można zmieniać. Zarządzanie dotyczy runtime, do zakończenia domeny. Restart systemu i przyszłe niezależne uruchomienia nie zachowują masek. Ogólne prawa plikowe i własne ustawienia pozostają odrębne. Ograniczenia nie usuwają danych już odczytanych; nie izolują świadomie współpracujących aplikacji.\n\nZamknięcie tego okna nie zmienia decyzji bezpieczeństwa jądra.");
+         odswiez();
+     }
+     void odswiez(){
+         uint64_t r=bws_wywolaj(BWS_PROCESY_MIGAWKA,reinterpret_cast<uint64_t>(&bufor),sizeof(bufor),BWS_PROCESY_V2_ABI);
+-        if(r!=BWS_MIGAWKA_OK||!model.zastosuj(bufor.n,bufor.w)){
++        const bool procesy_dostepne=r==BWS_MIGAWKA_OK&&model.zastosuj(bufor.n,bufor.w);
++        if(!procesy_dostepne){
+             model=MenedzerZadan::Model{};stan->ustaw_tekst("Dane procesów niedostępne — odczyt odrzucony. Zaznaczenie usunięto.");
+-        }else stan->ustaw_tekst("Dane z jądra. Inspekcja bez możliwości zmiany polityki.");
++        }else stan->ustaw_tekst("Dane z jądra. Model lokalnego operatora; polityka runtime domeny.");
+         r=bws_wywolaj(BWS_TARCZA_ZDARZENIA,reinterpret_cast<uint64_t>(&zdarzenia),sizeof(zdarzenia),Tarcza::WERSJA);
+         if(r!=Tarcza::OK||zdarzenia.wersja!=Tarcza::WERSJA||zdarzenia.liczba>Tarcza::POJEMNOSC){zdarzenia={};licznik->ustaw_tekst("Dziennik niedostępny — błąd odczytu.");}
+         else {char b[128];Tekst t(b,sizeof b);t.dodaj("Wpisy: ");t.liczba(zdarzenia.liczba);t.dodaj(" / 64; nadpisane: ");t.liczba(zdarzenia.nadpisane);licznik->ustaw_tekst(b);}
+         log.zdarzenia=&zdarzenia;
+-        r=bws_wywolaj(BWS_PZB_POLITYKA_MIGAWKA,reinterpret_cast<uint64_t>(&polityki),sizeof(polityki),PzbPolityka::WERSJA);
+-        if(r!=Tarcza::OK||polityki.wersja!=PzbPolityka::WERSJA||polityki.liczba>PzbPolityka::MAKS)polityki={};
+-        uprawnienia.polityki=&polityki;
++        r=bws_wywolaj(BWS_PZB_POLITYKA_MIGAWKA,reinterpret_cast<uint64_t>(&polityki2),sizeof(polityki2),2);
++        polityki={};
++        if(r!=Tarcza::OK||polityki2.wersja!=2||polityki2.liczba>PzbPolityka::MAKS)polityki2={};
++        else {polityki.wersja=1;polityki.liczba=polityki2.liczba;for(uint32_t i=0;i<polityki.liczba;++i)polityki.wpisy[i]=polityki2.wpisy[i].p;}
++        uprawnienia.polityki=&polityki;szczegoly.polityki=&polityki;
++        char info[256];Tekst sum(info,sizeof info);sum.dodaj("Procesy: ");if(procesy_dostepne)sum.liczba(model.liczba());else sum.dodaj("niedostępne");
++        uint32_t domen=0,aktywne=0;for(uint32_t i=0;i<polityki.liczba;++i){bool nowa=true;for(uint32_t j=0;j<i;++j)if(polityki.wpisy[j].domena==polityki.wpisy[i].domena)nowa=false;
++            if(nowa){++domen;if(polityki.wpisy[i].domenowe)++aktywne;}}
++        sum.dodaj("   Domeny: ");if(polityki2.wersja==2){sum.liczba(domen);sum.dodaj("; wolne: ");sum.liczba(polityki2.wolne_domeny);}else sum.dodaj("niedostępne");
++        sum.dodaj("   Ograniczone: ");if(polityki2.wersja==2)sum.liczba(aktywne);else sum.dodaj("niedostępne");sum.dodaj("   Zdarzenia: ");if(zdarzenia.wersja==1)sum.liczba(zdarzenia.liczba);else sum.dodaj("niedostępne");podsumowanie->ustaw_tekst(info);
+         synchronizacja=true;int i=model.indeks_wyboru();if(i>=0)tabele[0]->ustaw_wybrany_wiersz(i);else tabele[0]->wyczysc_wybor();synchronizacja=false;
+         odrysuj();
+     }
+@@ -181,14 +252,55 @@ private:
+     struct {BwsProcesyNaglowek n;BwsProcesInfoV2 w[BWS_PROCESY_V2_MAKS];} bufor{};
+     Tarcza::Migawka zdarzenia{};
+     PzbPolityka::Migawka polityki{};
++    PzbPolityka::MigawkaV2 polityki2{};
++    PzbPolityka::Zadanie oczekujace{};
++    PoleWyboru* siec{};PoleWyboru* czytanie{};PoleWyboru* zapis{};PoleWyboru* ustawienia{};Przycisk* zastosuj{};Przycisk* domyslne{};Etykieta* informacja{};Karty* przeglad{};Etykieta* podsumowanie{};
++    bool brudne=false;
++    PotwierdzeniePolityki dialog{"Potwierdzenie zmiany domeny","",PrzyciskiDialogu::OkAnuluj,TypDialogu::Ostrzezenie};
++    const PzbPolityka::WpisV2* wybrana_polityka()const{
++        const auto* w=model.wybrany();if(w)for(uint32_t i=0;i<polityki2.liczba;++i){const auto& p=polityki2.wpisy[i];if(p.p.pid==w->pid&&p.p.generacja==w->generacja)return &p;}return nullptr;
++    }
++    void przygotuj(bool przywroc){
++        const auto* p=wybrana_polityka();const auto* w=model.wybrany();if(!p||!w)return;
++        oczekujace={1,przywroc?PzbPolityka::PRZYGOTUJ_DOMYSLNE:PzbPolityka::PRZYGOTUJ,p->p.pid,0,p->p.generacja,p->p.domena,p->rewizja,
++            (p->p.domenowe&~PzbPolityka::OBSLUGIWANE)|(przywroc?0:(siec->czy_zaznaczone()?uint64_t(PRAWO_SIEC):0)|(czytanie->czy_zaznaczone()?uint64_t(PRAWO_PLIKI_CZYTAJ):0)|(zapis->czy_zaznaczone()?uint64_t(PRAWO_PLIKI_ZAPISZ):0)|(ustawienia->czy_zaznaczone()?uint64_t(PRAWO_USTAWIENIA_APLIKACJI):0)),0};
++        auto r=bws_wywolaj(BWS_PZB_ZARZADZANIE,reinterpret_cast<uint64_t>(&oczekujace),sizeof oczekujace,1);
++        if(r<PzbPolityka::PIERWSZE_POTWIERDZENIE){informacja->ustaw_tekst(PzbPolityka::komunikat(r));return;}
++        oczekujace.potwierdzenie=r;
++        char b[1024];Tekst t(b,sizeof b);nazwa_potwierdzenia(t,w->nazwa);t.dodaj("\nPID ");t.liczba(w->pid);t.dodaj("; generacja ");t.liczba(w->generacja);
++        t.dodaj("\nDomena ");t.liczba(p->p.domena);t.dodaj("; rewizja ");t.liczba(p->rewizja);t.dodaj("\nProcesy objęte zmianą (PID): ");
++        for(uint32_t i=0;i<polityki.liczba;++i)if(polityki.wpisy[i].domena==p->p.domena){t.liczba(polityki.wpisy[i].pid);t.dodaj(" ");}
++        t.dodaj(przywroc?"\nPrzywrócenie ograniczeń całej domeny do domyślnych.":"\nZmiana ograniczeń całej domeny.");
++        const uint64_t bity[]={PRAWO_SIEC,PRAWO_PLIKI_CZYTAJ,PRAWO_PLIKI_ZAPISZ,PRAWO_USTAWIENIA_APLIKACJI};
++        const char* nazwy[]={"Sieć","Odczyt plików","Ogólny zapis","Własne ustawienia"};
++        for(unsigned i=0;i<4;++i){t.dodaj("\n");t.dodaj(nazwy[i]);t.dodaj(p->p.domenowe&bity[i]?": zakaz -> ":": bez zakazu -> ");t.dodaj(oczekujace.ograniczenia&bity[i]?"zakaz":"bez zakazu");}
++        t.dodaj("\nCofnięcie sieci zamyka TCP. Własne i odziedziczone maski pozostają. Brak nowych praw poza bazą.\nTylko runtime, do końca domeny. Anulowanie nie zmienia polityki.");
++        dialog.ustaw_wiadomosc(b);dialog.ustaw_przycisk_domyslny(WynikDialogu::Anuluj);
++        dialog.przy_wyniku([](OknoDialogowe*,WynikDialogu w,void* p){auto* o=static_cast<OknoTarczy*>(p);
++            auto z=o->oczekujace;z.operacja=w==WynikDialogu::OK?PzbPolityka::ZATWIERDZ:PzbPolityka::ANULUJ;
++            const auto r=bws_wywolaj(BWS_PZB_ZARZADZANIE,reinterpret_cast<uint64_t>(&z),sizeof z,1);
++            o->brudne=false;o->odswiez();o->informacja->ustaw_tekst(w==WynikDialogu::OK?PzbPolityka::komunikat(r):"Anulowano. Polityka bez zmian.");
++        },this);
++        if(!dialog.pokaz(zarzadca_popupow(),zastosuj)){
++            auto z=oczekujace;z.operacja=PzbPolityka::ANULUJ;
++            bws_wywolaj(BWS_PZB_ZARZADZANIE,reinterpret_cast<uint64_t>(&z),sizeof z,1);
++            informacja->ustaw_tekst("Potwierdzenie nie mieści się w obszarze roboczym. Zmniejsz czcionkę lub zwiększ rozdzielczość. Polityka bez zmian.");
++        }
++    }
+     Etykieta* wybor{};
+     TabelaWirtualna* tabele[4]{};Etykieta* stan{};Etykieta* licznik{};bool synchronizacja=false;
+     void odrysuj(){
+         if(wybor){char b[256];Tekst t(b,sizeof b);const auto* w=model.wybrany();
+-            if(w){t.dodaj(w->nazwa);t.dodaj(" — PID ");t.liczba(w->pid);t.dodaj(", generacja ");t.liczba(w->generacja);
++            if(w){t.dodaj(w->nazwa);t.dodaj(" — PID ");t.liczba(w->pid);t.dodaj(", generacja ");t.liczba(w->generacja);t.dodaj(", PZB ");t.liczba(w->poziom);
+                 const auto* p=uprawnienia.polityka(w);if(p){t.dodaj(", domena ");t.liczba(p->domena);t.dodaj(" (");t.liczba(p->czlonkowie);t.dodaj(" procesów)");}}
+             else t.dodaj("Wybierz proces na karcie Aplikacje.");
+-            t.dodaj("\nObowiązkowe reguły zasobów PZB nadal obowiązują. Zarządzanie wyłączone.");wybor->ustaw_tekst(b);}
++            t.dodaj("\nObowiązkowe reguły zasobów PZB nadal obowiązują.");wybor->ustaw_tekst(b);}
++        const auto* p=wybrana_polityka();const bool wolno=p&&polityki2.zarzadzanie_dostepne&&(p->flagi&PzbPolityka::ZARZADZALNA);
++        if(informacja&&!wolno)informacja->ustaw_tekst(!p?"Wybierz aktywny proces z domeną.":!polityki2.zarzadzanie_dostepne?"Ta instancja ma tylko inspekcję. Uruchom zweryfikowaną Tarczę z zaufanego pulpitu.":"Chroniona domena systemowa. Zarządzanie niedostępne.");
++        if(informacja&&p&&(p->flagi&PzbPolityka::ZLECENIE_UNIEWAZNIONE))informacja->ustaw_tekst("Zlecenie unieważnione przez jądro. Bieżące operacje zasobów są zablokowane do zakończenia zlecenia.");
++        if(siec){siec->ustaw_wlaczona(wolno&&(polityki2.obslugiwane&PRAWO_SIEC));zastosuj->ustaw_wlaczona(wolno);domyslne->ustaw_wlaczona(wolno);
++            czytanie->ustaw_wlaczona(wolno&&(polityki2.obslugiwane&PRAWO_PLIKI_CZYTAJ));zapis->ustaw_wlaczona(wolno&&(polityki2.obslugiwane&PRAWO_PLIKI_ZAPISZ));ustawienia->ustaw_wlaczona(wolno&&(polityki2.obslugiwane&PRAWO_USTAWIENIA_APLIKACJI));
++            if(!brudne){synchronizacja=true;siec->ustaw_zaznaczone(p&&(p->p.domenowe&PRAWO_SIEC));czytanie->ustaw_zaznaczone(p&&(p->p.domenowe&PRAWO_PLIKI_CZYTAJ));zapis->ustaw_zaznaczone(p&&(p->p.domenowe&PRAWO_PLIKI_ZAPISZ));ustawienia->ustaw_zaznaczone(p&&(p->p.domenowe&PRAWO_USTAWIENIA_APLIKACJI));synchronizacja=false;}}
+         for(auto* t:tabele)if(t)t->uniewaznij();
+     }
+     void tabela_w_panelu(PanelDokowany& p,Dane& d,int i){auto& t=p.dodaj<TabelaWirtualna>(Dokowanie::Wypelnij);t.ustaw_dostawce(&d);t.ustaw_przewijanie_poziome(true);t.ustaw_szerokosc_wg_naglowkow(true);tabele[i]=&t;}
+diff --git a/programy/ustawienia/layout.h b/programy/ustawienia/layout.h
+index dfd4444..a962b2d 100644
+--- a/programy/ustawienia/layout.h
++++ b/programy/ustawienia/layout.h
+@@ -78,7 +78,7 @@ public:
+   const char* names[]={"System","Energia","Wygląd","Motywy","Czcionki","Wsparcie","Bezpieczeństwo"};for(int i=0;i<7;++i)nav[i]=&dodaj<Przycisk>(names[i]);
+   themes_view=&dodaj<ThemesViewport>();themes=themes_view->page;themes_view->ustaw_widoczna(false);system=&dodaj<SystemPage>();power=&dodaj<PowerPage>();power->ustaw_widoczna(false);fonts=&dodaj<FontPage>();fonts->ustaw_widoczna(false);support=&dodaj<SupportPage>();support->ustaw_widoczna(false);placeholder=&dodaj<Panel>();placeholder->ustaw_widoczna(false);placeholder->ustaw_wypelnienie({ContentInset,ContentInset,ContentInset,ContentInset});placeholder_text=&placeholder->dodaj<Etykieta>("");placeholder_text->ustaw_wypelnienie({0,0,0,0});
+   security=&dodaj<PanelDokowany>();security->ustaw_widoczna(false);security->ustaw_wypelnienie(Marginesy(ContentInset));
+-  auto& security_info=security->dodaj<Etykieta>(Dokowanie::Gora,"Bursztynowa Tarcza: inspekcja PZB, domen ograniczeń i zdarzeń. Zarządzanie polityką pozostaje wyłączone do zatwierdzenia autoryzacji operatora.");
++  auto& security_info=security->dodaj<Etykieta>(Dokowanie::Gora,"Bursztynowa Tarcza: inspekcja PZB i zdarzeń oraz zarządzanie ograniczeniami runtime domen. Zaufana aplikacja dla lokalnego operatora; bez uwierzytelniania administratora.");
+   security_info.ustaw_zawijanie(true);security_info.ustaw_preferowany_rozmiar({-1,100});
+   auto& security_open=security->dodaj<Przycisk>(Dokowanie::Gora,"Otwórz Bursztynową Tarczę");security_open.ustaw_preferowany_rozmiar({-1,44});
+   security_open.przy_kliknieciu([](Przycisk* b,void*){otworz_tarcze(b);},nullptr);
+diff --git a/testy/pzb_fs_harness.h b/testy/pzb_fs_harness.h
+index e5cc130..3ddd01b 100644
+--- a/testy/pzb_fs_harness.h
++++ b/testy/pzb_fs_harness.h
+@@ -9,6 +9,7 @@
+ #include <cstring>
+ #include <string>
+ #include <vector>
++proces_t tablica_procesow[MAKS_PROCESOW]{};
+ void* kmalloc(size_t n) {return std::malloc(n);}
+ void kfree(void* p) {std::free(p);}
+ void wypisz_log(const char*) {}
+diff --git a/testy/test_hda_bws_isolation.cpp b/testy/test_hda_bws_isolation.cpp
+index 5f85dd0..94d0999 100644
+--- a/testy/test_hda_bws_isolation.cpp
++++ b/testy/test_hda_bws_isolation.cpp
+@@ -93,7 +93,7 @@ static void test_brak_surowych_verbow() {
+     CHECK(BWS_PROCES_ZAKONCZ == 104);
+     CHECK(BWS_URZADZENIA_TELEMETRIA == 105);
+     CHECK(BWS_PROCESY_IO == 106);
+-    CHECK(BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PIERWSZY_WOLNY == 115 && BWS_INFORMACJA_MAGAZYNU == 111);
++    CHECK(BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PZB_ZARZADZANIE == 115 && BWS_PZB_ZLECENIE_ZAKONCZ == 116 && BWS_PIERWSZY_WOLNY == 117 && BWS_INFORMACJA_MAGAZYNU == 111);
+ 
+     /* Istniejace numery nie ulegly zmianie. */
+     CHECK(BWS_DZWIEK_TON == 27);
+diff --git a/testy/test_husarz_qemu.py b/testy/test_husarz_qemu.py
+index cbf7f23..660720a 100644
+--- a/testy/test_husarz_qemu.py
++++ b/testy/test_husarz_qemu.py
+@@ -730,20 +730,16 @@ def main():
+                 key('ret')
+                 wait(lambda:screenshot('fpu-shell-probe').crop((300,116,930,142)).tobytes()!=shell_header,'FPU launcher shell closed',60)
+                 screenshot('fpu-shell-closed')
+-            move(320,28)
+-            hmp('mouse_button 2'); time.sleep(.2); hmp('mouse_button 0'); time.sleep(.5)
+-            def launch_menu_visible():
+-                im=screenshot('browser-launch-menu-probe')
+-                r,g,b=im.getpixel((350,55))
+-                return 25<r<80 and abs(r-g)<12 and abs(g-b)<16
+-            wait(launch_menu_visible,'native desktop context menu submitted',180,interval=1)
+-            screenshot('browser-launch-menu')
+-            click(345,43)  # Open after native popup submission.
++            # Wyszukiwanie po nazwie nie zalezy od ukladu skrotow pulpitu.
++            # Dawne wspolrzedne otwieraly Aktualizacje zamiast Husarza.
++            launch_start('husarz')
+             if not args.fault_probe:
+                 def browser_ready():
+                     im = screenshot('browser-opening')
+-                    r, g, b = im.getpixel((883, 114))
+-                    return r > 150 and g < 130 and b < 130
++                    # Srodek przycisku jest bialym znakiem X; sprawdz tlo,
++                    # zachowujac wymaganie rzeczywiscie opublikowanej ramki.
++                    return sum(r > 150 and g < 130 and b < 130
++                               for r, g, b in im.crop((875, 105, 893, 123)).getdata()) > 100
+                 wait(browser_ready, 'first complete native browser frame',240)
+             screenshot('browser-open')
+             if args.font_size_matrix_only:
+@@ -1432,7 +1428,7 @@ def main():
+                     for restart in range(3):
+                         click(frame['x']+frame['w']-17,frame['y']+14)
+                         wait(lambda:not browser_ready(),'browser window closed before restart',90)
+-                        move(320,28);hmp('mouse_button 2');time.sleep(.2);hmp('mouse_button 0');time.sleep(.5);click(345,43)
++                        launch_start('husarz')
+                         wait(browser_ready,'browser restart after localStorage write '+str(restart))
+                         navigate('js-session.html');marker(green,'browser restart destroys sessionStorage')
+                         navigate('js-storage.html');marker(blue,'localStorage survives browser restart')
+diff --git a/testy/test_menedzer_zadan_host.cpp b/testy/test_menedzer_zadan_host.cpp
+index 2668110..f8e6ae6 100644
+--- a/testy/test_menedzer_zadan_host.cpp
++++ b/testy/test_menedzer_zadan_host.cpp
+@@ -228,7 +228,7 @@ static void pamiec_procesu() {
+ static void abi_i_polityka() {
+     using namespace ProcesyMigawka;
+     CHECK(BWS_PROCESY_MIGAWKA == 103 && BWS_PROCES_ZAKONCZ == 104 && BWS_URZADZENIA_TELEMETRIA == 105 &&
+-          BWS_PROCESY_IO == 106 && BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PIERWSZY_WOLNY == 115 && BWS_INFORMACJA_MAGAZYNU == 111);
++          BWS_PROCESY_IO == 106 && BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PZB_ZARZADZANIE == 115 && BWS_PZB_ZLECENIE_ZAKONCZ == 116 && BWS_PIERWSZY_WOLNY == 117 && BWS_INFORMACJA_MAGAZYNU == 111);
+     uint32_t n = 99;
+     CHECK(!pojemnosc_bufora(0, &n));
+     CHECK(!pojemnosc_bufora(sizeof(BwsProcesyNaglowek) - 1, &n));
+diff --git a/testy/test_move_authorization.cpp b/testy/test_move_authorization.cpp
+index 0984182..bac940e 100644
+--- a/testy/test_move_authorization.cpp
++++ b/testy/test_move_authorization.cpp
+@@ -12,6 +12,7 @@ bool blokowy_zapis_instalatora() {return false;}
+ bool skopiuj_string_z_uzytkownika(char* dst,const char* src,size_t n) {if(std::strlen(src)>=n)return false;std::strcpy(dst,src);return true;}
+ bool skopiuj_do_przestrzeni_uzytkownika(void* dst,const void* src,size_t size) {memcpy(dst,src,size);return true;}
+ bool czy_bezpieczny_zakres_uzytkownika_do_zapisu(void* p,size_t) {return p!=nullptr;}
++bool bws_vmm_sprawdz_zakres_uzytkownika(const void* p,size_t,bool) {return p!=nullptr;}
+ static unsigned notifications=0;
+ bool scheduler_dodaj_zdarzenie(int,const bws_zdarzenie*) {++notifications;return true;}
+ uint64_t scheduler_pobierz_tick() {return 1;}
+diff --git a/testy/test_pzb_domeny_mutacje.py b/testy/test_pzb_domeny_mutacje.py
+index 59231fb..01d5da2 100644
+--- a/testy/test_pzb_domeny_mutacje.py
++++ b/testy/test_pzb_domeny_mutacje.py
+@@ -44,4 +44,4 @@ mutation_cpp('pominięcie generacji właściciela przy cofnięciu TCP','jadro/bw
+ mutation_cpp('przyjęcie uchwytu TCP innej generacji procesu','jadro/bws/bws_nowoczesne.cpp',
+              'socket_stan.owner_generacja == scheduler_generacja_procesu(aktualny_pid)','true','test-pzb-socket-host','testy/test_pzb_socket_host.cpp')
+ mutation_cpp('zmiana domeny podczas zajętej operacji sieciowej','jadro/bws/pzb_domeny.cpp',
+-             'if(siec_operacja_trwa())return false;','if(false)return false;','test-pzb-domeny-host','testy/test_pzb_domeny_runtime.cpp')
++             'if(siec_operacja_trwa())return ZAJETY;','if(false)return ZAJETY;','test-pzb-domeny-host','testy/test_pzb_domeny_runtime.cpp')
+diff --git a/testy/test_pzb_domeny_runtime.cpp b/testy/test_pzb_domeny_runtime.cpp
+index 882d74c..0119b80 100644
+--- a/testy/test_pzb_domeny_runtime.cpp
++++ b/testy/test_pzb_domeny_runtime.cpp
+@@ -25,5 +25,8 @@ int main(){
+     assert(zastosuj({2,20},id,0));assert(tablica_procesow[2].uprawnienia==base);
+     Tarcza::Migawka log;Tarcza::dziennik.pobierz(log);assert(log.liczba==2);
+     for(unsigned i=0;i<log.liczba;++i)assert(log.wpisy[i].pid==0&&log.wpisy[i].generacja==0&&log.wpisy[i].bws==0&&log.wpisy[i].kategoria==Tarcza::ZMIANA_POLITYKI);
++    aktualny_pid=2;generacje[3]=30;tablica_procesow[3].pid=3;tablica_procesow[3].poziom_zaufania=3;
++    assert(inicjalizuj(3,PRAWO_GUI|PRAWO_INSPEKCJA_BEZPIECZENSTWA|PRAWO_ZARZADZANIE_POLITYKA,3));
++    assert(!(efektywne(3)&PRAWO_ZARZADZANIE_POLITYKA));assert(efektywne(3)&PRAWO_INSPEKCJA_BEZPIECZENSTWA);
+     puts("PASS: rzeczywisty adapter jadra, odroczenie busy, blad cleanup, publikacja masek, stale tozsamosci");
+ }
+diff --git a/testy/test_pzb_fs_host.cpp b/testy/test_pzb_fs_host.cpp
+index 1fa321c..23d0dde 100644
+--- a/testy/test_pzb_fs_host.cpp
++++ b/testy/test_pzb_fs_host.cpp
+@@ -5,7 +5,6 @@ inline void rozliczanie_io_pliku(int pid,RozliczanieIo::Rodzaj r,uint64_t n){
+     RozliczanieIo::dodaj(RozliczanieIo::g_tabela,pid,1,1,r,n);
+ }
+ #include "pzb_fs_harness.h"
+-namespace PzbDomeny {Tabela tabela;}
+ int main(){
+     std::vector<uint8_t> ram(16*1024*1024);inicjalizuj_psf(ram.data(),ram.size());
+     CHECK(utworz_katalog_z_pzb("/uzytkownicy",4));CHECK(utworz_katalog_z_pzb("/uzytkownicy/ala",4));
+@@ -39,5 +38,22 @@ int main(){
+     Tarcza::Migawka log;Tarcza::dziennik.pobierz(log);CHECK(log.liczba==64&&log.nadpisane>0);
+     CHECK(PzbDomeny::tabela.ustaw_domeny({2,1},id,0));p.uprawnienia=PzbDomeny::tabela.efektywne({2,1});
+     CHECK(bws_czytaj_plik(p,(uint64_t)path,(uint64_t)buf,sizeof buf));CHECK(bws_zapisz_fragment_pliku(p,(uint64_t)path,0,(uint64_t)"Z",1));CHECK(content(path)=="Zbc");
++    // Rzeczywisty schowek plikow: nadawca, rewizja przy odbiorze i bariera po wydaniu danych.
++    proces_t odbiorca=p;odbiorca.pid=3;
++    CHECK(PzbDomeny::tabela.dodaj({3,1},{0,0},base,true,false));
++    CHECK(bws_ustaw_schowek_plikow(p,(uint64_t)path,BWS_SCHOWEK_COPY,1));
++    CHECK(PzbDomeny::tabela.ustaw_domeny({2,1},id,PRAWO_PLIKI_CZYTAJ));
++    BwsSchowekPlikow sch{};CHECK(!bws_pobierz_schowek_plikow(odbiorca,(uint64_t)&sch,0,0));
++    CHECK(PzbDomeny::tabela.ustaw_domeny({2,1},id,0));
++    CHECK(!bws_pobierz_schowek_plikow(odbiorca,(uint64_t)&sch,0,0)); // przywrocenie nie ozywia starego zadania
++    CHECK(bws_ustaw_schowek_plikow(p,(uint64_t)path,BWS_SCHOWEK_COPY,1));
++    CHECK(bws_pobierz_schowek_plikow(odbiorca,(uint64_t)&sch,0,0));CHECK(!strcmp(sch.sciezka,path));
++    CHECK(!PzbDomeny::tabela.ustaw_domeny({2,1},id,PRAWO_PLIKI_ZAPISZ)); // wydana delegacja: brak falszywego sukcesu
++    CHECK(PzbDomeny::tabela.ma_delegacje(id,PRAWO_PLIKI_ZAPISZ));
++    PzbDomeny::tabela.usun({3,1});CHECK(PzbDomeny::tabela.ustaw_domeny({2,1},id,PRAWO_PLIKI_ZAPISZ));
++    CHECK(!bws_ustaw_schowek_plikow(p,(uint64_t)path,BWS_SCHOWEK_COPY,1));
++    CHECK(PzbDomeny::tabela.ustaw_domeny({2,1},id,0));PzbDomeny::tabela.usun({2,1});
++    CHECK(PzbDomeny::tabela.dodaj({2,2},{0,0},base,true,true));
++    CHECK(!bws_pobierz_schowek_plikow(odbiorca,(uint64_t)&sch,0,0));
+     printf("PASS: rzeczywiste BWS plikowe + domena, %u asercji, prywatne ustawienia, odczyt/zapis/przywracanie, pelny dziennik\n",checks);
+ }
+diff --git a/testy/test_pzb_socket_host.cpp b/testy/test_pzb_socket_host.cpp
+index 63ed93c..186c8dd 100644
+--- a/testy/test_pzb_socket_host.cpp
++++ b/testy/test_pzb_socket_host.cpp
+@@ -4,7 +4,6 @@
+ #include <cstdio>
+ int aktualny_pid=3;
+ proces_t tablica_procesow[MAKS_PROCESOW]{};
+-namespace PzbDomeny {Tabela tabela;}
+ static uint64_t gen[MAKS_PROCESOW]{};
+ extern "C" uint64_t scheduler_generacja_procesu(int pid){return pid>0&&pid<int(MAKS_PROCESOW)?gen[pid]:0;}
+ static bool busy=false;static unsigned closed=0;
+@@ -18,15 +17,20 @@ extern "C" void tcp_gniazdo_zamknij(){assert(!socket_stan.aktywny || !busy);++cl
+ volatile bool ekran_zajety=false;
+ void* kmalloc(size_t n){return std::malloc(n);}
+ void kfree(void* p){std::free(p);}
++void ZwolnijRamke(void*){assert(false&&"fixture nie tworzy SHM");}
+ bool skopiuj_z_przestrzeni_uzytkownika(void* d,const void* p,size_t n){if(!p)return false;std::memcpy(d,p,n);return true;}
+ bool hpet_dostepny(){return false;}
+ uint64_t czas_monotoniczny_ns(){return 1;}
+-uint64_t scheduler_pobierz_tick(){return 1;}
++static uint64_t tick=1;
++uint64_t scheduler_pobierz_tick(){return tick;}
++bool skopiuj_do_przestrzeni_uzytkownika(void* d,const void* p,size_t n){if(!d)return false;std::memcpy(d,p,n);return true;}
++bool czy_bezpieczny_zakres_uzytkownika_do_zapisu(void* p,size_t){return p!=nullptr;}
+ bool scheduler_dodaj_zdarzenie(int,const bws_zdarzenie*){return true;}
+-static unsigned applied=0,denied=0;
++static unsigned applied=0,denied=0,screen_calls=0,wrong_owner=0;
++bool ekran_obsluz(const proces_t&,const EkranZadanie&,EkranOdpowiedz*){++screen_calls;return true;}
+ bool tapety_obsluz(const proces_t&,const TapetyZadanie&,TapetyOdpowiedz*){++applied;return true;}
+ bool tapety_obsluz_obraz(const proces_t&,const TapetyObrazZadanie&,TapetyOdpowiedz*){++applied;return true;}
+-void Tarcza::rejestruj(const proces_t&,uint32_t k){assert(k==Tarcza::DELEGACJA);++denied;}
++void Tarcza::rejestruj(const proces_t&,uint32_t k){if(k==Tarcza::DELEGACJA)++denied;else{assert(k==Tarcza::WLASNOSC);++wrong_owner;}}
+ int main(){
+     gen[3]=30;proces_t p{};p.uprawnienia=PRAWO_SIEC;
+     auto h=socket_create(p,1);assert(h);socket_stan.polaczony=true;
+@@ -37,6 +41,7 @@ int main(){
+     aktualny_pid=4;gen[4]=40;auto next=socket_create(p,1);assert(next&&next!=h);
+     assert(bws_socket_cofnij(3,30));assert(closed==1&&socket_stan.aktywny);
+     p.uprawnienia=0;assert(socket_close(p,next));assert(closed==1&&!socket_stan.aktywny);
++    assert(wrong_owner>0);socket_generacja=UINT32_MAX;p.uprawnienia=PRAWO_SIEC;assert(!socket_create(p,1));
+     p.pid=4;p.poziom_zaufania=4;p.uprawnienia=PRAWO_GUI|PRAWO_PLIKI_CZYTAJ;
+     assert(PzbDomeny::tabela.dodaj({4,40},{0,0},p.uprawnienia,true,true));auto id=PzbDomeny::tabela.proces({4,40})->domena;
+     uint64_t ep=ipc_create();assert(ep);TapetyZadanie req{};req.wersja=1;req.operacja=TAPETY_ZASTOSUJ;req.odpowiedz=ep;
+@@ -47,6 +52,43 @@ int main(){
+     req.operacja=TAPETY_STAN;assert(ipc_tapety(p,reinterpret_cast<uint64_t>(&msg))==1&&applied==2);
+     assert(PzbDomeny::tabela.ustaw_domeny({4,40},id,PRAWO_PLIKI_CZYTAJ));
+     assert(ipc_tapety(p,reinterpret_cast<uint64_t>(&msg))==0&&applied==2&&denied==2);
++    EkranZadanie display{};display.wersja=1;display.operacja=EKRAN_ZASTOSUJ;display.odpowiedz=ep;
++    BwsIpcWyslij dm{1,0,0,reinterpret_cast<uint64_t>(&display),sizeof display,0};
++    assert(PzbDomeny::tabela.ustaw_domeny({4,40},id,0));
++    assert(ipc_ekran(p,reinterpret_cast<uint64_t>(&dm))==1&&screen_calls==1);
++    assert(PzbDomeny::tabela.ustaw_domeny({4,40},id,PRAWO_PLIKI_ZAPISZ));
++    assert(ipc_ekran(p,reinterpret_cast<uint64_t>(&dm))==0&&screen_calls==1);
++    display.operacja=EKRAN_STAN;assert(ipc_ekran(p,reinterpret_cast<uint64_t>(&dm))==1&&screen_calls==2);
++    assert(PzbDomeny::tabela.ustaw_domeny({4,40},id,PRAWO_PLIKI_CZYTAJ));
++    display.operacja=EKRAN_TEST;assert(ipc_ekran(p,reinterpret_cast<uint64_t>(&dm))==0&&screen_calls==2);
++    // Rzeczywista kolejka IPC, metadane nadane przez jadro i zakres BWS 114 v2.
++    assert(PzbDomeny::tabela.ustaw_domeny({4,40},id,0));
++    p.uprawnienia=PRAWO_SIEC|PRAWO_PLIKI_CZYTAJ|PRAWO_GUI;tablica_procesow[4]=p;tablica_procesow[4].stan=PROCES_GOTOWY;
++    gen[5]=50;tablica_procesow[5]=p;tablica_procesow[5].pid=5;
++    assert(PzbDomeny::tabela.dodaj({5,50},{4,40},p.uprawnienia,false,true));
++    aktualny_pid=5;auto endpoint=ipc_create();assert(endpoint);aktualny_pid=4;
++    uint32_t dane=123;BwsIpcWyslij job{1,0,0,uint64_t(&dane),sizeof dane,0};
++    assert(ipc_send(endpoint,uint64_t(&job))); // przed cofnieciem i przywroceniem
++    assert(PzbDomeny::tabela.ustaw_domeny({4,40},id,PRAWO_SIEC));assert(PzbDomeny::tabela.ustaw_domeny({4,40},id,0));
++    aktualny_pid=5;BwsIpcOdbierzZlecenie received{};
++    assert(!ipc_receive(endpoint,0,2));assert(ipc_receive(endpoint,uint64_t(&received),2));
++    assert(received.status==PzbDelegacja::STARA_EPOKA&&received.zlecenie);
++    assert(!ma_prawo(tablica_procesow[5],PRAWO_SIEC));assert(!ma_prawo(tablica_procesow[5],PRAWO_PLIKI_CZYTAJ));
++    assert(ma_prawo(tablica_procesow[5],PRAWO_GUI));
++    assert(!PzbDelegacja::konteksty.zakoncz({4,40},received.zlecenie));
++    assert(PzbDelegacja::konteksty.zakoncz({5,50},received.zlecenie));
++    aktualny_pid=4;assert(ipc_send(endpoint,uint64_t(&job)));aktualny_pid=5;
++    assert(ipc_receive(endpoint,uint64_t(&received),2));assert(received.status==PzbDelegacja::DOZWOLONA);
++    assert(ma_prawo(tablica_procesow[5],PRAWO_SIEC));assert(!ipc_receive(endpoint,uint64_t(&received),2));
++    assert(PzbDomeny::tabela.ustaw_domeny({4,40},id,PRAWO_SIEC));assert(PzbDomeny::tabela.ustaw_domeny({4,40},id,0));
++    assert(!ma_prawo(tablica_procesow[5],PRAWO_SIEC));
++    assert(PzbDelegacja::konteksty.zakoncz({5,50},received.zlecenie));
++    aktualny_pid=4;assert(ipc_send(endpoint,uint64_t(&job)));aktualny_pid=5;
++    assert(ipc_receive(endpoint,uint64_t(&received),2)&&received.status==1);
++    gen[4]=41;assert(!ma_prawo(tablica_procesow[5],PRAWO_SIEC));gen[4]=40;
++    assert(PzbDelegacja::konteksty.zakoncz({5,50},received.zlecenie));
++    assert(ipc_close(endpoint));
++    puts("PASS: rzeczywisty IPC 114 v2, zakolejkowane i odebrane zlecenia, epoki, PID reuse, GUI bez dodatkowych praw");
+     for(auto& e:endpoints)if(e.aktywny){for(unsigned i=0;i<IPC_KOLEJKA_MAX;++i)if(e.kolejka[i].dane)kfree(e.kolejka[i].dane);kfree(e.kolejka);e={};}
+     puts("PASS: rzeczywista delegacja endpointu Tapety, normalna zgodnosc, jawny zakaz zapisu/odczytu i zdarzenia");
+     puts("PASS: rzeczywisty BWS TCP, PID/generacja, stale uchwyty, busy, cleanup bez prawa sieci, nowy wlasciciel");
+diff --git a/testy/test_tarcza_gui_qemu.py b/testy/test_tarcza_gui_qemu.py
+index 7d84ac9..e8502b9 100644
+--- a/testy/test_tarcza_gui_qemu.py
++++ b/testy/test_tarcza_gui_qemu.py
+@@ -24,11 +24,11 @@ try:
+     g.wait(lambda: observer.value('tarcza_odswiezanie_probki','<Q')>0,'pomiar odswiezenia',30)
+     print('POMIAR: odswiezenie BWS i model, ns',observer.value('tarcza_odswiezanie_ns','<Q'),'probki',observer.value('tarcza_odswiezanie_probki','<Q'),flush=True)
+     x,y,w,h=observer.window()
+-    g.click(x+150,y+80);g.screenshot('03-aplikacje')
+-    g.click(x+200,y+145)
+-    g.click(x+270,y+80);g.screenshot('04-uprawnienia')
+-    g.click(x+640,y+80);g.screenshot('05-szczegoly')
+-    g.click(x+450,y+80);g.screenshot('06-zdarzenia')
++    g.click(x+150,y+100);g.screenshot('03-aplikacje')
++    g.click(x+200,y+162)
++    g.click(x+270,y+100);g.screenshot('04-uprawnienia')
++    g.click(x+640,y+100);g.screenshot('05-szczegoly')
++    g.click(x+450,y+100);g.screenshot('06-zdarzenia')
+     # Najpierw zamkniecie bez zmiany geometrii; rozmiar wymaga osobnego przebiegu.
+     print('INFO: geometria Tarczy',observer.window(),flush=True)
+     g.click(135,g.h-20)
+diff --git a/testy/test_tarcza_ui_host.cpp b/testy/test_tarcza_ui_host.cpp
+index dab1fe7..e41a34c 100644
+--- a/testy/test_tarcza_ui_host.cpp
++++ b/testy/test_tarcza_ui_host.cpp
+@@ -8,7 +8,7 @@ int main(){
+     BwsProcesyNaglowek n{};n.wersja=2;n.rozmiar_naglowka=sizeof n;n.rozmiar_wpisu=sizeof(BwsProcesInfoV2);n.liczba_wpisow=n.liczba_procesow=1;
+     BwsProcesInfoV2 w{};w.pid=7;w.generacja=100;w.stan=1;w.poziom_pzb=4;w.uprawnienia=PRAWO_SIEC;
+     strcpy(w.sciezka,"/test.bur");assert(m.zastosuj(n,&w));m.wybierz_indeks(0);
+-    Dane p(m,1);char buf[256];assert(p.liczba_wierszy()==12);
++    Dane p(m,1);char buf[256];assert(p.liczba_wierszy()==13);assert(TarczaUI::prawa[12].bit==PRAWO_ZARZADZANIE_POLITYKA);
+     assert(!strcmp(p.pobierz_komorke(2,1,buf,sizeof buf),"Przyznane przez jądro"));
+     assert(!strcmp(p.pobierz_komorke(0,1,buf,sizeof buf),"Brak prawa"));
+     Tarcza::Migawka z{};z.liczba=3;z.wpisy[0]={1,100,7,4,79,1};z.wpisy[1]={2,101,7,4,112,2};z.wpisy[2]={3,100,8,4,79,1};
+diff --git a/testy/test_uruchamianie_polityka.cpp b/testy/test_uruchamianie_polityka.cpp
+index f95857d..cd9511b 100644
+--- a/testy/test_uruchamianie_polityka.cpp
++++ b/testy/test_uruchamianie_polityka.cpp
+@@ -18,7 +18,7 @@ int main(){
+     for(const auto& l:DesktopEntries::Launchers){
+         const auto* a=znajdz_aplikacje_systemowa(l.path);
+         // PRAWO_ZARZADZANIE_PROCESAMI (uprzywilejowane) wolno nadac wylacznie Menedzerowi zadan.
+-        const uint64_t dozwolone=(AppIdentity::equal(AppIdentity::Shield,l.path)?PRAWO_INSPEKCJA_BEZPIECZENSTWA:0)|PRAWO_SYSTEM_CONFIG|(AppIdentity::equal(AppIdentity::TaskManager,l.path)?PRAWO_ZARZADZANIE_PROCESAMI:0);
++        const uint64_t dozwolone=(AppIdentity::equal(AppIdentity::Shield,l.path)?(PRAWO_INSPEKCJA_BEZPIECZENSTWA|PRAWO_ZARZADZANIE_POLITYKA):0)|PRAWO_SYSTEM_CONFIG|(AppIdentity::equal(AppIdentity::TaskManager,l.path)?PRAWO_ZARZADZANIE_PROCESAMI:0);
+         if(a){++elevated;CHECK(a->poziom<PZB_UZYTKOWNIK);CHECK(!(a->prawa&PRAWA_UPRZYWILEJOWANE&~dozwolone));}
+     }
+     CHECK(elevated==6);   // Ustawienia, Diagnostyka, Test dzwieku, Aktualizacje, Menedzer zadan
+@@ -26,6 +26,8 @@ int main(){
+         CHECK(!(a.prawa&PRAWO_ZARZADZANIE_PROCESAMI)||AppIdentity::equal(AppIdentity::TaskManager,a.sciezka));
+     for(const auto& a:kAplikacjeSystemowe)
+         CHECK(!(a.prawa&PRAWO_INSPEKCJA_BEZPIECZENSTWA)||AppIdentity::equal(AppIdentity::Shield,a.sciezka));
++    for(const auto& a:kAplikacjeSystemowe)
++        CHECK(!(a.prawa&PRAWO_ZARZADZANIE_POLITYKA)||AppIdentity::equal(AppIdentity::Shield,a.sciezka));
+     CHECK(znajdz_aplikacje_systemowa("/programy/ustawienia.cebula/ustawienia.bur")!=nullptr);
+     CHECK(znajdz_aplikacje_systemowa("/programy/kalkulator.cebula/kalkulator.bur")==nullptr);
+     // Hostile lookalikes are NOT recognised (exact match only).
+diff --git a/testy/test_zasobnik_host.cpp b/testy/test_zasobnik_host.cpp
+index c23cb2c..f33b9fc 100644
+--- a/testy/test_zasobnik_host.cpp
++++ b/testy/test_zasobnik_host.cpp
+@@ -353,7 +353,7 @@ static void jadro() {
+     CHECK(ZasobnikJadro::wynik_glosnosci(HDA_GLOSNOSC_OK) == BWS_ZAS_OK && ZasobnikJadro::wynik_glosnosci(HDA_GLOSNOSC_ZAJETE) == BWS_ZAS_ZAJETE &&
+           ZasobnikJadro::wynik_glosnosci(HDA_GLOSNOSC_NIEOBSLUGIWANE) == BWS_ZAS_NIEOBSLUGIWANE);
+     // ABI
+-    CHECK(BWS_ZASOBNIK_STAN == 107 && BWS_ZASOBNIK_POLECENIE == 108 && BWS_POWIADOMIENIA == 109 && BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PIERWSZY_WOLNY == 115 && BWS_INFORMACJA_MAGAZYNU == 111);
++    CHECK(BWS_ZASOBNIK_STAN == 107 && BWS_ZASOBNIK_POLECENIE == 108 && BWS_POWIADOMIENIA == 109 && BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PZB_ZARZADZANIE == 115 && BWS_PZB_ZLECENIE_ZAKONCZ == 116 && BWS_PIERWSZY_WOLNY == 117 && BWS_INFORMACJA_MAGAZYNU == 111);
+     CHECK(sizeof(BwsZasobnikStanV1) % 8 == 0 && sizeof(BwsPowiadomieniaListaV1) == 24 + BWS_POW_MAKS * sizeof(BwsPowiadomienieV1));
+ }
+ 

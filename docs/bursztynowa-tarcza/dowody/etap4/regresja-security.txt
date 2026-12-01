@@ -1,0 +1,41 @@
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -fsanitize=address,undefined testy/test_stack_protector_host.cpp -o .ssp-test/test_ssp_asan
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .ssp-test/test_ssp_asan
+[SSP-HOST] PASS (2007 asercji zweryfikowanych)
+g++-13 -std=c++17 -O2 -g -Wall -Wextra -Wpedantic -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -fstack-protector-strong -DBURSZTYN_SSP_DEATH_TEST=1 testy/test_stack_protector_host.cpp -o .ssp-test/test_ssp_death
+.ssp-test/test_ssp_death
+[SSP-HOST] PASS (2007 asercji zweryfikowanych)
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -DBURSZTYN_LOADER_HOST_TEST -fsanitize=address,undefined jadro/fs/loader.cpp testy/test_bur_v2_aslr_host.cpp -o .aslr-test/test_bur_v2_aslr_host
+jadro/fs/loader.cpp:235:13: warning: ‘bool {anonymous}::takie_same_sciezki(const char*, const char*)’ declared ‘static’ but never defined [-Wunused-function]
+  235 | static bool takie_same_sciezki(const char* a, const char* b);
+      |             ^~~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:301:10: warning: ‘{anonymous}::g_baza_stosu_user’ defined but not used [-Wunused-variable]
+  301 | uint64_t g_baza_stosu_user[PZB_MAKS_PROCESOW] = {};
+      |          ^~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:289:6: warning: ‘bool {anonymous}::loader_wymaga_podpisu_wszystkiego()’ defined but not used [-Wunused-function]
+  289 | bool loader_wymaga_podpisu_wszystkiego() {
+      |      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:244:6: warning: ‘bool {anonymous}::zakres_sciezki_systemowej(const char*)’ defined but not used [-Wunused-function]
+  244 | bool zakres_sciezki_systemowej(const char* sciezka) {
+      |      ^~~~~~~~~~~~~~~~~~~~~~~~~
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .aslr-test/test_bur_v2_aslr_host
+[BUR-V2-ASLR-HOST] okna jadra: 26005 z 1048576 slotow PIE odrzuconych (obraz 22 stron)
+[BUR-V2-ASLR-HOST] PASS: BUR v1 compat, BUR v2 validator, W^X relocator, and 10,000 ASLR layout trials verified!
+python3 narzedzia/run_fuzz_suite.py --mode=smoke
+[FUZZ] Kompilacja wspolnych obiektow jadro/fs/psf.cpp + jadro/fs/storage_format.cpp (ASan/UBSan/trace-pc)...
+[FUZZ] Kompilacja fuzz_bur_v2...
+[FUZZ fuzz_bur_v2         ] PASS | iters=10000 seeds=3->53 cov_edges=236 regressions=5 time=3869ms
+[FUZZ] Kompilacja fuzz_bws...
+[FUZZ fuzz_bws            ] PASS | iters=10000 seeds=20->124 cov_edges=217 regressions=2 time=3517ms
+[FUZZ] Kompilacja fuzz_bur_loader...
+[FUZZ fuzz_bur_loader     ] PASS | iters=10000 seeds=12->150 cov_edges=402 regressions=2 time=3110ms
+[FUZZ] Kompilacja fuzz_bsp2_superblock...
+[FUZZ fuzz_bsp2_superblock] PASS | iters=2500 seeds=25->30 cov_edges=558 regressions=0 time=4444ms
+[FUZZ] Kompilacja fuzz_bsp2_inode...
+[FUZZ fuzz_bsp2_inode     ] PASS | iters=2500 seeds=8->31 cov_edges=1232 regressions=0 time=7552ms
+[FUZZ] Kompilacja fuzz_bsp2_dir...
+[FUZZ fuzz_bsp2_dir       ] PASS | iters=2500 seeds=8->26 cov_edges=858 regressions=0 time=7412ms
+[FUZZ] Kompilacja fuzz_bsp2_path...
+[FUZZ fuzz_bsp2_path      ] PASS | iters=5000 seeds=23->82 cov_edges=574 regressions=0 time=2034ms
+[FUZZ] Kompilacja fuzz_bsp2_ops...
+[FUZZ fuzz_bsp2_ops       ] PASS | iters=2500 seeds=4->167 cov_edges=1145 regressions=0 time=4945ms
+[FUZZ] Saved aggregated metrics to /home/programista-art/Pulpit/Bursztyn/BursztynOS/docs/security-hardening-2026-11-04/fuzzing-metrics.json (total_executions=45112, crashes=0).

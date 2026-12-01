@@ -88,6 +88,9 @@
  * Tylko tabela uwierzytelnionych aplikacji systemowych, nigdy manifest. */
 #define PRAWO_INSPEKCJA_BEZPIECZENSTWA (UINT64_C(1) << 11)
 
+/* Zarzadzanie runtime: tylko zweryfikowana Tarcza w niezaleznej domenie zaufanego pulpitu. */
+#define PRAWO_ZARZADZANIE_POLITYKA (UINT64_C(1) << 12)
+
 #define PRAWA_BRAK UINT64_C(0)
 
 /*
@@ -109,7 +112,8 @@
      PRAWO_USTAWIENIA_APLIKACJI | \
      PRAWO_OKNO_PODRZEDNE | \
      PRAWO_ZARZADZANIE_PROCESAMI | \
-     PRAWO_INSPEKCJA_BEZPIECZENSTWA)
+     PRAWO_INSPEKCJA_BEZPIECZENSTWA | \
+     PRAWO_ZARZADZANIE_POLITYKA)
 
 /*
  * Prawa o szczegolnie wysokim ryzyku.
@@ -122,7 +126,8 @@
      PRAWO_STEROWNIK     | \
      PRAWO_DEBUG         | \
      PRAWO_ZARZADZANIE_PROCESAMI | \
-     PRAWO_INSPEKCJA_BEZPIECZENSTWA)
+     PRAWO_INSPEKCJA_BEZPIECZENSTWA | \
+     PRAWO_ZARZADZANIE_POLITYKA)
 
 /* =========================================================================
  * 3. STALE DESKRYPTORA PROCESU

@@ -1,0 +1,10 @@
+{
+  "target": "fuzz_bsp2_dir",
+  "executions": 2508,
+  "seed_corpus_count": 8,
+  "final_corpus_count": 26,
+  "unique_edges": 858,
+  "regressions_verified": 0,
+  "elapsed_ms": 7412,
+  "crashes_found": 0
+}

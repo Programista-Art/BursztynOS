@@ -489,7 +489,7 @@ MENEDZER_OKIEN_LINKER := programy/menedzer_okien/menedzer_okien_linker.ld
 # ============================================================================
 
 MBEDTLS_SRCS := $(wildcard biblioteki/mbedtls/library/*.c)
-MBEDTLS_OBJS := pzb_domeny.o $(MBEDTLS_SRCS:.c=.o)
+MBEDTLS_OBJS := pzb_domeny.o pzb_delegacja.o $(MBEDTLS_SRCS:.c=.o)
 
 # ============================================================================
 # 7. OBIEKTY JADRA
@@ -2322,7 +2322,7 @@ syscalls.o grafika.o skladacz_obrazu.o: jadro/gui/move_trace.h
 .PHONY: test-filesystem-move-host
 test-filesystem-move-host: installer-unit-test
 	@mkdir -p .installertest
-	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_move_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-move-authorization
+	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_move_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-move-authorization
 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-move-authorization
 
 bursztyn_gui.o syscalls.o: jadro/bws/bws_pliki.h jadro/gui/motyw.h
@@ -2342,7 +2342,7 @@ test-file-popup-host:
 .PHONY: test-desktop-settings-host
 test-desktop-settings-host:
 	@mkdir -p .installertest
-	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_desktop_settings_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-desktop-settings
+	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_desktop_settings_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-desktop-settings
 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-desktop-settings
 
 .PHONY: test-startup-visibility
@@ -2473,7 +2473,7 @@ PSF_BOOTSTRAP_HOST_FLAGS := -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ib
 .PHONY: test-gui-text-input-host test-recursive-delete-host test-file-watch-host
 test-file-watch-host:
 	@mkdir -p .installertest
-	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_file_watch_host.cpp -o .installertest/test-file-watch
+	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_file_watch_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-file-watch
 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-file-watch
 test-gui-text-input-host:
 	@mkdir -p .bursztyn-ui-test
@@ -2481,7 +2481,7 @@ test-gui-text-input-host:
 	ASAN_OPTIONS=detect_leaks=0 .bursztyn-ui-test/test-gui-text-input
 test-recursive-delete-host:
 	@mkdir -p .installertest
-	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_recursive_delete_host.cpp jadro/fs/storage_format.cpp -o .installertest/test-recursive-delete
+	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_recursive_delete_host.cpp jadro/fs/storage_format.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-recursive-delete
 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-recursive-delete
 .PHONY: test-psf-bootstrap-host
 test-psf-bootstrap-host:
@@ -3028,7 +3028,7 @@ test-display-geometry-host: $(filter-out .wm-test/runtime-host/testy/test_splash
 
 test-display-snapshot-host:
 	@mkdir -p .wm-test
-	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_display_snapshot.cpp -Wl,--gc-sections -o .wm-test/display-snapshot
+	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_display_snapshot.cpp -Wl,--gc-sections jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .wm-test/display-snapshot
 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) UBSAN_OPTIONS=halt_on_error=1 .wm-test/display-snapshot
 
 # Keep new retained-paint dependencies explicit for checkouts carrying older .d files.
@@ -3507,7 +3507,7 @@ loader.o: $(SKROTY_SYSTEMOWE_H) jadro/fs/tozsamosc_systemowa.h jadro/fs/tozsamos
 .PHONY: test-system-binary-protection-host
 test-system-binary-protection-host:
 	@mkdir -p .installertest
-	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_system_binary_protection.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-system-binary-protection
+	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_system_binary_protection.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .installertest/test-system-binary-protection
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .installertest/test-system-binary-protection
 
 .PHONY: test-launch-policy-host
@@ -3677,12 +3677,12 @@ test-pzb-domeny-host:
 .PHONY: test-pzb-socket-host
 test-pzb-socket-host:
 	@mkdir -p .tarcza-test/etap2
-	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_socket_host.cpp -o .tarcza-test/etap2/socket-host
+	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_socket_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap2/socket-host
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/socket-host
 .PHONY: test-pzb-fs-host
 test-pzb-fs-host:
 	@mkdir -p .tarcza-test/etap2
-	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_pzb_fs_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .tarcza-test/etap2/fs-host
+	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_pzb_fs_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap2/fs-host
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/fs-host
 
 # Wszystkie obiekty docelowe (jadro + Ring 3 + mbedTLS + Brotli) zaleza od
@@ -3703,3 +3703,43 @@ TOOLCHAIN_TRACKED_OBJS := \
 	repro_tmp.o ring3_ssp.o shell_tmp.o snake_tmp.o tapety_tmp.o tarcza_tmp.o \
 	test_dzwieku_tmp.o test_tmp.o ustawienia_tmp.o webfont_ring3.o
 $(TOOLCHAIN_TRACKED_OBJS): $(TOOLCHAIN_CONFIG)
+
+.PHONY: test-pzb-operator-host
+test-pzb-operator-host:
+	@mkdir -p .tarcza-test/etap3
+	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_operator_host.cpp -o .tarcza-test/etap3/operator-host
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/operator-host
+
+.PHONY: test-pzb-zarzadzanie-host
+test-pzb-zarzadzanie-host:
+	@mkdir -p .tarcza-test/etap3
+	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_zarzadzanie_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap3/zarzadzanie-host
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-host
+
+.PHONY: test-tarcza-zarzadzanie-ui-host
+test-tarcza-zarzadzanie-ui-host:
+	@mkdir -p .tarcza-test/etap3
+	$(HOST_CXX) $(HOST_INCLUDES) -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_zarzadzanie_ui.cpp -o .tarcza-test/etap3/zarzadzanie-ui
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-ui
+
+# Konteksty zlecen PZB, bez zmiany ABI procesu ani profili ISO.
+pzb_delegacja.o: jadro/bws/pzb_delegacja.cpp jadro/bws/pzb_delegacja.h
+	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
+
+.PHONY: test-pzb-delegacja-host
+test-pzb-delegacja-host:
+	@mkdir -p .tarcza-test/etap3
+	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_delegacja_host.cpp -o .tarcza-test/etap3/delegacja-host
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/delegacja-host
+
+.PHONY: test-tarcza-dziennik-v2-host
+test-tarcza-dziennik-v2-host:
+	@mkdir -p .tarcza-test/etap4
+	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_dziennik_v2.cpp -o .tarcza-test/etap4/dziennik-v2
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap4/dziennik-v2
+
+.PHONY: bench-tarcza-etap4-host
+bench-tarcza-etap4-host:
+	@mkdir -p .tarcza-test/etap4
+	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -Wl,--gc-sections testy/bench_tarcza_etap4.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap4/benchmark
+	.tarcza-test/etap4/benchmark > .tarcza-test/etap4/benchmark-host.json

@@ -15,6 +15,7 @@
 
 #include "loader.h"
 #include "podpis_paczki.h"
+#include "tozsamosc_systemowa.h"
 #include "pzb.h"
 #include "uruchamianie_polityka.h"
 #include "pamiec.h"
@@ -514,6 +515,10 @@ static void wyzeruj_znane_pola_procesu(
  * nie wystarcza. Wpis jest czyszczony przy rezerwacji slotu, wiec ponowne uzycie PID go nie dziedziczy.
  */
 static bool g_przegladarka_obrazow_zweryfikowana[MAKS_PROCESOW];
+static uint64_t g_tarcza_zweryfikowana[MAKS_PROCESOW]{};
+extern "C" bool loader_tarcza_zweryfikowana(uint32_t pid,uint64_t generacja){
+    return pid>0 && pid<MAKS_PROCESOW && generacja && g_tarcza_zweryfikowana[pid]==generacja;
+}
 
 extern "C" bool loader_przegladarka_obrazow_zweryfikowana(uint64_t pid) {
     return pid > 0 && pid < MAKS_PROCESOW && g_przegladarka_obrazow_zweryfikowana[pid];
@@ -576,6 +581,7 @@ static int zarezerwuj_slot_procesu(
 
         wyzeruj_znane_pola_procesu(proces);
         g_przegladarka_obrazow_zweryfikowana[pid] = false;
+        g_tarcza_zweryfikowana[pid]=0;
         fpu_reset_process(pid);
         argument_startowy_procesu[pid][0] = '\0';
         proces.pid = static_cast<uint64_t>(pid);
@@ -617,6 +623,7 @@ static void zwolnij_rezerwacje_procesu(
     proces_t& proces = tablica_procesow[pid];
 
     PzbDomeny::usun(pid);
+    g_tarcza_zweryfikowana[pid]=0;
     wyzeruj_znane_pola_procesu(proces);
     argument_startowy_procesu[pid][0] = '\0';
 
@@ -1198,6 +1205,9 @@ static bool uruchom_program_z_pliku_impl(
     }
 
 #ifndef BURSZTYN_LOADER_HOST_TEST
+    if(!wymagaj_wbudowanego || bzl_poziom!=PZB_ZAUFANE ||
+       !takie_same_sciezki(bezpieczna_sciezka,"/programy/tarcza.cebula/tarcza.bur"))
+        flagi_praw &= ~PRAWO_ZARZADZANIE_POLITYKA;
     if (!PzbDomeny::inicjalizuj(pid, flagi_praw, bzl_poziom)) {
         proba.obraz.blad = "no-policy-domain";
         zwolnij_rezerwacje_procesu(pid);
@@ -1256,6 +1266,14 @@ static bool uruchom_program_z_pliku_impl(
         proba.obraz.blad = "signature-system-identity-mismatch";
         zwolnij_rezerwacje_procesu(pid);
         return false;
+    }
+    if(wymagaj_wbudowanego && takie_same_sciezki(bezpieczna_sciezka,"/programy/tarcza.cebula/tarcza.bur")) {
+        uint8_t skrot[32]{};
+        // Podpis release potwierdza wydawcę bajtów, ale nie rolę produktu Tarcza.
+        // Zarządzanie dostaje tylko dokładny obraz przypisany tej roli w bieżącym jądrze.
+        if(podpis_sha256(bufor_pliku,rozmiar_pliku,skrot)&&TozsamoscSystemowa::skrot_wbudowany_zgodny(
+            TozsamoscSystemowa::kWbudowaneSkroty,bezpieczna_sciezka,skrot,rozmiar_pliku))
+            g_tarcza_zweryfikowana[pid]=scheduler_generacja_procesu(pid);
     }
 #else
     (void)wymagaj_wbudowanego;
@@ -1750,10 +1768,21 @@ extern "C" int loader_przekaz_argument_uruchomionemu(
         if (proces.stan == PROCES_PUSTY || proces.stan == PROCES_KONCZACY)
             continue;
         if (takie_same_sciezki(proces.sciezka_pliku, sciezka_pliku)) {
+            // Obce argumenty nie sa protokolem sterowania infrastruktura PZB 0..3.
+            // Obecne programy tych poziomow nie obsluguja argumentow plikowych.
+            const auto* nadawca=PzbDomeny::tabela.proces({uint32_t(aktualny_pid),scheduler_generacja_procesu(aktualny_pid)});
+            const auto* odbiorca=PzbDomeny::tabela.proces({uint32_t(pid),scheduler_generacja_procesu(pid)});
+            if(aktualny_pid>0 && proces.poziom_zaufania<=PZB_ZAUFANE &&
+               (!nadawca||!odbiorca||nadawca->domena!=odbiorca->domena)) {znaleziony=-2;break;}
             if (aktualny_pid>0 && !PzbDomeny::tabela.przekazanie_argumentu(
                     {static_cast<uint32_t>(aktualny_pid),scheduler_generacja_procesu(aktualny_pid)},
                     {static_cast<uint32_t>(pid),scheduler_generacja_procesu(pid)})) {
                 znaleziony = -2; break;
+            }
+            if(aktualny_pid>0 && !PzbDomeny::tabela.zarejestruj_delegacje(
+                    {uint32_t(aktualny_pid),scheduler_generacja_procesu(aktualny_pid)},
+                    {uint32_t(pid),scheduler_generacja_procesu(pid)},PzbDomeny::DOZWOLONE)){
+                znaleziony=-2;break;
             }
             (void)kopiuj_argument_startowy(
                 argument_startowy_procesu[pid], kopia);

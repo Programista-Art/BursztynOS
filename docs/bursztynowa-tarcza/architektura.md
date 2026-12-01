@@ -1,110 +1,126 @@
-# Bursztynowa Tarcza — architektura wdrożonej inspekcji
+> Uzupełnienie aktualnej architektury: [etap 4](raport-etap4.md), w szczególności epoka fokusu, blokada cleanup, 112 v2 i 113 v3. Poniżej historyczny opis etapu 3. [Projekt trwałych polityk](polityki-trwale-projekt.md) nie jest wdrożeniem.
 
-Stan etapu drugiego: jądro utrzymuje Domeny Ograniczeń PZB i prywatny adapter cofania praw. Publiczne zarządzanie i przywracanie praw są niedostępne do zatwierdzenia modelu operatora. Inspekcja pozostaje funkcją użytkową; egzekwowanie nowych ograniczeń sprawdzono w kontrolowanych konfiguracjach testowych. Nie jest to ukończona wersja 1.0 ani izolacja przepływu informacji. Poniżej opisano najpierw zachowany interfejs inspekcji, następnie rozszerzenie domen.
+# Bursztynowa Tarcza — architektura etapu 3
 
-## Zaufanie i interfejsy
+Tarcza jest natywnym interfejsem Ring 3 do PZB. Jądro utrzymuje i egzekwuje politykę niezależnie od okna. Etap 3 dodaje zarządzanie **ulotnymi ograniczeniami domen**, nie trwałe polityki aplikacji ani zmianę poziomu PZB. Wyniki wykonanych weryfikacji i ich granice opisuje [raport](raport.md). Historyczne raporty etapów 1 i 2 zachowano w tym samym pliku.
 
-Jądro i loader są zaufane. Obraz Tarczy jest weryfikowany istniejącym mechanizmem SHA-256 aplikacji systemowych. Manifest dyskowy nie nadaje prawa inspekcji. To prawo, bit 11 istniejącej maski PZB, jest w PRAWA_ZNANE i PRAWA_UPRZYWILEJOWANE; parser manifestu nie rozpoznaje jego nazwy. Zwykłe dzieci mają usuwane prawa uprzywilejowane. Tabela uruchamiania nadaje Tarczy PZB 3, GUI, odczyt plików i inspekcję. Tarcza nie otrzymuje SYSTEM_CONFIG ani prawa zarządzania procesami. Istniejące procesy z pełną maską praw jądra pozostają zaufanymi administratorami; nie jest to model uwierzytelniania człowieka i nie dodano hasła administratora.
+## Model zaufania i autoryzacja
 
-BWS 103 zachowuje ABI v2, rozmiary i dotychczasowe uprawnienia. Dodatkowo akceptuje prawo inspekcji z PZB <=3. Dla samego czytnika nie ustawia flagi możliwości kończenia procesu. Autoryzacja BWS 104 i starszego BWS 97 nie została rozszerzona.
+Właściciel zatwierdził model **lokalnego operatora zaufanej sesji graficznej**. Każda osoba uprawniona do korzystania z tej lokalnej sesji może przez zweryfikowaną Tarczę zarządzać obsługiwanymi ograniczeniami runtime. Nie jest to uwierzytelnienie człowieka ani administratora. Nie dodano haseł, kont ani sesji wieloużytkownikowych. Przyszłe uwierzytelnienie może dołożyć warunek w bramce jądra.
 
-BWS 10 dodatkowo dopuszcza wąską delegację z Ustawień do Tarczy: PZB <=3, SYSTEM_CONFIG, kernelowa ścieżka obrazu Ustawień i dokładna ścieżka Tarczy. Dla tej delegacji arg2 musi być zerem. Nie nadaje to ogólnego prawa uruchamiania. Obraz celu nadal wymaga wbudowanego SHA-256, prawa i poziom pochodzą z istniejącej tabeli. Żaden inny cel nie przechodzi tą ścieżką. Testy obejmują poziomy 0–255, brak prawa, innego wywołującego, inny cel i niekanoniczny alias.
+Zaufane są jądro, loader, wbudowana tabela skrótów systemowych, router sprzętowego wejścia, Menedżer okien i kod zweryfikowanej Tarczy. Niezaufane są dane Ring 3, manifesty dyskowe, ścieżki podane przez aplikację, PID bez generacji, treść IPC i SHM oraz argumenty BWS. Nie zakłada się kompromitacji samego jądra lub zaufanego obrazu Tarczy. Nie zapewnia się izolacji przepływu informacji między świadomie współpracującymi niezależnymi aplikacjami ani ochrony przed socjotechniką imitującą wygląd okna.
 
-BWS 112, BWS_TARCZA_ZDARZENIA:
+Poziomy z `pzb.h` pozostają bez zmian: 0 jądro, 1 sterowniki, 2 usługi systemowe, 3 aplikacje zaufane, 4 aplikacje użytkownika, 5 piaskownica. Poziom, maska praw, tożsamość wykonywalnego obrazu, tożsamość procesu i prawa obiektu są różnymi warunkami.
 
-- arg1: bufor zapisywalny w Ring 3, arg2: co najmniej 2064 bajty, arg3: wersja 1; arg4 niewykorzystywany.
-- Wyniki: 1 sukces, 2 brak uprawnień, 3 błędny bufor, 4 błędna wersja.
-- Autoryzacja przed odczytem argumentów bufora. Brak uprawnień rejestruje odmowę i nie ujawnia stanu dziennika.
-- Kopia do użytkownika przez istniejący skopiuj_do_przestrzeni_uzytkownika. Nie używa mnożenia rozmiaru od użytkownika. Nie eksportuje struktur procesu, adresów ani wskaźników.
-- Odpowiedź: uint32 wersja, liczba; uint64 nadpisane; 64 wpisy po 32 bajty. Nieaktywna część jest zerowana.
-- Wpis: uint64 sekwencja i generacja; uint32 PID, PZB, numer BWS, kategoria (1 sieć, 2 inspekcja). Sekwencja jest monotoniczna, nie jest czasem kalendarzowym. Po UINT64_MAX zapis ustaje, decyzje nadal obowiązują.
+Bit 11 `PRAWO_INSPEKCJA_BEZPIECZENSTWA` zachowuje wyłącznie inspekcję. Nowy bit 12 `PRAWO_ZARZADZANIE_POLITYKA` jest uprzywilejowany; parser manifestu nie nadaje go. Tabela `uruchamianie_polityka.h` przyznaje go wyłącznie Tarczy. Loader usuwa go z innych obrazów, również ładowanych szeroką maską. Zarządzanie wymaga łącznie:
 
-Żaden publiczny interfejs nie mutuje polityki. Nie ma numeru BWS do zmiany praw ani poziomu PZB. Nie przeniesiono aplikacji do Ring 0. Nie zmieniono istniejących numerów, numer 99 pozostał trwale błędny. Rozszerzenia 113 i 114 opisano poniżej; pierwszy wolny numer to 115.
+- PZB 3 i bitu 12;
+- sidecaru loadera potwierdzającego SHA-256 **tego samego wczytanego bufora**, związany z PID i generacją;
+- chronionej, niezarządzalnej domeny instancji Tarczy.
 
-## Odmowy i zasoby
+Sama nazwa, ścieżka, PZB 3, SYSTEM_CONFIG lub bit inspekcji nie wystarczają. Jedyna inicjalizacja z całym `PRAWA_ZNANE` dotyczy PID 0; istniejące aplikacje mają jawne maski. Bit 12 nie trafił do Menedżera okien, Ustawień ani innych zaufanych aplikacji. Tarcza uruchomiona przez zwykłą domenę dziedziczy jej ograniczenia i **nie otrzymuje zarządzania**, zachowując inspekcję. Nie dostaje sieci, zapisu, kończenia procesów lub ogólnego uruchamiania programów.
 
-W dispatcherze przed istniejącymi handlerami rejestrowany jest brak PRAWO_SIEC dla 11, 12, 13, 28–31, 79–83, 94–95. Wynik pozostaje 0 jak w istniejących handlerach. Oryginalne kontrole właściciela, parametrów i praw nadal działają. Nowa kontrola nie jest firewall'em ani mechanizmem zarządzania prawem sieci. Nasłuchiwanie i accept nie istnieją w publicznym ABI.
+## Zaufana interakcja
 
-Bufor ma 2072 bajty, odczytowy bufor odpowiedzi 2064 bajty w BSS. Odmowa zapisuje jeden wpis O(1), bez alokacji, formatowania, operacji dyskowej lub wywołania GUI. Nadpisanie zwiększa licznik. Zapis i odczyt opierają się na istniejącym, jednoprocesorowym, niewywłaszczanym wykonaniu BWS w Ring 0, jak inne statyczne bufory tego modułu. Rozbudowa do SMP wymaga synchronizacji. Nie stosować tego kontraktu do loggera z IRQ.
+BWS 37/38 rejestrują dla autoryzowanej Tarczy tylko poprawnie skopiowane zdarzenia sprzętowego routera: zwolnienie myszy lub klawisz. Wymagany jest aktualny fokus, wiek do 5 s i prawidłowy znacznik pochodzenia. IPC_READY, drag, TIMER i wiadomości o oknach nie są aktywacją. Nie istnieje komenda IPC Tarczy zmieniająca politykę. Samo ustawienie tytułu podobnego do Tarczy niczego nie autoryzuje.
 
-Dziennik nie zawiera ścieżek, adresów IP, treści użytkownika ani skrótów dokumentów. PID/generacja identyfikują sesję procesu, nie trwałą aplikację. Dziennik nie jest kompletnym zapisem wszystkich odmów PZB. Etap drugi dodaje wybrane rzeczywiste odmowy plikowe i delegowania; pokrycie nadal nie obejmuje wszystkich ścieżek, w tym wszystkich błędów własności gniazda. Jest lokalny i ulotny.
+Przygotowanie BWS 115 zużywa świeżą interakcję. Zwrócony token jest jednorazowy, związany z procesem operatora i jego generacją, celem PID/generacja/domena, rewizją oraz dokładną maską. Termin to 7500 ticków, obecnie 30 s. Zatwierdzenie wymaga **nowej** interakcji wygenerowanej po przygotowaniu; stary klawisz dopiero wyjęty z kolejki nie wystarcza. Przed mutacją ponownie sprawdza się cel, członkostwo i rewizję. Zmiana składu domeny wymaga ponownego potwierdzenia. Anulowanie usuwa tylko oczekujące potwierdzenie tego operatora.
 
-## Interfejs i żywotność
+Natywne okno dialogowe pokazuje nazwę, PID, generację, domenę, rewizję, członków i zmianę każdej maski. Domyślnym przyciskiem jest Anuluj. Nazwa prezentowana w potwierdzeniu ma usuwane znaki sterujące i znaki sterowania kierunkiem tekstu. Jądro egzekwuje związek potwierdzenia ze zmianą; GUI jest zaufane w kwestii treści dialogu. Dialog nie jest uwierzytelnieniem człowieka ani mechanizmem bezpiecznej sekwencji uwagi.
 
-BursztynUI: Okno, Karty, TabelaWirtualna, WidokPrzewijany, Etykieta i Przycisk. Model procesów jest współdzielony z Menedżerem zadań, zachowuje wybór po PID/generacji i usuwa go po ponownym wykorzystaniu PID. Nazwy/ścieżki są wyłącznie opisami. Rodzic, deklaracja manifestu i historyczna domyślna maska pozostają niedostępne. Bazowe i efektywne prawa oraz maski domeny pochodzą z BWS 113. Pamięć jest pokazywana wyłącznie przy fladze pomiaru z jądra.
+## Domeny i życie procesu
 
-Odświeżanie co 250 ticków (~1 s), trzy odczyty BWS (103, 112, 113), bez nowych alokacji w samym pobieraniu danych. Dwa dodatkowe BWS 60 mierzą czas odświeżenia modelu; pomiar nie obejmuje renderowania. BWS 103 nadal może mierzyć tablice pamięci istniejącą funkcją; koszt tej operacji nie został zoptymalizowany ani wyeliminowany. Zadanie działa w pętli GUI, więc nie ma osobnego wątku; pomiar opóźnień na docelowym sprzęcie pozostaje wymagany. Błąd odczytu usuwa widoczne dane zamiast przedstawiać je jako aktualne. Brak danych nie jest statystyką zerowej liczby incydentów.
+Istniejąca tabela `pzb_domeny.h/.cpp` ma 16 slotów procesów i 16 domen. Nie zmieniono `proces_t`, schedulera ani mapowania pamięci. Slot przechowuje generację, domenę, bazę oraz własną i odziedziczoną maskę. Domena ma niepowtarzany 64-bitowy identyfikator, maskę, członków, referencje, rewizję i epokę polityki.
 
-Filtry dziennika wybierają kategorię oraz zaznaczoną parę PID/generacja. Zmiana kategorii nie wpływa na zapis. Zamknięcie Tarczy nie wpływa na egzekwowanie praw ani dziennik jądra.
+`efektywne = bazowe AND NOT (własne OR dziedziczone OR domenowe)`
 
-## Niezmienniki i ograniczenia dowodu
+Baza pochodzi z istniejącego BWS/loadera i autoryzacji manifestu. Jawna maska domeny nie może zostać usunięta przez OR manifestu. `proces_t.uprawnienia` jest lustrem wyniku. Obowiązkowe PZB, ochrona obiektów, własność i walidacja argumentów nadal działają niezależnie. Dodatkowy aktywny kontekst zlecenia może tylko dalej ograniczyć operację.
 
-1. Inspekcja nie daje prawa zakończenia procesu ani zmiany polityki.
-2. Brak prawa odczytu dziennika powoduje odmowę przed kopiowaniem odpowiedzi.
-3. Przepełnienie bufora nie zmienia decyzji odmowy.
-4. Zdarzenie zachowuje generację; filtr nie przypisuje starego zdarzenia nowemu procesowi.
-5. Maska praw procesu nie obchodzi obowiązkowych reguł PZB ani ochrony obiektów.
-6. Nie zapisuje się trwałych przypisań na podstawie samej nazwy/ścieżki.
+Loader inicjalizuje politykę przed runnable. Błąd przydziału kończy ładowanie; nigdy nie publikuje procesu bez polityki. Wszystkie wrappery, BWS 10 i BWS 101 przechodzą wspólny loader. Start przez PID 0 lub istniejącą zaufaną rolę Menedżera okien tworzy niezależną domenę. Zwykłe uruchomienie, również dziecka systemowego, dziedziczy domenę. Nie zastosowano ślepego AND baz dziecka i rodzica: obecna architektura pozwala autoryzowanemu manifestowi dziecka deklarować inne prawa bazowe. Nadal obowiązują dziedziczone jawne ograniczenia.
 
-Testy hostowe nie stanowią dowodu bezpieczeństwa całego OS. Macierz wykonanych weryfikacji znajduje się w raporcie. W szczególności pełne zarządzanie prawami i wymagania akceptacji 1.0 pozostają niespełnione.
+Domena pozostaje po śmierci rodzica, dopóki ma członków lub zabezpieczone referencje. PID jest zawsze łączony z generacją; ID domeny i tokeny nie zawijają się. Wyjście usuwa zakres zlecenia i członkostwo przez istniejący cleanup BWS. Wyczerpanie tabel/liczników powoduje odmowę. Rewizja zmienia się przy członkostwie i polityce; **epoka** zmienia się przy zmianie maski, także jej usunięciu, nie przy samym utworzeniu rodzeństwa. Model testuje również własne/odziedziczone maski; GUI nie ma publicznej mutacji własnej maski procesu.
 
+## Delegowanie: zakres rzeczywistej gwarancji
 
-## Domeny Ograniczeń PZB
+Rozróżniamy bezpośrednią operację BWS, potomka domeny, obsługiwane zlecenie usługi i dobrowolne przekazanie danych między niezależnymi aplikacjami. Same metadane nadawcy nie nadają zastępcy uprawnień. Nie przekształcono dowolnego IPC lub SHM w system izolacji przepływu danych.
 
-`pzb_domeny.h/.cpp` dodają 16 slotów polityki oraz 16 domen, łącznie 1032 B. `proces_t`, scheduler, generacje schedulera i mechanizmy pamięci pozostają bez zmian. Slot wiąże PID z generacją, identyfikatorem domeny, bazową maską, ograniczeniami własnymi i odziedziczonymi ograniczeniami procesu. Domena zawiera niepowtarzany 64-bitowy identyfikator, maskę oraz liczbę członków. Wyzerowanie ostatniego członka zwalnia wpis. Identyfikator nie zawija się: wyczerpanie licznika powoduje odmowę utworzenia domeny.
+### Przekazania bez protokołu zakończenia
 
-Efektywne = bazowe AND NOT (własne OR dziedziczone OR domenowe). Bazowe pochodzą z dotychczasowej decyzji BWS/loadera, nie z nowego modelu uprawnień. `proces_t.uprawnienia` jest lustrem efektywnej maski, dzięki czemu istniejące predykaty PZB i serwisy nadal korzystają z jednego źródła decyzji. Obowiązkowe PZB, własność i ochrona obiektów nadal działają niezależnie. Nowa domena nie nadaje żadnego prawa.
+Argumenty do istniejącej obcej instancji oraz typowany schowek plikowy mogą pozostawić pracę w pamięci odbiorcy. Kernel rejestruje takie zaakceptowane przekazanie jako **rezerwację**, a nie token nadający prawa. Jest 32 wpisów. Przekazanie do następnej domeny przenosi również wcześniejsze zależności; przydział jest atomowo sprawdzany przed skutkiem. Zarezerwowany zakres blokuje zmianę odpowiedniej maski nadawcy wynikiem ZAJETY, dopóki nie skończy się **cała domena odbiorcy**. Śmierć tylko odbiorcy przy żyjących potomkach nie wystarcza. Źródłowa domena jest utrzymywana referencją, a cykle bez żywych odbiorców są sprzątane.
 
-Obsługiwane maski: PRAWO_SIEC, PRAWO_PLIKI_CZYTAJ, PRAWO_PLIKI_ZAPISZ, PRAWO_USTAWIENIA_APLIKACJI. Samo odjęcie ogólnego zapisu nie usuwa osobnego prawa własnych ustawień. Odczyt nie obejmuje wyjątków dla zasobów czcionek GUI i nie usuwa danych już dostarczonych aplikacji. Nie dodano ACL ścieżek ani nowego formatu BSP2.
+Już ograniczony nadawca nie może wysłać argumentu do obcej domeny. Przekazanie do uruchomionej infrastruktury PZB <=3 jest odrzucone; obecne uprzywilejowane aplikacje nie mają konsumentów takich argumentów plikowych. Sama aktywacja okna bez argumentu pozostaje dostępna. Schowek plikowy wiąże nadawcę z generacją, domeną i rewizją, ponownie sprawdza ograniczenia i dostępność całego bufora przed odbiorem. Cofnięcie i przywrócenie nie ożywia starej publikacji; trzeba opublikować ją ponownie. Odebrany wcześniej rezultat utrzymuje rezerwację.
 
-Loader rejestruje politykę po rezerwacji generacji, przed budową i publikacją gotowego procesu. Nie zmienia kodu budowania przestrzeni adresowej. Błędy ładowania zwalniają politykę; istniejący cleanup BWS usuwa członkostwo przy wyjściu. Przy ponownej rezerwacji slotu usuwany jest wyłącznie jego stary wpis. Żyjący potomkowie utrzymują własne członkostwa i maskę domeny.
+To celowo konserwatywny kontrakt. Jeśli odbiorcą był pulpit, brak protokołu zakończenia może wymagać zakończenia sesji/systemu przed skuteczną zmianą. GUI nie deklaruje w takim przypadku aktywnego ograniczenia. Tekstowy/MIME schowek i ogólne IPC/SHM pozostają kanałami danych współpracujących aplikacji.
 
-Zwykłe uruchomienia BWS 10 oraz okna podrzędne BWS 101 przechodzą wspólny loader i dziedziczą domenę aktualnego procesu. Dotyczy to również podwyższonych aplikacji z istniejącej tabeli systemowej: zachowują własne prawa bazowe i PZB, ale nie otrzymują wyjątku od jawnych ograniczeń domeny. Nie zastosowano ślepego AND z prawami rodzica. Dziecko może legalnie mieć prawo bazowe, którego rodzic nigdy nie miał; jawna maska domeny nadal je odcina.
+### Ograniczający zakres zlecenia BWS 114 v2
 
-Bezpośredni start przez kernel PID 0 tworzy nową domenę. Zweryfikowana przez istniejący rozruch rola Menedżera okien (PZB <=2, SYSTEM_CONFIG, URUCHOM_PROGRAM i ścieżka obrazu roli) tworzy osobne domeny aplikacji. Nie ma publicznego tworzenia/zmiany członkostwa. Ten punkt nie rozstrzyga jeszcze pochodzenia wszystkich akcji delegowanych przez pulpit, popupy i przeciąganie. Pełna gwarancja przenoszenia kontekstu przez takie akcje pozostaje niezweryfikowana i blokuje publiczne zarządzanie.
+Dla pracownika Husarza w tej samej domenie dodano zakres, który nie nadaje żadnych praw ani nowej roli zaufanej. Tabela ma 16 wpisów, po jednym na proces. Odbiorca wybiera v2; kernel wiąże zakres z rzeczywistym nadawcą PID/generacja, domeną, epoką w chwili wysłania, odbiorcą PID/generacja, endpointem i niepowtarzanym tokenem. Nie przyjmuje tych pól z payloadu.
 
-Przekazanie argumentu do istniejącej instancji nie scala domen. Ograniczony inicjator może przekazać argument tylko w tej samej domenie; przekazanie do niezależnej domeny jest odrzucane przed zmianą argumentu. Brak ograniczeń zachowuje dotychczasowe zachowanie. Domyślne przywrócenie wewnętrznego modelu oznacza wyzerowanie maski domeny, nigdy nadanie praw poza bazą ani usunięcie maski dziedziczonej procesu. Modelowe maski własne są testowane, lecz nie mają publicznego interfejsu ustawiania.
+Odbiór jest dozwolony jako autoryzowane zlecenie tylko pomiędzy żywymi procesami PZB >=4 w tej samej domenie, z aktualną epoką i bez luźniejszych jawnych masek odbiorcy. Kolejka z jądra oznacza przesłania pochodzące z aktywnego zakresu; zagnieżdżone delegowanie jest jawnie nieobsługiwane. Jednoczesny drugi zakres odbiorcy jest odrzucany. Nie jest to ogólny token upoważniający zaufane serwisy PZB 0–3.
 
-## Autoryzacja operatora pozostaje otwarta
+Każda późniejsza operacja zasobowa sprawdza żywotność pierwotnego nadawcy, generacje, domenę, aktualne ograniczenia i epokę. Zmiana i przywrócenie polityki unieważniają dawny zakres trwale. TTL zakresu od odbioru to 30000 ticków, obecnie 120 s. Nieaktualny/nieobsługiwany zakres odbiera cztery zarządzane kategorie operacji; GUI i cleanup pozostają dostępne. Nie można rozpoczynać zagnieżdżonego programu lub mutacji polityki z aktywnego zakresu. BWS 116 kończy tylko własny zakres o pasującym tokenie/generacji, również po utracie praw. Nowa praca wymaga nowego odbioru. Odbiorca nie uzyskuje prawa przekraczającego swoją bazę; dotychczasowe bazowe uprawnienia autoryzowanego manifestu pracownika nie są zmieniane ani nadawane przez IPC.
 
-Bit 11 nadal oznacza wyłącznie inspekcję. Nie dodano bitu zarządzania ani publicznego syscalla mutacji. BWS 113 zwraca `zarzadzanie_dostepne=0`. Prywatne `PzbDomeny::zastosuj` może wywołać tylko kod jądra; testy używają osobno linkowanego fixture, nie produkcyjnego backdoora. W produkcyjnym obrazie nie ma symboli `__wrap_*`.
+Husarz zachowuje dotychczasowe sprawdzanie nonce, typu, rozmiaru i SHM. Zakres kończy strażnik RAII na wszystkich ścieżkach. Odrzucone zlecenie zwraca aplikacji niepowodzenie zamiast zawieszać oczekiwanie. Kernelowe kontrole chronią również operacje po zmianie epoki już po odebraniu żądania. Inspekcja 103/113 pokazuje dodatkowo ograniczony wynik i flagę unieważnionego zlecenia.
 
-W analizowanym kodzie nie znaleziono autorytatywnej, uwierzytelnionej sesji administratora. SHA-256 ustala tożsamość obrazu, nie człowieka. Do właściciela skierowano pytanie o model lokalnego operatora; brak odpowiedzi nie jest zgodą.
+### Inwentarz zastępców
 
-Wariant A: właściciel zatwierdza lokalny model zaufanej aplikacji. Osobny bit zarządzania, np. wolny bit 12, otrzymałaby wyłącznie zweryfikowana Tarcza, z kernelową kontrolą PID/generacji i potwierdzaniem rozszerzenia dostępu w GUI. Każdy człowiek mogący obsługiwać tę lokalną sesję byłby operatorem; to nie jest uwierzytelnienie administratora.
+| Ścieżka | Inicjator i punkt egzekwowania | Kontrakt |
+|---|---|---|
+| Start/skróty/popup pulpitu | sprzętowe wejście -> WM -> BWS 10 -> loader | Niezależny start operatora. WM nie posiada endpointu polecenia „uruchom” dla aplikacji. |
+| BWS 10/101 zwykłej aplikacji | bieżący proces -> loader | Dziedziczenie domeny, jawne maski nieusuwalne manifestem. |
+| Istniejąca instancja/argument | bieżący proces -> loader_przekaz_argument_uruchomionemu | Kontrola generacji/domeny; obca praca utrzymuje rezerwację. |
+| Przeciąganie BWS 49/50 | rzeczywisty proces źródłowy -> BWS 50 | Przeniesienie wykonuje kernel z prawami źródła, sprawdza oba obiekty; zdarzenie WM tylko odświeża. |
+| Schowek plikowy 52/53 | nadawca zweryfikowany przez kernel -> odbiorca | Ponowna kontrola plus rezerwacja pracy już przekazanej. |
+| Tapety / Ekran, stałe endpointy BWS 69 | bieżący proces -> kernelowy handler | Jawne ograniczenia przed usługą; zmiana tapet wymaga braku maski zapisu/ustawień, odczyt stanu nie udaje zapisu. Test ekranu z maskami plikowymi jest odrzucany; APPLY/SAVE respektują zapis. |
+| Instalator | bieżący proces, istniejący właściciel PID/CR3, tryb instalacji i SYSTEM_CONFIG | Chroniona infrastruktura, brak publicznego proxy zwykłej aplikacji; mechanizmy bez zmian. |
+| OTA, BSF config, motyw | bieżący proces -> istniejący BWS usługi | Rzeczywiste komendy zmieniające stan respektują dodatkowy jawny zakaz ogólnego zapisu. Pierwotne uprawnienia usługi pozostają wymagane. |
+| Husarz worker | kernelowe IPC 114 v2, SHM danych | Wspólna domena, epoka i ograniczający zakres; nonce nadal wymagany. |
+| Dowolne niezależne IPC/SHM/MIME | aplikacje o własnych bazowych prawach | Dane i świadoma współpraca, bez obietnicy pełnej izolacji informacji. |
 
-Wariant B: pozostawić inspekcję do czasu osobnego projektu autorytatywnych sesji. Wariant C: ograniczone, krótkotrwałe upoważnienia po potwierdzeniu przez zaufany pulpit, związane z celem i zmianą; nadal wymaga świadomej decyzji o zaufaniu do lokalnego operatora. Żadnego z tych wariantów nie włączono bez zgody.
+## Sieć i punkt skuteczności
 
-Jedynym procesem z wszystkimi PRAWA_ZNANE w analizowanych inicjalizacjach jest PID 0. Menedżer okien ma maskę jawną, bez bitu 11. Bity zarządzania nie zostały automatycznie nadane żadnej aplikacji. Nie dodano kont, haseł ani globalnych alternatyw kompilatora.
+PRAWOSIEC jest sprawdzane dla BWS 11 ping, 12/28 DNS, 13 HTTP do pliku, 29/30 HTTP(S), 31 diagnostyka TLS, 94/95 bufory 64-bit oraz 79–82 TCP. Publicznych listen/accept nie ma. BWS 83 pozwala właścicielowi zamknąć zasób po cofnięciu prawa.
 
-## Revokacja i operacje oczekujące
+Adapter domeny serializuje mutacje. Zajęta dzierżawa DNS/HTTP/HTTPS/TCP powoduje ZAJETY, bez sukcesu w tle. Dla każdej tożsamości w domenie cofnięcie sieci odłącza uchwyt TCP, sprawdza PID i generację, wykonuje protokołowy cleanup i zwalnia globalny zasób. Po możliwym oddaniu CPU ponownie waliduje rewizję/cel. Dopiero publikacja maski domeny i luster praw jest punktem skuteczności. Nieudany cleanup zwraca błąd, nie zatwierdza ograniczenia. W razie zmiany celu zamknięta już sesja może pozostać zamknięta, choć polityka nie została opublikowana.
 
-Prywatny adapter odmawia zmiany, gdy `siec_operacja_trwa()`. HTTP/TLS/DNS mogą jawnie oddawać CPU; żądanie zmiany nie jest wtedy sukcesem ani odroczoną obietnicą. Należy ponowić je po zakończeniu bieżącej operacji. To ograniczenie dotyczy obecnego wewnętrznego adaptera, nie niedostępnego jeszcze GUI zarządzania.
+Nie można cofnąć danych już wysłanych. FIN/ACK i inne działania protokołowego cleanup należą do jądra. Przywrócenie nie odtwarza uchwytu; licznik uchwytów nie zawija się. Inny właściciel/generacja nie jest zamykany. Nie dodano firewalla, filtrów IP lub domen. Pełne testy pozytywne wszystkich protokołów i każdego stanu timeout pozostają osobnym zakresem weryfikacji.
 
-Dla aktywnego gniazda dodano generację procesu właściciela, niezależną od generacji uchwytu. Cofnięcie sprawdza PID i generację, przejmuje istniejącą dzierżawę sieciową, odłącza uchwyt przed protokołowym close i zwalnia sesję TCP. Cleanup nie wymaga prawa sieci. Inna generacja lub inny właściciel nie jest zamykany. BWS 83 pozwala właścicielowi zamknąć zasób bez PRAWO_SIEC. Po cleanup adapter ponownie sprawdza cel i publikuje maski członków; to jest punkt skuteczności. Jeśli cel zniknie podczas oczekiwania, zmiana nie jest publikowana; zamknięta sesja pozostaje zamknięta.
+## Pliki i dokładna semantyka kontrolek
 
-Nie można cofnąć danych wcześniej wysłanych lub zakolejkowanych do transmisji. FIN/ACK i inne czynności protokołowego cleanup są działaniem jądra. Test QEMU z lokalnym serwerem potwierdził dane przed cofnięciem, odmowę wysyłania po nim i odzyskanie globalnego zasobu przez inny proces. Nie pokryto wszystkich stanów oczekiwania DNS/HTTP/HTTPS na rzeczywistym połączeniu.
+| Kontrolka ograniczenia | Rzeczywisty zakres |
+|---|---|
+| Dostęp do sieci | Przyszłe operacje sieciowe wskazane wyżej oraz unieważnienie TCP domeny po skutecznym zatwierdzeniu. |
+| Odczyt plików | Ogólne odczyty, rozmiar, metadane, katalogi, fragmenty i obserwacja plików. Zachowane jawne wyjątki zasobów czcionek z PRAWO_GUI. Nie usuwa pamięci już odczytanej ani kanałów współpracy. |
+| Ogólny zapis plików | Tworzenie, zapis, usuwanie, zmiana nazwy, katalog, przenoszenie, kopiowanie, fragmenty i plik pobrania. Osobne prawo własnych ustawień nadal może pozwalać na zapis do prywatnego katalogu. |
+| Własne ustawienia aplikacji | Usuwa osobną, istniejącą ścieżkę prywatnego zapisu. Jeśli nadal jest ogólne prawo zapisu, może ono pozwalać na te same operacje. Aby odebrać obie ścieżki, zaznaczyć oba ograniczenia. |
 
-Publiczne BWS plikowe są operacjami ścieżkowymi, bez eksportowanych trwałych deskryptorów plików. Kolejna operacja sprawdza nowe lustro praw. Bufor już odczytany przez aplikację nie znika. Istniejące obserwatory plików ponownie sprawdzają prawo odczytu przed powiadomieniem. SHM i schowek pozostają mechanizmami współpracy, nie są blokowane globalnie.
+BWS 2,3,5–8,44,46–48,49/50,55,59,72,98 oraz zapis HTTP 13 korzystają z bieżących predykatów. Nie ma publicznego trwałego deskryptora pliku wymagającego osobnego unieważnienia. Każda kolejna operacja ścieżkowa weryfikuje maskę i obiekt. Nie dodano ACL, osobnych praw tworzenia/usuwania, prefiksów autoryzujących katalog lub zmian formatu BSP2. Zachowano ochronę /system, /jadro, /programy, /gry, /aktualizacje, /sloty i obrazów, normalizację, poziomy obiektów oraz istniejące reguły prywatnych ustawień.
 
-## IPC, mediacja i granice przepływu informacji
+Przywrócenie usuwa tylko maskę domenową z obsługiwanego zakresu, nigdy bazę, PZB, maski własne/odziedziczone lub reguły obiektowe. Chronione domeny systemowe nie są celami publicznej mutacji. Zamknięcie Tarczy nie zmienia polityki. Zakończenie całej domeny lub restart usuwa ulotną politykę; przyszły niezależny start otrzyma dotychczasową bazę. Trwała tożsamość/polityka i bezpieczny zapis pozostają poza tym etapem.
 
-Stary BWS 70 zachowuje dokładnie 544 B. Nowy BWS 114: `(endpoint, bufor, rozmiar>=576, wersja=1)` zwraca starą wiadomość oraz generację nadawcy, domenę, bieżącą maskę i flagę aktualności. Metadane zapisuje kernel przy wysyłaniu. Przy odbiorze martwy nadawca lub ponownie użyty PID daje nieaktualny kontekst i prawa 0. Przy żyjącym nadawcy odczytywane są bieżące ograniczenia, nie przesłana przez użytkownika maska. Nie wykorzystuje się wskaźników z payloadu jako tożsamości. Sprawdzany jest rozmiar wiadomości i dostępność całego bufora.
+## BWS i kompatybilność
 
-Te metadane nie są tokenem delegacji. Nie nadają odbiorcy prawa do działania za nadawcę i nie przenoszą automatycznie pierwotnego inicjatora przez zagnieżdżone przesłania. Wiadomości ogólne nie utrzymują domeny przy życiu, bo nie stanowią autoryzowanych operacji zasobowych; martwy kontekst jest jawnie nieaktualny. Dane nadal mogą zostać doręczone jako dane. Stary BWS 70 nie otrzymuje automatycznie ochrony aplikacyjnego protokołu, który traktuje PID jako autorytet.
+| BWS | ABI i wynik |
+|---|---|
+| 103 | Dotychczasowe v2 bez zmiany rozmiarów; bit 11 daje inspekcję, nie kończenie procesów. |
+| 112 | Wersja 1, bufor co najmniej 2064 B, kody 1 sukces/2 brak prawa/3 bufor/4 wersja. 64 wpisy, PID/generacja/PZB/BWS/kategoria/sekwencja i licznik nadpisań. |
+| 113 v1 | Zachowane 1040 B i kody 1–4. |
+| 113 v2 | Co najmniej 1312 B: nagłówek 32 B, 16 wpisów po 80 B. Dostępność zarządzania, pojemność/wolne domeny, obsługiwana maska, pola v1, rewizja, flagi: 1 zarządzalna, 2 rezerwacja delegacji, 4 unieważniony zakres, 8 aktywny zakres. Reszta zerowana. |
+| 114 v1 | Zachowane 576 B: stary IPC 544 B + zweryfikowana tożsamość. Nie nadaje autorytetu. |
+| 114 v2 | `(endpoint, bufor, >=616 B, 2)`: v1 + epoka nadania/bieżąca, domena odbiorcy, token zakresu, status i rezerwa. Wynik 1 oznacza odebraną wiadomość; **status 1** oznacza dozwolone zlecenie. 2 martwy nadawca, 3 stara epoka, 4 obca domena, 5 zagnieżdżenie, 6 nieobsługiwane. Odrzucona wiadomość nadal ma zakres blokujący zasoby do cleanup. Błąd copyout nie usuwa wiadomości i usuwa nowy zakres. |
+| 115 | `(żądanie*, dokładnie 56 B, wersja=1, rezerwa=0)`. Struktura: 4 x u32 (wersja, operacja, PID, zero), 5 x u64 (generacja, domena, rewizja, maska, token). Operacje 1 przygotuj, 2 przygotuj domyślne, 3 zatwierdź, 4 anuluj. Przygotowanie zwraca token >=1024. |
+| 116 | `(token, wersja=1, 0, 0)`, bez wskaźników. Wynik 1: zakończono własny zakres; 0: brak/dane niepoprawne. Nie mutuje domeny ani nie nadaje praw. |
 
-Współpracująca niezależna aplikacja nadal może świadomie przesłać plik lub dane przez IPC/SHM/schowek. To nie jest izolacja przepływu informacji. Nie dowiedziono, że każdy rozważany proxy jest osiągalną podatnością: Husarz worker sprawdza nonce, a nowe uruchomienia jego procesu dziedziczą domenę. Nie modyfikowano Husarza w celu dopasowania kompilatora.
+115: 1 OK, 2 BRAK_UPRAWNIEN, 3 ZLY_BUFOR, 4 ZLA_WERSJA, 5 BRAK_CELU, 6 NIEAKTUALNE, 7 NIEOBSLUGIWANE, 8 CHRONIONY, 9 ZAJETY, 10 BLAD, 11 BRAK_INTERAKCJI, 12 ZLE_POTWIERDZENIE, 13 COFNIECIE_NIEUDANE. Szczegóły wiązania są w `pzb_polityka_api.h` i `pzb_operator.h`. Autoryzacja poprzedza user-copy, zakres pamięci sprawdzają istniejące interfejsy. Nie zmieniono ich implementacji. Numery starszych BWS i trwale błędny numer 99 zachowano; pierwszy wolny to 117.
 
-Mediowane operacje z pewnym inicjatorem: wspólny loader i przekazywanie argumentów oraz synchroniczny kernelowy endpoint Tapet, który już otrzymuje rzeczywisty proces wywołujący. Dla Tapet jawne ograniczenie odczytu blokuje dostęp; jawne ograniczenie ogólnego/prywatnego zapisu blokuje operacje zmieniające tapetę i utrwalające wybór. Sam odczyt stanu nie jest blokowany maską zapisu. Brak jawnych masek zachowuje dotychczasową semantykę. Testuje się rzeczywistą bramkę IPC z mockiem wykonawcy grafiki.
+## Dziennik i koszty
 
-Pozostałe protokoły usług, popupy/pulpit, nested delegation oraz pełna mediacja dowolnych serwerów są PARTIAL/BLOCKED. Konkretny kierunek dalszy: jawnie oznaczone endpointy usług z ograniczonym zbiorem operacji, niepodrabialne konteksty PID/generacja/domena/rewizja, ponowna walidacja przy dequeue i wykonaniu oraz ograniczone referencje dla autoryzowanych operacji. Taki kontrakt wymaga migracji wskazanych usług i decyzji właściciela; nie zaimplementowano go jako ukrytej globalnej blokady IPC.
+ABI 112 pozostaje bez zmian. Kategorie 1–16 oznaczają: sieć, inspekcja, pliki, zasób chroniony, jawne ograniczenie, delegacja, zmiana polityki, nieuprawnione zarządzanie, nieaktualna polityka, zasób zajęty, przywrócenie, niepoprawne żądanie, odrzucone potwierdzenie, nieudany cleanup, wewnętrzny błąd polityki, własność zasobu. Rejestruje się rzeczywistą gałąź odmowy, nie dowolny wynik 0. Nie wszystkie stare błędy PZB są instrumentowane; nie jest to pełny audyt wszystkich operacji OS.
 
-## Inspekcja polityki i log
+Zmianę publiczną zapisuje PID/generacja operatora; adapter zapisuje też decyzję kernelową PID 0/BWS 0. ABI v1 nie zawiera celu zmiany, ścieżki, zasobu ani liczby powtórzeń. Nie należy ich rekonstruować z sąsiednich wpisów. Informacja o aktualnej polityce pochodzi z 113. Wybrano zachowanie prostego bufora zamiast niezgodnej agregacji: napastnik może wyprzeć historię, lecz nie wyłączyć odmów. Nie ma dysku, sieci, alokacji, formatowania ani sekretów w ścieżce loggera.
 
-BWS 113: `(bufor, rozmiar>=1040, wersja=1)` wymaga bitu inspekcji i PZB <=3, stosuje kody 1–4 jak BWS 112. Nagłówek 16 B: wersja, liczba, dostępność zarządzania, rezerwa. Do 16 rekordów po 64 B: PID, liczba członków, generacja, domena, bazowe, własne, dziedziczone, domenowe, efektywne. Wszystko jest zerowane przed kopiowaniem. Deklaracja manifestu nie jest eksportowana ani utożsamiana z bazą. Nie ma surowych struktur lub adresów.
+Pamięć statyczna: tabela domen/rezerwacji 3728 B, tabela zakresów 1160 B, bramka operatora 2056 B, dziennik 2072 B. Przyrost metadanych wiadomości IPC to 16 B na wiadomość, maksymalnie 8192 B dla 32 kolejek po 16 wpisów. Brak nowych nieograniczonych struktur. Rezerwacje mają ograniczone przejście po 32 wpisach/16 domenach poza gorącą ścieżką. Brak zakresu zlecenia oznacza szybki test bez zegara lub przeszukiwania domen. Aktywny zakres wykonuje ograniczone sprawdzenie tożsamości i maksymalnie 16 domen.
 
-BWS 112 nadal ma 2064 B i wersję 1. Kategorie 1 sieć i 2 inspekcja zachowano, dodano 3 pliki, 4 zasób chroniony PZB, 5 jawne ograniczenie, 6 odrzucone delegowanie, 7 wewnętrzna zmiana polityki. Nie ma nowych pól ani reinterpretacji. Wewnętrzne zmiany zapisuje kernel jako PID 0, generacja 0, BWS 0; nie udaje się uwierzytelnionego operatora ani pełnych danych celu.
+Kontrakt pozostaje jednoprocesorowy. Krótkie operacje tabel nie oddają CPU. Sieć może oddawać CPU; blokada mutacji/dzierżawa i ponowna walidacja po cleanup są obowiązkowe. Przyszłe SMP wymaga wspólnej synchronizacji tabel, epok, publikacji masek, kolejek i dziennika. Nie wdrożono SMP, nowego planisty ani zmian mechanizmów pamięci.
 
-Wybrane odmowy są rejestrowane w gałęziach rzeczywiście odmawiających uprawnień; nie wyciąga się ich z dowolnego wyniku 0. Pokrycie plikowe i usługowe nadal jest częściowe. Bufor pozostaje 64-elementowy, z licznikiem nadpisań i monotoniczną sekwencją. Nie wdrożono agregacji ani liczników powtórzeń: napastnik może wyprzeć historię, lecz nie wyłączyć kontroli. W przyszłości agregacja wymaga wersjonowanego formatu z liczbą wystąpień i zakresem sekwencji.
-
-Odczyty i zapisy samej tabeli/bufora nie oddają CPU. Cleanup TCP może oddawać CPU, lecz utrzymuje dzierżawę; po nim cel jest ponownie walidowany. Ten kontrakt dotyczy jednego CPU. SMP wymaga przyszłej synchronizacji tabeli, maskowania procesów i kolejki; nie implementowano SMP.
+GUI pobiera 103/112/113 okresowo co około sekundę i po mutacji. Nie raportuje sukcesu przed potwierdzeniem jądra. Wybrany PID jest związany z generacją; błąd/wyjście usuwa wybór. Operacja jest ograniczona liczbą 16 procesów, ale odczyt 103 nadal mierzy pamięć przez istniejący mechanizm i może opóźniać pętlę GUI. Wyniki TCG w raporcie nie są latencją rzeczywistego sprzętu; benchmark loggera hostowego nie mierzy syscalla.

@@ -78,7 +78,7 @@ public:
   const char* names[]={"System","Energia","Wygląd","Motywy","Czcionki","Wsparcie","Bezpieczeństwo"};for(int i=0;i<7;++i)nav[i]=&dodaj<Przycisk>(names[i]);
   themes_view=&dodaj<ThemesViewport>();themes=themes_view->page;themes_view->ustaw_widoczna(false);system=&dodaj<SystemPage>();power=&dodaj<PowerPage>();power->ustaw_widoczna(false);fonts=&dodaj<FontPage>();fonts->ustaw_widoczna(false);support=&dodaj<SupportPage>();support->ustaw_widoczna(false);placeholder=&dodaj<Panel>();placeholder->ustaw_widoczna(false);placeholder->ustaw_wypelnienie({ContentInset,ContentInset,ContentInset,ContentInset});placeholder_text=&placeholder->dodaj<Etykieta>("");placeholder_text->ustaw_wypelnienie({0,0,0,0});
   security=&dodaj<PanelDokowany>();security->ustaw_widoczna(false);security->ustaw_wypelnienie(Marginesy(ContentInset));
-  auto& security_info=security->dodaj<Etykieta>(Dokowanie::Gora,"Bursztynowa Tarcza: inspekcja PZB, domen ograniczeń i zdarzeń. Zarządzanie polityką pozostaje wyłączone do zatwierdzenia autoryzacji operatora.");
+  auto& security_info=security->dodaj<Etykieta>(Dokowanie::Gora,"Bursztynowa Tarcza: inspekcja PZB i zdarzeń oraz zarządzanie ograniczeniami runtime domen. Zaufana aplikacja dla lokalnego operatora; bez uwierzytelniania administratora.");
   security_info.ustaw_zawijanie(true);security_info.ustaw_preferowany_rozmiar({-1,100});
   auto& security_open=security->dodaj<Przycisk>(Dokowanie::Gora,"Otwórz Bursztynową Tarczę");security_open.ustaw_preferowany_rozmiar({-1,44});
   security_open.przy_kliknieciu([](Przycisk* b,void*){otworz_tarcze(b);},nullptr);

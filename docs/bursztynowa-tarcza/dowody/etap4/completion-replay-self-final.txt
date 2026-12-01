@@ -1,0 +1,8 @@
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_socket_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap2/socket-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/socket-host
+PASS: rzeczywisty IPC 114 v2, zakolejkowane i odebrane zlecenia, epoki, PID reuse, GUI bez dodatkowych praw
+PASS: rzeczywista delegacja endpointu Tapety, normalna zgodnosc, jawny zakaz zapisu/odczytu i zdarzenia
+PASS: rzeczywisty BWS TCP, PID/generacja, stale uchwyty, busy, cleanup bez prawa sieci, nowy wlasciciel
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_delegacja_host.cpp -o .tarcza-test/etap3/delegacja-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/delegacja-host
+PASS: kontekst zlecenia PZB, epoki, TTL, PID reuse, scoping, nested, restore; tabela 1160 B

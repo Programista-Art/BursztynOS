@@ -1,0 +1,13 @@
+PASS: mutacja wykryta — brak nowej interakcji
+PASS: mutacja wykryta — brak zwiazania celu
+PASS: mutacja wykryta — stare zdarzenie z kolejki jako potwierdzenie
+PASS: mutacja wykryta — brak TTL
+PASS: mutacja wykryta — utrata fokusu nie uniewaznia tokenu
+PASS: mutacja wykryta — ponowne uzycie potwierdzenia
+PASS: mutacja wykryta — inspekcja daje mutacje
+PASS: mutacja wykryta — pominięcie tozsamosci obrazu
+PASS: mutacja wykryta — pominięcie rewizji domeny
+PASS: mutacja wykryta — stara epoka po przywroceniu
+PASS: mutacja wykryta — pomijanie statusu zagniezdzenia
+PASS: mutacja wykryta — pomijanie zakonczenia nadawcy
+PASS: mutacja wykryta — obcy token zakonczenia

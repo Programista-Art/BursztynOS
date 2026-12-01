@@ -1,0 +1,10 @@
+{
+  "target": "fuzz_bws",
+  "executions": 10022,
+  "seed_corpus_count": 20,
+  "final_corpus_count": 124,
+  "unique_edges": 217,
+  "regressions_verified": 2,
+  "elapsed_ms": 3517,
+  "crashes_found": 0
+}

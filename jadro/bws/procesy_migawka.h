@@ -26,6 +26,7 @@
 #include <stddef.h>
 
 inline constexpr uint32_t BWS_PROCESY_V2_ABI = 2U;
+inline constexpr uint64_t BWS_PROCESY_BEZ_POMIARU_PAMIECI = 1U; // arg4: liczniki, bez przejścia tablic stron
 inline constexpr uint32_t BWS_PROCESY_V2_MAKS = 16U;
 inline constexpr uint32_t BWS_PROCES_SCIEZKA_MAKS = 64U;
 

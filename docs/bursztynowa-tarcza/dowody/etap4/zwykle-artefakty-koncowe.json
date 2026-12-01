@@ -1,0 +1,54 @@
+{
+  "tarcza.bin": {
+    "sha256": "ade40aa8e0b02330901ea4e65b080db91800bd94dd4739d33147697e38ece6be",
+    "rozmiar": 358152,
+    "markery_prob": {
+      "[TARCZA-AUTH]": false,
+      "[TARCZA-E2E]": false
+    }
+  },
+  "przegladarka.bin": {
+    "sha256": "1e2747b3ba6769ad15b8ce0b5b7835302e0772aca08ae4848e24e32688cfa709",
+    "rozmiar": 709144,
+    "markery_prob": {
+      "[TARCZA-AUTH]": false,
+      "[TARCZA-E2E]": false
+    }
+  },
+  "test.bin": {
+    "sha256": "aeee54b5d1dcf8b079b70adfdda60f9403f683e67013f14e6295a14d425d625e",
+    "rozmiar": 712464,
+    "markery_prob": {
+      "[TARCZA-AUTH]": false,
+      "[TARCZA-E2E]": false
+    }
+  },
+  "husarz_worker.bin": {
+    "sha256": "1196a87e513e72bf65d2572a434b5e5779b2a240b8f466a22bafc806c67c7235",
+    "rozmiar": 255560,
+    "markery_prob": {
+      "[TARCZA-AUTH]": false,
+      "[TARCZA-E2E]": false
+    }
+  },
+  "grajek.bin": {
+    "sha256": "45f7f1e43e67e51a5545f13356bc9fb6f5edef0492a03205fa3338381a27826a",
+    "rozmiar": 528856,
+    "markery_prob": {
+      "[TARCZA-AUTH]": false,
+      "[TARCZA-E2E]": false
+    }
+  },
+  "system_operacyjny.bin": {
+    "sha256": "c6dbb4fc57542b880f174f311b027c63464b854cc18c4e9c5635420f7e710960",
+    "rozmiar": 14668592,
+    "markery_prob": {
+      "[TARCZA-AUTH]": false,
+      "[TARCZA-E2E]": false
+    }
+  },
+  "BursztynOS-dev.iso": {
+    "sha256": "df7a6ceba4531581ac5e7fedff02e5ca85ff30c2ccb1a28b91757df812dd5290",
+    "rozmiar": 54302720
+  }
+}

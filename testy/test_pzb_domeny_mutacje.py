@@ -5,6 +5,8 @@ from pathlib import Path
 resource.setrlimit(resource.RLIMIT_CORE,(0,0))
 ROOT=Path(__file__).resolve().parents[1]
 source=(ROOT/'jadro/bws/pzb_domeny.h').read_text()
+# Mutant jest porównywany wyłącznie z przechodzącym testem bazowym.
+subprocess.run(['make', 'test-pzb-domeny-host', 'test-pzb-socket-host'],cwd=ROOT,check=True,capture_output=True)
 mutations={
  'pominięcie ograniczeń domeny':('p->bazowe & ~ograniczenia(t)','p->bazowe'),
  'pominięcie generacji procesu':('procesy_[t.pid].generacja==t.generacja','true'),
@@ -18,7 +20,7 @@ for name,(old,new) in mutations.items():
   path=Path(d);(path/'pzb_domeny.h').write_text(source.replace(old,new))
   subprocess.run(['g++-13','-std=c++17','-O1','-I'+d,'-I'+str(ROOT/'jadro/bws'),str(ROOT/'testy/test_pzb_domeny_host.cpp'),'-o',str(path/'test')],check=True)
   r=subprocess.run([str(path/'test')],capture_output=True)
-  assert r.returncode!=0,'Mutacja przeżyła: '+name
+  assert r.returncode!=0 and b'Assertion' in r.stderr,'Mutacja przeżyła: '+name
   print('PASS: wykryto mutację — '+name)
 
 def mutation_cpp(name,source_path,old,new,target,test_source):
@@ -44,4 +46,4 @@ mutation_cpp('pominięcie generacji właściciela przy cofnięciu TCP','jadro/bw
 mutation_cpp('przyjęcie uchwytu TCP innej generacji procesu','jadro/bws/bws_nowoczesne.cpp',
              'socket_stan.owner_generacja == scheduler_generacja_procesu(aktualny_pid)','true','test-pzb-socket-host','testy/test_pzb_socket_host.cpp')
 mutation_cpp('zmiana domeny podczas zajętej operacji sieciowej','jadro/bws/pzb_domeny.cpp',
-             'if(siec_operacja_trwa())return false;','if(false)return false;','test-pzb-domeny-host','testy/test_pzb_domeny_runtime.cpp')
+             'if(siec_operacja_trwa())return ZAJETY;','if(false)return ZAJETY;','test-pzb-domeny-host','testy/test_pzb_domeny_runtime.cpp')

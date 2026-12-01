@@ -1,0 +1,5 @@
+{
+  "sprawdzono": 59,
+  "zmienione": [],
+  "uwaga": "Porownanie z poczatkiem etapu 3; Makefile ma jawne dodatki PZB/testow; loader tylko sidecar autoryzacji i delegowanie."
+}

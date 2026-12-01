@@ -1,0 +1,112 @@
+{
+  "head": "6879a9c7f4f27813b13fb2e44dfc71383387672d",
+  "galaz": "feature/tarcza",
+  "status_etapu": "PARTIAL",
+  "produkcja": "BLOCKED",
+  "komendy_koncowe": [
+    {
+      "polecenie": "make check-tools",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "check-tools-final.txt"
+    },
+    {
+      "polecenie": "make -j4 all",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "build-final.txt"
+    },
+    {
+      "polecenie": "make -j4 iso-dev",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "iso-final.txt"
+    },
+    {
+      "polecenie": "make test-pzb-delegacja-host test-pzb-socket-host test-pzb-zarzadzanie-host test-pzb-fs-host test-tarcza-zarzadzanie-ui-host",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "completion-hardening.txt"
+    },
+    {
+      "polecenie": "make test-pzb-socket-host test-pzb-delegacja-host",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "completion-replay-self-final.txt"
+    },
+    {
+      "polecenie": "make test-pzb-domeny-host test-pzb-operator-host test-tarcza-host test-tarcza-ui-host test-tarcza-dziennik-v2-host",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "regresja-completion-dodatkowa.txt"
+    },
+    {
+      "polecenie": "make test-tarcza-ui-host test-tarcza-zarzadzanie-ui-host",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "gui-tekst-blokady.txt"
+    },
+    {
+      "polecenie": "python3 testy/test_tarcza_etap4.py",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "qemu-completion.txt"
+    },
+    {
+      "polecenie": "python3 testy/test_tarcza_gui_qemu.py BursztynOS-dev.iso .tarcza-test/etap4/gui-ostatnie --etap4",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "gui-final.txt"
+    },
+    {
+      "polecenie": "python3 testy/test_tarcza_husarz_qemu.py",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "husarz-siec.txt"
+    },
+    {
+      "polecenie": "python3 testy/test_husarz_qemu.py --iso BursztynOS-dev.iso --javascript-storage-only --output .tarcza-test/etap4/husarz-storage-completion --timeout 720",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "husarz-storage-completion.txt"
+    },
+    {
+      "polecenie": "make test-security-host",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "regresja-security.txt"
+    },
+    {
+      "polecenie": "make test-package-signature-host",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "podpis-hermetyczny-final.txt"
+    },
+    {
+      "polecenie": "make test-mouse-pipeline-host test-pointer-graphics-host test-notatnik-polski-host test-file-watch-host test-recursive-delete-host",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "regresja-pulpit.txt"
+    },
+    {
+      "polecenie": "python3 narzedzia/test_build_system.py -v",
+      "exit_code": 0,
+      "status": "PASS",
+      "log": "pipeline-testy.txt"
+    }
+  ],
+  "mutacje": {
+    "mutacje-etap4-koncowe.log": 11,
+    "mutacje-operator-koncowe.log": 15,
+    "mutacje-domeny-koncowe.log": 8,
+    "mutacje-tarcza-koncowe.log": 4
+  },
+  "mutacje_lacznie": 38,
+  "ograniczenia": [
+    "Legacy: brak bezpiecznego completion dla zachowanej pracy żywego źródła.",
+    "Brak pełnego IFC, SMP, zaufanego czasu kalendarzowego i pomiarów fizycznego OS.",
+    "Trwałe polityki: projekt, bez implementacji.",
+    "Istniejąca 32-bitowa przestrzeń transportowych uchwytów IPC/SHM nie daje globalnej gwarancji przeciw pełnemu zawinięciu.",
+    "Pełne renderowanie i pełna atrybucja loggera nie zostały wyizolowane w benchmarku."
+  ]
+}

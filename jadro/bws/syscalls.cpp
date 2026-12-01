@@ -1,5 +1,7 @@
 #include "pzb_domeny.h"
+#include "pzb_delegacja.h"
 #include "pzb_polityka_api.h"
+#include "pzb_operator.h"
 #include "tarcza.h"
 #include "pcm_jadro_api.h"
 #include "uklad_procesu.h"
@@ -466,6 +468,9 @@ StanDropProcesu cele_drop[PZB_MAKS_PROCESOW] = {};
 constexpr uint64_t DROP_WYGASA_PO_TICKACH = 1000ULL;
 
 BwsSchowekPlikow schowek_plikow = {};
+struct PochodzenieSchowka {PzbDomeny::Tozsamosc proces;uint64_t domena,rewizja;};
+static PochodzenieSchowka pochodzenie_schowka{};
+constexpr uint64_t PRAWA_SCHOWKA_PLIKOW=PRAWO_PLIKI_CZYTAJ|PRAWO_PLIKI_ZAPISZ|PRAWO_USTAWIENIA_APLIKACJI;
 static BwsSchowekPlikow schowek_elementy[BWS_SCHOWEK_MAX_PLIKOW]{};
 static BwsSchowekPlikow schowek_pending[BWS_SCHOWEK_MAX_PLIKOW]{};
 uint64_t schowek_generacja = 0;
@@ -619,11 +624,7 @@ uint64_t znane_prawa(
      * Zachowuje to kompatybilnosc z obecnym managerem okien, ktory mogl
      * zostac jeszcze uruchomiony ze stara maska 0xFFFFFFFF.
      */
-    return
-        proces.uprawnienia &
-        static_cast<uint64_t>(
-            PRAWA_ZNANE
-        );
+    return PzbDelegacja::ogranicz_prawa(proces,proces.uprawnienia & static_cast<uint64_t>(PRAWA_ZNANE));
 }
 
 bool proces_ma_prawo(
@@ -1671,6 +1672,14 @@ __attribute__((noinline)) uint64_t bws_ustaw_schowek_plikow(proces_t& proces,
                                   uint64_t arg1, uint64_t arg2,uint64_t requested_count) {
     if (!proces_ma_prawo(proces, PRAWO_PLIKI_CZYTAJ) ||
         (arg2 != BWS_SCHOWEK_COPY && arg2 != BWS_SCHOWEK_CUT)) return 0;
+    PochodzenieSchowka pochodzenie{};
+    if(proces.pid){
+        pochodzenie.proces={uint32_t(proces.pid),scheduler_generacja_procesu(int(proces.pid))};
+        const auto* p=PzbDomeny::tabela.proces(pochodzenie.proces);const auto* d=p?PzbDomeny::tabela.domena(p->domena):nullptr;
+        if(!d||(PzbDomeny::tabela.ograniczenia(pochodzenie.proces)&PRAWA_SCHOWKA_PLIKOW)){
+            Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;}
+        pochodzenie.domena=d->id;pochodzenie.rewizja=d->rewizja;
+    }
     uint64_t count=requested_count?requested_count:1;
     if(count>BWS_SCHOWEK_MAX_PLIKOW)return 0;
     // Static staging is protected by the existing clipboard lock. Publication
@@ -1688,20 +1697,34 @@ __attribute__((noinline)) uint64_t bws_ustaw_schowek_plikow(proces_t& proces,
         item.wersja=BWS_SCHOWEK_WERSJA;item.operacja=static_cast<uint8_t>(arg2);item.typ=meta.typ;
         item.zarezerwowane=static_cast<uint32_t>(count);
     }
-    ++schowek_generacja;if(!schowek_generacja)++schowek_generacja;
+    if(schowek_generacja==UINT64_MAX)return 0;
+    ++schowek_generacja;pochodzenie_schowka=pochodzenie;
     for(uint32_t n=0;n<count;++n){schowek_pending[n].generacja=schowek_generacja;schowek_elementy[n]=schowek_pending[n];}
     schowek_plikow=schowek_elementy[0];return 1;
 }
-__attribute__((noinline)) uint64_t bws_pobierz_schowek_plikow(proces_t& proces,uint64_t arg1,uint64_t index,uint64_t generation) {
+__attribute__((noinline)) uint64_t bws_pobierz_schowek_plikow(proces_t& proces,uint64_t arg1,uint64_t index,uint64_t generation,uint64_t opcje=0) {
+    if(opcje>1|| (opcje&&index))return 0;
     if (!proces_ma_prawo(proces,PRAWO_PLIKI_CZYTAJ) || !arg1 ||
-        !czy_bezpieczny_zakres_uzytkownika_do_zapisu(reinterpret_cast<void*>(arg1),sizeof(BwsSchowekPlikow)))return 0;
+        (!czy_bezpieczny_zakres_uzytkownika_do_zapisu(reinterpret_cast<void*>(arg1),sizeof(BwsSchowekPlikow)) ||
+         !bws_vmm_sprawdz_zakres_uzytkownika(reinterpret_cast<void*>(arg1),sizeof(BwsSchowekPlikow),true)))return 0;
     BwsSchowekPlikow copy{};
     {
         BlokadaSchowka lock;
         if(generation && generation!=schowek_plikow.generacja)return 0;
         if(schowek_plikow.operacja!=BWS_SCHOWEK_PUSTY) {
             if(index>=schowek_plikow.zarezerwowane)return 0;
-            copy=schowek_elementy[index];
+            if(pochodzenie_schowka.proces.pid){
+                const auto t=pochodzenie_schowka.proces;const auto* p=PzbDomeny::tabela.proces(t);
+                const auto* d=p?PzbDomeny::tabela.domena(p->domena):nullptr;
+                if(!d||scheduler_generacja_procesu(int(t.pid))!=t.generacja||d->id!=pochodzenie_schowka.domena||d->rewizja!=pochodzenie_schowka.rewizja||
+                   (PzbDomeny::tabela.ograniczenia(t)&PRAWA_SCHOWKA_PLIKOW)){
+                    Tarcza::rejestruj(proces,Tarcza::NIEAKTUALNA_POLITYKA);return 0;}
+                if(!opcje && proces.pid && !PzbDomeny::tabela.zarejestruj_delegacje(t,
+                    {uint32_t(proces.pid),scheduler_generacja_procesu(int(proces.pid))},PRAWA_SCHOWKA_PLIKOW)){
+                    Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return 0;}
+            }
+            if(opcje){copy.wersja=schowek_plikow.wersja;copy.operacja=schowek_plikow.operacja;copy.generacja=schowek_plikow.generacja;copy.zarezerwowane=schowek_plikow.zarezerwowane;}
+            else copy=schowek_elementy[index];
         } else {if(index)return 0;copy=schowek_plikow;copy.wersja=BWS_SCHOWEK_WERSJA;}
     }
     return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1),&copy,sizeof(copy))?1ULL:0ULL;
@@ -3330,9 +3353,97 @@ extern "C" void inicjalizuj_syscalls() {
  * ========================================================================= */
 
 Tarcza::Dziennik Tarcza::dziennik;
+void Tarcza::rejestruj_polityke(const proces_t& p,uint32_t kategoria,uint32_t powod,uint32_t cel,uint64_t generacja,uint32_t bws){
+    ZdarzenieV2 e{};e.pid=uint32_t(p.pid);e.generacja=scheduler_generacja_procesu(int(p.pid));
+    e.pzb=p.poziom_zaufania;e.bws=bws;e.kategoria=kategoria;e.decyzja=decyzja(kategoria);e.powod=powod;
+    e.ostatni_czas=hpet_dostepny()?czas_monotoniczny_ns():scheduler_pobierz_tick();e.flagi=hpet_dostepny()?CZAS_NS:CZAS_TICK;
+    const auto* a=PzbDomeny::tabela.proces({e.pid,e.generacja});if(a){e.domena=a->domena;const auto* d=PzbDomeny::tabela.domena(a->domena);if(d)e.rewizja=d->rewizja;}
+    const auto* t=PzbDomeny::tabela.proces({cel,generacja});
+    if(kategoria==DELEGACJA&&PzbDelegacja::ograniczony(p)&&!PzbDelegacja::wazny(p))e.decyzja=STARE_ZLECENIE;
+    if(t&&scheduler_generacja_procesu(int(cel))==generacja){e.pid_celu=cel;e.generacja_celu=generacja;e.domena_celu=t->domena;e.flagi|=CEL_ZWERYFIKOWANY;
+        const auto* d=PzbDomeny::tabela.domena(t->domena);if(d)e.rewizja=d->rewizja;}
+    dziennik.dodaj(e);
+}
 void Tarcza::rejestruj(const proces_t& p,uint32_t kategoria){
-    dziennik.dodaj(static_cast<uint32_t>(p.pid),scheduler_generacja_procesu(static_cast<int>(p.pid)),
-        p.poziom_zaufania,static_cast<uint32_t>(g_ostatni_bws),kategoria);
+    if((kategoria==PLIKI||kategoria==JAWNE_OGRANICZENIE)&&!PzbDelegacja::wazny(p))kategoria=DELEGACJA;
+    const bool blokada=PzbDomeny::tabela.blokada({uint32_t(p.pid),scheduler_generacja_procesu(int(p.pid))})&&
+        (kategoria==PLIKI||kategoria==SIEC||kategoria==JAWNE_OGRANICZENIE);
+    rejestruj_polityke(p,blokada?ZASOB_ZAJETY:kategoria,blokada?uint32_t(PzbPolityka::ZAJETY):0,0,0,uint32_t(g_ostatni_bws));
+}
+
+extern "C" bool loader_tarcza_zweryfikowana(uint32_t pid,uint64_t generacja);
+static PzbOperator::Bramka bramka_operatora;
+static bool tarcza_zarzadza(const proces_t& p){
+    const uint64_t g=scheduler_generacja_procesu(int(p.pid));
+    const auto* s=PzbDomeny::tabela.proces({uint32_t(p.pid),g});
+    const auto* d=s?PzbDomeny::tabela.domena(s->domena):nullptr;
+    return p.poziom_zaufania==PZB_ZAUFANE && pzb_ma_prawa(&p,PRAWO_ZARZADZANIE_POLITYKA) &&
+        loader_tarcza_zweryfikowana(uint32_t(p.pid),g) && d && !d->zarzadzalna;
+}
+static uint64_t tarcza_chwila(){return hpet_dostepny()?czas_monotoniczny_ns():scheduler_pobierz_tick();}
+static void tarcza_wejscie(const proces_t& p,const bws_zdarzenie& e){
+    // Te typy dostarcza wylacznie kernelowy router sprzetowego wejscia.
+    // IPC/drag/lifecycle nie sa aktywacja operatora.
+    if(!tarcza_zarzadza(p)||bws_gui_aktywny_pid()!=int(p.pid)||
+       (e.typ!=BWS_ZDARZENIE_MYSZ_UP&&!(e.typ==BWS_ZDARZENIE_KLAWISZ_FIZYCZNY&&e.x==1&&e.dx==1)))return;
+    const uint64_t teraz=tarcza_chwila(),limit=hpet_dostepny()?UINT64_C(5000000000):1250;
+    if(!e.timestamp||e.timestamp<PzbWejscie::router.od()||e.timestamp>teraz||teraz-e.timestamp>limit)return;
+    bramka_operatora.wejscie({uint32_t(p.pid),scheduler_generacja_procesu(int(p.pid))},scheduler_pobierz_tick(),e.timestamp);
+}
+static uint64_t tarcza_zmien(proces_t& p,uint64_t ptr,uint64_t rozmiar,uint64_t wersja,uint64_t rezerwa){
+    using namespace PzbPolityka;
+    Zadanie z{};bool dane_celu=false;
+    auto odmowa=[&](uint64_t r){uint32_t k=Tarcza::ZARZADZANIE_ODMOWA;
+        if(r==NIEAKTUALNE||r==BRAK_CELU||r==NIEAKTUALNE_PO_COFNIECIU)k=Tarcza::NIEAKTUALNA_POLITYKA;
+        else if(r==ZAJETY)k=Tarcza::ZASOB_ZAJETY;
+        else if(r==ZLY_BUFOR||r==ZLA_WERSJA||r==NIEOBSLUGIWANE)k=Tarcza::NIEPOPRAWNE_ZADANIE;
+        else if(r==CHRONIONY)k=Tarcza::ZASOB_CHRONIONY;
+        else if(r==BRAK_INTERAKCJI||r==ZLE_POTWIERDZENIE||r==AUTORYZACJA_PO_COFNIECIU)k=Tarcza::POTWIERDZENIE_ODRZUCONE;
+        else if(r==COFNIECIE_NIEUDANE)k=Tarcza::COFNIECIE_ZASOBU_NIEUDANE;
+        else if(r==BLAD)k=Tarcza::BLAD_POLITYKI;
+        Tarcza::rejestruj_polityke(p,k,uint32_t(r),dane_celu?z.pid:0,dane_celu?z.generacja:0);return r;
+    };
+    if(!tarcza_zarzadza(p))return odmowa(BRAK_UPRAWNIEN);
+    if(wersja!=1)return odmowa(ZLA_WERSJA);
+    if(rezerwa||rozmiar!=sizeof(z)||!ptr||!skopiuj_z_przestrzeni_uzytkownika(&z,reinterpret_cast<const void*>(ptr),sizeof(z)))return odmowa(ZLY_BUFOR);
+    if(z.wersja!=1||z.rezerwa)return odmowa(ZLA_WERSJA);
+    const PzbDomeny::Tozsamosc operator_{uint32_t(p.pid),scheduler_generacja_procesu(int(p.pid))};
+    if(z.operacja==ANULUJ){bramka_operatora.anuluj(operator_);return OK;}
+    if(z.operacja<PRZYGOTUJ||z.operacja>ZATWIERDZ)return odmowa(NIEOBSLUGIWANE);
+    const PzbDomeny::Tozsamosc cel{z.pid,z.generacja};
+    if(!z.pid||z.pid>=PzbDomeny::MAKS)return odmowa(BRAK_CELU);
+    if(scheduler_generacja_procesu(int(z.pid))!=z.generacja)return odmowa(NIEAKTUALNE);
+    const auto* s=PzbDomeny::tabela.proces(cel);const auto* d=PzbDomeny::tabela.domena(z.domena);
+    if(!s||!d||s->domena!=z.domena)return odmowa(BRAK_CELU);
+    const int stan=__atomic_load_n(&tablica_procesow[z.pid].stan,__ATOMIC_ACQUIRE);
+    if(stan==PROCES_PUSTY||stan==PROCES_KONCZACY||stan==PROCES_ZABLOKOWANY)return odmowa(BRAK_CELU);
+    dane_celu=true;
+    if(!d->zarzadzalna)return odmowa(CHRONIONY);
+    if((z.ograniczenia^d->ograniczenia)&~OBSLUGIWANE)return odmowa(NIEOBSLUGIWANE);
+    if(d->rewizja!=z.rewizja || !z.rewizja)return odmowa(NIEAKTUALNE);
+    const auto teraz=scheduler_pobierz_tick();const bool fokus=bws_gui_aktywny_pid()==int(p.pid);
+    if(z.operacja==PRZYGOTUJ||z.operacja==PRZYGOTUJ_DOMYSLNE){
+        if(z.potwierdzenie||(z.operacja==PRZYGOTUJ_DOMYSLNE&&(z.ograniczenia&OBSLUGIWANE)))return odmowa(ZLE_POTWIERDZENIE);
+        // Nie usuwaj ograniczen kategorii, ktorych publiczny interfejs nie obsluguje.
+        z.ograniczenia |= d->ograniczenia & ~OBSLUGIWANE;
+        const auto r=bramka_operatora.przygotuj(operator_,z,teraz,fokus,tarcza_chwila(),PzbWejscie::router.epoka());
+        return r>=PIERWSZE_POTWIERDZENIE?r:odmowa(r);
+    }
+    Zadanie przygotowane{};
+    const auto termin=bramka_operatora.termin(operator_);
+    const auto epoka=PzbWejscie::router.epoka();
+    const auto r=bramka_operatora.zatwierdz(operator_,z,teraz,fokus,przygotowane,epoka);
+    if(r!=OK)return odmowa(r);
+    struct Autoryzacja {PzbDomeny::Tozsamosc t;uint64_t epoka,termin;} a{operator_,epoka,termin};
+    const auto sprawdz=[](void* ctx){const auto& a=*static_cast<Autoryzacja*>(ctx);
+        return scheduler_generacja_procesu(int(a.t.pid))==a.t.generacja&&
+            tarcza_zarzadza(tablica_procesow[a.t.pid])&&bws_gui_aktywny_pid()==int(a.t.pid)&&
+            PzbWejscie::router.epoka()==a.epoka&&scheduler_pobierz_tick()<=a.termin&&
+            __atomic_load_n(&tablica_procesow[a.t.pid].stan,__ATOMIC_ACQUIRE)!=PROCES_KONCZACY;};
+    const auto wynik=PzbDomeny::zastosuj_wersje(cel,z.domena,z.ograniczenia,z.rewizja,sprawdz,&a);
+    if(wynik!=OK)return odmowa(wynik);
+    Tarcza::rejestruj_polityke(p,przygotowane.operacja==PRZYGOTUJ_DOMYSLNE?Tarcza::PRZYWROCENIE:Tarcza::ZMIANA_POLITYKI,uint32_t(OK),z.pid,z.generacja);
+    return OK;
 }
 
 static uint64_t obsluga_wywolan_systemowych_impl(
@@ -3362,38 +3473,61 @@ static uint64_t obsluga_wywolan_systemowych_impl(
     proces_t& proces =
         *proces_ptr;
 
+    if(PzbDelegacja::ograniczony(proces)&&(nr_funkcji==10||nr_funkcji==101||nr_funkcji==BWS_PZB_ZARZADZANIE)){
+        Tarcza::rejestruj(proces,Tarcza::DELEGACJA);return nr_funkcji==BWS_PZB_ZARZADZANIE?uint64_t(PzbPolityka::BRAK_UPRAWNIEN):UINT64_C(0);
+    }
     if (nr_funkcji != BWS_SOCKET_CLOSE && Tarcza::sieciowy(nr_funkcji) && !proces_ma_prawo(proces, PRAWO_SIEC)) {
-        Tarcza::dziennik.dodaj(static_cast<uint32_t>(proces.pid),
-            scheduler_generacja_procesu(aktualny_pid), proces.poziom_zaufania,
-            static_cast<uint32_t>(nr_funkcji),
-            (PzbDomeny::tabela.proces({uint32_t(proces.pid),scheduler_generacja_procesu(aktualny_pid)}) &&
+        Tarcza::rejestruj(proces,
+(PzbDomeny::tabela.proces({uint32_t(proces.pid),scheduler_generacja_procesu(aktualny_pid)}) &&
              (PzbDomeny::tabela.ograniczenia({uint32_t(proces.pid),scheduler_generacja_procesu(aktualny_pid)})&PRAWO_SIEC))
-                ? Tarcza::JAWNE_OGRANICZENIE : Tarcza::SIEC);
+                ? Tarcza::JAWNE_OGRANICZENIE : !PzbDelegacja::wazny(proces)?Tarcza::DELEGACJA:Tarcza::SIEC);
         return 0;
     }
+    if(nr_funkcji==BWS_PZB_ZARZADZANIE)return tarcza_zmien(proces,arg1,arg2,arg3,arg4);
     if (nr_funkcji == BWS_PZB_POLITYKA_MIGAWKA) {
         if(!Tarcza::uprawniony(proces.uprawnienia,proces.poziom_zaufania)){Tarcza::rejestruj(proces,Tarcza::INSPEKCJA);return Tarcza::BRAK_UPRAWNIEN;}
+        if(arg3==2||arg3==3){
+            if(!arg1||arg2<(arg3==3?sizeof(PzbPolityka::MigawkaV3):sizeof(PzbPolityka::MigawkaV2)))return Tarcza::ZLY_BUFOR;
+            static PzbPolityka::MigawkaV3 pelna;pelna={};auto& v=pelna.v2;v.wersja=uint32_t(arg3);v.pojemnosc_domen=PzbDomeny::MAKS;
+            v.wolne_domeny=PzbDomeny::tabela.wolne_domeny();v.obslugiwane=PzbPolityka::OBSLUGIWANE;v.zarzadzanie_dostepne=tarcza_zarzadza(proces);
+            for(uint32_t pid=1;pid<PzbDomeny::MAKS;++pid){
+                const PzbDomeny::Tozsamosc t{pid,scheduler_generacja_procesu(pid)};const auto* s=PzbDomeny::tabela.proces(t);if(!s)continue;
+                const int stan=__atomic_load_n(&tablica_procesow[pid].stan,__ATOMIC_ACQUIRE);
+                if(stan==PROCES_PUSTY||stan==PROCES_ZABLOKOWANY||stan==PROCES_KONCZACY)continue;
+                const auto* d=PzbDomeny::tabela.domena(s->domena);if(!d)continue;
+                auto& info=pelna.blokady[v.liczba];const auto* blok=PzbDomeny::tabela.blokujaca(d->id);
+                if(blok){const auto* rd=PzbDomeny::tabela.domena(blok->odbiorca_domena);info={d->id,blok->odbiorca_domena,blok->zakres,rd?rd->czlonkowie:0,1};}
+                auto& w=v.wpisy[v.liczba++];w.p={pid,d->czlonkowie,t.generacja,d->id,s->bazowe,s->wlasne,s->dziedziczone,d->ograniczenia,PzbDelegacja::ogranicz_prawa(tablica_procesow[pid],PzbDomeny::tabela.efektywne(t))};
+                w.rewizja=d->rewizja;w.flagi=(d->zarzadzalna?PzbPolityka::ZARZADZALNA:0)|(PzbDomeny::tabela.ma_delegacje(d->id)?PzbPolityka::DELEGACJA_W_TOKU:0)|
+                    (PzbDelegacja::aktywny(tablica_procesow[pid])?PzbPolityka::KONTEKST_ZLECENIA:0)|
+                    (!PzbDelegacja::wazny(tablica_procesow[pid])?PzbPolityka::ZLECENIE_UNIEWAZNIONE:0);
+            }
+            return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1),&pelna,arg3==3?sizeof pelna:sizeof v)?Tarcza::OK:Tarcza::ZLY_BUFOR;
+        }
         if(arg3!=PzbPolityka::WERSJA)return Tarcza::ZLA_WERSJA;
         if(!arg1||arg2<sizeof(PzbPolityka::Migawka))return Tarcza::ZLY_BUFOR;
-        static PzbPolityka::Migawka m;m={};m.wersja=PzbPolityka::WERSJA;
+        static PzbPolityka::Migawka m;m={};m.wersja=PzbPolityka::WERSJA;m.zarzadzanie_dostepne=tarcza_zarzadza(proces);
         for(uint32_t pid=1;pid<PzbPolityka::MAKS;++pid){
             PzbDomeny::Tozsamosc t{pid,scheduler_generacja_procesu(pid)};
             const auto* p=PzbDomeny::tabela.proces(t);if(!p)continue;
             const int stan=__atomic_load_n(&tablica_procesow[pid].stan,__ATOMIC_ACQUIRE);
             if(stan==PROCES_PUSTY || stan==PROCES_ZABLOKOWANY || stan==PROCES_KONCZACY)continue;
             const auto* d=PzbDomeny::tabela.domena(p->domena);if(!d)continue;
-            m.wpisy[m.liczba++]={pid,d->czlonkowie,t.generacja,d->id,p->bazowe,p->wlasne,p->dziedziczone,d->ograniczenia,PzbDomeny::tabela.efektywne(t)};
+            m.wpisy[m.liczba++]={pid,d->czlonkowie,t.generacja,d->id,p->bazowe,p->wlasne,p->dziedziczone,d->ograniczenia,PzbDelegacja::ogranicz_prawa(tablica_procesow[pid],PzbDomeny::tabela.efektywne(t))};
         }
         return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1),&m,sizeof m)?Tarcza::OK:Tarcza::ZLY_BUFOR;
     }
-    if (nr_funkcji == BWS_IPC_ODBIERZ_TOZSAMOSC)
+    if (nr_funkcji == BWS_IPC_ODBIERZ_TOZSAMOSC || nr_funkcji==BWS_PZB_ZLECENIE_ZAKONCZ)
         return bws_nowoczesne_obsluz(nr_funkcji,&proces,arg1,arg2,arg3,arg4);
     if (nr_funkcji == BWS_TARCZA_ZDARZENIA) {
         if (!Tarcza::uprawniony(proces.uprawnienia, proces.poziom_zaufania)) {
-            Tarcza::dziennik.dodaj(static_cast<uint32_t>(proces.pid),
-                scheduler_generacja_procesu(aktualny_pid), proces.poziom_zaufania,
-                BWS_TARCZA_ZDARZENIA, Tarcza::INSPEKCJA);
+            Tarcza::rejestruj(proces,Tarcza::INSPEKCJA);
             return Tarcza::BRAK_UPRAWNIEN;
+        }
+        if(arg3==Tarcza::WERSJA_V2){
+            if(!arg1||arg2<sizeof(Tarcza::MigawkaV2))return Tarcza::ZLY_BUFOR;
+            static Tarcza::MigawkaV2 v2;Tarcza::dziennik.pobierz(v2);
+            return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1),&v2,sizeof v2)?Tarcza::OK:Tarcza::ZLY_BUFOR;
         }
         if (arg3 != Tarcza::WERSJA) return Tarcza::ZLA_WERSJA;
         if (!arg1 || arg2 < sizeof(Tarcza::Migawka)) return Tarcza::ZLY_BUFOR;
@@ -4113,9 +4247,9 @@ static uint64_t obsluga_wywolan_systemowych_impl(
                 return 0;
             bws_zdarzenie zdarzenie{};
             if (!scheduler_pobierz_zdarzenie(aktualny_pid, &zdarzenie)) return 0;
-            return skopiuj_do_przestrzeni_uzytkownika(
-                       reinterpret_cast<void*>(arg1), &zdarzenie,
-                       sizeof(zdarzenie)) ? 1ULL : 0ULL;
+            const bool skopiowano=skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1),&zdarzenie,sizeof zdarzenie);
+            if(skopiowano)tarcza_wejscie(proces,zdarzenie);
+            return skopiowano?1:0;
         }
 
         case 38: {
@@ -4129,9 +4263,9 @@ static uint64_t obsluga_wywolan_systemowych_impl(
                 bws_zdarzenie zdarzenie{};
                 if (scheduler_pobierz_zdarzenie(aktualny_pid, &zdarzenie)) {
                     asm volatile("sti" ::: "memory");
-                    return skopiuj_do_przestrzeni_uzytkownika(
-                               reinterpret_cast<void*>(arg1), &zdarzenie,
-                               sizeof(zdarzenie)) ? 1ULL : 0ULL;
+                    const bool skopiowano=skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(arg1),&zdarzenie,sizeof zdarzenie);
+                    if(skopiowano)tarcza_wejscie(proces,zdarzenie);
+                    return skopiowano?1:0;
                 }
                 if (arg2 > 0 &&
                     scheduler_zuzyj_wygasly_timeout_zdarzenia(aktualny_pid)) {
@@ -4252,7 +4386,7 @@ static uint64_t obsluga_wywolan_systemowych_impl(
             return bws_ustaw_schowek_plikow(proces, arg1, arg2,arg3);
 
         case 53:
-            return bws_pobierz_schowek_plikow(proces, arg1,arg2,arg3);
+            return bws_pobierz_schowek_plikow(proces, arg1,arg2,arg3,arg4);
 
         case 54:
             return bws_wyczysc_schowek_plikow(proces, arg1,arg2);
