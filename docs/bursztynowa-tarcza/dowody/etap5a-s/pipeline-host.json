@@ -1,0 +1,9 @@
+{
+  "cmd": [
+    "python3",
+    "narzedzia/test_build_system.py",
+    "-v"
+  ],
+  "kod": 0,
+  "czas_s": 2.094479142999262
+}

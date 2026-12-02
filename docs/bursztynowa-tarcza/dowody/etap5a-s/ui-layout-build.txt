@@ -1,0 +1,187 @@
+In file included from testy/stos_qemu_layout.cpp:11:
+./programy/menedzer_zadan/okno.h:109:35: error: expected class-name before ‘{’ token
+  109 | class OknoMenedzera : public Okno {
+      |                                   ^
+./programy/menedzer_zadan/okno.h:309:35: error: ‘TypKomunikatu’ has not been declared
+  309 |     void komunikat(const char* s, TypKomunikatu typ) {
+      |                                   ^~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:551:5: error: ‘PasekInformacyjny’ does not name a type
+  551 |     PasekInformacyjny* baner_{};
+      |     ^~~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:555:5: error: ‘Karty’ does not name a type
+  555 |     Karty* karty_{};
+      |     ^~~~~
+./programy/menedzer_zadan/okno.h:557:5: error: ‘Wykres’ does not name a type
+  557 |     Wykres* wykres_{};
+      |     ^~~~~~
+./programy/menedzer_zadan/okno.h:116:5: error: ‘MenedzerZadan::OknoMenedzera::~OknoMenedzera()’ marked ‘override’, but does not override
+  116 |     ~OknoMenedzera() override {
+      |     ^
+./programy/menedzer_zadan/okno.h: In constructor ‘MenedzerZadan::OknoMenedzera::OknoMenedzera()’:
+./programy/menedzer_zadan/okno.h:113:23: error: class ‘MenedzerZadan::OknoMenedzera’ does not have any field named ‘Okno’
+  113 |     OknoMenedzera() : Okno("Menedżer zadań", STANDARDOWA_SZEROKOSC, STANDARDOWA_WYSOKOSC), dane_(model_) {
+      |                       ^~~~
+./programy/menedzer_zadan/okno.h:114:9: error: ‘ustaw_minimalny_rozmiar’ was not declared in this scope
+  114 |         ustaw_minimalny_rozmiar(620, 420);
+      |         ^~~~~~~~~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h: In destructor ‘MenedzerZadan::OknoMenedzera::~OknoMenedzera()’:
+./programy/menedzer_zadan/okno.h:117:9: error: ‘zarzadca_popupow’ was not declared in this scope
+  117 |         zarzadca_popupow().zamknij(PowodZamknieciaPopup::WlascicielZamkniety);
+      |         ^~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:118:19: error: ‘kontrolka_glowna’ was not declared in this scope
+  118 |         auto* p = kontrolka_glowna(); ustaw_kontrolke_glowna(nullptr); delete p;
+      |                   ^~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:118:39: error: ‘ustaw_kontrolke_glowna’ was not declared in this scope
+  118 |         auto* p = kontrolka_glowna(); ustaw_kontrolke_glowna(nullptr); delete p;
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:118:72: error: type ‘<type error>’ argument given to ‘delete’, expected pointer
+  118 |         auto* p = kontrolka_glowna(); ustaw_kontrolke_glowna(nullptr); delete p;
+      |                                                                        ^~~~~~~~
+./programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::init()’:
+./programy/menedzer_zadan/okno.h:129:22: error: ‘dodaj’ was not declared in this scope
+  129 |         auto& root = dodaj<PanelDokowany>();
+      |                      ^~~~~
+./programy/menedzer_zadan/okno.h:129:41: error: expected primary-expression before ‘>’ token
+  129 |         auto& root = dodaj<PanelDokowany>();
+      |                                         ^
+./programy/menedzer_zadan/okno.h:129:43: error: expected primary-expression before ‘)’ token
+  129 |         auto& root = dodaj<PanelDokowany>();
+      |                                           ^
+./programy/menedzer_zadan/okno.h:131:9: error: ‘baner_’ was not declared in this scope; did you mean ‘dane_’?
+  131 |         baner_ = &root.dodaj<PasekInformacyjny>(Dokowanie::Gora, TypKomunikatu::Informacja, "Odczyt procesów z jądra…");
+      |         ^~~~~~
+      |         dane_
+./programy/menedzer_zadan/okno.h:131:30: error: ‘PasekInformacyjny’ was not declared in this scope
+  131 |         baner_ = &root.dodaj<PasekInformacyjny>(Dokowanie::Gora, TypKomunikatu::Informacja, "Odczyt procesów z jądra…");
+      |                              ^~~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:131:66: error: ‘TypKomunikatu’ has not been declared
+  131 |         baner_ = &root.dodaj<PasekInformacyjny>(Dokowanie::Gora, TypKomunikatu::Informacja, "Odczyt procesów z jądra…");
+      |                                                                  ^~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:133:41: error: ‘Siatka’ was not declared in this scope
+  133 |         auto& podsumowanie = root.dodaj<Siatka>(Dokowanie::Gora);
+      |                                         ^~~~~~
+./programy/menedzer_zadan/okno.h:139:34: error: ‘Karty’ was not declared in this scope; did you mean ‘karty’?
+  139 |         auto& karty = root.dodaj<Karty>(Dokowanie::Wypelnij);
+      |                                  ^~~~~
+      |                                  karty
+./programy/menedzer_zadan/okno.h:140:9: error: ‘karty_’ was not declared in this scope
+  140 |         karty_ = &karty;
+      |         ^~~~~~
+./programy/menedzer_zadan/okno.h:143:43: error: no matching function for call to ‘BursztynUI::PanelDokowany::dodaj<Siatka>(BursztynUI::Dokowanie)’
+  143 |         auto& dol = procesy->dodaj<Siatka>(Dokowanie::Dol);
+      |                     ~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~
+In file included from ./bursztyn_ui/okno_dialogowe.h:6,
+                 from ./bursztyn_ui/dialog_pliku.h:3,
+                 from jadro/gui/plik_popup_ui.h:6,
+                 from ./programy/eksplorator/eksplorator-plikow.cpp:5,
+                 from testy/stos_qemu_layout.cpp:10:
+./bursztyn_ui/panel_dokowany.h:52:8: note: candidate: ‘template<class T, class ... Args> T& BursztynUI::PanelDokowany::dodaj(BursztynUI::Dokowanie, Args&& ...)’
+   52 |     T& dodaj(Dokowanie tryb, Args&&... args) {
+      |        ^~~~~
+./bursztyn_ui/panel_dokowany.h:52:8: note:   template argument deduction/substitution failed:
+./programy/menedzer_zadan/okno.h:145:48: error: ‘DefinicjaWymiaru’ has not been declared
+  145 |         dol.dodaj_kolumne(); dol.dodaj_kolumne(DefinicjaWymiaru::piksele(110)); dol.dodaj_kolumne(DefinicjaWymiaru::piksele(150));
+      |                                                ^~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:145:99: error: ‘DefinicjaWymiaru’ has not been declared
+  145 |         dol.dodaj_kolumne(); dol.dodaj_kolumne(DefinicjaWymiaru::piksele(110)); dol.dodaj_kolumne(DefinicjaWymiaru::piksele(150));
+      |                                                                                                   ^~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:203:9: error: ‘wykres_’ was not declared in this scope
+  203 |         wykres_ = &szcz->dodaj<Wykres>(Dokowanie::Wypelnij, TypWykresu::Linia);
+      |         ^~~~~~~
+./programy/menedzer_zadan/okno.h:203:32: error: ‘Wykres’ was not declared in this scope
+  203 |         wykres_ = &szcz->dodaj<Wykres>(Dokowanie::Wypelnij, TypWykresu::Linia);
+      |                                ^~~~~~
+./programy/menedzer_zadan/okno.h:203:61: error: ‘TypWykresu’ has not been declared
+  203 |         wykres_ = &szcz->dodaj<Wykres>(Dokowanie::Wypelnij, TypWykresu::Linia);
+      |                                                             ^~~~~~~~~~
+./programy/menedzer_zadan/okno.h:207:37: error: ‘Karty’ is not a type
+  207 |         karty.przy_zmianie_karty([](Karty*, int, void* p) { static_cast<OknoMenedzera*>(p)->aktualizuj_widoczna_karte(); }, this);
+      |                                     ^~~~~
+./programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::odswiez()’:
+./programy/menedzer_zadan/okno.h:230:23: error: ‘TypKomunikatu’ has not been declared
+  230 |                       TypKomunikatu::Blad);
+      |                       ^~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:239:89: error: ‘TypKomunikatu’ has not been declared
+  239 |                 x.dodaj("” zakończył się, a jądro zwolniło jego zasoby."); komunikat(t, TypKomunikatu::Sukces); break;
+      |                                                                                         ^~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:241:103: error: ‘TypKomunikatu’ has not been declared
+  241 |             case Zdarzenie::NadalKonczony: komunikat("Kończenie procesu… jądro zwalnia jego zasoby.", TypKomunikatu::Informacja); break;
+      |                                                                                                       ^~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:243:114: error: ‘TypKomunikatu’ has not been declared
+  243 |                 komunikat("Proces nadal widnieje jako kończący po 10 s - zasoby nie zostały jeszcze zwolnione.", TypKomunikatu::Ostrzezenie); break;
+      |                                                                                                                  ^~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:249:79: error: ‘TypKomunikatu’ has not been declared
+  249 |             komunikat("Wybrany proces zakończył się - zaznaczenie usunięto.", TypKomunikatu::Informacja);
+      |                                                                               ^~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::aktualizuj_widoczna_karte()’:
+./programy/menedzer_zadan/okno.h:257:13: error: ‘karty_’ was not declared in this scope
+  257 |         if (karty_ && karty_->aktywna_karta() == 1) aktualizuj_wydajnosc();
+      |             ^~~~~~
+./programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::zakoncz_zadanie()’:
+./programy/menedzer_zadan/okno.h:272:84: error: ‘TypKomunikatu’ has not been declared
+  272 |             case Prosba::BrakWyboru: komunikat("Najpierw wybierz proces z listy.", TypKomunikatu::Informacja); return;
+      |                                                                                    ^~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::komunikat(const char*, int)’:
+./programy/menedzer_zadan/okno.h:311:9: error: ‘baner_’ was not declared in this scope; did you mean ‘dane_’?
+  311 |         baner_->ustaw_tekst(s); baner_->ustaw_typ_komunikatu(typ);
+      |         ^~~~~~
+      |         dane_
+./programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::komunikat_stanu()’:
+./programy/menedzer_zadan/okno.h:322:9: error: ‘baner_’ was not declared in this scope; did you mean ‘dane_’?
+  322 |         baner_->ustaw_tekst(t); baner_->ustaw_typ_komunikatu(TypKomunikatu::Informacja);
+      |         ^~~~~~
+      |         dane_
+./programy/menedzer_zadan/okno.h:322:62: error: ‘TypKomunikatu’ has not been declared
+  322 |         baner_->ustaw_tekst(t); baner_->ustaw_typ_komunikatu(TypKomunikatu::Informacja);
+      |                                                              ^~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::pokaz_widok(bool)’:
+./programy/menedzer_zadan/okno.h:365:13: error: ‘wykres_’ was not declared in this scope
+  365 |             wykres_->wyczysc();
+      |             ^~~~~~~
+./programy/menedzer_zadan/okno.h:386:17: error: ‘wykres_’ was not declared in this scope
+  386 |                 wykres_->ustaw_punkty(0, a, na, rodzaj == Widok::Procesor ? "Procesor" : "Pamięć", akcent);
+      |                 ^~~~~~~
+./programy/menedzer_zadan/okno.h:395:17: error: ‘wykres_’ was not declared in this scope
+  395 |                 wykres_->ustaw_punkty(0, a, na, "Odczyt", akcent); wykres_->ustaw_punkty(1, b, nb, "Zapis");
+      |                 ^~~~~~~
+./programy/menedzer_zadan/okno.h:403:17: error: ‘wykres_’ was not declared in this scope
+  403 |                 wykres_->ustaw_punkty(0, a, na, "Odbiór", akcent); wykres_->ustaw_punkty(1, b, nb, "Wysyłanie");
+      |                 ^~~~~~~
+./programy/menedzer_zadan/okno.h:411:17: error: ‘wykres_’ was not declared in this scope
+  411 |                 wykres_->ustaw_punkty(0, a, na, "Klatki", akcent);
+      |                 ^~~~~~~
+./programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::pokaz_info(const char*, const char*, BursztynUI::TypDialogu)’:
+./programy/menedzer_zadan/okno.h:520:26: error: ‘zarzadca_popupow’ was not declared in this scope
+  520 |         dlg_info_->pokaz(zarzadca_popupow(), kontrolka_glowna());
+      |                          ^~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:520:46: error: ‘kontrolka_glowna’ was not declared in this scope
+  520 |         dlg_info_->pokaz(zarzadca_popupow(), kontrolka_glowna());
+      |                                              ^~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::pytanie(const char*, const char*, bool)’:
+./programy/menedzer_zadan/okno.h:528:18: error: ‘zarzadca_popupow’ was not declared in this scope
+  528 |         d->pokaz(zarzadca_popupow(), kontrolka_glowna());
+      |                  ^~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:528:38: error: ‘kontrolka_glowna’ was not declared in this scope
+  528 |         d->pokaz(zarzadca_popupow(), kontrolka_glowna());
+      |                                      ^~~~~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h: In member function ‘void MenedzerZadan::OknoMenedzera::wynik_pytania(BursztynUI::WynikDialogu)’:
+./programy/menedzer_zadan/okno.h:533:64: error: ‘zamknij’ was not declared in this scope
+  533 |         if (zamknij_siebie_) { if (wynik == WynikDialogu::Tak) zamknij(); return; }   // zwykle zamkniecie okna
+      |                                                                ^~~~~~~
+./programy/menedzer_zadan/okno.h:534:121: error: ‘TypKomunikatu’ has not been declared
+  534 |         if (wynik != WynikDialogu::Tak) { model_.anuluj(); komunikat("Anulowano - żaden proces nie został zakończony.", TypKomunikatu::Informacja); return; }
+      |                                                                                                                         ^~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:540:71: error: ‘TypKomunikatu’ has not been declared
+  540 |         komunikat(opis_wyniku_zakonczenia(ostatni_wynik_), przyjete ? TypKomunikatu::Informacja : TypKomunikatu::Blad);
+      |                                                                       ^~~~~~~~~~~~~
+./programy/menedzer_zadan/okno.h:540:99: error: ‘TypKomunikatu’ has not been declared
+  540 |         komunikat(opis_wyniku_zakonczenia(ostatni_wynik_), przyjete ? TypKomunikatu::Informacja : TypKomunikatu::Blad);
+      |                                                                                                   ^~~~~~~~~~~~~
+In file included from /usr/include/alloca.h:24,
+                 from /usr/include/stdlib.h:728,
+                 from /usr/include/c++/13/cstdlib:79,
+                 from testy/stos_qemu_layout.cpp:4:
+testy/stos_qemu_layout.cpp: In function ‘int main(int, char**)’:
+testy/stos_qemu_layout.cpp:20:81: warning: ‘offsetof’ within non-standard-layout type ‘MenedzerZadan::OknoMenedzera’ is conditionally-supported [-Winvalid-offsetof]
+   20 |  printf("\"devices\":%zu,\"device_count\":%zu,\"device_samples\":%zu,",offsetof(MenedzerZadan::OknoMenedzera,urzadzenia_),offsetof(MenedzerZadan::ModelUrzadzen,liczba_dyskow_),offsetof(MenedzerZadan::ModelUrzadzen,probki_));
+      |                                                                                 ^

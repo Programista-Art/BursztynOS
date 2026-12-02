@@ -1,0 +1,11 @@
+PASS: mutacja wykryta — laczenie generacji
+PASS: mutacja wykryta — laczenie domen
+PASS: mutacja wykryta — laczenie celow
+PASS: mutacja wykryta — utrata licznika powtorzen
+PASS: mutacja wykryta — flood nieuprawnionego zarzadzania wypiera polityke
+PASS: mutacja wykryta — identyczna odmowa PZB3 wypiera polityke
+PASS: mutacja wykryta — flood usuwa polityke
+PASS: mutacja wykryta — brak blokady domeny podczas cleanup
+PASS: mutacja wykryta — brak ponownej autoryzacji
+PASS: mutacja wykryta — brak kontroli konca celu
+PASS: mutacja wykryta — adapter po completion przywraca bazowe prawa

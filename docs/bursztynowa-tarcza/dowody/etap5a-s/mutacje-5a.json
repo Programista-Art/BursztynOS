@@ -1,0 +1,8 @@
+{
+  "cmd": [
+    "python3",
+    "testy/test_tozsamosc_mutacje.py"
+  ],
+  "kod": 0,
+  "czas_s": 47.90706080399832
+}

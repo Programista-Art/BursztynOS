@@ -1,0 +1,134 @@
+{
+  "reference": "273d00455b33336452e123e153c3a61c976384a6",
+  "clock": "host steady_clock ns; -O2 GCC13; no sanitizers; no CPU pinning; not physical Bursztyn OS",
+  "runs": [
+    {
+      "variant": "baseline",
+      "measurements": [
+        {
+          "test": "PSF-move-pair",
+          "n": 256,
+          "warmup": 32,
+          "batch": 1,
+          "min": 5792,
+          "median": 5875.5,
+          "p95": 9240,
+          "p99": 32244,
+          "max": 33570
+        },
+        {
+          "PSF-backup-allocations": 0,
+          "outstanding": 0,
+          "payload-per-allocation": 8192
+        },
+        {
+          "test": "device-model-8-plus-8",
+          "n": 256,
+          "warmup": 32,
+          "batch": 16,
+          "min": 1807,
+          "median": 1814.5,
+          "p95": 3498,
+          "p99": 4754,
+          "max": 5157
+        }
+      ]
+    },
+    {
+      "variant": "after",
+      "measurements": [
+        {
+          "test": "PSF-move-pair",
+          "n": 256,
+          "warmup": 32,
+          "batch": 1,
+          "min": 5875,
+          "median": 5942.5,
+          "p95": 13759,
+          "p99": 26017,
+          "max": 42628
+        },
+        {
+          "PSF-backup-allocations": 576,
+          "outstanding": 0,
+          "payload-per-allocation": 8192
+        },
+        {
+          "test": "device-model-8-plus-8",
+          "n": 256,
+          "warmup": 32,
+          "batch": 16,
+          "min": 1733,
+          "median": 1772.5,
+          "p95": 3361,
+          "p99": 4294,
+          "max": 6752
+        }
+      ]
+    },
+    {
+      "variant": "after",
+      "measurements": [
+        {
+          "test": "PSF-move-pair",
+          "n": 256,
+          "warmup": 32,
+          "batch": 1,
+          "min": 5877,
+          "median": 5925.0,
+          "p95": 6057,
+          "p99": 24019,
+          "max": 30262
+        },
+        {
+          "PSF-backup-allocations": 576,
+          "outstanding": 0,
+          "payload-per-allocation": 8192
+        },
+        {
+          "test": "device-model-8-plus-8",
+          "n": 256,
+          "warmup": 32,
+          "batch": 16,
+          "min": 1701,
+          "median": 1729.5,
+          "p95": 3440,
+          "p99": 4840,
+          "max": 5854
+        }
+      ]
+    },
+    {
+      "variant": "baseline",
+      "measurements": [
+        {
+          "test": "PSF-move-pair",
+          "n": 256,
+          "warmup": 32,
+          "batch": 1,
+          "min": 6808,
+          "median": 7062.0,
+          "p95": 25215,
+          "p99": 32211,
+          "max": 42747
+        },
+        {
+          "PSF-backup-allocations": 0,
+          "outstanding": 0,
+          "payload-per-allocation": 8192
+        },
+        {
+          "test": "device-model-8-plus-8",
+          "n": 256,
+          "warmup": 32,
+          "batch": 16,
+          "min": 1759,
+          "median": 1808.0,
+          "p95": 3785,
+          "p99": 4825,
+          "max": 5039
+        }
+      ]
+    }
+  ]
+}

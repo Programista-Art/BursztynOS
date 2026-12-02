@@ -1,0 +1,2224 @@
+--- BRB/Makefile
+
++++ Tarcza/Makefile
+
+@@ -1,15 +1,20 @@
+
++HOST_CC ?= gcc-13
++HOST_CXX ?= g++-13
+ # ============================================================================
+ # Bursztyn OS - Makefile
+ # x86_64, BIOS/GRUB Multiboot2 + UEFI/OVMF/GRUB Multiboot2
+ #
+ # Najwazniejsze cele:
+ #
+-#   make / make all     - buduje kernel
+-#   make iso            - buduje hybrydowe ISO GRUB
++#   make / make all     - buduje kernel (domyslnie GCC/G++ 13)
++#   make iso            - buduje produkcyjne hybrydowe ISO GRUB (BursztynOS.iso, scisly audyt)
++#   make iso-dev        - buduje deweloperskie hybrydowe ISO GRUB (BursztynOS-dev.iso)
+ #   make bios           - alias do budowania ISO dla uruchomienia BIOS
+ #   make uefi           - alias do budowania ISO dla uruchomienia UEFI
+-#   make run            - QEMU BIOS + VirtIO Full (domyslnie)
+-#   make runuefi        - QEMU UEFI/OVMF + VirtIO Full (domyslnie)
++#   make run            - QEMU BIOS + VirtIO Full (domyslnie, ISO produkcyjne)
++#   make run-dev        - QEMU BIOS + VirtIO Full (ISO deweloperskie + osobny dysk dev)
++#   make runuefi        - QEMU UEFI/OVMF + VirtIO Full (domyslnie, ISO produkcyjne)
++#   make runuefi-dev    - QEMU UEFI/OVMF + VirtIO Full (ISO deweloperskie + osobny dysk dev)
+ #   make run-legacy     - QEMU BIOS bez VirtIO (AHCI/E1000/STD VGA/PS2)
+ #   make runuefi-legacy - QEMU UEFI bez VirtIO (AHCI/E1000/GOP-STD VGA/PS2)
+ #   make test / test-smoke / test-security / test-regression / test-nightly
+@@ -27,15 +32,22 @@
+
+ # ============================================================================
+ 
+ CROSS ?= x86_64-linux-gnu-
+-
+-CC      := $(CROSS)gcc
+-CXX     := $(CROSS)g++
++SUPPORTED_GCC_MAJOR := 13
++
++# GNU Make predefiniuje wbudowane zmienne CC (cc) i CXX (g++) o pochodzeniu 'default',
++# dlatego operator '?=' nie nadpisalby ich domyslnym kompilatorem docelowym.
++# Zwykle przypisanie ':=' ustawia x86_64-linux-gnu-gcc-13 / x86_64-linux-gnu-g++-13
++# niezaleznie od zmiennych srodowiskowych CC/CXX, przy jednoczesnym zachowaniu jawnych
++# nadpisan z linii polecen (np. make CC=... CXX=...).
++CC      := $(CROSS)gcc-$(SUPPORTED_GCC_MAJOR)
++CXX     := $(CROSS)g++-$(SUPPORTED_GCC_MAJOR)
+ LD      := $(CROSS)ld
+ OBJCOPY := $(CROSS)objcopy
+ NM      := $(CROSS)nm
+ READELF := $(CROSS)readelf
+ AS      := $(CROSS)as
+ PYTHON  ?= python3
++TOOLCHAIN_CONFIG := .build-config/toolchain
+ 
+ QEMU     ?= qemu-system-x86_64
+ QEMU_IMG ?= qemu-img
+@@ -50,7 +62,10 @@
+
+ 
+ KERNEL := system_operacyjny.bin
+ ISO    := BursztynOS.iso
++ISO_DEV := BursztynOS-dev.iso
+ ISO8K  := BursztynOS_8k.iso
++RELEASE_AUDIT_REPORT := .release-private/release-inventory.json
++DEV_AUDIT_REPORT     := .release-private/release-inventory-dev.json
+ TAPETY_PAK := tapety.pak
+ TAPETY_DIR ?= obrazy/tapety
+ BURSZTYN_TAPETA_DOMYSLNA ?=
+@@ -63,6 +78,13 @@
+
+ GRUB_CFG    := $(ISO_DIR)/boot/grub/grub.cfg
+ GRUB8K_CFG  := $(ISO8K_DIR)/boot/grub/grub.cfg
+ VIRTUAL_DISK ?= $(if $(VIRTUALDISK),$(if $(wildcard $(VIRTUALDISK)),$(VIRTUALDISK),$(if $(wildcard $(subst wirtualnydysk,wirtualny_dysk,$(VIRTUALDISK))),$(subst wirtualnydysk,wirtualny_dysk,$(VIRTUALDISK)),$(VIRTUALDISK))),wirtualny_dysk.img)
++ifneq ($(filter command line environment override,$(origin VIRTUAL_DISK)),)
++DEV_VIRTUAL_DISK ?= $(VIRTUAL_DISK)
++else ifneq ($(strip $(VIRTUALDISK)),)
++DEV_VIRTUAL_DISK ?= $(VIRTUAL_DISK)
++else
++DEV_VIRTUAL_DISK ?= wirtualny_dysk_dev.img
++endif
+ 
+ CI_TEST_DIR := .isodir_ci_test
+ CI_TEST_ISO := .bursztyn_ci_test.iso
+@@ -109,6 +131,7 @@
+
+ 	$(wildcard /usr/share/edk2/ovmf/OVMF_VARS.fd))
+ 
+ OVMF_VARS_RUNTIME := .bursztyn_ovmf_vars.fd
++OVMF_VARS_RUNTIME_DEV := .bursztyn_ovmf_vars_dev.fd
+ 
+ # ============================================================================
+ # 4. FLAGI KOMPILACJI
+@@ -241,27 +264,6 @@
+
+ ifneq ($(strip $(BURSZTYN_DIAG_FORCE_TAPETY_PIE_BASE)),)
+ KERNEL_CXXFLAGS += -DBURSZTYN_DIAG_FORCE_TAPETY_PIE_BASE=$(BURSZTYN_DIAG_FORCE_TAPETY_PIE_BASE)ULL
+ endif
+-# Faza 4C-S: WYLACZNIE wariant testowy - sondy sprzetowego egzekwowania W^X (vmm.cpp, hak w idt.cpp). Domyslnie 0.
+-BURSZTYN_TEST_WX ?= 0
+-ifneq ($(filter 1 yes true,$(BURSZTYN_TEST_WX)),)
+-KERNEL_CXXFLAGS += -DBURSZTYN_TEST_WX=1
+-endif
+-# Faza 4C-D: WYLACZNIE diagnostyka - sondy Ring 3 dostepu do stron nadzorcy (testy/ring3_sonda/). Domyslnie 0.
+-BURSZTYN_TEST_RING3_SONDY ?= 0
+-ifneq ($(filter 1 yes true,$(BURSZTYN_TEST_RING3_SONDY)),)
+-KERNEL_CXXFLAGS += -DBURSZTYN_TEST_RING3_SONDY=1
+-endif
+-# Faza 4C-S2: WYLACZNIE wariant testowy (wymaga BURSZTYN_TEST_WX=1) - natywne sondy ramek kodu aplikacji na ramkach
+-# ofiarnych, kontrole negatywne audytu globalnego i stres cyklu zycia procesow (vmm.cpp, kernel.cpp). Domyslnie 0.
+-BURSZTYN_TEST_4CS2 ?= 0
+-ifneq ($(filter 1 yes true,$(BURSZTYN_TEST_4CS2)),)
+-KERNEL_CXXFLAGS += -DBURSZTYN_TEST_4CS2=1
+-endif
+-# Faza 4C-D: WYLACZNIE diagnostyka - stan naglowka /menedzer_okien.bur w PSF na etapach startu. Domyslnie 0.
+-BURSZTYN_DIAG_BUR_NAGLOWEK ?= 0
+-ifneq ($(filter 1 yes true,$(BURSZTYN_DIAG_BUR_NAGLOWEK)),)
+-KERNEL_CXXFLAGS += -DBURSZTYN_DIAG_BUR_NAGLOWEK=1
+-endif
+ BURSZTYN_DIAG_LATE_KMAP ?= 0
+ ifneq ($(filter 1 yes true,$(BURSZTYN_DIAG_LATE_KMAP)),)
+ KERNEL_CXXFLAGS += -DBURSZTYN_DIAG_LATE_KMAP=1
+@@ -487,7 +489,7 @@
+
+ # ============================================================================
+ 
+ MBEDTLS_SRCS := $(wildcard biblioteki/mbedtls/library/*.c)
+-MBEDTLS_OBJS := $(MBEDTLS_SRCS:.c=.o)
++MBEDTLS_OBJS := pzb_domeny.o pzb_delegacja.o $(MBEDTLS_SRCS:.c=.o)
+ 
+ # ============================================================================
+ # 7. OBIEKTY JADRA
+@@ -495,8 +497,6 @@
+
+ 
+ OBJS := entropia.o instalator.o instalator_blob.o storage_format.o blokowy.o ekran_blob.o ekran.o ekran_format.o bufory_grafiki.o bochs_vbe.o tapety_blob.o tapety.o btp.o \
+ 	boot.o \
+-	wejscie64.o \
+-	start_natywny.o \
+ 	gdt.o \
+ 	tss.o \
+ 	acpi.o \
+@@ -591,6 +591,7 @@
+
+ 	ikona_app_tapety_blob.o \
+ 	ikona_app_ustawienia_ekranu_blob.o \
+ 	ikona_app_menedzer_zadan_blob.o \
++	ikona_app_tarcza_blob.o \
+ 	ikona_app_kalendarz_blob.o \
+ 	ikona_app_grajek_blob.o \
+ 	grajek_zasoby_blob.o \
+@@ -616,6 +617,7 @@
+
+ 	test_dzwieku_blob.o \
+ 	diagnostyka_systemu.o diagnostyka_systemu_bws.o diagnostyka_systemu_boot.o diagnostyka_blob.o \
+ 	menedzer_zadan_blob.o \
++	tarcza_blob.o \
+ 	kalendarz_blob.o \
+ 	grajek_blob.o \
+ 	pcm440_blob.o pcm660_blob.o \
+@@ -627,13 +629,30 @@
+
+ # ============================================================================
+ 
+ .PHONY: \
+-	all kernel iso iso8k bios uefi \
+-	run runuefi run-legacy runuefi-legacy run-installed run-installed-legacy \
++	all kernel iso iso-dev iso8k bios uefi \
++	run run-dev runuefi runuefi-dev run-legacy runuefi-legacy run-installed run-installed-legacy \
+ 	run8k run-test run-geom-trace runusb runusbkbd runusbmouse runusbhid \
+-	check-kernel check-test8k check-tools check-ovmf \
+-	prepare-disk clean clear distclean cdysk rm help \
++	check-kernel check-test8k check-tools check-toolchain check-ovmf \
++	toolchain-config-force prepare-disk prepare-disk-dev clean clear distclean cdysk rm help \
+ 	test test-smoke test-security test-security-host test-regression test-nightly \
+ 	test-local-suite
++
++toolchain-config-force:
++
++check-toolchain:
++	@$(PYTHON) narzedzia/check_toolchain.py \
++		--cc "$(CC)" --cxx "$(CXX)" \
++		--host-cc "$(HOST_CC)" --host-cxx "$(HOST_CXX)" \
++		--expected-major "$(SUPPORTED_GCC_MAJOR)" \
++		--verbose
++
++$(TOOLCHAIN_CONFIG): toolchain-config-force
++	@mkdir -p .build-config
++	@$(PYTHON) narzedzia/check_toolchain.py \
++		--cc "$(CC)" --cxx "$(CXX)" \
++		--expected-major "$(SUPPORTED_GCC_MAJOR)" \
++		--stamp "$@" \
++		--check-objects
+ 
+ all: $(KERNEL) $(TAPETY_PAK)
+ 
+@@ -663,26 +682,17 @@
+
+ KERNEL_CXXFLAGS += -DBURSZTYNDIAGPSFBOOTSTRAP=1
+ endif
+ 
+-# Faza R1B: WYLACZNIE wariant testowy - uprzaz przenoszaca obraz fizycznie i wchodzaca przez wejscie_jadra64
+-# (jadro/rdzen/start_natywny.cpp). Nigdy w produkcji; obiekty kernel.o, start_natywny.o, wejscie64.o trzeba
+-# przebudowac (make -B) przy zmianie wariantu, bo make nie sledzi flag.
+-BURSZTYN_TEST_WEJSCIE64 ?= 0
+-ifeq ($(BURSZTYN_TEST_WEJSCIE64),1)
+-KERNEL_CXXFLAGS += -DBURSZTYN_TEST_WEJSCIE64=1
+-ASM_FLAGS += -DBURSZTYN_TEST_WEJSCIE64=1
+-endif
+-
+ # ============================================================================
+ # 9. REGULY OGOLNE
+ # ============================================================================
+ 
+-%.o: %.cpp
+-	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
+-
+-%.o: %.S
++%.o: %.cpp $(TOOLCHAIN_CONFIG)
++	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
++
++%.o: %.S $(TOOLCHAIN_CONFIG)
+ 	$(CC) $(ASM_FLAGS) -c $< -o $@
+ 
+-biblioteki/mbedtls/library/%.o: biblioteki/mbedtls/library/%.c
++biblioteki/mbedtls/library/%.o: biblioteki/mbedtls/library/%.c $(TOOLCHAIN_CONFIG)
+ 	$(CC) $(MBEDTLS_CFLAGS) -c $< -o $@
+ 
+ # ============================================================================
+@@ -697,11 +707,6 @@
+
+ 	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
+ boot.o: jadro/arch/boot.S
+ 	$(CC) $(ASM_FLAGS) -c $< -o $@
+-# Faza R1B: natywne wejscie 64-bit (metadane w .boot, wejscie_jadra64) i jego czesc C++.
+-wejscie64.o: jadro/arch/wejscie64.S jadro/arch/metadane_jadra_asm.h
+-	$(CC) $(ASM_FLAGS) -c $< -o $@
+-start_natywny.o: jadro/rdzen/start_natywny.cpp
+-	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
+ bufory_grafiki.o: jadro/gui/bufory_grafiki.cpp
+ 	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
+ czcionka_systemowa.o: jadro/gui/czcionka_systemowa.cpp bsf/unicode_layout_data.inc bsf/unicode_layout_index.h
+@@ -1024,7 +1029,7 @@
+
+ BROTLI_DEC_SOURCES := $(wildcard bsf/vendor/brotli/dec/*.c) $(addprefix bsf/vendor/brotli/common/,constants.c context.c dictionary.c platform.c shared_dictionary.c transform.c)
+ RING3_CFLAGS = $(filter-out -std=gnu++17 -fno-rtti -fno-threadsafe-statics -fcheck-new $(WARN_CXX),$(RING3_FLAGS)) -std=gnu11 -w
+ BROTLI_RING3_OBJECTS := $(patsubst bsf/vendor/brotli/%.c,.ring3-brotli/%.o,$(BROTLI_DEC_SOURCES))
+-.ring3-brotli/%.o: bsf/vendor/brotli/%.c
++.ring3-brotli/%.o: bsf/vendor/brotli/%.c $(TOOLCHAIN_CONFIG)
+ 	@mkdir -p $(dir $@)
+ 	$(CC) $(RING3_CFLAGS) -Ibsf/vendor/brotli/include -Os -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -c $< -o $@
+ webfont_ring3.o: bsf/webfont.cpp bsf/webfont.h bsf/bsf.h
+@@ -1158,7 +1163,7 @@
+
+ NAPISY_POWITANIA_CZCIONKA := czcionki/otf/NotoSans-Regular.otf
+ $(NAPISY_POWITANIA_H): $(NAPISY_POWITANIA_CZCIONKA) narzedzia/generuj_napisy_powitania.cpp bsf/vendor/stb_truetype.h
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O2 -I. -Wno-unused-function narzedzia/generuj_napisy_powitania.cpp -o .wm-test/generuj-napisy-powitania
++	$(HOST_CXX) -std=c++17 -O2 -I. -Wno-unused-function narzedzia/generuj_napisy_powitania.cpp -o .wm-test/generuj-napisy-powitania
+ 	.wm-test/generuj-napisy-powitania --czcionka $(NAPISY_POWITANIA_CZCIONKA) --wyjscie $@
+ 
+ 
+@@ -1290,7 +1295,7 @@
+
+ # 18. LINKOWANIE JADRA
+ # ============================================================================
+ 
+-$(KERNEL): $(OBJS) jadro/arch/linker.ld
++$(KERNEL): $(OBJS) jadro/arch/linker.ld $(TOOLCHAIN_CONFIG)
+ 	$(CXX) $(KERNEL_LDFLAGS) -o $@ $(OBJS) -lgcc
+ 
+ # ============================================================================
+@@ -1401,7 +1406,7 @@
+
+ 
+ test-network-device:
+ 	@mkdir -p .nettest
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_NET_HOST_TEST -fsanitize=address,undefined sterowniki/siec/network_device.cpp testy/test_network_device.cpp -o .nettest/test-network-device
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_NET_HOST_TEST -fsanitize=address,undefined sterowniki/siec/network_device.cpp testy/test_network_device.cpp -o .nettest/test-network-device
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .nettest/test-network-device
+ 
+ test-e1000-qemu: iso
+@@ -1410,7 +1415,7 @@
+
+ .PHONY: test-virtio-input-events
+ test-virtio-input-events:
+ 	@mkdir -p .virtiotest
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_PMM_HOST_TEST \
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_PMM_HOST_TEST \
+ 		-fsanitize=address,undefined -pthread \
+ 		sterowniki/wejscie/input_device.cpp testy/test_virtio_input_events.cpp -o .virtiotest/test-virtio-input-events
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) UBSAN_OPTIONS=halt_on_error=1 .virtiotest/test-virtio-input-events
+@@ -1418,14 +1423,14 @@
+
+ test-virtio-pci:
+ 	$(PYTHON) testy/test_input_boot_order.py
+ 	@mkdir -p .virtiotest
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_PMM_HOST_TEST $(if $(filter 1 yes true,$(BURSZTYNDIAGVIRTIOINPUTINIT)),-DBURSZTYNDIAGVIRTIOINPUTINIT=1) $(if $(filter 1,$(BURSZTYNDIAGVIRTIOINPUTQEMU)),-DBURSZTYNDIAGVIRTIOINPUTQEMU=1) -fsanitize=address,undefined -pthread sterowniki/pci/pci.cpp jadro/mm/pmm.cpp sterowniki/virtio/virtio_pci.cpp sterowniki/virtio/virtqueue.cpp sterowniki/virtio/virtio_rng.cpp sterowniki/virtio/virtio_blk.cpp sterowniki/siec/network_device.cpp sterowniki/virtio/virtio_net.cpp sterowniki/virtio/virtio_gpu.cpp sterowniki/wejscie/input_device.cpp sterowniki/virtio/virtio_input.cpp sterowniki/usb/usb_hid.cpp sterowniki/wejscie/klawiatura.cpp testy/test_virtio_pci.cpp -o .virtiotest/test-virtio-pci
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_PMM_HOST_TEST $(if $(filter 1 yes true,$(BURSZTYNDIAGVIRTIOINPUTINIT)),-DBURSZTYNDIAGVIRTIOINPUTINIT=1) $(if $(filter 1,$(BURSZTYNDIAGVIRTIOINPUTQEMU)),-DBURSZTYNDIAGVIRTIOINPUTQEMU=1) -fsanitize=address,undefined -pthread sterowniki/pci/pci.cpp jadro/mm/pmm.cpp sterowniki/virtio/virtio_pci.cpp sterowniki/virtio/virtqueue.cpp sterowniki/virtio/virtio_rng.cpp sterowniki/virtio/virtio_blk.cpp sterowniki/siec/network_device.cpp sterowniki/virtio/virtio_net.cpp sterowniki/virtio/virtio_gpu.cpp sterowniki/wejscie/input_device.cpp sterowniki/virtio/virtio_input.cpp sterowniki/usb/usb_hid.cpp sterowniki/wejscie/klawiatura.cpp testy/test_virtio_pci.cpp -o .virtiotest/test-virtio-pci
+ 	$(PYTHON) narzedzia/skan_instrukcji_uprzywilejowanych.py .virtiotest/test-virtio-pci
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) UBSAN_OPTIONS=halt_on_error=1 .virtiotest/test-virtio-pci
+ 
+ .PHONY: test-input-init-locks
+ test-input-init-locks:
+ 	@mkdir -p .virtiotest
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_LOCK_HOST_TEST -DBURSZTYN_PMM_HOST_TEST -DBURSZTYNDIAGVIRTIOINPUTINIT=1 -ffunction-sections -fdata-sections -fsanitize=address,undefined -pthread jadro/mm/heap.cpp jadro/mm/pmm.cpp sterowniki/pci/pci.cpp testy/test_input_init_locks.cpp -Wl,--gc-sections -o .virtiotest/test-input-init-locks
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_LOCK_HOST_TEST -DBURSZTYN_PMM_HOST_TEST -DBURSZTYNDIAGVIRTIOINPUTINIT=1 -ffunction-sections -fdata-sections -fsanitize=address,undefined -pthread jadro/mm/heap.cpp jadro/mm/pmm.cpp sterowniki/pci/pci.cpp testy/test_input_init_locks.cpp -Wl,--gc-sections -o .virtiotest/test-input-init-locks
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) UBSAN_OPTIONS=halt_on_error=1 .virtiotest/test-input-init-locks
+ 
+ test-virtio-qemu: $(CI_TEST_ISO)
+@@ -1451,7 +1456,7 @@
+
+ 
+ test-kontrolki4:
+ 	@mkdir -p .kontrolki4-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=address,undefined testy/test_kontrolki4.cpp -o .kontrolki4-test/test-k4
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=address,undefined testy/test_kontrolki4.cpp -o .kontrolki4-test/test-k4
+ 	ASAN_OPTIONS=detect_leaks=0 .kontrolki4-test/test-k4
+ 
+ test-kontrolki4-qemu: iso
+@@ -1459,12 +1464,12 @@
+
+ 
+ test-bursztyn-ui-polecenia:
+ 	@mkdir -p .bursztyn-ui-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=address,undefined testy/test_bursztyn_ui_polecenia.cpp -o .bursztyn-ui-test/test-polecenia
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=address,undefined testy/test_bursztyn_ui_polecenia.cpp -o .bursztyn-ui-test/test-polecenia
+ 	ASAN_OPTIONS=detect_leaks=0 .bursztyn-ui-test/test-polecenia
+ 
+ test-motywy-unit:
+ 	@mkdir -p .motywytest
+-	g++ -std=c++17 -O2 -Wall -Wextra $(HOST_INCLUDES) testy/test_motyw_host.cpp -o .motywytest/test_motyw_host
++	$(HOST_CXX) -std=c++17 -O2 -Wall -Wextra $(HOST_INCLUDES) testy/test_motyw_host.cpp -o .motywytest/test_motyw_host
+ 	.motywytest/test_motyw_host
+ 
+ test-motywy-gui:
+@@ -1504,19 +1509,19 @@
+
+ # wymaga czystej diagnostycznej przebudowy wszystkich obiektow jadra.
+ # Sprawdza pelne pokrycie .su (w tym biblioteki/mbedtls), najwieksze ramki
+ # oraz funkcje o dynamicznym/nieznanym zuzyciu (nigdy liczone jako zero).
+-# Faza 4C-D: audyt ramek stosu BEZ niszczacego "rm -f *.o *.su" w korzeniu repozytorium. Swiezosc gwarantuje
+-# --sprawdz-swiezosc (.su nie moze byc starszy od swojego .o); brakujacy lub nieaktualny .su = blad z nazwa
+-# obiektu do przebudowania. Kontrola negatywna analizatora dziala wylacznie w izolowanym .stos-test/.
+ audit-stos-jadra:
++	rm -f *.su
++	rm -f biblioteki/mbedtls/library/*.su
++	rm -f *.o
++	rm -f biblioteki/mbedtls/library/*.o
+ 	$(MAKE) $(KERNEL)
+-	$(PYTHON) narzedzia/analiza_stosu.py --dir . --makefile Makefile --fail-on-missing --sprawdz-swiezosc --max-frame 6144 --warn-frame 3072
++	$(PYTHON) narzedzia/analiza_stosu.py --dir . --makefile Makefile --fail-on-missing --max-frame 6144 --warn-frame 3072
+ test-stos-jadra: audit-stos-jadra
+-	$(PYTHON) testy/test_analiza_stosu.py .stos-test
+ test-wspolbieznosc:
+ 	$(PYTHON) testy/test_wspolbieznosc.py
+ installer-unit-test:
+ 	@mkdir -p .installertest
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined narzedzia/instalator/test_storage.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-storage
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined narzedzia/instalator/test_storage.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-storage
+ 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-storage
+ installer-test: iso installer-unit-test
+ 	$(PYTHON) narzedzia/instalator/qemu_install.py test
+@@ -1531,10 +1536,9 @@
+
+ 	$(PYTHON) narzedzia/kompresuj_blob.py instalator.bin instalator.bin.bz
+ 	$(LD) -r -b binary instalator.bin.bz -o $@
+ 
+-$(ISO): check-kernel $(KERNEL) $(TAPETY_PAK) $(GRUB_CFG) narzedzia/verifyreleasemetadata.py
++define BUILD_AND_VERIFY_ISO_COMMON
+ 	$(GRUB_MKRESCUE) -o $@ $(ISO_DIR) --xorriso=$(XORRISO)
+ 	$(PYTHON) narzedzia/verify_bsf_iso.py $@
+-	$(PYTHON) narzedzia/verifyreleasemetadata.py $@ --output .release-private/release-inventory.json
+ 	@cmp -s $(TAPETY_PAK) $(ISO_DIR)/boot/tapety.pak || { echo "[TAPETY BUILD] BLAD: staging ISO nie jest identyczny z $(TAPETY_PAK)"; exit 1; }
+ 	@rm -f $(TAPETY_ISO_CHECK)
+ 	@$(XORRISO) -osirrox on -indev $@ -extract /boot/tapety.pak $(TAPETY_ISO_CHECK) >/dev/null 2>&1
+@@ -1547,8 +1551,19 @@
+
+ 	@echo "[TAPETY BUILD] Wpisy GRUB Multiboot2:"
+ 	@grep -E 'multiboot2|module2.*tapety\.pak' $(GRUB_ISO_CHECK)
+ 	@rm -f $(TAPETY_ISO_CHECK) $(GRUB_ISO_CHECK)
++endef
++
++$(ISO): check-kernel $(KERNEL) $(TAPETY_PAK) $(GRUB_CFG) narzedzia/verifyreleasemetadata.py
++	$(BUILD_AND_VERIFY_ISO_COMMON)
++	$(PYTHON) narzedzia/verifyreleasemetadata.py $@ --output $(RELEASE_AUDIT_REPORT)
+ 
+ iso: $(ISO)
++
++$(ISO_DEV): check-kernel $(KERNEL) $(TAPETY_PAK) $(GRUB_CFG) narzedzia/verifyreleasemetadata.py narzedzia/verify_dev_iso_audit.py
++	$(BUILD_AND_VERIFY_ISO_COMMON)
++	$(PYTHON) narzedzia/verify_dev_iso_audit.py --iso $@ --report $(DEV_AUDIT_REPORT) --audit-script narzedzia/verifyreleasemetadata.py
++
++iso-dev: $(ISO_DEV)
+ 
+ # Tymczasowy artefakt developerski/CI sluzacy wylacznie do bezobslugowego
+ # uruchomienia drugiego wpisu (bursztyn.test=automated) w QEMU bez oczekiwania na menu.
+@@ -1664,6 +1679,14 @@
+
+ prepare-disk: $(VIRTUAL_DISK)
+ 	@echo "[QEMU] Dysk przygotowany; bez zapisu zasobow pod surowe LBA."
+ 
++ifneq ($(DEV_VIRTUAL_DISK),$(VIRTUAL_DISK))
++$(DEV_VIRTUAL_DISK):
++	$(QEMU_IMG) create -f raw $@ 4G
++endif
++
++prepare-disk-dev: $(DEV_VIRTUAL_DISK)
++	@echo "[QEMU] Dysk deweloperski ($(DEV_VIRTUAL_DISK)) przygotowany; bez modyfikacji dysku uzytkownika ($(VIRTUAL_DISK))."
++
+ # ============================================================================
+ # 22. QEMU - PROFILE URUCHOMIENIOWE
+ # ============================================================================
+@@ -1738,7 +1761,8 @@
+
+ QEMU_BASE_ARGS := $(QEMUBASEARGS)
+ 
+ # Podsystem pamieci masowej QEMU
+-QEMU_DISK_DRIVE := -drive id=disk,file=$(VIRTUAL_DISK),format=raw,if=none
++QEMU_DISK_DRIVE_FOR = -drive id=disk,file=$(1),format=raw,if=none
++QEMU_DISK_DRIVE := $(call QEMU_DISK_DRIVE_FOR,$(VIRTUAL_DISK))
+ QEMU_VIRTIO_BLK := -device virtio-blk-pci,drive=disk,disable-legacy=on
+ QEMU_VIRTIO_BLK_BOOT := -device virtio-blk-pci,drive=disk,disable-legacy=on,bootindex=1
+ 
+@@ -1768,10 +1792,8 @@
+
+ # Produkcyjny profil VirtIO 1.x Modern PCI (Live / CD / instalator).
+ # xres/yres sa jedynie poczatkowa wskazowka scanoutu QEMU; sterownik
+ # VirtIO-GPU Bursztyna zachowuje kontrole nad runtime modesettingiem.
+-QEMU_VIRTIO_ARGS := \
+-	$(QEMU_DISK_DRIVE) \
+-	$(QEMU_VIRTIO_BLK) \
+-	$(QEMU_VIRTIO_COMMON_ARGS)
++QEMU_VIRTIO_ARGS_FOR = $(call QEMU_DISK_DRIVE_FOR,$(1)) $(QEMU_VIRTIO_BLK) $(QEMU_VIRTIO_COMMON_ARGS)
++QEMU_VIRTIO_ARGS := $(call QEMU_VIRTIO_ARGS_FOR,$(VIRTUAL_DISK))
+ 
+ # Profil VirtIO dla zainstalowanego systemu (rozruch z dysku z bootindex=1 dla firmware UEFI).
+ QEMU_VIRTIO_INSTALLED_ARGS := \
+@@ -1817,6 +1839,15 @@
+
+ 		$(QEMU_VIRTIO_ARGS) \
+ 		-boot order=d,menu=on \
+ 		-cdrom $(ISO)
++
++# Start BIOS (obraz deweloperski + osobny dysk deweloperski; nie zalezy od produkcyjnego iso).
++run-dev: iso-dev prepare-disk-dev
++	@echo "[QEMU] Start BIOS / VirtIO Full (obraz deweloperski: $(ISO_DEV), dysk: $(DEV_VIRTUAL_DISK))."
++	$(QEMU) \
++		$(QEMU_BASE_ARGS) \
++		$(call QEMU_VIRTIO_ARGS_FOR,$(DEV_VIRTUAL_DISK)) \
++		-boot order=d,menu=on \
++		-cdrom $(ISO_DEV)
+ 
+ # Start BIOS bez VirtIO: AHCI + E1000 + STD VGA/Bochs + PS/2.
+ run-legacy: iso prepare-disk
+@@ -1899,13 +1930,23 @@
+
+ 	fi
+ 
+ # Domyslny start UEFI: pelny aktualny profil VirtIO.
+-QEMU_UEFI_FIRMWARE_ARGS = $(if $(strip $(OVMF_MONO)),-bios "$(OVMF_MONO)",-drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=pflash,format=raw,file="$(OVMF_VARS_RUNTIME)")
++QEMU_UEFI_FIRMWARE_ARGS_FOR = $(if $(strip $(OVMF_MONO)),-bios "$(OVMF_MONO)",-drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=pflash,format=raw,file="$(1)")
++QEMU_UEFI_FIRMWARE_ARGS = $(call QEMU_UEFI_FIRMWARE_ARGS_FOR,$(OVMF_VARS_RUNTIME))
+ RUNUEFI_ISO ?= $(ISO)
++RUNUEFI_DEV_ISO ?= $(ISO_DEV)
+ QEMU_RUNUEFI_ARGS = $(QEMU_UEFI_FIRMWARE_ARGS) $(QEMU_BASE_ARGS) $(QEMU_VIRTIO_ARGS) -boot order=d,menu=on -cdrom $(RUNUEFI_ISO)
++QEMU_RUNUEFI_DEV_ARGS = $(call QEMU_UEFI_FIRMWARE_ARGS_FOR,$(OVMF_VARS_RUNTIME_DEV)) $(QEMU_BASE_ARGS) $(call QEMU_VIRTIO_ARGS_FOR,$(DEV_VIRTUAL_DISK)) -boot order=d,menu=on -cdrom $(RUNUEFI_DEV_ISO)
+ runuefi: uefi prepare-disk check-ovmf
+ 	@if [ -z "$(OVMF_MONO)" ]; then cp "$(OVMF_VARS)" "$(OVMF_VARS_RUNTIME)"; fi
+ 	@$(PYTHON) narzedzia/qemu_launcher_audit.py -- $(QEMU) $(QEMU_RUNUEFI_ARGS)
+ 	$(QEMU) $(QEMU_RUNUEFI_ARGS)
++
++# Start UEFI/OVMF (obraz deweloperski + osobny dysk deweloperski; nie zalezy od produkcyjnego iso).
++runuefi-dev: iso-dev prepare-disk-dev check-ovmf
++	@if [ -z "$(OVMF_MONO)" ]; then cp "$(OVMF_VARS)" "$(OVMF_VARS_RUNTIME_DEV)"; fi
++	@echo "[QEMU] Start UEFI/OVMF / VirtIO Full (obraz deweloperski: $(RUNUEFI_DEV_ISO), dysk: $(DEV_VIRTUAL_DISK))."
++	@$(PYTHON) narzedzia/qemu_launcher_audit.py -- $(QEMU) $(QEMU_RUNUEFI_DEV_ARGS)
++	$(QEMU) $(QEMU_RUNUEFI_DEV_ARGS)
+ 
+ # These targets have no build/disk/firmware-copy prerequisites and never boot a VM.
+ .PHONY: runuefi-argv runuefi-audit
+@@ -1980,10 +2021,10 @@
+
+ # 25. KONTROLA NARZEDZI
+ # ============================================================================
+ 
+-check-tools:
++check-tools: check-toolchain
+ 	@set -e; \
+ 	for narzedzie in \
+-		$(CC) $(CXX) $(LD) $(OBJCOPY) \
++		$(CC) $(CXX) $(HOST_CC) $(HOST_CXX) $(LD) $(OBJCOPY) \
+ 		$(QEMU) $(QEMU_IMG) $(GRUB_MKRESCUE) $(XORRISO); \
+ 	do \
+ 		if ! command -v $$narzedzie >/dev/null 2>&1; then \
+@@ -2001,7 +2042,7 @@
+
+ 	rm -f *.o *.bin *.elf *.iso .*.iso *.su
+ 	rm -f tapety.pak tapety.pak.d $(TAPETY_SOURCES_MANIFEST) $(TAPETY_ISO_CHECK) $(GRUB_ISO_CHECK) tapety_manifest.h tapetyzasoby.S tapetyzasoby.d tapety_zasoby.rsp tapety_zasoby.d tapety_zasoby.S tapety_zasoby.o
+ 	rm -f biblioteki/mbedtls/library/*.o biblioteki/mbedtls/library/*.su
+-	rm -f $(OVMF_VARS_RUNTIME)
++	rm -f $(OVMF_VARS_RUNTIME) $(OVMF_VARS_RUNTIME_DEV)
+ 	rm -rf $(ISO_DIR) $(ISO8K_DIR) $(CI_TEST_DIR) $(CI_BLK_DIR) $(CI_DEST_ONLY_DIR) .build-config isodir_test
+ 
+ #
+@@ -2024,14 +2065,17 @@
+
+ # ============================================================================
+ 
+ help:
+-	@echo "Bursztyn OS - cele Makefile:"
++	@echo "Bursztyn OS - cele Makefile (domyslny toolchain: GCC/G++ 13):"
+ 	@echo "  make all       - zbuduj kernel"
+-	@echo "  make iso       - zbuduj kanoniczne hybrydowe ISO GRUB (BursztynOS.iso)"
++	@echo "  make iso       - zbuduj produkcyjne hybrydowe ISO GRUB (BursztynOS.iso, scisly audyt)"
++	@echo "  make iso-dev   - zbuduj deweloperskie hybrydowe ISO GRUB (BursztynOS-dev.iso)"
+ 	@echo "  make iso8k     - zbuduj developerskie ISO z modulem 8K BMP (~97 MiB)"
+ 	@echo "  make bios      - zbuduj ISO do startu BIOS"
+ 	@echo "  make uefi      - zbuduj ISO do startu UEFI"
+-	@echo "  make run       - BIOS + VirtIO Full (GPU/BLK/NET/RNG/INPUT)"
+-	@echo "  make runuefi   - UEFI/OVMF + VirtIO Full (GPU/BLK/NET/RNG/INPUT)"
++	@echo "  make run       - BIOS + VirtIO Full (ISO produkcyjne)"
++	@echo "  make run-dev   - BIOS + VirtIO Full (ISO deweloperskie + osobny dysk dev)"
++	@echo "  make runuefi   - UEFI/OVMF + VirtIO Full (ISO produkcyjne)"
++	@echo "  make runuefi-dev - UEFI/OVMF + VirtIO Full (ISO deweloperskie + osobny dysk dev)"
+ 	@echo "  make run-legacy - BIOS bez VirtIO (AHCI/E1000/STD VGA/PS2)"
+ 	@echo "  make runuefi-legacy - UEFI bez VirtIO (AHCI/E1000/GOP-STD VGA/PS2)"
+ 	@echo "  make run-installed - zainstalowany system UEFI z dysku przez VirtIO Full"
+@@ -2041,7 +2085,8 @@
+
+ 	@echo "  make run-geom-trace - czysta przebudowa + BIOS VirtIO z BURSZTYN_DIAG_GEOM_TRACE=1"
+ 	@echo "  make iso BURSZTYN_DIAG_BOOT=1 - build z telemetria BOOT/WM"
+ 	@echo "  make iso BURSZTYN_DEBUG_GUI_LAYERS=1 - build z diagnostyka warstw BWS"
+-	@echo "  make check-tools - sprawdz wymagane narzedzia"
++	@echo "  make check-toolchain - zweryfikuj wersje GCC/G++ 13"
++	@echo "  make check-tools - sprawdz wymagane narzedzia i wersje kompilatorow"
+ 	@echo "  make clean     - usun artefakty kompilacji"
+ 	@echo "  make cdysk     - usun wirtualny dysk"
+ 	@echo "  make distclean - clean + cdysk"
+@@ -2085,9 +2130,9 @@
+
+ test-image:
+ 	$(PYTHON) obrazy/testy/test_jpeg.py
+ 	$(PYTHON) obrazy/testy/test_png.py
+-	$(CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -I. -Ijadro/gui obrazy/test_tapety_jpeg.cpp -o /tmp/bursztyn-test-tapety-jpeg
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -I. -Ijadro/gui obrazy/test_tapety_jpeg.cpp -o /tmp/bursztyn-test-tapety-jpeg
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 /tmp/bursztyn-test-tapety-jpeg
+-	$(CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -I. -Ijadro/gui obrazy/test_tapety_manifest.cpp -o /tmp/bursztyn-test-tapety-manifest
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -I. -Ijadro/gui obrazy/test_tapety_manifest.cpp -o /tmp/bursztyn-test-tapety-manifest
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 /tmp/bursztyn-test-tapety-manifest
+ tapety_tmp.o: programy/tapety/tapety.cpp programy/tapety/klient.h programy/tapety/miniatury.h jadro/gui/tapety_format.h obrazy/skalowanie.h obrazy/dekoder_obrazu.h narzedzia/tapety-btp/tapetybtp.h $(wildcard bursztyn_ui/*.h)
+ 	$(CXX) $(RING3_FLAGS) -I. -Os -ffunction-sections -fdata-sections -c $< -o $@
+@@ -2136,17 +2181,17 @@
+
+ .PHONY: test-wm-click-routing test-wm-dekoracje test-shell-host
+ test-wm-click-routing:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_wm_click_routing.cpp bursztyn_ui/ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -Wl,--gc-sections -o .wm-test/click-routing
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_wm_click_routing.cpp bursztyn_ui/ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -Wl,--gc-sections -o .wm-test/click-routing
+ 	ASAN_OPTIONS=detect_leaks=0 .wm-test/click-routing
+ 
+ test-wm-dekoracje:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_wm_dekoracje.cpp -o .wm-test/dekoracje
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_wm_dekoracje.cpp -o .wm-test/dekoracje
+ 	ASAN_OPTIONS=detect_leaks=0 .wm-test/dekoracje
+ 
+ test-shell-host:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp -Wl,--gc-sections -o .wm-test/shell
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp -Wl,--gc-sections -o .wm-test/shell
+ 	ASAN_OPTIONS=detect_leaks=0 .wm-test/shell
+ 
+ BURSZTYNDIAGCURSORPERF ?= 0
+@@ -2157,7 +2202,7 @@
+
+ .PHONY: test-cursor-host
+ test-cursor-host:
+ 	mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -Wall -Wextra -fsanitize=address,undefined testy/test_cursor_host.cpp -o .wm-test/cursor
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -Wall -Wextra -fsanitize=address,undefined testy/test_cursor_host.cpp -o .wm-test/cursor
+ 	ASAN_OPTIONS=detect_leaks=0 .wm-test/cursor
+ 
+ grafika.o skladacz_obrazu.o: jadro/gui/kursor_prezentacja.h jadro/gui/kursor_diag.h
+@@ -2166,7 +2211,7 @@
+
+ .PHONY: test-cursor-hover
+ test-cursor-hover:
+ 	mkdir -p .wm-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_cursor_hover.cpp -Wl,--gc-sections -o .wm-test/cursor-hover
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_cursor_hover.cpp -Wl,--gc-sections -o .wm-test/cursor-hover
+ 	ASAN_OPTIONS=detect_leaks=0 .wm-test/cursor-hover
+ 
+ BURSZTYNDIAGGUIRUNTIME ?= 0
+@@ -2190,13 +2235,13 @@
+
+ .PHONY: test-gui-runtime-diag
+ test-gui-runtime-diag:
+ 	mkdir -p .wm-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -I. -Ijadro/gui -Ijadro/bws -Isterowniki/czas -fsanitize=address,undefined testy/test_gui_runtime_diag.cpp -o .wm-test/gui-runtime-diag
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -I. -Ijadro/gui -Ijadro/bws -Isterowniki/czas -fsanitize=address,undefined testy/test_gui_runtime_diag.cpp -o .wm-test/gui-runtime-diag
+ 	ASAN_OPTIONS=detect_leaks=0 .wm-test/gui-runtime-diag
+ 
+ .PHONY: test-compositor-cursor
+ test-compositor-cursor:
+ 	mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_compositor_cursor.cpp -Wl,--gc-sections -o .wm-test/compositor-cursor
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_compositor_cursor.cpp -Wl,--gc-sections -o .wm-test/compositor-cursor
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) .wm-test/compositor-cursor
+ 
+ BURSZTYNDIAGABSMAP ?= 0
+@@ -2209,14 +2254,14 @@
+
+ .PHONY: test-abs-map-diag
+ test-abs-map-diag:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -Wall -Wextra -ffunction-sections -fdata-sections -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYNDIAGABSMAP=1 -fsanitize=address,undefined sterowniki/wejscie/input_device.cpp testy/test_abs_map_diag.cpp -Wl,--gc-sections -o .wm-test/abs-map-diag
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -Wall -Wextra -ffunction-sections -fdata-sections -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYNDIAGABSMAP=1 -fsanitize=address,undefined sterowniki/wejscie/input_device.cpp testy/test_abs_map_diag.cpp -Wl,--gc-sections -o .wm-test/abs-map-diag
+ 	ASAN_OPTIONS=detect_leaks=1 .wm-test/abs-map-diag
+ 
+ .PHONY: test-explorer-host
+ test-explorer-host:
+ 	@mkdir -p .bursztyn-ui-test
+ 	$(PYTHON) testy/test_skojarzenia_uprawnienia.py
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_explorer_host.cpp -o .bursztyn-ui-test/test-explorer
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_explorer_host.cpp -o .bursztyn-ui-test/test-explorer
+ 	ASAN_OPTIONS=detect_leaks=0 .bursztyn-ui-test/test-explorer
+ 
+ .PHONY: test-tapety-bur
+@@ -2227,7 +2272,7 @@
+
+ .PHONY: test-mikser-pcm-host
+ test-mikser-pcm-host:
+ 	@mkdir -p .hda-test
+-	g++ -I. -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_mikser_pcm.cpp -o .hda-test/test-mikser-pcm
++	$(HOST_CXX) -I. -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_mikser_pcm.cpp -o .hda-test/test-mikser-pcm
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .hda-test/test-mikser-pcm
+ 
+ test-hda-physical:
+@@ -2244,27 +2289,27 @@
+
+ 
+ test-hda-diag:
+ 	@mkdir -p .hda-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined testy/test_hda_diag.cpp -o .hda-test/test-hda-diag
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined testy/test_hda_diag.cpp -o .hda-test/test-hda-diag
+ 	ASAN_OPTIONS=detect_leaks=0 .hda-test/test-hda-diag
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined testy/test_hda_bws_isolation.cpp -o .hda-test/test-hda-bws
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined testy/test_hda_bws_isolation.cpp -o .hda-test/test-hda-bws
+ 	ASAN_OPTIONS=detect_leaks=0 .hda-test/test-hda-bws
+ 
+ .PHONY: test-desktop-files-host
+ test-desktop-files-host:
+ 	@mkdir -p .bursztyn-ui-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_desktop_files_host.cpp bursztyn_ui/ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -o .bursztyn-ui-test/test-desktop-files
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_desktop_files_host.cpp bursztyn_ui/ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -o .bursztyn-ui-test/test-desktop-files
+ 	ASAN_OPTIONS=detect_leaks=0 .bursztyn-ui-test/test-desktop-files
+ 
+ .PHONY: test-usluga-ui-protokol-host
+ test-usluga-ui-protokol-host:
+ 	@mkdir -p .bursztyn-ui-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined testy/test_usluga_ui_protokol_host.cpp -o .bursztyn-ui-test/test-usluga-ui-protokol
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined testy/test_usluga_ui_protokol_host.cpp -o .bursztyn-ui-test/test-usluga-ui-protokol
+ 	ASAN_OPTIONS=detect_leaks=0 .bursztyn-ui-test/test-usluga-ui-protokol
+ 
+ .PHONY: test-desktop-capacity-host
+ test-desktop-capacity-host:
+ 	@mkdir -p .bursztyn-ui-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined testy/test_desktop_capacity_host.cpp -o .bursztyn-ui-test/test-desktop-capacity
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined testy/test_desktop_capacity_host.cpp -o .bursztyn-ui-test/test-desktop-capacity
+ 	ASAN_OPTIONS=detect_leaks=0 .bursztyn-ui-test/test-desktop-capacity
+ 
+ # Opt-in aggregate move diagnostics; no normal-build logging or GPU behavior changes.
+@@ -2277,7 +2322,7 @@
+
+ .PHONY: test-filesystem-move-host
+ test-filesystem-move-host: installer-unit-test
+ 	@mkdir -p .installertest
+-	g++ $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_move_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-move-authorization
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_move_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-move-authorization
+ 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-move-authorization
+ 
+ bursztyn_gui.o syscalls.o: jadro/bws/bws_pliki.h jadro/gui/motyw.h
+@@ -2285,19 +2330,19 @@
+
+ .PHONY: test-desktop-selection-theme
+ test-desktop-selection-theme:
+ 	@mkdir -p .motywytest
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined testy/test_desktop_selection_theme.cpp -o .motywytest/test-desktop-selection
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined testy/test_desktop_selection_theme.cpp -o .motywytest/test-desktop-selection
+ 	ASAN_OPTIONS=detect_leaks=0 .motywytest/test-desktop-selection
+ 
+ .PHONY: test-file-popup-host
+ test-file-popup-host:
+ 	@mkdir -p .bursztyn-ui-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_file_popup_host.cpp -o .bursztyn-ui-test/test-file-popup
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_file_popup_host.cpp -o .bursztyn-ui-test/test-file-popup
+ 	ASAN_OPTIONS=detect_leaks=0 .bursztyn-ui-test/test-file-popup
+ 
+ .PHONY: test-desktop-settings-host
+ test-desktop-settings-host:
+ 	@mkdir -p .installertest
+-	g++ $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_desktop_settings_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-desktop-settings
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_desktop_settings_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-desktop-settings
+ 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-desktop-settings
+ 
+ .PHONY: test-startup-visibility
+@@ -2305,9 +2350,9 @@
+
+ # Host-only: production compositor lifecycle + kernel graphics + boot policy.
+ test-startup-visibility:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O0 -g0 $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_startup_visibility.cpp -Wl,--gc-sections -o .wm-test/startup-visibility
++	$(HOST_CXX) -std=c++17 -O0 -g0 $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_startup_visibility.cpp -Wl,--gc-sections -o .wm-test/startup-visibility
+ 	ASAN_OPTIONS=detect_leaks=0 .wm-test/startup-visibility
+-	g++ -std=c++17 -O0 -g0 $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_boot_graphics.cpp -Wl,--gc-sections -o .wm-test/boot-graphics
++	$(HOST_CXX) -std=c++17 -O0 -g0 $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_boot_graphics.cpp -Wl,--gc-sections -o .wm-test/boot-graphics
+ 	ASAN_OPTIONS=detect_leaks=0 .wm-test/boot-graphics
+ 	$(PYTHON) testy/test_startup_policy.py
+ 
+@@ -2323,7 +2368,7 @@
+
+ .PHONY: test-powitanie
+ test-powitanie:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_powitanie.cpp -o .wm-test/powitanie
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_powitanie.cpp -o .wm-test/powitanie
+ 	ASAN_OPTIONS=detect_leaks=0 .wm-test/powitanie
+ 	$(PYTHON) testy/test_logo_maska.py
+ 	$(PYTHON) testy/test_napisy_powitania.py
+@@ -2335,7 +2380,7 @@
+
+ .PHONY: test-splash-sekwencja
+ test-splash-sekwencja:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_splash_sekwencja.cpp -o .wm-test/splash-sekwencja
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_splash_sekwencja.cpp -o .wm-test/splash-sekwencja
+ 	ASAN_OPTIONS=detect_leaks=0 .wm-test/splash-sekwencja $(SPLASH_KLATKI)
+ 
+ BURSZTYNDIAGSTARTUPREBOOT ?= 0
+@@ -2350,13 +2395,13 @@
+
+ .PHONY: test-powitanie-reboot
+ test-powitanie-reboot:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -pthread -fsanitize=address,undefined testy/test_powitanie_reboot.cpp -o .wm-test/powitanie-reboot
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -pthread -fsanitize=address,undefined testy/test_powitanie_reboot.cpp -o .wm-test/powitanie-reboot
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) .wm-test/powitanie-reboot
+ 
+ .PHONY: test-gpu-quiesce-host
+ test-gpu-quiesce-host:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_gpu_quiesce_host.cpp -Wl,--gc-sections -o .wm-test/gpu-quiesce
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_gpu_quiesce_host.cpp -Wl,--gc-sections -o .wm-test/gpu-quiesce
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) .wm-test/gpu-quiesce
+ 
+ # Opt-in sparse splash timing diagnostics; production default has no frame logs.
+@@ -2368,7 +2413,7 @@
+
+ .PHONY: test-splash-timing test-windows-launcher
+ test-splash-timing:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -DBURSZTYNDIAGSPLASHTIMING=1 -fsanitize=address,undefined testy/test_splash_timing.cpp -o .wm-test/splash-timing
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -DBURSZTYNDIAGSPLASHTIMING=1 -fsanitize=address,undefined testy/test_splash_timing.cpp -o .wm-test/splash-timing
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) .wm-test/splash-timing
+ 
+ test-windows-launcher:
+@@ -2383,7 +2428,7 @@
+
+ .PHONY: test-splash-first-frame
+ test-splash-first-frame:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -DBURSZTYNDIAGSPLASHFIRSTFRAME=1 -fsanitize=address,undefined testy/test_splash_first_frame.cpp -o .wm-test/splash-first-frame
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -DBURSZTYNDIAGSPLASHFIRSTFRAME=1 -fsanitize=address,undefined testy/test_splash_first_frame.cpp -o .wm-test/splash-first-frame
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) .wm-test/splash-first-frame
+ 
+ BURSZTYNDIAGSPLASHRUNTIMEFRAMES ?= 0
+@@ -2395,7 +2440,7 @@
+
+ .PHONY: test-splash-snapshots
+ test-splash-snapshots:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_splash_snapshots.cpp -o .wm-test/splash-snapshots
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_splash_snapshots.cpp -o .wm-test/splash-snapshots
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) .wm-test/splash-snapshots
+ 
+ # Restricted ptrace environments may override only leak checking; ASan/UBSan
+@@ -2409,11 +2454,11 @@
+
+ STARTUP_HOST_OBJECTS := $(addprefix .wm-test/runtime-host/,$(STARTUP_HOST_SOURCES:.cpp=.o))
+ .wm-test/runtime-host/%.o: %.cpp
+ 	@mkdir -p $(@D)
+-	g++ $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -MMD -MP -c $< -o $@
++	$(HOST_CXX) $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -MMD -MP -c $< -o $@
+ -include $(STARTUP_HOST_OBJECTS:.o=.d)
+ test-splash-production-path: $(STARTUP_HOST_OBJECTS) .wm-test/runtime-host/pmm.o
+ 	@mkdir -p .wm-test
+-	g++ $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -Wl,--gc-sections $(STARTUP_HOST_OBJECTS) .wm-test/runtime-host/pmm.o -o .wm-test/splash-production-path
++	$(HOST_CXX) $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -Wl,--gc-sections $(STARTUP_HOST_OBJECTS) .wm-test/runtime-host/pmm.o -o .wm-test/splash-production-path
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) .wm-test/splash-production-path
+ 
+ # Bootstrap status is shared with kernel early startup; explicit first-build
+@@ -2428,28 +2473,22 @@
+
+ .PHONY: test-gui-text-input-host test-recursive-delete-host test-file-watch-host
+ test-file-watch-host:
+ 	@mkdir -p .installertest
+-	g++ $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_file_watch_host.cpp -o .installertest/test-file-watch
++	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_file_watch_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-file-watch
+ 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-file-watch
+ test-gui-text-input-host:
+ 	@mkdir -p .bursztyn-ui-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_gui_text_input.cpp sterowniki/wejscie/klawiatura.cpp -o .bursztyn-ui-test/test-gui-text-input
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_gui_text_input.cpp sterowniki/wejscie/klawiatura.cpp -o .bursztyn-ui-test/test-gui-text-input
+ 	ASAN_OPTIONS=detect_leaks=0 .bursztyn-ui-test/test-gui-text-input
+ test-recursive-delete-host:
+ 	@mkdir -p .installertest
+-	g++ $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_recursive_delete_host.cpp jadro/fs/storage_format.cpp -o .installertest/test-recursive-delete
++	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_recursive_delete_host.cpp jadro/fs/storage_format.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-recursive-delete
+ 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-recursive-delete
+ .PHONY: test-psf-bootstrap-host
+-# Faza 4C-D: przenoszenie tworow PSF (migawki wezlow na stercie, wycofanie, fail-closed bez pamieci).
+-.PHONY: test-psf-przenoszenie-host
+-test-psf-przenoszenie-host:
+-	@mkdir -p .installertest
+-	g++ $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_psf_przenoszenie_host.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-przenoszenie
+-	ASAN_OPTIONS=detect_leaks=1 .installertest/test-psf-przenoszenie
+ test-psf-bootstrap-host:
+ 	@mkdir -p .installertest
+-	g++ $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) -DBURSZTYNDIAGPSFBOOTSTRAP=0 testy/test_psf_bootstrap_host.cpp jadro/aktualizacja/aktualizacja.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-bootstrap-normal
++	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) -DBURSZTYNDIAGPSFBOOTSTRAP=0 testy/test_psf_bootstrap_host.cpp jadro/aktualizacja/aktualizacja.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-bootstrap-normal
+ 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-psf-bootstrap-normal
+-	g++ $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) -DBURSZTYNDIAGPSFBOOTSTRAP=1 testy/test_psf_bootstrap_host.cpp jadro/aktualizacja/aktualizacja.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-bootstrap
++	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) -DBURSZTYNDIAGPSFBOOTSTRAP=1 testy/test_psf_bootstrap_host.cpp jadro/aktualizacja/aktualizacja.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-bootstrap
+ 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-psf-bootstrap
+ 
+ 
+@@ -2472,13 +2511,13 @@
+
+ .PHONY: test-pointing-host
+ test-pointing-host:
+ 	@mkdir -p .pointingtest
+-	g++ $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) testy/test_pointing.cpp sterowniki/usb/hid_pointer.cpp sterowniki/wejscie/input_device.cpp -o .pointingtest/pointing
++	$(HOST_CXX) $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) testy/test_pointing.cpp sterowniki/usb/hid_pointer.cpp sterowniki/wejscie/input_device.cpp -o .pointingtest/pointing
+ 	.pointingtest/pointing
+-	g++ $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -pthread -DBURSZTYN_PS2_HOST_TEST -DREAL_KEYBOARD=1 testy/test_ps2_controller.cpp sterowniki/wejscie/input_device.cpp sterowniki/wejscie/klawiatura.cpp sterowniki/usb/usb_hid.cpp -o .pointingtest/ps2-controller
++	$(HOST_CXX) $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -pthread -DBURSZTYN_PS2_HOST_TEST -DREAL_KEYBOARD=1 testy/test_ps2_controller.cpp sterowniki/wejscie/input_device.cpp sterowniki/wejscie/klawiatura.cpp sterowniki/usb/usb_hid.cpp -o .pointingtest/ps2-controller
+ 	.pointingtest/ps2-controller
+-	g++ $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) testy/test_ohci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/wejscie/input_device.cpp -o .pointingtest/ohci
++	$(HOST_CXX) $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) testy/test_ohci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/wejscie/input_device.cpp -o .pointingtest/ohci
+ 	.pointingtest/ohci
+-	g++ $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -ffunction-sections -fdata-sections -DBURSZTYN_IDT_HOST_TEST testy/test_xhci_pointer.cpp jadro/arch/idt.cpp sterowniki/pci/pci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/usb/xhci_ring.cpp sterowniki/wejscie/input_device.cpp -Wl,--gc-sections -o .pointingtest/xhci-pointer
++	$(HOST_CXX) $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -ffunction-sections -fdata-sections -DBURSZTYN_IDT_HOST_TEST testy/test_xhci_pointer.cpp jadro/arch/idt.cpp sterowniki/pci/pci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/usb/xhci_ring.cpp sterowniki/wejscie/input_device.cpp -Wl,--gc-sections -o .pointingtest/xhci-pointer
+ 	.pointingtest/xhci-pointer
+ 
+ mysz.o: jadro/gui/ps2_mouse_parser.h jadro/gui/pointing_diag.h
+@@ -2495,27 +2534,27 @@
+
+ .PHONY: test-irq-allocation-host
+ test-irq-allocation-host:
+ 	@mkdir -p .pointingtest
+-	g++ $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -DBURSZTYN_IDT_HOST_TEST -ffunction-sections -fdata-sections jadro/arch/idt.cpp testy/test_irq_allocation.cpp -Wl,--gc-sections -o .pointingtest/irq-allocation
++	$(HOST_CXX) $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -DBURSZTYN_IDT_HOST_TEST -ffunction-sections -fdata-sections jadro/arch/idt.cpp testy/test_irq_allocation.cpp -Wl,--gc-sections -o .pointingtest/irq-allocation
+ 	.pointingtest/irq-allocation
+ 
+ .PHONY: test-pointer-regression-host
+ test-pointer-regression-host:
+ 	@mkdir -p .pointingtest
+-	g++ $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) testy/test_pointer_regression.cpp sterowniki/usb/hid_pointer.cpp sterowniki/wejscie/input_device.cpp -o .pointingtest/pointer-regression
++	$(HOST_CXX) $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) testy/test_pointer_regression.cpp sterowniki/usb/hid_pointer.cpp sterowniki/wejscie/input_device.cpp -o .pointingtest/pointer-regression
+ 	.pointingtest/pointer-regression
+ 	$(PYTHON) testy/test_pointer_boot_order.py
+ input_device.o grafika.o hid_pointer.o: jadro/gui/pointer_coordinates.h
+ 
+ .PHONY: test-pointer-graphics-host
+ test-pointer-graphics-host: $(filter-out .wm-test/runtime-host/testy/test_splash_production_path.o,$(STARTUP_HOST_OBJECTS))
+-	g++ $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -DBURSZTYN_PMM_HOST_TEST -Wl,--gc-sections testy/test_pointer_graphics.cpp sterowniki/usb/hid_pointer.cpp $^ -o .wm-test/pointer-graphics
++	$(HOST_CXX) $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -DBURSZTYN_PMM_HOST_TEST -Wl,--gc-sections testy/test_pointer_graphics.cpp sterowniki/usb/hid_pointer.cpp $^ -o .wm-test/pointer-graphics
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) .wm-test/pointer-graphics
+ 
+ # Host frontend model -> QEMU event -> production InputDevice -> production
+ # cursor/hit-test, at every supported resolution (docs/virtio-gpu-mouse-reliability-2026-11-11.md).
+ .PHONY: test-mouse-pipeline-host
+ test-mouse-pipeline-host: $(filter-out .wm-test/runtime-host/testy/test_splash_production_path.o,$(STARTUP_HOST_OBJECTS))
+-	g++ $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -DBURSZTYN_PMM_HOST_TEST -Wl,--gc-sections testy/test_mouse_pipeline_host.cpp sterowniki/usb/hid_pointer.cpp $^ -o .wm-test/mouse-pipeline
++	$(HOST_CXX) $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -DBURSZTYN_PMM_HOST_TEST -Wl,--gc-sections testy/test_mouse_pipeline_host.cpp sterowniki/usb/hid_pointer.cpp $^ -o .wm-test/mouse-pipeline
+ 	@for r in 800x600 1024x768 1280x720 1920x1080 2560x1440; do \
+ 		ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) UBSAN_OPTIONS=halt_on_error=1 .wm-test/mouse-pipeline $${r%x*} $${r#*x} || exit 1; \
+ 	done
+@@ -2531,9 +2570,9 @@
+
+ .PHONY: test-xhci-physical-mouse-host
+ test-xhci-physical-mouse-host:
+ 	@mkdir -p .pointingtest
+-	g++ $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -DBURSZTYN_XHCI_HOST_TEST -DBURSZTYN_IDT_HOST_TEST -DBURSZTYNDIAGXHCIPHYSICALMOUSE=0 -ffunction-sections -fdata-sections testy/test_xhci_physical_mouse.cpp jadro/arch/idt.cpp sterowniki/pci/pci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/usb/xhci_ring.cpp sterowniki/wejscie/input_device.cpp -Wl,--gc-sections -o .pointingtest/xhci-physical-mouse-production
++	$(HOST_CXX) $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -DBURSZTYN_XHCI_HOST_TEST -DBURSZTYN_IDT_HOST_TEST -DBURSZTYNDIAGXHCIPHYSICALMOUSE=0 -ffunction-sections -fdata-sections testy/test_xhci_physical_mouse.cpp jadro/arch/idt.cpp sterowniki/pci/pci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/usb/xhci_ring.cpp sterowniki/wejscie/input_device.cpp -Wl,--gc-sections -o .pointingtest/xhci-physical-mouse-production
+ 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 .pointingtest/xhci-physical-mouse-production
+-	g++ $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -DBURSZTYN_XHCI_HOST_TEST -DBURSZTYN_IDT_HOST_TEST -DBURSZTYNDIAGXHCIPHYSICALMOUSE=1 -ffunction-sections -fdata-sections testy/test_xhci_physical_mouse.cpp jadro/arch/idt.cpp sterowniki/pci/pci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/usb/xhci_ring.cpp sterowniki/wejscie/input_device.cpp -Wl,--gc-sections -o .pointingtest/xhci-physical-mouse
++	$(HOST_CXX) $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -DBURSZTYN_XHCI_HOST_TEST -DBURSZTYN_IDT_HOST_TEST -DBURSZTYNDIAGXHCIPHYSICALMOUSE=1 -ffunction-sections -fdata-sections testy/test_xhci_physical_mouse.cpp jadro/arch/idt.cpp sterowniki/pci/pci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/usb/xhci_ring.cpp sterowniki/wejscie/input_device.cpp -Wl,--gc-sections -o .pointingtest/xhci-physical-mouse
+ 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 .pointingtest/xhci-physical-mouse
+ 
+ BURSZTYNDIAGINPUTCOEXISTENCE ?= 0
+@@ -2578,19 +2617,19 @@
+
+ .PHONY: test-virtio-input-forensic-host
+ test-virtio-input-forensic-host:
+ 	@mkdir -p .virtiotest/forensic-validation
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_PMM_HOST_TEST -DBURSZTYNDIAGVIRTIOINPUTFORENSIC=$(BURSZTYNDIAGVIRTIOINPUTFORENSIC) -fsanitize=address,undefined -pthread sterowniki/pci/pci.cpp jadro/mm/pmm.cpp sterowniki/virtio/virtio_pci.cpp sterowniki/virtio/virtqueue.cpp sterowniki/virtio/virtio_rng.cpp sterowniki/virtio/virtio_blk.cpp sterowniki/siec/network_device.cpp sterowniki/virtio/virtio_net.cpp sterowniki/virtio/virtio_gpu.cpp sterowniki/wejscie/input_device.cpp sterowniki/virtio/virtio_input.cpp sterowniki/usb/usb_hid.cpp sterowniki/wejscie/klawiatura.cpp testy/test_virtio_input_forensic.cpp -o .virtiotest/forensic-validation/queue-$(BURSZTYNDIAGVIRTIOINPUTFORENSIC)
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_PMM_HOST_TEST -DBURSZTYNDIAGVIRTIOINPUTFORENSIC=$(BURSZTYNDIAGVIRTIOINPUTFORENSIC) -fsanitize=address,undefined -pthread sterowniki/pci/pci.cpp jadro/mm/pmm.cpp sterowniki/virtio/virtio_pci.cpp sterowniki/virtio/virtqueue.cpp sterowniki/virtio/virtio_rng.cpp sterowniki/virtio/virtio_blk.cpp sterowniki/siec/network_device.cpp sterowniki/virtio/virtio_net.cpp sterowniki/virtio/virtio_gpu.cpp sterowniki/wejscie/input_device.cpp sterowniki/virtio/virtio_input.cpp sterowniki/usb/usb_hid.cpp sterowniki/wejscie/klawiatura.cpp testy/test_virtio_input_forensic.cpp -o .virtiotest/forensic-validation/queue-$(BURSZTYNDIAGVIRTIOINPUTFORENSIC)
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) UBSAN_OPTIONS=halt_on_error=1 .virtiotest/forensic-validation/queue-$(BURSZTYNDIAGVIRTIOINPUTFORENSIC)
+ 
+ .PHONY: test-usb-composite-host
+ test-usb-composite-host:
+ 	@mkdir -p .pointingtest
+-	g++ $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -no-pie testy/test_usb_composite.cpp sterowniki/usb/hid_pointer.cpp sterowniki/wejscie/input_device.cpp -o .pointingtest/usb-composite
++	$(HOST_CXX) $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -no-pie testy/test_usb_composite.cpp sterowniki/usb/hid_pointer.cpp sterowniki/wejscie/input_device.cpp -o .pointingtest/usb-composite
+ 	.pointingtest/usb-composite
+ 
+ .PHONY: test-xhci-multi-host
+ test-xhci-multi-host:
+ 	@mkdir -p .pointingtest
+-	g++ $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -no-pie -DBURSZTYN_BOOT_TIMING_HOST_TEST -DBURSZTYN_XHCI_HOST_TEST -DBURSZTYN_IDT_HOST_TEST -ffunction-sections -fdata-sections testy/test_xhci_multi.cpp jadro/arch/idt.cpp sterowniki/pci/pci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/usb/xhci_ring.cpp sterowniki/wejscie/input_device.cpp -Wl,--gc-sections -o .pointingtest/xhci-multi
++	$(HOST_CXX) $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -no-pie -DBURSZTYN_BOOT_TIMING_HOST_TEST -DBURSZTYN_XHCI_HOST_TEST -DBURSZTYN_IDT_HOST_TEST -ffunction-sections -fdata-sections testy/test_xhci_multi.cpp jadro/arch/idt.cpp sterowniki/pci/pci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/usb/xhci_ring.cpp sterowniki/wejscie/input_device.cpp -Wl,--gc-sections -o .pointingtest/xhci-multi
+ 	.pointingtest/xhci-multi
+ 
+ .PHONY: test-xhci-multi-qemu
+@@ -2665,22 +2704,15 @@
+
+ # Testy hosta Grajka (ASan/UBSan): logika (WAV, ID3, MP3 z syntetycznych ramek, konwersje, korektor, analiza, silnik na
+ # mikserze jadra z symulacja BWS 110, biblioteka, kolejka/M3U8, konfiguracja, okladka) oraz okno BursztynUI.
+ GRAJEK_TEST_ZRODLA := programy/grajek/dekoder_mp3.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp
+-.PHONY: test-grajek-host test-grajek-ui-host test-grajek-ui-ttf-host test-grajek test-grajek-ciaglosc-host
+-# Ciaglosc odtwarzania: gleboka kolejka jadra i PCM_PAUSE (prawdziwy mikser), przestoje producenta, pauza, przewijanie
+-# bez starych probek, scalanie zadan przewijania, przewijanie MP3 (indeks przyrostowy, TOC Xing, uszkodzone pliki).
+-test-grajek-ciaglosc-host: $(GRAJEK_ZASOBY_DIR)/.gotowe
+-	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_grajek_ciaglosc_host.cpp $(GRAJEK_TEST_ZRODLA) -lz -o .bsf-test/grajek-ciaglosc
+-	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/grajek-ciaglosc
+-
++.PHONY: test-grajek-host test-grajek-ui-host test-grajek-ui-ttf-host test-grajek
+ test-grajek-host: $(GRAJEK_ZASOBY_DIR)/.gotowe
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_grajek_host.cpp $(GRAJEK_TEST_ZRODLA) -lz -o .bsf-test/grajek
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_grajek_host.cpp $(GRAJEK_TEST_ZRODLA) -lz -o .bsf-test/grajek
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/grajek
+ 
+ test-grajek-ui-host: $(GRAJEK_ZASOBY_DIR)/.gotowe
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_grajek_ui_host.cpp $(GRAJEK_TEST_ZRODLA) -lz -o .bsf-test/grajek-ui
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_grajek_ui_host.cpp $(GRAJEK_TEST_ZRODLA) -lz -o .bsf-test/grajek-ui
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/grajek-ui
+ 
+ # Bursztynowy Importer Plikow (narzedzie hosta, Python + Tkinter): testy na jednorazowych obrazach.
+@@ -2688,23 +2720,23 @@
+
+ IMPORTER_TEST_DIR := .importer-test
+ $(IMPORTER_TEST_DIR)/psf_obraz_host: narzedzia/bursztynowy_importer/psf_obraz_host.cpp jadro/fs/psf.cpp jadro/fs/psf.h jadro/fs/storage_format.cpp jadro/fs/storage_format.h jadro/fs/psf_bootstrap.h
+ 	@mkdir -p $(IMPORTER_TEST_DIR)
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined $< jadro/fs/storage_format.cpp jadro/fs/psf.cpp -lcrypto -o $@
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined $< jadro/fs/storage_format.cpp jadro/fs/psf.cpp -lcrypto -o $@
+ 
+ $(IMPORTER_TEST_DIR)/grajek_e2e: testy/test_importer_grajek_host.cpp jadro/fs/psf.cpp jadro/fs/storage_format.cpp programy/grajek/dekoder_mp3.cpp $(wildcard programy/grajek/*.h) testy/grajek_fixtures.h
+ 	@mkdir -p $(IMPORTER_TEST_DIR)
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined $< jadro/fs/storage_format.cpp jadro/fs/psf.cpp programy/grajek/dekoder_mp3.cpp -o $@
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined $< jadro/fs/storage_format.cpp jadro/fs/psf.cpp programy/grajek/dekoder_mp3.cpp -o $@
+ 
+ # Sterownik Intel ICH AC97 (rdzen + silnik PCM) na emulatorze kontrolera/kodeka; polityka wyboru wyjscia audio.
+ .PHONY: test-ac97-host
+ test-ac97-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ac97_host.cpp -o .bsf-test/ac97
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ac97_host.cpp -o .bsf-test/ac97
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/ac97
+ 
+ .PHONY: test-magazyn-host
+ test-magazyn-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_magazyn_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .bsf-test/magazyn
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_magazyn_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .bsf-test/magazyn
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/magazyn
+ 	$(PYTHON) testy/test_muzyka_opcjonalna.py
+ 
+@@ -2722,7 +2754,7 @@
+
+ 	rm -rf .installertest/manifest
+ 	$(PYTHON) testy/test_instalator_zrodla_planu.py
+ 	$(PYTHON) narzedzia/instalator/manifest_instalacji.py $(ISO_DIR) .installertest/manifest
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_instalacja_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -lcrypto -o .installertest/test-instalacja
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_instalacja_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -lcrypto -o .installertest/test-instalacja
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .installertest/test-instalacja .installertest/manifest/manifest.tsv $(ISO_DIR)/boot/zdjecia.pak .installertest
+ 	rm -rf .installertest/manifest
+ 
+@@ -2731,19 +2763,19 @@
+
+ # na ciemnym/jasnym/kolorowym tle; syntetyczne i prawdziwe ikony (grajek_zasoby = oryginaly uzytkownika, ikonki).
+ test-ikony-alfa-host: $(GRAJEK_ZASOBY_DIR)/.gotowe
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -I. -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ikony_alfa_host.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -o .bsf-test/ikony-alfa
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -I. -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ikony_alfa_host.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -o .bsf-test/ikony-alfa
+ 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/ikony-alfa $(GRAJEK_ZASOBY_DIR) ikonki
+ 
+ .PHONY: test-muzyka-pak-host
+ test-muzyka-pak-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_muzyka_pak_host.cpp -lcrypto -o .bsf-test/muzyka-pak
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_muzyka_pak_host.cpp -lcrypto -o .bsf-test/muzyka-pak
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/muzyka-pak
+ 
+ # Uklad okna Grajka z prawdziwymi czcionkami TTF (BSF, DejaVu z czcionki/ttf) - metryki natywnego BursztynUI.
+ test-grajek-ui-ttf-host: $(GRAJEK_ZASOBY_DIR)/.gotowe
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_grajek_ui_ttf_host.cpp $(GRAJEK_TEST_ZRODLA) bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -lz -Wl,--gc-sections -o .bsf-test/grajek-ui-ttf
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_grajek_ui_ttf_host.cpp $(GRAJEK_TEST_ZRODLA) bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -lz -Wl,--gc-sections -o .bsf-test/grajek-ui-ttf
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/grajek-ui-ttf
+ 
+ .PHONY: test-zasoby-grajka
+@@ -2755,13 +2787,13 @@
+
+ .PHONY: test-punkt-audio-host
+ test-punkt-audio-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_punkt_kontrolny_audio_host.cpp -o .bsf-test/punkt-audio
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_punkt_kontrolny_audio_host.cpp -o .bsf-test/punkt-audio
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/punkt-audio
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_punkt_audio_ahci_host.cpp -o .bsf-test/punkt-audio-ahci
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_punkt_audio_ahci_host.cpp -o .bsf-test/punkt-audio-ahci
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/punkt-audio-ahci
+ 	$(PYTHON) testy/test_punkt_kontrolny_audio.py
+ 
+-test-grajek: test-grajek-host test-grajek-ciaglosc-host test-grajek-ui-host test-grajek-ui-ttf-host test-muzyka-pak-host test-zasoby-grajka test-magazyn-host test-punkt-audio-host
++test-grajek: test-grajek-host test-grajek-ui-host test-grajek-ui-ttf-host test-muzyka-pak-host test-zasoby-grajka test-magazyn-host test-punkt-audio-host
+ 
+ # Kalendarz: komponent BursztynUI::Kalendarz (wzgledem niezaleznej referencji dat), ABI BWS 9 (czas lokalny V1),
+ # aplikacja Kalendarz i polozenie panelu paska zadan (ASan/UBSan).
+@@ -2770,12 +2802,12 @@
+
+ # HDA i budowa odpowiedzi BWS 107-109 wobec atrapy jadra.
+ test-zasobnik-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_zasobnik_host.cpp -o .bsf-test/zasobnik
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_zasobnik_host.cpp -o .bsf-test/zasobnik
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/zasobnik
+ 
+ test-kalendarz-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_kalendarz_host.cpp -o .bsf-test/kalendarz
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_kalendarz_host.cpp -o .bsf-test/kalendarz
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/kalendarz
+ 
+ # Testy hosta Menedzera zadan: czysta logika jadra (rozliczanie CPU, pamiec z tablic stron, polityka zakonczenia,
+@@ -2783,7 +2815,7 @@
+
+ .PHONY: test-menedzer-zadan-host
+ test-menedzer-zadan-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_menedzer_zadan_host.cpp -o .bsf-test/menedzer-zadan
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_menedzer_zadan_host.cpp -o .bsf-test/menedzer-zadan
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/menedzer-zadan
+ 
+ # Telemetria urzadzen (BWS 105, docs/menedzer-zadan-monitorowanie.md): liczniki BlockDevice, rejestr NetworkDevice,
+@@ -2791,7 +2823,7 @@
+
+ .PHONY: test-telemetria-urzadzen-host
+ test-telemetria-urzadzen-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_NET_HOST_TEST -fsanitize=address,undefined -fno-omit-frame-pointer sterowniki/siec/network_device.cpp testy/test_telemetria_urzadzen_host.cpp -o .bsf-test/telemetria-urzadzen
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_NET_HOST_TEST -fsanitize=address,undefined -fno-omit-frame-pointer sterowniki/siec/network_device.cpp testy/test_telemetria_urzadzen_host.cpp -o .bsf-test/telemetria-urzadzen
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/telemetria-urzadzen
+ 
+ # Kazda slaba referencja w obiektach jadra musi trafic w definicje w obrazie (regresja zlego linkage hooka
+@@ -2803,7 +2835,7 @@
+
+ .PHONY: test-diagnostyka-systemu-host
+ test-diagnostyka-systemu-host:
+ 	@mkdir -p .input-test/diagnostyka
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -pthread $(HOST_INCLUDES) -DDIAG_HOST_TEST -DBURSZTYN_VIRTIO_HOST_TEST -fsanitize=address,undefined jadro/diag/diagnostyka_systemu.cpp jadro/diag/diagnostyka_systemu_bws.cpp sterowniki/wejscie/input_device.cpp testy/test_diagnostyka_systemu.cpp -o .input-test/diagnostyka/host
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Werror -pthread $(HOST_INCLUDES) -DDIAG_HOST_TEST -DBURSZTYN_VIRTIO_HOST_TEST -fsanitize=address,undefined jadro/diag/diagnostyka_systemu.cpp jadro/diag/diagnostyka_systemu_bws.cpp sterowniki/wejscie/input_device.cpp testy/test_diagnostyka_systemu.cpp -o .input-test/diagnostyka/host
+ 	ASAN_OPTIONS=detect_leaks=1 .input-test/diagnostyka/host
+ 
+ .PHONY: test-diagnostyka-qemu
+@@ -2813,7 +2845,7 @@
+
+ .PHONY: test-diagnostyka-xhci-host
+ test-diagnostyka-xhci-host:
+ 	@mkdir -p .input-test/diagnostyka
+-	g++ $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -no-pie -DDIAG_HOST_TEST -DBURSZTYN_BOOT_TIMING_HOST_TEST -DBURSZTYN_XHCI_HOST_TEST -DBURSZTYN_IDT_HOST_TEST -ffunction-sections -fdata-sections testy/test_diagnostyka_xhci.cpp jadro/diag/diagnostyka_systemu.cpp jadro/arch/idt.cpp sterowniki/pci/pci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/usb/xhci_ring.cpp sterowniki/wejscie/input_device.cpp -Wl,--gc-sections -o .input-test/diagnostyka/xhci
++	$(HOST_CXX) $(HOST_INCLUDES) $(POINTING_HOST_FLAGS) -no-pie -DDIAG_HOST_TEST -DBURSZTYN_BOOT_TIMING_HOST_TEST -DBURSZTYN_XHCI_HOST_TEST -DBURSZTYN_IDT_HOST_TEST -ffunction-sections -fdata-sections testy/test_diagnostyka_xhci.cpp jadro/diag/diagnostyka_systemu.cpp jadro/arch/idt.cpp sterowniki/pci/pci.cpp sterowniki/usb/hid_pointer.cpp sterowniki/usb/xhci_ring.cpp sterowniki/wejscie/input_device.cpp -Wl,--gc-sections -o .input-test/diagnostyka/xhci
+ 	.input-test/diagnostyka/xhci
+ 
+ .PHONY: test-diagnostyka-packaging
+@@ -2824,12 +2856,12 @@
+
+ 
+ test-husarz-engine-host:
+ 	@mkdir -p .husarz-test
+-	g++ -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer $(HOST_INCLUDES) testy/test_husarz_engine.cpp -o .husarz-test/engine
++	$(HOST_CXX) -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer $(HOST_INCLUDES) testy/test_husarz_engine.cpp -o .husarz-test/engine
+ 	ASAN_OPTIONS=detect_leaks=1 .husarz-test/engine
+ 
+ test-husarz-runtime-host:
+ 	@mkdir -p .husarz-test
+-	g++ -std=c++17 -fcoroutines -O1 -fno-inline -g -Wall -Wextra -Wpedantic -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/test_husarz_runtime.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -Wl,--gc-sections -o .husarz-test/runtime
++	$(HOST_CXX) -std=c++17 -fcoroutines -O1 -fno-inline -g -Wall -Wextra -Wpedantic -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/test_husarz_runtime.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -Wl,--gc-sections -o .husarz-test/runtime
+ 	ASAN_OPTIONS=detect_leaks=1 .husarz-test/runtime
+ 
+ .PHONY: test-husarz-qemu
+@@ -2840,7 +2872,7 @@
+
+ 
+ test-user-fault-policy:
+ 	@mkdir -p .husarz-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined testy/test_user_fault_policy.cpp -o .husarz-test/user-fault-policy
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined testy/test_user_fault_policy.cpp -o .husarz-test/user-fault-policy
+ 	.husarz-test/user-fault-policy
+ 
+ # Substitute only the browser payload in a separate linked test kernel. The
+@@ -2869,43 +2901,43 @@
+
+ .PHONY: test-husarz-fidelity-host
+ test-husarz-fidelity-host:
+ 	@mkdir -p .husarz-test
+-	g++ -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_fidelity.cpp -o .husarz-test/fidelity
++	$(HOST_CXX) -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_fidelity.cpp -o .husarz-test/fidelity
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .husarz-test/fidelity
+ 
+ .PHONY: test-husarz-layout-host
+ test-husarz-layout-host:
+ 	@mkdir -p .husarz-test
+-	g++ -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_layout.cpp -o .husarz-test/layout
++	$(HOST_CXX) -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_layout.cpp -o .husarz-test/layout
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .husarz-test/layout
+ 
+ .PHONY: test-husarz-performance-host
+ test-husarz-performance-host:
+ 	@mkdir -p .husarz-test
+-	g++ -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_performance.cpp -o .husarz-test/performance
++	$(HOST_CXX) -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_performance.cpp -o .husarz-test/performance
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .husarz-test/performance
+ 
+ .PHONY: test-husarz-selection-host
+ test-husarz-selection-host:
+ 	@mkdir -p .husarz-test
+-	g++ -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_selection.cpp -o .husarz-test/selection
++	$(HOST_CXX) -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_selection.cpp -o .husarz-test/selection
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .husarz-test/selection
+ 
+ .PHONY: test-husarz-gif-host
+ test-husarz-gif-host:
+ 	@mkdir -p .husarz-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_gif.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -o .husarz-test/gif
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_gif.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -o .husarz-test/gif
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .husarz-test/gif
+ 
+ .PHONY: test-husarz-javascript-host
+ test-husarz-javascript-host:
+ 	@mkdir -p .husarz-test
+-	g++ -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_javascript.cpp -o .husarz-test/javascript
++	$(HOST_CXX) -std=c++17 -fcoroutines -O1 -g -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_javascript.cpp -o .husarz-test/javascript
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .husarz-test/javascript
+ 
+ .PHONY: test-fpu-host
+ test-fpu-host:
+ 	@mkdir -p .husarz-test
+-	g++ -std=c++17 -O2 -mno-sse -mno-sse2 -mno-mmx $(HOST_INCLUDES) testy/test_fpu_host.cpp -o .husarz-test/fpu
++	$(HOST_CXX) -std=c++17 -O2 -mno-sse -mno-sse2 -mno-mmx $(HOST_INCLUDES) testy/test_fpu_host.cpp -o .husarz-test/fpu
+ 	.husarz-test/fpu
+ 
+ fpu_probe_tmp.o: programy/fpu_probe.cpp jadro/arch/fpu.h jadro/gui/bursztyn_gui.h
+@@ -2923,61 +2955,61 @@
+
+ .PHONY: test-network-lease-host
+ test-network-lease-host:
+ 	@mkdir -p .husarz-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie $(HOST_INCLUDES) testy/test_network_lease.cpp -o .husarz-test/network-lease
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie $(HOST_INCLUDES) testy/test_network_lease.cpp -o .husarz-test/network-lease
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .husarz-test/network-lease
+ 
+ .PHONY: test-husarz-css-host
+ test-husarz-css-host:
+ 	@mkdir -p .husarz-test
+-	g++ -std=c++17 -fcoroutines -O0 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_css_compat.cpp -o .husarz-test/css-compat
++	$(HOST_CXX) -std=c++17 -fcoroutines -O0 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie $(HOST_INCLUDES) testy/test_husarz_css_compat.cpp -o .husarz-test/css-compat
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .husarz-test/css-compat
+ 
+ .PHONY: test-husarz-bidi-host
+ test-husarz-bidi-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/test_husarz_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/husarz-bidi
++	$(HOST_CXX) -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/test_husarz_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/husarz-bidi
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/husarz-bidi
+ 
+ .PHONY: bench-husarz-bidi
+ bench-husarz-bidi:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -fcoroutines -O2 -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/bench_husarz_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/bench-husarz-bidi
++	$(HOST_CXX) -std=c++17 -fcoroutines -O2 -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/bench_husarz_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/bench-husarz-bidi
+ 	.bsf-test/bench-husarz-bidi
+ 
+ .PHONY: test-bsf-host
+ test-bsf-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_bsf.cpp bsf/bsf.cpp -Wl,--gc-sections -o .bsf-test/bsf-host
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_bsf.cpp bsf/bsf.cpp -Wl,--gc-sections -o .bsf-test/bsf-host
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/bsf-host
+ 
+ .PHONY: test-bsf-ui-host
+ test-bsf-ui-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -fcoroutines -O0 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/test_bsf_ui.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/ui-host
++	$(HOST_CXX) -std=c++17 -fcoroutines -O0 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/test_bsf_ui.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/ui-host
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/ui-host
+ 
+ .PHONY: profile-bsf-host
+ profile-bsf-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O2 -ffunction-sections -fdata-sections narzedzia/profile_bsf.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/profile
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -ffunction-sections -fdata-sections narzedzia/profile_bsf.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/profile
+ 	.bsf-test/profile
+ 
+ .PHONY: test-desktop-ttf-host
+ test-desktop-ttf-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -fcoroutines -O0 -g0 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/test_desktop_ttf.cpp bursztyn_ui/ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/desktop-ttf-host
++	$(HOST_CXX) -std=c++17 -fcoroutines -O0 -g0 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/test_desktop_ttf.cpp bursztyn_ui/ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/desktop-ttf-host
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/desktop-ttf-host
+ 
+ .PHONY: test-slider-pixels-host
+ test-slider-pixels-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_slider_pixels.cpp -Wl,--gc-sections -o .bsf-test/slider-pixels
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_slider_pixels.cpp -Wl,--gc-sections -o .bsf-test/slider-pixels
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/slider-pixels
+ 
+ .PHONY: test-desktop-rubber-host
+ test-desktop-rubber-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -fcoroutines -O0 -g0 -DBURSZTYN_RUBBER_ONLY -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/test_desktop_ttf.cpp bursztyn_ui/ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/rubber-interleave-final
++	$(HOST_CXX) -std=c++17 -fcoroutines -O0 -g0 -DBURSZTYN_RUBBER_ONLY -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) testy/test_desktop_ttf.cpp bursztyn_ui/ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/rubber-interleave-final
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/rubber-interleave-final
+ 
+ wsparcie_mecenasi_blob.o: dane/sponsorze/mecenasi.txt
+@@ -2991,12 +3023,12 @@
+
+ 
+ .PHONY: test-display-geometry-host test-display-snapshot-host
+ test-display-geometry-host: $(filter-out .wm-test/runtime-host/testy/test_splash_production_path.o,$(STARTUP_HOST_OBJECTS)) .wm-test/runtime-host/pmm.o
+-	g++ $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -DBURSZTYN_PMM_HOST_TEST -Wl,--gc-sections testy/test_display_geometry_host.cpp jadro/gui/ekran_format.cpp $^ -o .wm-test/display-geometry
++	$(HOST_CXX) $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -DBURSZTYN_PMM_HOST_TEST -Wl,--gc-sections testy/test_display_geometry_host.cpp jadro/gui/ekran_format.cpp $^ -o .wm-test/display-geometry
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) UBSAN_OPTIONS=halt_on_error=1 .wm-test/display-geometry
+ 
+ test-display-snapshot-host:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_display_snapshot.cpp -Wl,--gc-sections -o .wm-test/display-snapshot
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -fsanitize=address,undefined testy/test_display_snapshot.cpp -Wl,--gc-sections jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .wm-test/display-snapshot
+ 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) UBSAN_OPTIONS=halt_on_error=1 .wm-test/display-snapshot
+ 
+ # Keep new retained-paint dependencies explicit for checkouts carrying older .d files.
+@@ -3007,7 +3039,7 @@
+
+ .PHONY: test-settings-themes-power-host
+ test-settings-themes-power-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O0 -g -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_settings_themes_power.cpp bursztyn_ui/ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -Wl,--gc-sections -o .bsf-test/settings-themes-power
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_settings_themes_power.cpp bursztyn_ui/ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -Wl,--gc-sections -o .bsf-test/settings-themes-power
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/settings-themes-power
+ 
+ menedzer_okien_tmp.o: jadro/gui/start_menu_ui.h obrazy/dekoder_obrazu.h
+@@ -3110,7 +3142,7 @@
+
+ .PHONY: test-power-png-host
+ test-power-png-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -fno-omit-frame-pointer obrazy/test_ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -o .bsf-test/power-png-decoder
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -fno-omit-frame-pointer obrazy/test_ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp -o .bsf-test/power-png-decoder
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/power-png-decoder
+ 
+ image_png_ring3.o: obrazy/dekoder_obrazu.cpp obrazy/dekoder_obrazu.h obrazy/vendor/stb_image.h
+@@ -3119,9 +3151,9 @@
+
+ .PHONY: test-stack-protector-host test-stack-protector-qemu test-stack-protector test-bws-abuse-qemu test-fuzz-smoke fuzz-extended test-bur-v2-aslr-host test-security-hardening
+ test-stack-protector-host:
+ 	@mkdir -p .ssp-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_stack_protector_host.cpp -o .ssp-test/test_ssp_asan
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_stack_protector_host.cpp -o .ssp-test/test_ssp_asan
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .ssp-test/test_ssp_asan
+-	g++ -std=c++17 -O2 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -fstack-protector-strong -DBURSZTYN_SSP_DEATH_TEST=1 testy/test_stack_protector_host.cpp -o .ssp-test/test_ssp_death
++	$(HOST_CXX) -std=c++17 -O2 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -fstack-protector-strong -DBURSZTYN_SSP_DEATH_TEST=1 testy/test_stack_protector_host.cpp -o .ssp-test/test_ssp_death
+ 	.ssp-test/test_ssp_death
+ 
+ test-stack-protector-qemu: iso
+@@ -3140,7 +3172,7 @@
+
+ 
+ test-bur-v2-aslr-host:
+ 	@mkdir -p .aslr-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_LOADER_HOST_TEST -fsanitize=address,undefined jadro/fs/loader.cpp testy/test_bur_v2_aslr_host.cpp -o .aslr-test/test_bur_v2_aslr_host
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_LOADER_HOST_TEST -fsanitize=address,undefined jadro/fs/loader.cpp testy/test_bur_v2_aslr_host.cpp -o .aslr-test/test_bur_v2_aslr_host
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .aslr-test/test_bur_v2_aslr_host
+ 
+ # Host-only security slice (szybki fragment gate'u security).
+@@ -3182,7 +3214,7 @@
+
+ 	@printf '%s\n' '$(BUR_FORMAT)' > $@.tmp
+ 	@cmp -s $@.tmp $@ || mv $@.tmp $@
+ 	@rm -f $@.tmp
+-aktualizacje_tmp.o bsf_bitmap.o bsf_core.o bsf_runtime.o bsf_terminal.o btp_ring3.o bursztyn_gui_base.o bursztyn_gui_minimal_base.o demo_ui_tmp.o diagnostyka_tmp.o ekran_format_ring3.o ekran_tmp.o eksplorator_tmp.o fpu_probe_tmp.o husarz_worker_tmp.o ikona_png_ring3.o image_png_ring3.o image_ring3.o instalator_tmp.o kalkulator_tmp.o kontrolki2_tmp.o kontrolki3tmp.o kontrolki4tmp.o menedzer_okien_tmp.o menedzer_zadan_tmp.o kalendarz_tmp.o grajek_tmp.o grajek_mp3_tmp.o notatnik_tmp.o przegladarka_obrazow_tmp.o przegladarka_tmp.o repro_tmp.o ring3_ssp.o shell_tmp.o snake_tmp.o okno_informacyjne_tmp.o tapety_tmp.o test_dzwieku_tmp.o test_tmp.o ustawienia_tmp.o: .bur-format-config
++aktualizacje_tmp.o bsf_bitmap.o bsf_core.o bsf_runtime.o bsf_terminal.o btp_ring3.o bursztyn_gui_base.o bursztyn_gui_minimal_base.o demo_ui_tmp.o diagnostyka_tmp.o ekran_format_ring3.o ekran_tmp.o eksplorator_tmp.o fpu_probe_tmp.o husarz_worker_tmp.o ikona_png_ring3.o image_png_ring3.o image_ring3.o instalator_tmp.o kalkulator_tmp.o kontrolki2_tmp.o kontrolki3tmp.o kontrolki4tmp.o menedzer_okien_tmp.o menedzer_zadan_tmp.o tarcza_tmp.o kalendarz_tmp.o grajek_tmp.o grajek_mp3_tmp.o notatnik_tmp.o przegladarka_obrazow_tmp.o przegladarka_tmp.o repro_tmp.o ring3_ssp.o shell_tmp.o snake_tmp.o okno_informacyjne_tmp.o tapety_tmp.o test_dzwieku_tmp.o test_tmp.o ustawienia_tmp.o: .bur-format-config
+ bur-v1:
+ 	$(MAKE) BUR_FORMAT=1 all ustawienia_blob.o
+ bur-v2:
+@@ -3194,7 +3226,7 @@
+
+ .PHONY: test-bsf-graphemes-host
+ test-bsf-graphemes-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie narzedzia/test_bsf_graphemes.cpp bsf/bsf.cpp -o .bsf-test/graphemes
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie narzedzia/test_bsf_graphemes.cpp bsf/bsf.cpp -o .bsf-test/graphemes
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/graphemes
+ 
+ $(GRUB_CFG): czcionki/release-fonts.txt narzedzia/bsf_release_assets.py
+@@ -3203,57 +3235,57 @@
+
+ .PHONY: test-notepad-unicode-host
+ test-notepad-unicode-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -I. narzedzia/test_notepad_unicode.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/notepad-unicode
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -I. narzedzia/test_notepad_unicode.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/notepad-unicode
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/notepad-unicode
+ 
+ .PHONY: test-notatnik-polski-host
+ test-notatnik-polski-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -I. testy/test_notatnik_polski_host.cpp sterowniki/wejscie/klawiatura.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/notatnik-polski
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -I. testy/test_notatnik_polski_host.cpp sterowniki/wejscie/klawiatura.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/notatnik-polski
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/notatnik-polski
+ 
+ .PHONY: test-notepad-bidi-host
+ test-notepad-bidi-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -I. testy/test_notepad_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/notepad-bidi
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -I. testy/test_notepad_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/notepad-bidi
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/notepad-bidi
+ 
+ .PHONY: test-bursztynui-bidi-host
+ test-bursztynui-bidi-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -I. testy/test_bursztynui_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/bursztynui-bidi
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -I. testy/test_bursztynui_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/bursztynui-bidi
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/bursztynui-bidi
+ 
+ .PHONY: bench-notepad-bidi
+ bench-notepad-bidi:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -fcoroutines -O2 -fno-pie -no-pie -ffunction-sections -fdata-sections -I. testy/bench_notepad_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/bench-notepad-bidi
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -fcoroutines -O2 -fno-pie -no-pie -ffunction-sections -fdata-sections -I. testy/bench_notepad_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/bench-notepad-bidi
+ 	.bsf-test/bench-notepad-bidi
+ 
+ .PHONY: fuzz-bsf-coverage-host
+ fuzz-bsf-coverage-host:
+ 	@mkdir -p .bsf-test/fuzz-corpus
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fsanitize-coverage=trace-pc -fno-omit-frame-pointer -fno-pie -ffunction-sections -fdata-sections -c bsf/bsf.cpp -o .bsf-test/bsf-coverage.o
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections narzedzia/fuzz_bsf_coverage.cpp .bsf-test/bsf-coverage.o -Wl,--gc-sections -o .bsf-test/fuzz-bsf-coverage
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fsanitize-coverage=trace-pc -fno-omit-frame-pointer -fno-pie -ffunction-sections -fdata-sections -c bsf/bsf.cpp -o .bsf-test/bsf-coverage.o
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections narzedzia/fuzz_bsf_coverage.cpp .bsf-test/bsf-coverage.o -Wl,--gc-sections -o .bsf-test/fuzz-bsf-coverage
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/fuzz-bsf-coverage czcionki/ttf/DejaVuSans.ttf .bsf-test/fuzz-corpus 10000
+ 
+ .PHONY: bsf-editor-observer
+ bsf-editor-observer: .bsf-test/editor-observer.json
+ .bsf-test/editor-observer.json: narzedzia/bsf_editor_observer.cpp programy/notatnik/notatnik.cpp $(wildcard bursztyn_ui/*.h) bsf/edit.h
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -fcoroutines -O0 -ffunction-sections -fdata-sections -Wno-invalid-offsetof $< -Wl,--gc-sections -o .bsf-test/editor-observer
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -fcoroutines -O0 -ffunction-sections -fdata-sections -Wno-invalid-offsetof $< -Wl,--gc-sections -o .bsf-test/editor-observer
+ 	.bsf-test/editor-observer > $@
+ 
+ .PHONY: test-usb-keyboard-repeat-host
+ test-usb-keyboard-repeat-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -I. narzedzia/test_usb_keyboard_repeat.cpp -o .bsf-test/usb-keyboard-repeat
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -I. narzedzia/test_usb_keyboard_repeat.cpp -o .bsf-test/usb-keyboard-repeat
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/usb-keyboard-repeat
+ 
+ .PHONY: test-bsf-resources-host
+ test-bsf-resources-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fcheck-new -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -I. narzedzia/test_bsf_resources.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/resources
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fcheck-new -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -I. narzedzia/test_bsf_resources.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/resources
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/resources
+ 
+ bsf_terminal.o: bsf/terminal.cpp bsf/terminal.h bsf/terminal_width.inc
+@@ -3262,19 +3294,19 @@
+
+ .PHONY: test-shell-ttf-host
+ test-shell-ttf-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -DBSF_NATIVE=1 -ffunction-sections -fdata-sections -fsanitize=address,undefined -fno-pie -no-pie testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/shell-ttf
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -DBSF_NATIVE=1 -ffunction-sections -fdata-sections -fsanitize=address,undefined -fno-pie -no-pie testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/shell-ttf
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/shell-ttf
+ 
+ .PHONY: bsf-display-layout
+ bsf-display-layout:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -I. -ffunction-sections -fdata-sections narzedzia/bsf_display_layout.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/display-layout-generator
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -I. -ffunction-sections -fdata-sections narzedzia/bsf_display_layout.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/display-layout-generator
+ 	.bsf-test/display-layout-generator
+ 
+ .PHONY: bsf-installer-observer
+ bsf-installer-observer:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -fcoroutines -O0 -ffunction-sections -fdata-sections -I. narzedzia/bsf_installer_observer.cpp -Wl,--gc-sections -o .bsf-test/installer-observer
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -fcoroutines -O0 -ffunction-sections -fdata-sections -I. narzedzia/bsf_installer_observer.cpp -Wl,--gc-sections -o .bsf-test/installer-observer
+ 	.bsf-test/installer-observer > .bsf-test/installer-observer.json
+ 
+ .PHONY: test-package-signature-host
+@@ -3292,13 +3324,13 @@
+
+ .PHONY: test-display-mode-policy
+ test-display-mode-policy:
+ 	@mkdir -p .wm-test
+-	g++ -std=c++17 -O2 -I. -fsanitize=address,undefined testy/test_display_mode_policy.cpp -o .wm-test/display-mode-policy
++	$(HOST_CXX) -std=c++17 -O2 -I. -fsanitize=address,undefined testy/test_display_mode_policy.cpp -o .wm-test/display-mode-policy
+ 	.wm-test/display-mode-policy
+ 
+ # The source moved to jadro/mm; retain the shared host fixture object path.
+ .wm-test/runtime-host/pmm.o: jadro/mm/pmm.cpp
+ 	@mkdir -p $(@D)
+-	g++ $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -MMD -MP -c $< -o $@
++	$(HOST_CXX) $(HOST_INCLUDES) $(STARTUP_HOST_FLAGS) -MMD -MP -c $< -o $@
+ 
+ virtio_gpu.o: jadro/gui/display_mode_policy.h
+ 
+@@ -3306,15 +3338,15 @@
+
+ .PHONY: test-bsf2-kernel-abi-host test-bsf-bidi-host test-bsf-shaping-host test-bsf-layout-host test-bsf2-host bsf-shaping-oracle
+ test-bsf-bidi-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie testy/test_bsf_bidi.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .bsf-test/bidi
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie testy/test_bsf_bidi.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .bsf-test/bidi
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/bidi
+ test-bsf-shaping-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie testy/test_bsf_shaping.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .bsf-test/shaping
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie testy/test_bsf_shaping.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .bsf-test/shaping
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/shaping
+ test-bsf-layout-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie testy/test_bsf_layout.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .bsf-test/layout
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie testy/test_bsf_layout.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .bsf-test/layout
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/layout
+ # Regenerate expectations with the host HarfBuzz (development oracle only).
+ bsf-shaping-oracle:
+@@ -3323,7 +3355,7 @@
+
+ .PHONY: test-bsf21-layout-host
+ test-bsf21-layout-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie testy/test_bsf21_layout.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .bsf-test/bsf21-layout
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie testy/test_bsf21_layout.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .bsf-test/bsf21-layout
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/bsf21-layout
+ 
+ # ---- BSF 2.2 font formats (host; FreeType/HarfBuzz are test-only oracles) --
+@@ -3334,7 +3366,7 @@
+
+ .PHONY: test-bsf22-cff-host test-bsf22-shaping-host test-bsf22-host test-bsf22-collections-host
+ test-bsf22-cff-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) $(BSF22_SAN) $(FREETYPE_CFLAGS) testy/test_bsf22_cff.cpp bsf/bsf.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-cff
++	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) $(FREETYPE_CFLAGS) testy/test_bsf22_cff.cpp bsf/bsf.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-cff
+ 	$(BSF22_ENV) .bsf-test/bsf22-cff
+ # Same production shaper as test-bsf-shaping-host, BSF 2.2 format corpora.
+ test-bsf22-shaping-host: test-bsf-shaping-host
+@@ -3343,22 +3375,22 @@
+
+ 	$(BSF22_ENV) .bsf-test/shaping testy/fixtures/bsf22/shaping_emoji.tsv --subset
+ test-bsf22-collections-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) $(BSF22_SAN) -fcheck-new $(FREETYPE_CFLAGS) testy/test_bsf22_collections.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-collections
++	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) -fcheck-new $(FREETYPE_CFLAGS) testy/test_bsf22_collections.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-collections
+ 	$(BSF22_ENV) .bsf-test/bsf22-collections
+ .PHONY: test-bsf22-font-catalog-host
+ test-bsf22-font-catalog-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) $(BSF22_SAN) -fcheck-new $(FREETYPE_CFLAGS) testy/test_bsf22_font_catalog.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp bsf/terminal.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-font-catalog
++	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) -fcheck-new $(FREETYPE_CFLAGS) testy/test_bsf22_font_catalog.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp bsf/terminal.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-font-catalog
+ 	$(BSF22_ENV) .bsf-test/bsf22-font-catalog
+ # Vendored Brotli decoder (bsf/vendor/brotli, v1.1.0, MIT) — WOFF2 only.
+ BROTLI_INCLUDES := -Ibsf/vendor/brotli/include
+ BROTLI_HOST_OBJECTS := $(patsubst bsf/vendor/brotli/%.c,.bsf-test/brotli-host/%.o,$(BROTLI_DEC_SOURCES))
+ .bsf-test/brotli-host/%.o: bsf/vendor/brotli/%.c
+ 	@mkdir -p $(dir $@)
+-	gcc -std=c99 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer $(BROTLI_INCLUDES) -c $< -o $@
++	$(HOST_CC) -std=c99 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer $(BROTLI_INCLUDES) -c $< -o $@
+ .PHONY: test-bsf22-woff-host
+ test-bsf22-woff-host: $(BROTLI_HOST_OBJECTS)
+-	g++ $(HOST_INCLUDES) $(BSF22_SAN) $(BROTLI_INCLUDES) $(FREETYPE_CFLAGS) testy/test_bsf22_woff.cpp bsf/webfont.cpp bsf/bsf.cpp $(BROTLI_HOST_OBJECTS) $(FREETYPE_LIBS) -o .bsf-test/bsf22-woff
++	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) $(BROTLI_INCLUDES) $(FREETYPE_CFLAGS) testy/test_bsf22_woff.cpp bsf/webfont.cpp bsf/bsf.cpp $(BROTLI_HOST_OBJECTS) $(FREETYPE_LIBS) -o .bsf-test/bsf22-woff
+ 	$(BSF22_ENV) .bsf-test/bsf22-woff
+ test-bsf22-host: test-bsf22-cff-host test-bsf22-shaping-host test-bsf22-collections-host test-bsf22-font-catalog-host test-bsf22-woff-host test-bsf22-husarz-webfonts-host test-bsf22-variations-host test-bsf22-color-host test-bsf22-emoji-host
+ 
+@@ -3367,7 +3399,7 @@
+
+ # desktop BMP Multiboot2 module validator.
+ test-bsf2-kernel-abi-host: testy/test_bsf2_kernel_abi.cpp jadro/gui/czcionka_systemowa.cpp jadro/rdzen/obrazy_startowe.h bsf/unicode_layout.h bsf/unicode_layout_index.h bsf/unicode_layout_data.inc
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -I. -Ijadro/bws -Ijadro/gui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_bsf2_kernel_abi.cpp -o .bsf-test/kernel-abi
++	$(HOST_CXX) -std=c++17 -O1 -g -I. -Ijadro/bws -Ijadro/gui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_bsf2_kernel_abi.cpp -o .bsf-test/kernel-abi
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/kernel-abi
+ 
+ # BSF 2.0 coverage-guided fuzzing (ASan + UBSan + trace-pc) on testy/fuzz/fuzz_engine.h.
+@@ -3377,9 +3409,9 @@
+
+ .PHONY: fuzz-bsf2-smoke
+ fuzz-bsf2-smoke:
+ 	@mkdir -p .fuzz-build/bsf2 .fuzz-corpus/bsf2
+-	g++ $(BSF2_FUZZ_FLAGS) testy/fuzz/fuzz_bsf_bidi.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .fuzz-build/bsf2/fuzz_bsf_bidi
+-	g++ $(BSF2_FUZZ_FLAGS) testy/fuzz/fuzz_bsf_layout.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .fuzz-build/bsf2/fuzz_bsf_layout
+-	g++ $(BSF2_FUZZ_FLAGS) testy/fuzz/fuzz_bsf_otl.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .fuzz-build/bsf2/fuzz_bsf_otl
++	$(HOST_CXX) $(BSF2_FUZZ_FLAGS) testy/fuzz/fuzz_bsf_bidi.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .fuzz-build/bsf2/fuzz_bsf_bidi
++	$(HOST_CXX) $(BSF2_FUZZ_FLAGS) testy/fuzz/fuzz_bsf_layout.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .fuzz-build/bsf2/fuzz_bsf_layout
++	$(HOST_CXX) $(BSF2_FUZZ_FLAGS) testy/fuzz/fuzz_bsf_otl.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .fuzz-build/bsf2/fuzz_bsf_otl
+ 	$(BSF2_FUZZ_ENV) .fuzz-build/bsf2/fuzz_bsf_bidi --iterations=$(or $(BSF2_FUZZ_ITERS),20000) --corpus-out=.fuzz-corpus/bsf2/bidi --metrics-out=.fuzz-build/bsf2/bidi.json
+ 	$(BSF2_FUZZ_ENV) .fuzz-build/bsf2/fuzz_bsf_layout --iterations=$(or $(BSF2_FUZZ_ITERS),5000) --corpus-out=.fuzz-corpus/bsf2/layout --metrics-out=.fuzz-build/bsf2/layout.json
+ 	$(BSF2_FUZZ_ENV) .fuzz-build/bsf2/fuzz_bsf_otl --iterations=$(or $(BSF2_FUZZ_ITERS),3000) --corpus-out=.fuzz-corpus/bsf2/otl --metrics-out=.fuzz-build/bsf2/otl.json
+@@ -3388,33 +3420,33 @@
+
+ .PHONY: fuzz-bsf21-smoke
+ fuzz-bsf21-smoke:
+ 	@mkdir -p .fuzz-build/bsf21 .fuzz-corpus/bsf21
+-	g++ $(BSF2_FUZZ_FLAGS) testy/fuzz/fuzz_bsf21_editing.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .fuzz-build/bsf21/fuzz_bsf21_editing
+-	g++ $(BSF2_FUZZ_FLAGS) -fcoroutines -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) -Itesty testy/fuzz/fuzz_husarz_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .fuzz-build/bsf21/fuzz_husarz_bidi
++	$(HOST_CXX) $(BSF2_FUZZ_FLAGS) testy/fuzz/fuzz_bsf21_editing.cpp $(BSF2_SOURCES) bsf/bsf.cpp -o .fuzz-build/bsf21/fuzz_bsf21_editing
++	$(HOST_CXX) $(BSF2_FUZZ_FLAGS) -fcoroutines -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) -Itesty testy/fuzz/fuzz_husarz_bidi.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .fuzz-build/bsf21/fuzz_husarz_bidi
+ 	$(BSF2_FUZZ_ENV) .fuzz-build/bsf21/fuzz_bsf21_editing --iterations=$(or $(BSF21_FUZZ_ITERS),4000) --corpus-out=.fuzz-corpus/bsf21/editing --metrics-out=.fuzz-build/bsf21/editing.json
+ 	$(BSF2_FUZZ_ENV) .fuzz-build/bsf21/fuzz_husarz_bidi --iterations=$(or $(BSF21_HUSARZ_FUZZ_ITERS),1500) --corpus-out=.fuzz-corpus/bsf21/husarz --metrics-out=.fuzz-build/bsf21/husarz.json
+ 
+ .PHONY: test-bsf22-husarz-webfonts-host
+ test-bsf22-husarz-webfonts-host: $(BROTLI_HOST_OBJECTS)
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) $(BROTLI_INCLUDES) testy/test_bsf22_husarz_webfonts.cpp bsf/webfont.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp $(BROTLI_HOST_OBJECTS) -Wl,--gc-sections -o .bsf-test/bsf22-husarz-webfonts
++	$(HOST_CXX) -std=c++17 -fcoroutines -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections $(HOST_INCLUDES) $(BROTLI_INCLUDES) testy/test_bsf22_husarz_webfonts.cpp bsf/webfont.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp $(BROTLI_HOST_OBJECTS) -Wl,--gc-sections -o .bsf-test/bsf22-husarz-webfonts
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/bsf22-husarz-webfonts
+ 
+ .PHONY: test-bsf22-variations-host
+ test-bsf22-variations-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) $(BSF22_SAN) $(FREETYPE_CFLAGS) testy/test_bsf22_variations.cpp bsf/bsf.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-variations
++	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) $(FREETYPE_CFLAGS) testy/test_bsf22_variations.cpp bsf/bsf.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-variations
+ 	$(BSF22_ENV) .bsf-test/bsf22-variations
+ 
+ .PHONY: test-bsf22-color-host
+ test-bsf22-color-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) $(BSF22_SAN) $(FREETYPE_CFLAGS) testy/test_bsf22_color.cpp bsf/bsf.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-color
++	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) $(FREETYPE_CFLAGS) testy/test_bsf22_color.cpp bsf/bsf.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-color
+ 	$(BSF22_ENV) .bsf-test/bsf22-color
+ 
+ .PHONY: test-bsf22-emoji-host
+ test-bsf22-emoji-host:
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) $(BSF22_SAN) -fcheck-new $(FREETYPE_CFLAGS) testy/test_bsf22_emoji.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-emoji
++	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) -fcheck-new $(FREETYPE_CFLAGS) testy/test_bsf22_emoji.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp $(FREETYPE_LIBS) -o .bsf-test/bsf22-emoji
+ 	$(BSF22_ENV) .bsf-test/bsf22-emoji
+ 
+ # BSF 2.2 coverage-guided fuzzing: fonts (sfnt/collections/CFF/CFF2/gvar/
+@@ -3422,9 +3454,9 @@
+
+ .PHONY: fuzz-bsf22
+ fuzz-bsf22: $(BROTLI_HOST_OBJECTS)
+ 	@mkdir -p .fuzz-build/bsf22 .fuzz-corpus/bsf22
+-	g++ $(BSF2_FUZZ_FLAGS) -DBSF22_TARGET=1 testy/fuzz/fuzz_bsf22.cpp bsf/bsf.cpp -o .fuzz-build/bsf22/fuzz_bsf22_font
+-	g++ $(BSF2_FUZZ_FLAGS) $(BROTLI_INCLUDES) -DBSF22_TARGET=2 testy/fuzz/fuzz_bsf22.cpp bsf/webfont.cpp bsf/bsf.cpp $(BROTLI_HOST_OBJECTS) -o .fuzz-build/bsf22/fuzz_bsf22_webfont
+-	g++ $(BSF2_FUZZ_FLAGS) -DBSF22_TARGET=3 testy/fuzz/fuzz_bsf22.cpp bsf/bsf.cpp -o .fuzz-build/bsf22/fuzz_bsf22_png
++	$(HOST_CXX) $(BSF2_FUZZ_FLAGS) -DBSF22_TARGET=1 testy/fuzz/fuzz_bsf22.cpp bsf/bsf.cpp -o .fuzz-build/bsf22/fuzz_bsf22_font
++	$(HOST_CXX) $(BSF2_FUZZ_FLAGS) $(BROTLI_INCLUDES) -DBSF22_TARGET=2 testy/fuzz/fuzz_bsf22.cpp bsf/webfont.cpp bsf/bsf.cpp $(BROTLI_HOST_OBJECTS) -o .fuzz-build/bsf22/fuzz_bsf22_webfont
++	$(HOST_CXX) $(BSF2_FUZZ_FLAGS) -DBSF22_TARGET=3 testy/fuzz/fuzz_bsf22.cpp bsf/bsf.cpp -o .fuzz-build/bsf22/fuzz_bsf22_png
+ 	$(BSF2_FUZZ_ENV) .fuzz-build/bsf22/fuzz_bsf22_font --iterations=$(or $(BSF22_FUZZ_ITERS),20000) --corpus-out=.fuzz-corpus/bsf22/font --metrics-out=.fuzz-build/bsf22/font.json
+ 	$(BSF2_FUZZ_ENV) .fuzz-build/bsf22/fuzz_bsf22_webfont --iterations=$(or $(BSF22_FUZZ_ITERS),20000) --corpus-out=.fuzz-corpus/bsf22/webfont --metrics-out=.fuzz-build/bsf22/webfont.json
+ 	$(BSF2_FUZZ_ENV) .fuzz-build/bsf22/fuzz_bsf22_png --iterations=$(or $(BSF22_FUZZ_ITERS),50000) --corpus-out=.fuzz-corpus/bsf22/png --metrics-out=.fuzz-build/bsf22/png.json
+@@ -3433,10 +3465,10 @@
+
+ BROTLI_BENCH_OBJECTS := $(patsubst bsf/vendor/brotli/%.c,.bsf-test/brotli-o2/%.o,$(BROTLI_DEC_SOURCES))
+ .bsf-test/brotli-o2/%.o: bsf/vendor/brotli/%.c
+ 	@mkdir -p $(dir $@)
+-	gcc -std=c99 -O2 $(BROTLI_INCLUDES) -c $< -o $@
++	$(HOST_CC) -std=c99 -O2 $(BROTLI_INCLUDES) -c $< -o $@
+ bench-bsf22: $(BROTLI_BENCH_OBJECTS)
+ 	@mkdir -p .bsf-test
+-	g++ $(HOST_INCLUDES) $(BROTLI_INCLUDES) -std=c++17 -O2 testy/bench_bsf22.cpp bsf/webfont.cpp bsf/bsf.cpp $(BSF2_SOURCES) $(BROTLI_BENCH_OBJECTS) -o .bsf-test/bench-bsf22
++	$(HOST_CXX) $(HOST_INCLUDES) $(BROTLI_INCLUDES) -std=c++17 -O2 testy/bench_bsf22.cpp bsf/webfont.cpp bsf/bsf.cpp $(BSF2_SOURCES) $(BROTLI_BENCH_OBJECTS) -o .bsf-test/bench-bsf22
+ 	.bsf-test/bench-bsf22
+ 
+ # Kernel compressed application blobs (jadro/rdzen/blob_skompresowany.h):
+@@ -3444,12 +3476,12 @@
+
+ .PHONY: test-window-geometry-host
+ test-window-geometry-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_okno_geometria.cpp -o .bsf-test/oknogeo
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_okno_geometria.cpp -o .bsf-test/oknogeo
+ 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/oknogeo
+ 
+ # Tozsamosc aplikacji systemowych: SHA-256 plikow .bur zbudowanych razem z jadrem.
+ SKROTY_SYSTEMOWE_H := jadro/fs/skroty_systemowe.generated.h
+-SKROTY_SYSTEMOWE_APPS := ustawienia_blob.o diagnostyka_blob.o test_dzwieku_blob.o aktualizacje_blob.o ekran_blob.o przegladarka_obrazow_blob.o okno_informacyjne_blob.o menedzer_zadan_blob.o
++SKROTY_SYSTEMOWE_APPS := tarcza_blob.o ustawienia_blob.o diagnostyka_blob.o test_dzwieku_blob.o aktualizacje_blob.o ekran_blob.o przegladarka_obrazow_blob.o okno_informacyjne_blob.o menedzer_zadan_blob.o
+ $(SKROTY_SYSTEMOWE_H): $(SKROTY_SYSTEMOWE_APPS) narzedzia/generuj_skroty_systemowe.py
+ 	$(PYTHON) narzedzia/generuj_skroty_systemowe.py $@ \
+ 		/programy/ustawienia.cebula/ustawienia.bur=ustawienia.bin \
+@@ -3459,7 +3491,8 @@
+
+ 		/programy/ekran.cebula/ekran.bur=ekran.bin \
+ 		/programy/przegladarka-obrazow.cebula/przegladarka-obrazow.bur=przegladarka_obrazow.bin \
+ 		/programy/okno-informacyjne.cebula/okno-informacyjne.bur=okno_informacyjne.bin \
+-		/programy/menedzer_zadan.cebula/menedzer_zadan.bur=menedzer_zadan.bin
++		/programy/menedzer_zadan.cebula/menedzer_zadan.bur=menedzer_zadan.bin \
++		/programy/tarcza.cebula/tarcza.bur=tarcza.bin
+ # Kursor zmiany rozmiaru: opcjonalne ikonki/kursor_rozciagania.png (brak pliku nie psuje budowania).
+ KURSOR_ROZCIAGANIA_H := jadro/gui/kursor_rozciagania.generated.h
+ KURSOR_ROZCIAGANIA_PNG := ikonki/kursor.png ikonki/kursor_rozciagania.png ikonki/kursorrozciagania.png
+@@ -3474,38 +3507,38 @@
+
+ .PHONY: test-system-binary-protection-host
+ test-system-binary-protection-host:
+ 	@mkdir -p .installertest
+-	g++ $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_system_binary_protection.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-system-binary-protection
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_system_binary_protection.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .installertest/test-system-binary-protection
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .installertest/test-system-binary-protection
+ 
+ .PHONY: test-launch-policy-host
+ test-launch-policy-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Ijadro/bws testy/test_uruchamianie_polityka.cpp -o .bsf-test/launchpolicy
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Ijadro/bws testy/test_uruchamianie_polityka.cpp -o .bsf-test/launchpolicy
+ 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/launchpolicy
+ 
+ .PHONY: test-kernel-blobz-host
+ test-kernel-blobz-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_blob_skompresowany.cpp -lz -o .bsf-test/blobz
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_blob_skompresowany.cpp -lz -o .bsf-test/blobz
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/blobz
+ 
+ # Centralny kursor zmiany rozmiaru: generator (Python) + wybor/zasob (C++, ASan/UBSan).
+ .PHONY: test-okna-podrzedne-host
+ test-okna-podrzedne-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_okna_podrzedne_host.cpp -o .bsf-test/okna_podrzedne_host
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_okna_podrzedne_host.cpp -o .bsf-test/okna_podrzedne_host
+ 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/okna_podrzedne_host
+ 
+ .PHONY: test-zakonczenie-procesu-host
+ test-zakonczenie-procesu-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_zakonczenie_procesu_host.cpp -o .bsf-test/zakonczenie_procesu_host
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_zakonczenie_procesu_host.cpp -o .bsf-test/zakonczenie_procesu_host
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/zakonczenie_procesu_host
+ 
+ .PHONY: test-punkt-zwrotu-syscalla-host
+ test-punkt-zwrotu-syscalla-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_punkt_zwrotu_syscalla_host.cpp -o .bsf-test/punkt_zwrotu_syscalla_host
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_punkt_zwrotu_syscalla_host.cpp -o .bsf-test/punkt_zwrotu_syscalla_host
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/punkt_zwrotu_syscalla_host
+ 
+ .PHONY: test-zakonczenie-harness-host
+@@ -3515,74 +3548,25 @@
+
+ .PHONY: test-tresc-uklad-host
+ test-tresc-uklad-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_tresc_uklad_host.cpp -o .bsf-test/tresc_uklad_host
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_tresc_uklad_host.cpp -o .bsf-test/tresc_uklad_host
+ 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/tresc_uklad_host
+ 
+ .PHONY: test-vmm-synchronizacja-host
+ test-vmm-synchronizacja-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_vmm_synchronizacja_host.cpp -o .bsf-test/vmm_synchronizacja_host
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_vmm_synchronizacja_host.cpp -o .bsf-test/vmm_synchronizacja_host
+ 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/vmm_synchronizacja_host
+ 
+ .PHONY: test-vmm-zakres-host
+ test-vmm-zakres-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_vmm_zakres_host.cpp -o .bsf-test/vmm_zakres_host
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_vmm_zakres_host.cpp -o .bsf-test/vmm_zakres_host
+ 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/vmm_zakres_host
+-
+-# Faza R1A: rozdzielenie PA/VA jadra - typy adresow, uklad obrazu, plan dolnych 4 GiB, kontrakt pamieci rozruchu,
+-# adapter MB2 i produkcyjny PMM (BURSZTYN_PMM_HOST_TEST) na symulowanej pamieci fizycznej. Opcjonalnie rzeczywiste
+-# MBI z GRUB 2.12/OVMF zarejestrowane w Fazie 4A-R (tylko odczyt; brak plikow = NIE URUCHOMIONO).
+-R1A_DIAG := .brb-build/qemu-diag
+-R1A_MBI_ARGS := $(foreach s,grub-q35-256 grub-pc-2g grub-pc-2g-prod grub-q35-256-tapety,$(if $(wildcard $(R1A_DIAG)/$(s)/mbi.bin),--mbi $(R1A_DIAG)/$(s)/mbi.bin:2000:NVS)) \
+-	$(if $(wildcard $(R1A_DIAG)/grub-q35-256-bez-s3/mbi.bin),--mbi $(R1A_DIAG)/grub-q35-256-bez-s3/mbi.bin:2000:OK) \
+-	$(if $(wildcard $(R1A_DIAG)/r1a-mod-bios-pc-2g-prod/mbi.bin),--mbi $(R1A_DIAG)/r1a-mod-bios-pc-2g-prod/mbi.bin:100080:OK)
+-.PHONY: test-r1a-pamiec-host
+-test-r1a-pamiec-host:
+-	@mkdir -p .brb-build/r1a
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -Wshadow $(HOST_INCLUDES) -DBURSZTYN_PMM_HOST_TEST \
+-		-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer \
+-		testy/test_r1a_pamiec_host.cpp jadro/mm/pmm.cpp -o .brb-build/r1a/test-r1a-pamiec-host
+-	$(PYTHON) narzedzia/skan_instrukcji_uprzywilejowanych.py .brb-build/r1a/test-r1a-pamiec-host
+-	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/r1a/test-r1a-pamiec-host $(R1A_MBI_ARGS)
+-
+-# Faza R1B: natywne wejscie 64-bit - kontrakt stanu CPU, metadane wejscia (na planie ELF BRB, plik okrojony i nie),
+-# tablice przejscia z W^X, analiza aliasow, przyjecie kontraktu natywnego, PMM (BURSZTYN_PMM_HOST_TEST).
+-R1B_JADRO ?= .brb-build/r1b/produkcyjne/system_operacyjny.bin
+-R1B_JADRO_OKROJONE ?= .brb-build/r1b/produkcyjne/system_operacyjny.stripped
+-# Faza 4C-S: polityka uprawnien stron jadra (W^X, aliasy HHDM/tozsamosci, mapowania dynamiczne) na kodzie
+-# produkcyjnym obraz_jadra.h + niezalezny analizator PP::analizuj. Opcjonalnie ELF jadra (4C-S: utwardzony).
+-R4CS_JADRO_ELF ?= .brb-build/4c-s/jadro/system_operacyjny.bin
+-.PHONY: test-4cs-wx-host
+-test-4cs-wx-host:
+-	@mkdir -p .brb-build/4c-s
+-	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) testy/test_4cs_wx_host.cpp -o .brb-build/4c-s/test-4cs-wx-host
+-	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/4c-s/test-4cs-wx-host $(wildcard $(R4CS_JADRO_ELF))
+-
+-# Faza 4C-S2: cykl zycia ramek kodu aplikacji (ramki_kodu.h), rozbicie 2 MiB (vmm_zakres.h), polityka 4C-S bez zmian.
+-.PHONY: test-4cs2-ramki-kodu-host
+-test-4cs2-ramki-kodu-host:
+-	@mkdir -p .brb-build/4c-s2
+-	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) testy/test_4cs2_ramki_kodu_host.cpp -o .brb-build/4c-s2/test-4cs2-ramki-kodu-host
+-	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/4c-s2/test-4cs2-ramki-kodu-host
+-	$(PYTHON) testy/test_audyt_tablic_4cs2.py
+-
+-.PHONY: test-r1b-wejscie-host
+-test-r1b-wejscie-host:
+-	@mkdir -p .brb-build/r1b
+-	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) -DBURSZTYN_PMM_HOST_TEST -DBRB_TEST_HOSTA \
+-		testy/test_r1b_wejscie_host.cpp jadro/mm/pmm.cpp rozruch/brb/wspolne/metadane_jadra.cpp \
+-		$(BRB_TESTY_ELF_ZRODLA) -o .brb-build/r1b/test-r1b-wejscie-host
+-	$(PYTHON) narzedzia/skan_instrukcji_uprzywilejowanych.py .brb-build/r1b/test-r1b-wejscie-host
+-	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/r1b/test-r1b-wejscie-host \
+-		$(if $(wildcard $(R1B_JADRO)),$(R1B_JADRO) $(R1B_JADRO_OKROJONE) \
+-		$$($(NM) $(R1B_JADRO) | awk '$$3=="wejscie_jadra64"{print $$1}') \
+-		$$($(NM) $(R1B_JADRO) | awk '$$3=="_start"{print $$1}'))
+ 
+ .PHONY: test-rozszerzenie-powierzchni-host
+ test-rozszerzenie-powierzchni-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_rozszerzenie_powierzchni_host.cpp -o .bsf-test/rozszerzenie_powierzchni_host
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_rozszerzenie_powierzchni_host.cpp -o .bsf-test/rozszerzenie_powierzchni_host
+ 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/rozszerzenie_powierzchni_host
+ 
+ .PHONY: test-ikony-aplikacji
+@@ -3593,58 +3577,58 @@
+
+ test-resize-cursor-host: $(KURSOR_ROZCIAGANIA_H)
+ 	$(PYTHON) testy/test_kursor_rozciagania_generator.py
+ 	mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -I. -Ijadro/gui testy/test_kursor_rozciagania_host.cpp -o .bsf-test/kursor_rozciagania_host
++	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -I. -Ijadro/gui testy/test_kursor_rozciagania_host.cpp -o .bsf-test/kursor_rozciagania_host
+ 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/kursor_rozciagania_host
+ 
+ .PHONY: test-snake-host
+ test-snake-host:
+ 	@mkdir -p .bursztyn-ui-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_snake_host.cpp -o .bursztyn-ui-test/test-snake
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_snake_host.cpp -o .bursztyn-ui-test/test-snake
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bursztyn-ui-test/test-snake
+ 
+ .PHONY: test-przegladarka-obrazow-host
+ test-przegladarka-obrazow-host:
+ 	@mkdir -p .bursztyn-ui-test
+ 	$(PYTHON) testy/generuj_obrazy_testowe.py .bsf-test/img-fixtures
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -Iprogramy/przegladarka-obrazow -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_przegladarka_obrazow_host.cpp obrazy/dekoder_obrazu.cpp obrazy/podglad_jpeg.cpp narzedzia/tapety-btp/tapetybtp.cpp -o .bursztyn-ui-test/test-przegladarka-obrazow
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -Iprogramy/przegladarka-obrazow -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_przegladarka_obrazow_host.cpp obrazy/dekoder_obrazu.cpp obrazy/podglad_jpeg.cpp narzedzia/tapety-btp/tapetybtp.cpp -o .bursztyn-ui-test/test-przegladarka-obrazow
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bursztyn-ui-test/test-przegladarka-obrazow .bsf-test/img-fixtures
+ 
+ .PHONY: test-taskbar-stacking-host
+ test-taskbar-stacking-host:
+ 	@mkdir -p .bursztyn-ui-test
+-	g++ -std=c++17 -O1 -g $(HOST_INCLUDES) -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_taskbar_stacking_host.cpp -o .bursztyn-ui-test/test-taskbar-stacking
++	$(HOST_CXX) -std=c++17 -O1 -g $(HOST_INCLUDES) -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_taskbar_stacking_host.cpp -o .bursztyn-ui-test/test-taskbar-stacking
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bursztyn-ui-test/test-taskbar-stacking
+ 
+ .PHONY: test-ustawienia-aplikacji-host
+ test-ustawienia-aplikacji-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ustawienia_aplikacji_host.cpp -o .bsf-test/ustawienia-aplikacji
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ustawienia_aplikacji_host.cpp -o .bsf-test/ustawienia-aplikacji
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/ustawienia-aplikacji
+ 
+ .PHONY: test-galeria-pak-host
+ test-galeria-pak-host:
+ 	@mkdir -p .bsf-test
+ 	$(PYTHON) -c "import sys; sys.path.insert(0,'narzedzia'); import package_galeria as g, pathlib; pathlib.Path('.bsf-test/zdjecia-test.pak').write_bytes(g.zbuduj(g.zbierz()))"
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_galeria_pak_host.cpp -o .bsf-test/galeria-pak
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_galeria_pak_host.cpp -o .bsf-test/galeria-pak
+ 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/galeria-pak .bsf-test/zdjecia-test.pak
+ 	$(PYTHON) narzedzia/test_release_metadata.py
+ 
+ .PHONY: test-galeria-kopiowanie-host
+ test-galeria-kopiowanie-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_galeria_kopiowanie_host.cpp -o .bsf-test/galeria-kopiowanie
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_galeria_kopiowanie_host.cpp -o .bsf-test/galeria-kopiowanie
+ 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/galeria-kopiowanie
+ 
+ .PHONY: test-polityka-alokacji-host
+ test-polityka-alokacji-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_polityka_alokacji_host.cpp -o .bsf-test/polityka-alokacji
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_polityka_alokacji_host.cpp -o .bsf-test/polityka-alokacji
+ 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/polityka-alokacji
+ 
+ .PHONY: test-ochrona-sciezek-host
+ test-ochrona-sciezek-host:
+ 	@mkdir -p .bsf-test
+-	g++ -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ochrona_sciezek_host.cpp -o .bsf-test/ochrona-sciezek
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ochrona_sciezek_host.cpp -o .bsf-test/ochrona-sciezek
+ 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/ochrona-sciezek
+ 
+ 
+@@ -3659,291 +3643,121 @@
+
+ 	$(LD) -r -b binary pcm$*.bin.bz -o $@
+ pcm440_tmp.o pcm660_tmp.o: .bur-format-config
+ 
+-# ============================================================================
+-# BRB - Bursztynowy Program Rozruchowy (Faza 2, WYLACZNIE rozwojowo)
+-# ============================================================================
+-# Odizolowane od produkcji: zaden istniejacy cel (all, kernel, iso, instalator) nie zalezy od celow BRB,
+-# a cele BRB nie zaleza od jadra ani ISO. Wyniki trafiaja wylacznie do .brb-build/.
+-#   make brb-uefi          -> .brb-build/uefi/brb-x64.efi (PE32+, IMAGE_SUBSYSTEM_EFI_APPLICATION)
+-#   make test-brb-host     -> testy hosta (ASan/UBSan) + walidator PE (T-PE) + mutacje obrazu
+-#   make brb-uefi-wolumin  -> .brb-build/wolumin-testowy/EFI/BOOT/BOOTX64.EFI (katalog testowy BRB)
+-# Metoda budowy (docs/brb/architektura-uefi.md, sekcja 12): GCC (obiekty ELF64, SysV + ms_abi na granicy
+-# firmware) -> GNU ld -m i386pep z wlasnym skryptem. BEZ --gc-sections i BEZ konwersji objcopy ELF->COFF
+-# (oba warianty daja bledne obrazy - opis w dokumentacji).
+-BRB_BUILD      := .brb-build
+-BRB_UEFI_DIR   := $(BRB_BUILD)/uefi
+-BRB_UEFI_OBJ   := $(BRB_UEFI_DIR)/obj
+-BRB_HOST_DIR   := $(BRB_BUILD)/host
+-BRB_WOLUMIN    := $(BRB_BUILD)/wolumin-testowy
+-BRB_EFI        := $(BRB_UEFI_DIR)/brb-x64.efi
+-BRB_EFI_DEBUG  := $(BRB_UEFI_DIR)/brb-x64.debug.efi
+-BRB_OBJDUMP    := $(CROSS)objdump
+-BRB_LDS        := rozruch/brb/uefi/brb_uefi.ld
+-# Faza 4B: normalizacja mapy, MBI (format zgodny z MB2), GOP, ACPI, moduly, kontrakt natywny, finalizacja mapy.
+-BRB_ZRODLA_4B  := rozruch/brb/uefi/faza_4b.cpp rozruch/brb/wspolne/mapa_normalizowana.cpp \
+-                  rozruch/brb/wspolne/informacje_mb2.cpp rozruch/brb/wspolne/weryfikacja_informacji.cpp \
+-                  rozruch/brb/wspolne/acpi_rsdp.cpp rozruch/brb/wspolne/grafika_tryb.cpp \
+-                  rozruch/brb/wspolne/moduly_rozruchu.cpp rozruch/brb/wspolne/kontrakt_natywny.cpp \
+-                  rozruch/brb/wspolne/finalizacja_mapy.cpp rozruch/brb/wspolne/wyjscie_uslug.cpp \
+-                  rozruch/brb/wspolne/srodowisko_przejscia.cpp
+-# Faza R2: metadane natywnego wejscia, elastyczne umieszczenie, rejestr zasobow, weryfikacja tablic przejscia.
+-BRB_ZRODLA_R2  := rozruch/brb/uefi/ladowanie_natywne.cpp rozruch/brb/wspolne/metadane_jadra.cpp \
+-                  rozruch/brb/wspolne/umiejscowienie.cpp rozruch/brb/wspolne/rejestr_zasobow.cpp \
+-                  rozruch/brb/wspolne/weryfikacja_tablic.cpp $(BRB_ZRODLA_4B)
+-# Faza 4C: blok przejscia (asembler: lgdt/ltr/lidt/CR3, procedury wyjatkow z in/out) - TYLKO obraz UEFI.
+-BRB_ZRODLA     := rozruch/brb/uefi/efi_main.cpp rozruch/brb/uefi/przejscie_4c.cpp \
+-                  rozruch/brb/uefi/program.cpp rozruch/brb/uefi/plik_jadra.cpp \
+-                  rozruch/brb/uefi/mapa_uefi.cpp rozruch/brb/uefi/ladowanie_jadra.cpp \
+-                  rozruch/brb/wspolne/pamiec_podstawowa.cpp rozruch/brb/wspolne/utf8.cpp \
+-                  rozruch/brb/wspolne/log_szeregowy.cpp rozruch/brb/wspolne/elf64.cpp \
+-                  rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp \
+-                  $(BRB_ZRODLA_R2)
+-BRB_ZRODLA_HOSTA := rozruch/brb/uefi/program.cpp rozruch/brb/uefi/plik_jadra.cpp rozruch/brb/uefi/mapa_uefi.cpp \
+-                  rozruch/brb/uefi/ladowanie_jadra.cpp rozruch/brb/wspolne/utf8.cpp \
+-                  rozruch/brb/wspolne/log_szeregowy.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp \
+-                  rozruch/brb/wspolne/elf64.cpp rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp \
+-                  $(BRB_ZRODLA_R2)
+-BRB_NAGLOWKI   := $(wildcard rozruch/brb/uefi/*.h rozruch/brb/wspolne/*.h)
+-BRB_OBIEKTY    := $(patsubst rozruch/brb/%.cpp,$(BRB_UEFI_OBJ)/%.o,$(BRB_ZRODLA))
+-BRB_GCC_INC    := $(shell $(CC) -print-file-name=include)
+-BRB_OBRAZ_BAZA := 0x10000000
+-
+-# -nostdinc + tylko katalog naglowkow GCC: zadnych naglowkow glibc. -fpie: adresowanie wzgledem RIP
+-# (bez relokacji 32-bitowych). -mgeneral-regs-only: brak SSE/x87, wiec XMM6-15 (nieulotne w ms_abi)
+-# nigdy nie sa modyfikowane przez kod BRB.
+-BRB_CXXFLAGS := -std=c++17 -O2 -g0 -nostdinc -isystem $(BRB_GCC_INC) \
+-	-ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-strict-aliasing \
+-	-fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit \
+-	-fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident \
+-	-fno-stack-protector -fno-stack-clash-protection -fcf-protection=none \
+-	-mno-red-zone -mgeneral-regs-only -mcmodel=small -fpie \
+-	-Wall -Wextra -Wpedantic -Werror -Wvla -Wshadow
+-
+-BRB_LDFLAGS := -m i386pep --oformat pei-x86-64 -T $(BRB_LDS) -nostdlib \
+-	--subsystem 10 -e efi_main --image-base $(BRB_OBRAZ_BAZA) \
+-	--file-alignment 0x200 --section-alignment 0x1000 \
+-	--dynamicbase --nxcompat --enable-reloc-section --no-insert-timestamp
+-
+-BRB_HOST_CXXFLAGS := -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -Wshadow \
+-	-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+-
+-# Faza 3: kopia jadra produkcyjnego do testow (T-ELF-PROD, wolumin OVMF). Zrodlo podaje sie jawnie, np.
+-#   make brb-jadro-testowe BRB_JADRO_ZRODLO=.release-private/<sha256>/kernel.elf
+-# Kopia jest okrajana tak samo jak w narzedzia/package_release_kernel.py (objcopy --strip-all) i trafia
+-# wylacznie do .brb-build/jadro/ - zrodlo nie jest modyfikowane.
+-BRB_JADRO_ZRODLO ?= system_operacyjny.bin
+-BRB_JADRO        ?= $(BRB_BUILD)/jadro/system_operacyjny.bin
+-BRB_FUZZ_ITERACJE ?= 200000
+-BRB_TESTY_ELF_ZRODLA := rozruch/brb/wspolne/elf64.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp
+-BRB_TESTY_LAD_ZRODLA := $(BRB_TESTY_ELF_ZRODLA) rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp
+-
+-# Faza 4A: wariant TESTOWY (osobny katalog, osobny plik) z prawowitym zajeciem strony z zakresu jadra przed
+-# ladowaniem - sprawdza wykrycie konfliktu, wycofanie i nienaruszenie cudzej strony. Nie jest brb-x64.efi.
+-BRB_KONFLIKT_STRONA ?= 0x200000
+-BRB_KONFLIKT_DIR    := $(BRB_BUILD)/uefi-konflikt
+-BRB_KONFLIKT_EFI    := $(BRB_KONFLIKT_DIR)/brb-x64-test-konflikt.efi
+-BRB_KONFLIKT_OBIEKTY := $(patsubst rozruch/brb/%.cpp,$(BRB_KONFLIKT_DIR)/obj/%.o,$(BRB_ZRODLA) rozruch/brb/uefi/test_konflikt.cpp)
+-
+-.PHONY: brb-uefi test-brb-host brb-uefi-wolumin brb-jadro-testowe test-brb-jadro brb-uefi-test-konflikt
+-
+-$(BRB_UEFI_OBJ)/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	$(CXX) $(BRB_CXXFLAGS) -c $< -o $@
+-
+-$(BRB_EFI): $(BRB_OBIEKTY) $(BRB_LDS) narzedzia/brb/sprawdz_obiekty_brb.py Makefile
+-	$(PYTHON) narzedzia/brb/sprawdz_obiekty_brb.py --readelf $(READELF) --objdump $(BRB_OBJDUMP) \
+-		--wynik $(BRB_UEFI_DIR)/relokacje_elf.txt $(BRB_OBIEKTY)
+-	$(LD) $(BRB_LDFLAGS) -o $(BRB_EFI_DEBUG) $(BRB_OBIEKTY)
+-	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_OBIEKTY)
+-	@$(NM) $(BRB_EFI_DEBUG) | awk '$$3 == "efi_main" { print $$1 }' > $(BRB_UEFI_DIR)/efi_main.va
+-	@test -s $(BRB_UEFI_DIR)/efi_main.va || { echo "[BRB] BLAD: brak symbolu efi_main"; exit 1; }
+-	$(BRB_OBJDUMP) -h -p $@ > $(BRB_UEFI_DIR)/brb-x64.objdump.txt
+-	@echo "[BRB] Zbudowano $@ ($$(stat -c %s $@) B); naglowki: $(BRB_UEFI_DIR)/brb-x64.objdump.txt"
+-
+-brb-uefi: $(BRB_EFI)
+-
+-$(BRB_KONFLIKT_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	$(CXX) $(BRB_CXXFLAGS) -DBRB_DIAG_STARY_4A -DBRB_TEST_KONFLIKT_STRONA=$(BRB_KONFLIKT_STRONA)ull -c $< -o $@
+-
+-$(BRB_KONFLIKT_EFI): $(BRB_KONFLIKT_OBIEKTY) $(BRB_LDS) Makefile
+-	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_KONFLIKT_OBIEKTY)
+-	@echo "[BRB] Wariant testowy konfliktu (strona $(BRB_KONFLIKT_STRONA)): $@"
+-
+-brb-uefi-test-konflikt: $(BRB_KONFLIKT_EFI)
+-
+-# Faza R2: WARIANT DIAGNOSTYCZNY historycznej sciezki adresu stalego (Faza 4A) dla jader BEZ metadanych natywnych
+-# (fixture'y syntetyczne, dowody 4A-R). Zwykly brb-x64.efi nigdy nie probuje adresu stalego.
+-BRB_DIAG4A_DIR      := $(BRB_BUILD)/uefi-diag-4a
+-BRB_DIAG4A_EFI      := $(BRB_DIAG4A_DIR)/brb-x64-diag-4a.efi
+-BRB_DIAG4A_OBIEKTY  := $(patsubst rozruch/brb/%.cpp,$(BRB_DIAG4A_DIR)/obj/%.o,$(BRB_ZRODLA))
+-$(BRB_DIAG4A_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	$(CXX) $(BRB_CXXFLAGS) -DBRB_DIAG_STARY_4A -c $< -o $@
+-$(BRB_DIAG4A_EFI): $(BRB_DIAG4A_OBIEKTY) $(BRB_LDS) Makefile
+-	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_DIAG4A_OBIEKTY)
+-	@echo "[BRB] Wariant diagnostyczny 4A (adres staly, jadra bez metadanych): $@"
+-.PHONY: brb-uefi-diag-4a brb-uefi-test-r2
+-brb-uefi-diag-4a: $(BRB_DIAG4A_EFI)
+-
+-# Faza R2: WARIANTY TESTOWE ze wstrzykiwaniem bledow (nigdy w brb-x64.efi). BRB_R2_TEST:
+-#   1 = zadanie podkladu przekraczajace pamiec (prawdziwa odmowa firmware), 2 = wstrzyknieta odmowa podkladu,
+-#   3 = wstrzyknieta odmowa puli tablic, 4 = prawowity straznik zajety przed przydzialem, 5 = uszkodzony bajt obrazu.
+-BRB_R2_TEST         ?= 4
+-BRB_R2T_DIR         := $(BRB_BUILD)/r2/uefi-test-$(BRB_R2_TEST)
+-BRB_R2T_EFI         := $(BRB_R2T_DIR)/brb-x64-test-r2-$(BRB_R2_TEST).efi
+-BRB_R2T_OBIEKTY     := $(patsubst rozruch/brb/%.cpp,$(BRB_R2T_DIR)/obj/%.o,$(BRB_ZRODLA))
+-$(BRB_R2T_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	$(CXX) $(BRB_CXXFLAGS) -DBRB_TEST_R2=$(BRB_R2_TEST) -c $< -o $@
+-$(BRB_R2T_EFI): $(BRB_R2T_OBIEKTY) $(BRB_LDS) Makefile
+-	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_R2T_OBIEKTY)
+-	@echo "[BRB] Wariant testowy R2 nr $(BRB_R2_TEST): $@"
+-brb-uefi-test-r2: $(BRB_R2T_EFI)
+-
+-# Faza 4B: WARIANTY TESTOWE ze wstrzykiwaniem bledow (nigdy w brb-x64.efi). BRB_4B_TEST (faza_4b.cpp):
+-#  1 brak wymaganego modulu, 3 odmowa przydzialu modulu (prawdziwa odmowa firmware), 4 GOP tylko XBGR8888,
+-#  5 bufor ramki za maly, 6 RSDP z bledna suma (lokalna kopia), 7 brak wpisow ACPI, 8 wyczerpanie pojemnosci mapy,
+-#  9 odmowa przydzialu strony kontraktu, 10 kontrakt uszkodzony po zapisie, 11 kolizja tozsamosci z oknem VA,
+-#  13 blad pozny po pelnej weryfikacji (wycofanie), 14 TABLICE w kontrakcie tylko korzen CR3 (PDPT/PD/PT bez
+-#  wlasnosci), 15 FreePages w sprzataniu zglasza blad (raport porzucenia, brak deklaracji pelnego sprzatania).
+-BRB_4B_TEST         ?= 1
+-BRB_4BT_DIR         := $(BRB_BUILD)/4b/uefi-test-$(BRB_4B_TEST)
+-BRB_4BT_EFI         := $(BRB_4BT_DIR)/brb-x64-test-4b-$(BRB_4B_TEST).efi
+-BRB_4BT_OBIEKTY     := $(patsubst rozruch/brb/%.cpp,$(BRB_4BT_DIR)/obj/%.o,$(BRB_ZRODLA))
+-$(BRB_4BT_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	$(CXX) $(BRB_CXXFLAGS) -DBRB_TEST_4B=$(BRB_4B_TEST) -c $< -o $@
+-$(BRB_4BT_EFI): $(BRB_4BT_OBIEKTY) $(BRB_LDS) Makefile
+-	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_4BT_OBIEKTY)
+-	@echo "[BRB] Wariant testowy 4B nr $(BRB_4B_TEST): $@"
+-.PHONY: brb-uefi-test-4b
+-brb-uefi-test-4b: $(BRB_4BT_EFI)
+-
+-# Faza 4B: wariant diagnostyczny PROFIL MINIMALNY (tapety.pak opcjonalny; jadro startuje bez niego).
+-BRB_4BMIN_DIR       := $(BRB_BUILD)/4b/uefi-profil-minimalny
+-BRB_4BMIN_EFI       := $(BRB_4BMIN_DIR)/brb-x64-profil-minimalny.efi
+-BRB_4BMIN_OBIEKTY   := $(patsubst rozruch/brb/%.cpp,$(BRB_4BMIN_DIR)/obj/%.o,$(BRB_ZRODLA))
+-$(BRB_4BMIN_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	$(CXX) $(BRB_CXXFLAGS) -DBRB_PROFIL_MINIMALNY -c $< -o $@
+-$(BRB_4BMIN_EFI): $(BRB_4BMIN_OBIEKTY) $(BRB_LDS) Makefile
+-	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_4BMIN_OBIEKTY)
+-	@echo "[BRB] Wariant diagnostyczny 4B - profil minimalny: $@"
+-.PHONY: brb-uefi-profil-minimalny
+-brb-uefi-profil-minimalny: $(BRB_4BMIN_EFI)
+-
+-# Faza 4C: WARIANT DIAGNOSTYCZNY 4B (rownowaznik zaakceptowanego brb-x64.efi Fazy 4B): pakiet budowany i
+-# weryfikowany, tryb GOP przywracany, powrot do firmware - bez ExitBootServices i bez skoku do jadra.
+-BRB_DIAG4B_DIR      := $(BRB_BUILD)/4c/uefi-diag-4b
+-BRB_DIAG4B_EFI      := $(BRB_DIAG4B_DIR)/brb-x64-diag-4b.efi
+-BRB_DIAG4B_OBIEKTY  := $(patsubst rozruch/brb/%.cpp,$(BRB_DIAG4B_DIR)/obj/%.o,$(BRB_ZRODLA))
+-$(BRB_DIAG4B_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	$(CXX) $(BRB_CXXFLAGS) -DBRB_TRYB_DIAG_4B -c $< -o $@
+-$(BRB_DIAG4B_EFI): $(BRB_DIAG4B_OBIEKTY) $(BRB_LDS) Makefile
+-	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_DIAG4B_OBIEKTY)
+-	@echo "[BRB] Wariant diagnostyczny 4B (bez EBS): $@"
+-.PHONY: brb-uefi-diag-4b
+-brb-uefi-diag-4b: $(BRB_DIAG4B_EFI)
+-
+-# Faza 4C: WARIANTY TESTOWE (nigdy w brb-x64.efi). BRB_4C_TEST (faza_4b.cpp, przejscie_4c.cpp):
+-#  1 zatrzymanie po udanym EBS (bez przejscia), 2 prawdziwie nieaktualny MapKey przed 1. EBS + zatrzymanie po EBS,
+-#  3 znacznik po przelaczeniu CR3, 4 #UD, 5 #PF strona straznika IST, 6 #GP adres niekanoniczny, 7 zapis do strony
+-#  tylko do odczytu (IDT), 8 pobranie instrukcji ze strony NX (stos), 9 #DF (#GP przy nieobecnej bramce #GP),
+-#  10 oczekiwanie na NMI (QMP inject-nmi), 11 udawane LA57 - odmowa przed EBS, 12 wyczerpanie limitu prob EBS.
+-BRB_4C_TEST         ?= 1
+-BRB_4CT_DIR         := $(BRB_BUILD)/4c/uefi-test-$(BRB_4C_TEST)
+-BRB_4CT_EFI         := $(BRB_4CT_DIR)/brb-x64-test-4c-$(BRB_4C_TEST).efi
+-BRB_4CT_OBIEKTY     := $(patsubst rozruch/brb/%.cpp,$(BRB_4CT_DIR)/obj/%.o,$(BRB_ZRODLA))
+-$(BRB_4CT_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	$(CXX) $(BRB_CXXFLAGS) -DBRB_TEST_4C=$(BRB_4C_TEST) -c $< -o $@
+-$(BRB_4CT_EFI): $(BRB_4CT_OBIEKTY) $(BRB_LDS) Makefile
+-	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_4CT_OBIEKTY)
+-	@echo "[BRB] Wariant testowy 4C nr $(BRB_4C_TEST): $@"
+-.PHONY: brb-uefi-test-4c
+-brb-uefi-test-4c: $(BRB_4CT_EFI)
+-
+-$(BRB_HOST_DIR)/test-brb-host: testy/test_brb_host.cpp $(BRB_ZRODLA_HOSTA) $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -DBRB_DIAG_STARY_4A -I. testy/test_brb_host.cpp $(BRB_ZRODLA_HOSTA) -o $@
+-
+-$(BRB_HOST_DIR)/brb_pe_walidator: testy/brb_pe_walidator.cpp Makefile
+-	@mkdir -p $(dir $@)
+-	g++ $(BRB_HOST_CXXFLAGS) testy/brb_pe_walidator.cpp -o $@
+-
+-$(BRB_HOST_DIR)/test-brb-elf: testy/test_brb_elf.cpp testy/brb_elf_fixture.h $(BRB_TESTY_ELF_ZRODLA) $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_elf.cpp $(BRB_TESTY_ELF_ZRODLA) -o $@
+-
+-$(BRB_HOST_DIR)/brb_fuzz_elf: testy/brb_fuzz_elf.cpp testy/brb_elf_fixture.h $(BRB_TESTY_ELF_ZRODLA) $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/brb_fuzz_elf.cpp $(BRB_TESTY_ELF_ZRODLA) -o $@
+-
+-$(BRB_HOST_DIR)/test-brb-ladowanie: testy/test_brb_ladowanie.cpp testy/brb_elf_fixture.h $(BRB_TESTY_LAD_ZRODLA) $(BRB_NAGLOWKI) Makefile
+-	@mkdir -p $(dir $@)
+-	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_ladowanie.cpp $(BRB_TESTY_LAD_ZRODLA) -o $@
+-
+-# Binarium testow hosta nie moze zawierac instrukcji portow we/wy (in/out) - dostep do UART idzie przez model.
+-# Jadro produkcyjne ($(BRB_JADRO)) jest uzywane, jesli istnieje; w przeciwnym razie testy go pomijaja (NIE URUCHOMIONO).
+-test-brb-host: $(BRB_HOST_DIR)/test-brb-host $(BRB_HOST_DIR)/test-brb-elf $(BRB_HOST_DIR)/brb_fuzz_elf \
+-		$(BRB_HOST_DIR)/test-brb-ladowanie $(BRB_HOST_DIR)/brb_pe_walidator $(BRB_EFI)
+-	@if $(BRB_OBJDUMP) -d --no-show-raw-insn $(BRB_HOST_DIR)/test-brb-host | \
+-		grep -qE '^ +[0-9a-f]+:[[:space:]]+(in|out|ins|outs)[bwl]?[[:space:]]'; then \
+-		echo "[BRB] BLAD: binarium testow hosta zawiera instrukcje portow we/wy"; exit 1; fi
+-	$(BRB_HOST_DIR)/test-brb-host $(wildcard $(BRB_JADRO))
+-	$(BRB_HOST_DIR)/test-brb-elf
+-	$(BRB_HOST_DIR)/test-brb-ladowanie $(wildcard $(BRB_JADRO))
+-	$(BRB_HOST_DIR)/brb_fuzz_elf $(BRB_FUZZ_ITERACJE) 0x42524233 $(wildcard $(BRB_JADRO))
+-	$(BRB_HOST_DIR)/brb_pe_walidator $(BRB_EFI) \
+-		--wejscie-rva $$(printf '0x%X' $$(( 0x$$(cat $(BRB_UEFI_DIR)/efi_main.va) - $(BRB_OBRAZ_BAZA) ))) \
+-		--relokacje-elf $$(cat $(BRB_UEFI_DIR)/relokacje_elf.txt)
+-	$(BRB_HOST_DIR)/brb_pe_walidator --mutacje $(BRB_EFI)
+-	@echo "[BRB] test-brb-host: OK"
+-
+-# Faza R2: elastyczne umieszczenie, rejestr zasobow, tablice przejscia + niezalezna weryfikacja, transakcja R2 na
+-# symulowanym UEFI (prawdziwe jadro R1B, gdy dostepne). ASan/UBSan, -Werror.
+-R2_JADRO ?= .brb-build/r1b/produkcyjne/system_operacyjny.stripped
+-$(BRB_HOST_DIR)/test-brb-r2: testy/test_brb_r2.cpp testy/brb_elf_fixture.h $(BRB_ZRODLA_HOSTA) $(BRB_NAGLOWKI) \
+-		jadro/mm/plan_przejscia.h jadro/mm/obraz_jadra.h jadro/mm/kontrakt_pamieci.h jadro/arch/metadane_jadra.h Makefile
+-	@mkdir -p $(dir $@)
+-	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_r2.cpp $(BRB_ZRODLA_HOSTA) -o $@
+-.PHONY: test-brb-r2
+-test-brb-r2: $(BRB_HOST_DIR)/test-brb-r2
+-	$(BRB_HOST_DIR)/test-brb-r2 $(wildcard $(R2_JADRO))
+-
+-# Faza 4B: normalizacja mapy, GOP, ACPI, moduly, MBI + niezalezny weryfikator, kontrakt kodem jadra, produkcyjny PMM
+-# (BURSZTYN_PMM_HOST_TEST), finalizacja mapy, transakcja R2+4B na symulowanym UEFI. ASan/UBSan, -Werror.
+-R4B_JADRO ?= .brb-build/r1b/produkcyjne/system_operacyjny.stripped
+-R4B_JADRO_ELF ?= .brb-build/r1b/produkcyjne/system_operacyjny.bin
+-R4B_SYMBOLE := __kernel_start __boot_end __text_start __text_end __rodata_start __rodata_end __data_start \
+-	__kernel_dynamic_end __kernel_end
+-$(BRB_HOST_DIR)/test-brb-4b: testy/test_brb_4b.cpp testy/test_brb_4b_e2e.inc testy/test_brb_4c.inc testy/test_brb_4c_e2e.inc \
+-		testy/brb_elf_fixture.h $(BRB_ZRODLA_HOSTA) $(BRB_NAGLOWKI) jadro/arch/stan_wejscia64.h jadro/mm/pmm.cpp jadro/mm/plan_przejscia.h jadro/mm/obraz_jadra.h jadro/mm/kontrakt_pamieci.h Makefile
+-	@mkdir -p $(dir $@)
+-	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) -DBRB_TEST_HOSTA -DBURSZTYN_PMM_HOST_TEST testy/test_brb_4b.cpp \
+-		$(BRB_ZRODLA_HOSTA) jadro/mm/pmm.cpp -o $@
+-.PHONY: test-brb-4b
+-test-brb-4b: $(BRB_HOST_DIR)/test-brb-4b
+-	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-4b \
+-		$(if $(wildcard $(R4B_JADRO_ELF)),$(R4B_JADRO) $(foreach s,$(R4B_SYMBOLE),$$($(NM) $(R4B_JADRO_ELF) | awk '$$3=="$(s)"{print $$1}')))
+-
+-brb-jadro-testowe:
+-	@test -f "$(BRB_JADRO_ZRODLO)" || { echo "[BRB] BLAD: brak jadra zrodlowego $(BRB_JADRO_ZRODLO) (podaj BRB_JADRO_ZRODLO=...)"; exit 1; }
+-	@mkdir -p $(dir $(BRB_JADRO))
+-	$(OBJCOPY) --strip-all "$(BRB_JADRO_ZRODLO)" $(BRB_JADRO)
+-	@echo "[BRB] Kopia jadra do testow: $(BRB_JADRO) SHA-256 $$(sha256sum $(BRB_JADRO) | cut -c1-64)"
+-
+-# T-ELF-PROD: parser BRB vs readelf/objdump na prawdziwym jadrze + mutacje jego naglowkow.
+-test-brb-jadro: $(BRB_HOST_DIR)/test-brb-elf
+-	@test -f "$(BRB_JADRO)" || { echo "[BRB] BLAD: brak $(BRB_JADRO) (make brb-jadro-testowe BRB_JADRO_ZRODLO=...)"; exit 1; }
+-	$(PYTHON) narzedzia/brb/porownaj_plan_readelf.py $(BRB_HOST_DIR)/test-brb-elf $(BRB_JADRO) \
+-		--readelf $(READELF) --objdump $(BRB_OBJDUMP)
+-	@echo "[BRB] test-brb-jadro: OK"
+-
+-brb-uefi-wolumin: $(BRB_EFI)
+-	@mkdir -p $(BRB_WOLUMIN)/EFI/BOOT
+-	cp $(BRB_EFI) $(BRB_WOLUMIN)/EFI/BOOT/BOOTX64.EFI
+-	@echo "[BRB] Wolumin testowy: $(BRB_WOLUMIN) (wylacznie EFI/BOOT/BOOTX64.EFI = BRB)"
+-
++# Tarcza uzywa istniejacego skryptu aplikacji; bez zmian ukladu pamieci.
++tarcza_tmp.o: programy/tarcza/tarcza.cpp programy/tarcza/okno.h programy/menedzer_zadan/model.h jadro/bws/tarcza.h $(wildcard bursztyn_ui/*.h)
++	$(CXX) $(RING3_FLAGS) -Os -fstack-usage -c $< -o $@
++tarcza_blob.o: tarcza_tmp.o bursztyn_gui.o programy/menedzer_zadan/menedzer_zadan_linker.ld
++	$(LD) $(BUR_ORPHANS) -T $(call bur_linker,programy/menedzer_zadan/menedzer_zadan_linker.ld) $(RING3_LDFLAGS) tarcza_tmp.o bursztyn_gui.o -o tarcza.elf
++	$(BUR_CONVERT) tarcza.elf tarcza.bin
++	$(PYTHON) narzedzia/kompresuj_blob.py tarcza.bin tarcza.bin.bz
++	$(LD) -r -b binary tarcza.bin.bz -o $@
++ikona_app_tarcza_blob.o: ikonki/app_tarcza.png
++	$(LD) -r -b binary $< -o $@
++.PHONY: test-tarcza-host
++test-tarcza-host:
++	@mkdir -p .tarcza-test
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_host.cpp -o .tarcza-test/host
++	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/host
++.PHONY: test-tarcza-ui-host
++test-tarcza-ui-host:
++	@mkdir -p .tarcza-test
++	$(HOST_CXX) $(HOST_INCLUDES) -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_ui_host.cpp -o .tarcza-test/ui
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/ui
++
++# Dane polityki PZB, bez modyfikacji deskryptora i mechanizmow pamieci.
++pzb_domeny.o: jadro/bws/pzb_domeny.cpp jadro/bws/pzb_domeny.h
++	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
++.PHONY: test-pzb-domeny-host
++test-pzb-domeny-host:
++	@mkdir -p .tarcza-test/etap2
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_host.cpp -o .tarcza-test/etap2/domeny-host
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-host
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_runtime.cpp jadro/bws/pzb_domeny.cpp -o .tarcza-test/etap2/domeny-runtime
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-runtime
++.PHONY: test-pzb-socket-host
++test-pzb-socket-host:
++	@mkdir -p .tarcza-test/etap2
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_socket_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap2/socket-host
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/socket-host
++.PHONY: test-pzb-fs-host
++test-pzb-fs-host:
++	@mkdir -p .tarcza-test/etap2
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_pzb_fs_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap2/fs-host
++	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/fs-host
++
++# Wszystkie obiekty docelowe (jadro + Ring 3 + mbedTLS + Brotli) zaleza od
++# zweryfikowanego znacznika kompilatora ($(TOOLCHAIN_CONFIG)), dzieki czemu
++# zmiana kompilatora albo wykrycie obiektow z innej wersji GCC wymusza przebudowe.
++TOOLCHAIN_TRACKED_OBJS := \
++	$(filter-out %_blob.o %blob.o,$(OBJS)) \
++	$(BSF2_OBJECTS) \
++	$(HUSARZ_WORKER_FONT_OBJECTS) \
++	aktualizacje_tmp.o bsf_bitmap.o bsf_core.o bsf_runtime.o bsf_runtime_ltr.o bsf_terminal.o \
++	btp_ring3.o bursztyn_gui_base.o bursztyn_gui_base_ltr.o bursztyn_gui_minimal_base.o \
++	demo_ui_tmp.o diagnostyka_tmp.o ekran_format_ring3.o ekran_tmp.o eksplorator_tmp.o \
++	fpu_probe_tmp.o grajek_mp3_tmp.o grajek_tmp.o husarz_worker_tmp.o \
++	ikona_png_ring3.o image_png_ring3.o image_ring3.o instalator_tmp.o \
++	kalendarz_tmp.o kalkulator_tmp.o kontrolki2_tmp.o kontrolki3tmp.o kontrolki4tmp.o \
++	menedzer_okien_tmp.o menedzer_zadan_tmp.o notatnik_tmp.o okno_informacyjne_tmp.o \
++	pcm440_tmp.o pcm660_tmp.o podglad_jpeg_ring3.o przegladarka_obrazow_tmp.o przegladarka_tmp.o \
++	repro_tmp.o ring3_ssp.o shell_tmp.o snake_tmp.o tapety_tmp.o tarcza_tmp.o \
++	test_dzwieku_tmp.o test_tmp.o ustawienia_tmp.o webfont_ring3.o
++$(TOOLCHAIN_TRACKED_OBJS): $(TOOLCHAIN_CONFIG)
++
++.PHONY: test-pzb-operator-host
++test-pzb-operator-host:
++	@mkdir -p .tarcza-test/etap3
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_operator_host.cpp -o .tarcza-test/etap3/operator-host
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/operator-host
++
++.PHONY: test-pzb-zarzadzanie-host
++test-pzb-zarzadzanie-host:
++	@mkdir -p .tarcza-test/etap3
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_zarzadzanie_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap3/zarzadzanie-host
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-host
++
++.PHONY: test-tarcza-zarzadzanie-ui-host
++test-tarcza-zarzadzanie-ui-host:
++	@mkdir -p .tarcza-test/etap3
++	$(HOST_CXX) $(HOST_INCLUDES) -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_zarzadzanie_ui.cpp -o .tarcza-test/etap3/zarzadzanie-ui
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-ui
++
++# Konteksty zlecen PZB, bez zmiany ABI procesu ani profili ISO.
++pzb_delegacja.o: jadro/bws/pzb_delegacja.cpp jadro/bws/pzb_delegacja.h
++	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
++
++.PHONY: test-pzb-delegacja-host
++test-pzb-delegacja-host:
++	@mkdir -p .tarcza-test/etap3
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_delegacja_host.cpp -o .tarcza-test/etap3/delegacja-host
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/delegacja-host
++
++.PHONY: test-tarcza-dziennik-v2-host
++test-tarcza-dziennik-v2-host:
++	@mkdir -p .tarcza-test/etap4
++	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_dziennik_v2.cpp -o .tarcza-test/etap4/dziennik-v2
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap4/dziennik-v2
++
++.PHONY: bench-tarcza-etap4-host
++bench-tarcza-etap4-host:
++	@mkdir -p .tarcza-test/etap4
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -Wl,--gc-sections testy/bench_tarcza_etap4.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap4/benchmark
++	.tarcza-test/etap4/benchmark > .tarcza-test/etap4/benchmark-host.json
++
++# Etap 5A: wspolna inspekcja obrazu, bez magazynu i mutacji polityk.
++.PHONY: test-tozsamosc-obrazu-host
++test-tozsamosc-obrazu-host:
++	@mkdir -p .tarcza-test/etap5a
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tozsamosc_inspekcja.cpp -o .tarcza-test/etap5a/inspekcja
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a/inspekcja
++
++.PHONY: bench-tozsamosc-host
++bench-tozsamosc-host:
++	@mkdir -p .tarcza-test/etap5a
++	@printf '#define MBEDTLS_SHA256_C\n' > .tarcza-test/etap5a/sha-config.h
++	$(HOST_CC) -std=c99 -O2 -g -fstack-usage -ffunction-sections -fdata-sections -Ibiblioteki/mbedtls/include -I.tarcza-test/etap5a -DMBEDTLS_CONFIG_FILE='"sha-config.h"' -c biblioteki/mbedtls/library/sha256.c -o .tarcza-test/etap5a/sha.o
++	$(HOST_CC) -std=c99 -O2 -g -ffunction-sections -fdata-sections -Ibiblioteki/mbedtls/include -I.tarcza-test/etap5a -DMBEDTLS_CONFIG_FILE='"sha-config.h"' -c biblioteki/mbedtls/library/platform_util.c -o .tarcza-test/etap5a/platform.o
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -Ibiblioteki/mbedtls/include -I.tarcza-test/etap5a -DMBEDTLS_CONFIG_FILE='"sha-config.h"' testy/bench_tozsamosc_sha.cpp jadro/fs/podpis_paczki.cpp .tarcza-test/etap5a/sha.o .tarcza-test/etap5a/platform.o -Wl,--gc-sections -o .tarcza-test/etap5a/sha-bench
++	.tarcza-test/etap5a/sha-bench tarcza.bin przegladarka.bin husarz_worker.bin > .tarcza-test/etap5a/hash-host.json
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -DBURSZTYN_BENCH_TOZSAMOSC testy/test_tozsamosc_inspekcja.cpp -Wl,--gc-sections -o .tarcza-test/etap5a/inspection-bench
++	.tarcza-test/etap5a/inspection-bench > .tarcza-test/etap5a/inspection-host.json

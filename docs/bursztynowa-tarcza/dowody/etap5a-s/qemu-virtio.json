@@ -1,0 +1,8 @@
+{
+  "cmd": [
+    "python3",
+    "testy/test_virtio_blk_qemu.py"
+  ],
+  "kod": 0,
+  "czas_s": 33.78534029000002
+}

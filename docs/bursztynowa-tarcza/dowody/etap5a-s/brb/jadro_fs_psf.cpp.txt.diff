@@ -1,0 +1,28 @@
+--- BRB/jadro/fs/psf.cpp
+
++++ Tarcza/jadro/fs/psf.cpp
+
+@@ -4931,15 +4931,7 @@
+
+     auto* old_entries=pobierz_wpisy_katalogowe(old_slot.id_bloku_danych);
+     if(!old_entries || old_slot.indeks_wpisu>=wpisow_katalogowych_na_blok())return PSF_MOVE_PREPARE_FAILED;
+     const wpis_katalogowy saved_entry=old_entries[old_slot.indeks_wpisu];
+-    /* Faza 4C-D: migawki dwoch wezlow (2 x 4 KiB) na stercie jadra zamiast na stosie (ramka 8672 B > 6144 B).
+-     * Sciezka wywolywana z syscalli (nigdy z IRQ ani wczesnego startu); brak pamieci = PREPARE_FAILED bez zmian. */
+-    struct MigawkaWezlow { wezel_indeksowy stary, nowy; };
+-    struct ZwolnijMigawke { MigawkaWezlow* m; ~ZwolnijMigawke() { if (m) kfree(m); } };
+-    ZwolnijMigawke migawka{static_cast<MigawkaWezlow*>(kmalloc(sizeof(MigawkaWezlow)))};
+-    if(!migawka.m)return PSF_MOVE_PREPARE_FAILED;
+-    migawka.m->stary=*stary; migawka.m->nowy=*nowy;
+-    const wezel_indeksowy& saved_old=migawka.m->stary;
+-    const wezel_indeksowy& saved_new=migawka.m->nowy;
++    const wezel_indeksowy saved_old=*stary,saved_new=*nowy;
+ #ifdef BURSZTYN_PSF_HOST_TEST
+     if(move_failure_stage==1)return PSF_MOVE_PREPARE_FAILED;
+ #endif
+@@ -5035,4 +5027,3 @@
+
+     }
+     return bsp_zapisz_zmiany();
+ }
+-

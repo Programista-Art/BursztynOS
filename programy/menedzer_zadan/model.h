@@ -17,6 +17,7 @@
  */
 #include <stdint.h>
 #include <stddef.h>
+#include <new>
 #include "procesy_migawka.h"
 #include "urzadzenia_telemetria.h"
 #include "desktop_entries.h"
@@ -270,6 +271,9 @@ enum class Zdarzenie : uint8_t { Nic, Zakonczony, NadalKonczony, PrzekroczonyCza
 
 class Model {
 public:
+    // Odtworz domyslny, bezalokacyjny model w jego wlasnej pamieci.
+    // Bez tymczasowej kopii calego Model na stosie; brak referencji do starych wierszy.
+    void wyzeruj() { this->~Model(); ::new (static_cast<void*>(this)) Model{}; }
     /*
      * Liczniki I/O (BWS 106) - wolac PRZED zastosuj() tej samej probki: zastosuj() wpisuje tempa do wierszy
      * przed sortowaniem. Tempo = roznica licznikow tej samej (PID, generacja) / roznica czas_ns. Generacja,

@@ -428,6 +428,28 @@ static void testy_rozliczania_io() {
     CHECK(d.io.write_bytes == 4096 && t2.procesy[3].v[PlikZapis] == 10000);
 }
 
+static void testy_czasu_zycia() {
+    using namespace MenedzerZadan;
+    Model process; process.wybierz_indeks(0); auto* address=&process;
+    process.wyzeruj();CHECK(&process==address && process.liczba()==0 && process.wybor().pusta());
+    // Pelna pojemnosc, permutacje ID, wymiana rekordow oraz dwa niezalezne modele.
+    ModelUrzadzen a,b;BwsUrzadzeniaOdpowiedz o{};
+    auto& h=o.naglowek;h.wersja=BWS_URZADZENIA_V1_ABI;h.rozmiar_naglowka=sizeof h;
+    h.rozmiar_dysku=sizeof(BwsDyskInfoV1);h.rozmiar_sieci=sizeof(BwsSiecInfoV1);h.rozmiar_grafiki=sizeof(BwsGrafikaInfoV1);
+    h.liczba_dyskow=BWS_URZ_MAKS_DYSKOW;h.liczba_sieci=BWS_URZ_MAKS_SIECI;h.flagi=BWS_URZ_ZEGAR;h.czas_ns=1000000000;
+    for(unsigned i=0;i<8;++i){o.dyski[i].id=i;o.sieci[i].id=i;}
+    CHECK(a.zastosuj(o) && b.zastosuj(o));
+    for(unsigned step=1;step<40;++step){
+        h.czas_ns+=1000000000;
+        for(unsigned i=0;i<8;++i){unsigned id=(i+step)%8;o.dyski[i].id=id;o.sieci[i].id=id;o.dyski[i].bajty_odczytane=step*(id+1)*1024;o.sieci[i].rx_bajty=step*(id+1)*2048;}
+        CHECK(a.zastosuj(o));
+        for(unsigned i=0;i<8;++i){CHECK(a.dysk(i)->info.id==o.dyski[i].id);CHECK(a.dysk(i)->odczyt_bps==(o.dyski[i].id+1)*1024);CHECK(a.siec(i)->rx_bps==(o.sieci[i].id+1)*2048);CHECK(a.dysk(i)->h_odczyt.n==step);}
+    }
+    CHECK(b.probki()==1 && b.dysk(0)->h_odczyt.n==0);
+    auto count=a.probki();auto prior=a.dysk(0)->info.id;h.liczba_sieci=9;
+    CHECK(!a.zastosuj(o) && a.probki()==count && a.dysk(0)->info.id==prior);
+}
+
 int main() {
     testy_dysku();
     testy_migawki_dysku();
@@ -435,6 +457,7 @@ int main() {
     testy_grafiki();
     testy_bez_wskaznikow();
     testy_modelu();
+    testy_czasu_zycia();
     testy_rozliczania_io();
     std::printf("test_telemetria_urzadzen_host: %d OK, %d bledow\n", g_ok, g_bledy);
     return g_bledy ? 1 : 0;

@@ -1,0 +1,53 @@
+--- BRB/bsf/runtime.cpp
+
++++ Tarcza/bsf/runtime.cpp
+
+@@ -199,7 +199,7 @@
+
+ // by range (outline payload is validated at first render) and calls `use`
+ // while the table buffers are alive. Shared by catalog scans and install.
+ template<class Use>
+-__attribute__((noinline)) bool with_large_face(const char* path,const TableDirectory& dir,uint32_t id,Use use){
++bool with_large_face(const char* path,const TableDirectory& dir,uint32_t id,Use use){
+   TableSlice slices[MaxTables];unsigned n=0;uint8_t* owned[MaxTables]{};unsigned owned_count=0;size_t budget=0;bool ok=true;
+   for(unsigned t=0;t<dir.count&&ok;++t){
+     const auto& r=dir.records[t];
+@@ -216,20 +216,11 @@
+
+   for(unsigned k=0;k<owned_count;++k)delete[] owned[k];
+   return ok;
+ }
+-/* Faza 4C-D: dwie wzajemnie wykluczajace sie galezie examine() sa osobnymi funkcjami noinline, a
+- * with_large_face() nie jest wchlaniana - katalogi tabel (776 B kazdy), Face i plasterki nie sumuja sie
+- * w jednej ramce (7600 B > 6144 B). Logika bez zmian. */
+-__attribute__((noinline)) void examine_caly_plik(const char* path,unsigned directory,uint32_t size);
+-__attribute__((noinline)) void examine_duzy_plik(const char* path,unsigned directory,uint32_t size);
+ // Catalog entries for every usable face of one font file.
+ void examine(const char* path,unsigned directory){
+   uint32_t size=0;
+   if(!pobierz_rozmiar_pliku(path,&size)||size<12||size>MaxFontFile){++resource_info.rejected;wypisz("[BSF] Rejected font; fallback retained.\n");return;}
+-  if(whole_file(path,size))examine_caly_plik(path,directory,size);
+-  else examine_duzy_plik(path,directory,size);
+-}
+-void examine_caly_plik(const char* path,unsigned directory,uint32_t size){
+-  {
++  if(whole_file(path,size)){
+     // BSF 2.1 path (whole file, full validation), extended to every face of
+     // a small collection.
+     uint32_t bytes=0;auto* p=read(path,bytes);bool any=false;
+@@ -252,8 +243,6 @@
+
+     if(!any){if(!faces)++resource_info.rejected;wypisz("[BSF] Rejected font; fallback retained.\n");}
+     delete[] p;return;
+   }
+-}
+-void examine_duzy_plik(const char* path,unsigned directory,uint32_t size){
+   PathReader pr{path};FileReader fr{path_read,&pr,size};
+   unsigned faces=collection_faces(fr);
+   if(!faces){++resource_info.rejected;wypisz("[BSF] Rejected font; fallback retained.\n");return;}
+@@ -1515,4 +1504,3 @@
+
+   resource_info=ResourceInfo{};
+ }
+ } // namespace BSF
+-

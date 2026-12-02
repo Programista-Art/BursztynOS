@@ -1,0 +1,18 @@
+ Makefile                                | 15 +++++++++++++++
+ bsf/runtime.cpp                         |  7 ++++++-
+ jadro/fs/psf.cpp                        | 10 +++++++++-
+ jadro/gui/zasobnik_panele.h             |  8 ++++++--
+ narzedzia/instalator/test_storage.cpp   | 22 +++++++++++++++++++--
+ programy/menedzer_zadan/model.h         |  4 ++++
+ programy/menedzer_zadan/urzadzenia.h    | 14 ++++++++++----
+ programy/shell/shell.cpp                |  7 +++++--
+ programy/tarcza/okno.h                  |  2 +-
+ sterowniki/virtio/virtio_blk.cpp        | 11 +++++++++--
+ testy/test_bsf22_font_catalog.cpp       | 34 +++++++++++++++++++++++++++++++++
+ testy/test_move_authorization.cpp       |  1 +
+ testy/test_shell_terminal.cpp           | 26 ++++++++++++++++++++++++-
+ testy/test_telemetria_urzadzen_host.cpp | 23 ++++++++++++++++++++++
+ testy/test_tozsamosc_gui_qemu.py        |  6 ++++--
+ testy/test_virtio_blk_qemu.py           | 14 +++++++++-----
+ testy/test_zasobnik_host.cpp            | 27 ++++++++++++++++++++++++++
+ 17 files changed, 208 insertions(+), 23 deletions(-)

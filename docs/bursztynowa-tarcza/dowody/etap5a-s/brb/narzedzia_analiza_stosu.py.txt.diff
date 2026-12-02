@@ -1,0 +1,74 @@
+--- BRB/narzedzia/analiza_stosu.py
+
++++ Tarcza/narzedzia/analiza_stosu.py
+
+@@ -22,7 +22,7 @@
+
+ import re
+ import argparse
+ 
+-ASM_ONLY_OBJS = {"boot.o", "przerwania.o", "syscall.o", "ring3.o", "wejscie64.o"}   # wejscie64.S: R1B
++ASM_ONLY_OBJS = {"boot.o", "przerwania.o", "syscall.o", "ring3.o"}
+ 
+ 
+ def parse_su_file(filepath):
+@@ -122,8 +122,6 @@
+
+     parser.add_argument("--top", type=int, default=15, help="Liczba funkcji do wyswietlenia na liscie (domyslnie 15)")
+     parser.add_argument("--makefile", default=None, help="Sciezka do Makefile do weryfikacji pokrycia OBJS (opcjonalnie)")
+     parser.add_argument("--fail-on-missing", action="store_true", help="Zakoncz bledem, gdy oczekiwany .su nie istnieje")
+-    parser.add_argument("--sprawdz-swiezosc", action="store_true",
+-                        help="Faza 4C-D: zakoncz bledem, gdy .su jest starszy od swojego .o (zamiast niszczacego rm -f *.su *.o)")
+     args = parser.parse_args()
+ 
+     root = args.dir
+@@ -148,14 +146,6 @@
+
+         for o, su_rel in sorted(expected.items()):
+             if su_rel not in have:
+                 missing.append((o, su_rel))
+-    stale = []
+-    if expected is not None and args.sprawdz_swiezosc:
+-        for o, su_rel in sorted(expected.items()):
+-            po, ps = os.path.join(root, o), os.path.join(root, su_rel)
+-            # .su i .o powstaja w tej samej kompilacji; .su starszy niz .o = obiekt zbudowany bez -fstack-usage
+-            # albo .su pozostaly z poprzedniej wersji zrodla. Tolerancja 2 s na zapis obu plikow.
+-            if os.path.exists(po) and os.path.exists(ps) and os.path.getmtime(ps) + 2.0 < os.path.getmtime(po):
+-                stale.append((o, su_rel))
+ 
+     static_all.sort(reverse=True, key=lambda x: x[0])
+     bounded_all.sort(reverse=True, key=lambda x: x[0])
+@@ -221,13 +211,7 @@
+
+         for o, su_rel in missing:
+             print(f"  - {o} -> brak {su_rel}")
+         print("Przyczyna to zwykle przyrostowa kompilacja albo brak -fstack-usage")
+-        print("dla danej reguly. Przebuduj dany obiekt (make -W <zrodlo>); cel test-stos-jadra nie usuwa plikow.")
+-        print("-" * 80)
+-
+-    if stale:
+-        print(f"[BLAD SWIEZOSCI] {len(stale)} plikow .su jest starszych od swoich obiektow:")
+-        for o, su_rel in stale[:20]:
+-            print(f"  - {su_rel} starszy niz {o}")
++        print("dla danej reguly. Uruchom cel `make audit-stos-jadra` (czysta przebudowa).")
+         print("-" * 80)
+ 
+     if warnings:
+@@ -244,10 +228,6 @@
+
+ 
+     if missing and args.fail_on_missing:
+         print("Audyt przerwany z powodu niepelnego pokrycia .su!")
+-        sys.exit(1)
+-
+-    if stale:
+-        print("Audyt przerwany: nieaktualne pliki .su!")
+         sys.exit(1)
+ 
+     if static_all:
+@@ -263,4 +243,3 @@
+
+ 
+ if __name__ == "__main__":
+     main()
+-

@@ -1,0 +1,8 @@
+PASS: native bounded snapshot available
+PASS: real Task Manager device model refreshes
+PASS: heap input lifetime, Unicode editing, command execution and history
+PASS: native create stack-src
+PASS: native create stack-dst
+PASS: native create proof.txt
+PASS: native Explorer cut/paste moved directory with child; rename and source removal verified
+PASS: existing Ring 0 canaries, lower guards and watermarks; maximum observed=6056

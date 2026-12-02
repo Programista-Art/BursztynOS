@@ -1,0 +1,2270 @@
+{
+  "new_over_warning": [
+    {
+      "after": {
+        "size": 4736,
+        "function": "bsf/runtime.cpp:296:6:void BSF::{anonymous}::init()",
+        "su": "./bsf_runtime.su"
+      },
+      "before": {
+        "size": 912,
+        "function": "bsf/runtime.cpp:291:6:void BSF::{anonymous}::init()",
+        "su": "./bsf_runtime.su"
+      }
+    },
+    {
+      "after": {
+        "size": 4720,
+        "function": "programy/shell/shell.cpp:1737:6:void {anonymous}::wykonaj_polecenie(const Argumenty&)",
+        "su": "./shell_tmp.su"
+      },
+      "before": null
+    }
+  ],
+  "changed_frames": [
+    {
+      "before": {
+        "size": 11824,
+        "function": "programy/menedzer_zadan/urzadzenia.h:91:10:bool MenedzerZadan::ModelUrzadzen::zastosuj(const BwsUrzadzeniaOdpowiedz&)",
+        "su": "./menedzer_zadan_tmp.su"
+      },
+      "after": {
+        "size": 6032,
+        "function": "programy/menedzer_zadan/urzadzenia.h:91:10:bool MenedzerZadan::ModelUrzadzen::zastosuj(const BwsUrzadzeniaOdpowiedz&)",
+        "su": "./menedzer_zadan_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 912,
+        "function": "bsf/runtime.cpp:291:6:void BSF::{anonymous}::init()",
+        "su": "./bsf_runtime.su"
+      },
+      "after": {
+        "size": 4736,
+        "function": "bsf/runtime.cpp:296:6:void BSF::{anonymous}::init()",
+        "su": "./bsf_runtime.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8816,
+        "function": "sterowniki/virtio/virtio_blk.cpp:1158:6:bool virtio_blk_stress_test(VirtioBlkDriver*, bool)",
+        "su": "./virtio_blk.su"
+      },
+      "after": {
+        "size": 2656,
+        "function": "sterowniki/virtio/virtio_blk.cpp:1165:6:bool virtio_blk_stress_test(VirtioBlkDriver*, bool)",
+        "su": "./virtio_blk.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 2448,
+        "function": "programy/przegladarka/../husarz/async_runtime.inc:201:31:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 2144,
+        "function": "programy/przegladarka/../husarz/js_dom.h:116:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 2144,
+        "function": "programy/przegladarka/../husarz/forms.h:42:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 2144,
+        "function": "programy/przegladarka/../husarz/js_dom.h:116:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 656,
+        "function": "programy/przegladarka/../husarz/css.h:2843:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 592,
+        "function": "programy/diagnostyka/diagnostyka.cpp:143:34:{anonymous}::Window::init()::<lambda(BursztynUI::TabelaWirtualna*, size_t, void*)>",
+        "su": "./diagnostyka_tmp.su"
+      },
+      "after": {
+        "size": 608,
+        "function": "programy/diagnostyka/diagnostyka.cpp:147:34:{anonymous}::Window::init()::<lambda(BursztynUI::TabelaWirtualna*, size_t, void*)>",
+        "su": "./diagnostyka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8672,
+        "function": "jadro/fs/psf.cpp:4895:25:PsfMoveWynik psf_przenies_twor_wynik(const char*, const char*)",
+        "su": "./psf.su"
+      },
+      "after": {
+        "size": 480,
+        "function": "jadro/fs/psf.cpp:4895:25:PsfMoveWynik psf_przenies_twor_wynik(const char*, const char*)",
+        "su": "./psf.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 400,
+        "function": "programy/przegladarka/../husarz/js_dom.h:306:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 400,
+        "function": "programy/przegladarka/../husarz/js_dom.h:306:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 13136,
+        "function": "programy/tarcza/okno.h:300:10:void TarczaUI::OknoTarczy::odswiez()",
+        "su": "./tarcza_tmp.su"
+      },
+      "after": {
+        "size": 352,
+        "function": "programy/tarcza/okno.h:300:10:void TarczaUI::OknoTarczy::odswiez()",
+        "su": "./tarcza_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 288,
+        "function": "programy/przegladarka/../husarz/paint.h:466:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 192,
+        "function": "programy/przegladarka/../husarz/layout.h:1463:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 192,
+        "function": "programy/przegladarka/../husarz/paint.h:328:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 176,
+        "function": "programy/przegladarka/../husarz/paint.h:355:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/ustawienia/ustawienia.cpp:275:9:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      },
+      "after": {
+        "size": 176,
+        "function": "programy/ustawienia/ustawienia.cpp:307:36:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 160,
+        "function": "programy/przegladarka/../husarz/css.h:907:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 160,
+        "function": "programy/przegladarka/../husarz/css.h:907:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 160,
+        "function": "programy/przegladarka/../husarz/css.h:3009:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 160,
+        "function": "programy/przegladarka/../husarz/paint.h:213:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 6896,
+        "function": "programy/shell/shell.cpp:2477:6:void _start()",
+        "su": "./shell_tmp.su"
+      },
+      "after": {
+        "size": 160,
+        "function": "programy/shell/shell.cpp:2477:6:void _start()",
+        "su": "./shell_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 144,
+        "function": "programy/przegladarka/../husarz/js_core.h:213:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 144,
+        "function": "programy/przegladarka/../husarz/layout.h:421:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 144,
+        "function": "programy/przegladarka/../husarz/flex_layout.inc:4:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 144,
+        "function": "programy/przegladarka/../husarz/paint.h:448:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 144,
+        "function": "programy/przegladarka/../husarz/pipeline_runtime.inc:96:14:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 144,
+        "function": "programy/przegladarka/../husarz/js_core.h:213:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 128,
+        "function": "programy/przegladarka/../husarz/js_core.h:695:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 128,
+        "function": "programy/przegladarka/../husarz/js_dom.h:176:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 128,
+        "function": "programy/przegladarka/../husarz/js_core.h:695:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 128,
+        "function": "programy/przegladarka/../husarz/css.h:1182:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 128,
+        "function": "programy/przegladarka/../husarz/paint.h:237:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 128,
+        "function": "programy/przegladarka/przegladarka.cpp:2972:18:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 128,
+        "function": "programy/przegladarka/../husarz/js_dom.h:176:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/ustawienia/ustawienia.cpp:275:9:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      },
+      "after": {
+        "size": 128,
+        "function": "programy/ustawienia/ustawienia.cpp:348:9:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 32,
+        "function": "bsf/otl.cpp:854:16:BSF::OT::{anonymous}::read_value(BSF::Bytes, BSF::Bytes, size_t, unsigned int, unsigned int)::<lambda()>",
+        "su": "./bsf2_otl.su"
+      },
+      "after": {
+        "size": 112,
+        "function": "bsf/otl.cpp:865:14:BSF::OT::{anonymous}::read_value(BSF::Bytes, BSF::Bytes, size_t, unsigned int, unsigned int)::<lambda()>",
+        "su": "./bsf2_otl.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 112,
+        "function": "programy/przegladarka/../husarz/html.h:267:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 112,
+        "function": "programy/przegladarka/../husarz/css.h:579:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 112,
+        "function": "programy/przegladarka/../husarz/html.h:267:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 112,
+        "function": "programy/przegladarka/../husarz/css.h:579:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 112,
+        "function": "programy/przegladarka/../husarz/layout.h:778:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 112,
+        "function": "programy/przegladarka/../husarz/layout.h:574:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 112,
+        "function": "programy/przegladarka/../husarz/layout.h:941:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:551:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:392:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:381:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:463:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:98:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:596:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "biblioteki/mbedtls/mbedtls_port.cpp:584:12:)",
+        "su": "./mbedtls_port.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "biblioteki/mbedtls/mbedtls_port.cpp:556:12:)",
+        "su": "./mbedtls_port.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/bidi.h:217:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/layout.h:1041:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:551:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:392:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:381:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:463:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:98:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/css.h:1327:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/paint.h:440:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/pipeline.h:236:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/przegladarka/../husarz/js_core.h:596:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/test_dzwieku/test_dzwieku.cpp:461:39:static constexpr void {anonymous}::OknoTestDzwieku::inicjalizuj()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./test_dzwieku_tmp.su"
+      },
+      "after": {
+        "size": 96,
+        "function": "programy/test_dzwieku/test_dzwieku.cpp:464:38:static constexpr void {anonymous}::OknoTestDzwieku::inicjalizuj()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./test_dzwieku_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "sterowniki/grafika/grafika.cpp:2244:6:void RysujOkno(int)",
+        "su": "./grafika.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "sterowniki/grafika/grafika.cpp:2244:6:void RysujOkno(int)",
+        "su": "./grafika.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/html.h:234:17:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/js_core.h:666:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/js_core.h:158:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/js_json.h:54:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/js_core.h:674:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/js_core.h:732:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/przegladarka.cpp:3678:64:static constexpr void {anonymous}::HusarzApp::zbuduj_ui()::<lambda(BursztynUI::ElementMenu&, void*)>::_FUN(BursztynUI::ElementMenu&, void*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/przegladarka.cpp:3691:57:static constexpr void {anonymous}::HusarzApp::zbuduj_ui()::<lambda(BursztynUI::ElementMenu&, void*)>::_FUN(BursztynUI::ElementMenu&, void*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/html.h:234:17:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/layout.h:348:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/layout.h:1214:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/layout.h:1386:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/paint.h:454:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/paint.h:275:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/js_core.h:666:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/js_core.h:158:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/js_json.h:54:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/css.h:3130:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/js_core.h:674:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 80,
+        "function": "programy/przegladarka/../husarz/js_core.h:732:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_dom.h:484:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:189:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:429:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:451:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:685:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_json.h:28:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_json.h:68:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_dom.h:157:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_dom.h:278:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/css.h:968:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:538:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:712:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/layout.h:269:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/layout.h:709:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_dom.h:484:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:189:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:429:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:451:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:685:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_json.h:28:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_json.h:68:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_dom.h:157:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_dom.h:278:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/css.h:968:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_dom.h:48:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:538:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/przegladarka/../husarz/js_core.h:712:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/shell/shell_terminal.h:20:8:0(const char*)",
+        "su": "./shell_tmp.su"
+      },
+      "after": {
+        "size": 64,
+        "function": "programy/shell/shell_terminal.h:267:6:0(const char*)",
+        "su": "./shell_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/diagnostyka/diagnostyka.cpp:117:31:static constexpr void {anonymous}::Window::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./diagnostyka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/diagnostyka/diagnostyka.cpp:123:28:static constexpr void {anonymous}::Window::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./diagnostyka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/diagnostyka/diagnostyka.cpp:117:31:static constexpr void {anonymous}::Window::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./diagnostyka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/diagnostyka/diagnostyka.cpp:118:36:static constexpr void {anonymous}::Window::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./diagnostyka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/css.h:15:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/html.h:122:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/css.h:979:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_core.h:182:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_dom.h:72:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_core.h:506:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_core.h:457:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_core.h:512:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/css.h:15:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/css.h:1074:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/html.h:122:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/css.h:979:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/bidi.h:241:21:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/layout.h:863:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/paint.h:52:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/pipeline.h:55:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/pipeline.h:137:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_core.h:182:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_dom.h:72:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_core.h:506:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_core.h:457:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_dom.h:25:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_core.h:512:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_dom.h:414:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_dom.h:173:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/js_dom.h:423:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/css_variables.h:205:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "programy/przegladarka/../husarz/paint.h:79:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 32,
+        "function": "jadro/mm/vmm.cpp:960:13:constprop(uint64_t*, uint16_t, bool, uint64_t**)",
+        "su": "./vmm.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "jadro/mm/vmm.cpp:1062:13:constprop(uint64_t*, uint16_t, bool, uint64_t**)",
+        "su": "./vmm.su"
+      }
+    },
+    {
+      "before": {
+        "size": 32,
+        "function": "jadro/mm/vmm.cpp:960:13:constprop(uint64_t*, uint16_t, bool, uint64_t**)",
+        "su": "./vmm.su"
+      },
+      "after": {
+        "size": 48,
+        "function": "jadro/mm/vmm.cpp:1009:13:constprop(uint64_t*, uint16_t, bool, uint64_t**)",
+        "su": "./vmm.su"
+      }
+    },
+    {
+      "before": {
+        "size": 32,
+        "function": "bsf/layout.cpp:565:15:BSF::{anonymous}::heap_sort<BSF::TextLayout::build_carets()::<lambda(uint32_t, uint32_t)> >(uint32_t*, size_t, BSF::TextLayout::build_carets()::<lambda(uint32_t, uint32_t)>)::<lambda(size_t, size_t)>",
+        "su": "./bsf2_layout.su"
+      },
+      "after": {
+        "size": 40,
+        "function": "bsf/layout.cpp:565:15:BSF::{anonymous}::heap_sort<BSF::TextLayout::build_carets()::<lambda(uint32_t, uint32_t)> >(uint32_t*, size_t, BSF::TextLayout::build_carets()::<lambda(uint32_t, uint32_t)>)::<lambda(size_t, size_t)>",
+        "su": "./bsf2_layout.su"
+      }
+    },
+    {
+      "before": {
+        "size": 16,
+        "function": "./bursztyn_ui/tabela.h:49:36:static constexpr void BursztynUI::Tabela::Tabela()::<lambda(BursztynUI::PasekPrzewijania*, int64_t, void*)>::_FUN(BursztynUI::PasekPrzewijania*, int64_t, void*)",
+        "su": "./eksplorator_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "./bursztyn_ui/tabela.h:54:36:static constexpr void BursztynUI::Tabela::Tabela()::<lambda(BursztynUI::PasekPrzewijania*, int64_t, void*)>::_FUN(BursztynUI::PasekPrzewijania*, int64_t, void*)",
+        "su": "./eksplorator_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/html.h:67:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/js_core.h:309:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/js_json.h:51:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/js_json.h:9:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:407:56:Frame*)::Owner::~Owner()",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/js_dom.h:279:128:Frame*)::Owner::~Owner()",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 16,
+        "function": "./bursztyn_ui/tabela.h:49:36:static constexpr void BursztynUI::Tabela::Tabela()::<lambda(BursztynUI::PasekPrzewijania*, int64_t, void*)>::_FUN(BursztynUI::PasekPrzewijania*, int64_t, void*)",
+        "su": "./menedzer_okien_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "./bursztyn_ui/tabela.h:54:36:static constexpr void BursztynUI::Tabela::Tabela()::<lambda(BursztynUI::PasekPrzewijania*, int64_t, void*)>::_FUN(BursztynUI::PasekPrzewijania*, int64_t, void*)",
+        "su": "./menedzer_okien_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/przegladarka.cpp:3760:27:static constexpr void {anonymous}::HusarzApp::zbuduj_ui()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/przegladarka.cpp:3782:27:static constexpr void {anonymous}::HusarzApp::zbuduj_ui()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/bidi.h:132:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/flex_layout.inc:88:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/html.h:67:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/layout.h:1278:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/js_core.h:309:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/js_json.h:51:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/js_json.h:9:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:407:56:Frame*)::Owner::~Owner()",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/js_dom.h:279:128:Frame*)::Owner::~Owner()",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/przegladarka.cpp:3678:64:static constexpr void {anonymous}::HusarzApp::zbuduj_ui()::<lambda(BursztynUI::ElementMenu&, void*)>::_FUN(BursztynUI::ElementMenu&, void*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/przegladarka/przegladarka.cpp:3667:59:static constexpr void {anonymous}::HusarzApp::zbuduj_ui()::<lambda(BursztynUI::ElementMenu&, void*)>::_FUN(BursztynUI::ElementMenu&, void*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/ustawienia/ustawienia.cpp:275:9:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/ustawienia/ustawienia.cpp:379:9:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/ustawienia/ustawienia.cpp:275:9:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/ustawienia/ustawienia.cpp:280:9:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/ustawienia/themes_ui.h:51:27:static constexpr void SettingsUI::ThemesPage::ThemesPage()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      },
+      "after": {
+        "size": 32,
+        "function": "programy/ustawienia/themes_ui.h:50:26:static constexpr void SettingsUI::ThemesPage::ThemesPage()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "./bursztyn_ui/dialog_pliku.h:1440:40:static constexpr void BursztynUI::DialogPliku::zbuduj_interfejs(int, int)::<lambda(BursztynUI::Tabela*, int, void*)>::_FUN(BursztynUI::Tabela*, int, void*)",
+        "su": "./eksplorator_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "./bursztyn_ui/dialog_pliku.h:1419:50:static constexpr void BursztynUI::DialogPliku::zbuduj_interfejs(int, int)::<lambda(BursztynUI::Tabela*, int, void*)>::_FUN(BursztynUI::Tabela*, int, void*)",
+        "su": "./eksplorator_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/przegladarka/../husarz/css.h:35:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/przegladarka/../husarz/js_dom.h:96:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/przegladarka/../husarz/js_core.h:175:10:Frame*)",
+        "su": "./husarz_worker_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "./bursztyn_ui/dialog_pliku.h:1440:40:static constexpr void BursztynUI::DialogPliku::zbuduj_interfejs(int, int)::<lambda(BursztynUI::Tabela*, int, void*)>::_FUN(BursztynUI::Tabela*, int, void*)",
+        "su": "./menedzer_okien_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "./bursztyn_ui/dialog_pliku.h:1419:50:static constexpr void BursztynUI::DialogPliku::zbuduj_interfejs(int, int)::<lambda(BursztynUI::Tabela*, int, void*)>::_FUN(BursztynUI::Tabela*, int, void*)",
+        "su": "./menedzer_okien_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/przegladarka.cpp:3678:64:static constexpr void {anonymous}::HusarzApp::zbuduj_ui()::<lambda(BursztynUI::ElementMenu&, void*)>::_FUN(BursztynUI::ElementMenu&, void*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/przegladarka/przegladarka.cpp:3660:59:static constexpr void {anonymous}::HusarzApp::zbuduj_ui()::<lambda(BursztynUI::ElementMenu&, void*)>::_FUN(BursztynUI::ElementMenu&, void*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/przegladarka/../husarz/css.h:35:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/przegladarka/../husarz/html.h:5:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/przegladarka/../husarz/pipeline.h:41:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/przegladarka/../husarz/paint.h:30:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/przegladarka/../husarz/js_core.h:175:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/../husarz/js_dom.h:492:13:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/przegladarka/../husarz/js_dom.h:96:10:Frame*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/przegladarka/przegladarka.cpp:3678:64:static constexpr void {anonymous}::HusarzApp::zbuduj_ui()::<lambda(BursztynUI::ElementMenu&, void*)>::_FUN(BursztynUI::ElementMenu&, void*)",
+        "su": "./przegladarka_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/przegladarka/przegladarka.cpp:3657:52:static constexpr void {anonymous}::HusarzApp::zbuduj_ui()::<lambda(BursztynUI::ElementMenu&, void*)>::_FUN(BursztynUI::ElementMenu&, void*)",
+        "su": "./przegladarka_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/tarcza/okno.h:257:29:static constexpr void TarczaUI::OknoTarczy::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./tarcza_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/tarcza/okno.h:292:28:static constexpr void TarczaUI::OknoTarczy::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./tarcza_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/tarcza/okno.h:257:29:static constexpr void TarczaUI::OknoTarczy::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./tarcza_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/tarcza/okno.h:290:28:static constexpr void TarczaUI::OknoTarczy::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./tarcza_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/tarcza/okno.h:257:29:static constexpr void TarczaUI::OknoTarczy::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./tarcza_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/tarcza/okno.h:288:29:static constexpr void TarczaUI::OknoTarczy::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./tarcza_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/tarcza/okno.h:257:29:static constexpr void TarczaUI::OknoTarczy::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./tarcza_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/tarcza/okno.h:286:31:static constexpr void TarczaUI::OknoTarczy::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./tarcza_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/test_dzwieku/test_dzwieku.cpp:461:39:static constexpr void {anonymous}::OknoTestDzwieku::inicjalizuj()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./test_dzwieku_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/test_dzwieku/test_dzwieku.cpp:469:36:static constexpr void {anonymous}::OknoTestDzwieku::inicjalizuj()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./test_dzwieku_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/ustawienia/ustawienia.cpp:275:9:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/ustawienia/ustawienia.cpp:313:36:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      }
+    },
+    {
+      "before": {
+        "size": 8,
+        "function": "programy/ustawienia/ustawienia.cpp:275:9:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      },
+      "after": {
+        "size": 16,
+        "function": "programy/ustawienia/ustawienia.cpp:295:34:static constexpr void {anonymous}::Settings::init()::<lambda(BursztynUI::Przycisk*, void*)>::_FUN(BursztynUI::Przycisk*, void*)",
+        "su": "./ustawienia_tmp.su"
+      }
+    }
+  ]
+}

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Ordinary native apps and identity GUI; read-only QMP observation, no data disk."""
 from pathlib import Path
-import sys,struct,json,time,hashlib,subprocess
+import sys,struct,json,time,hashlib,subprocess,argparse
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'narzedzia'))
 from desktop_qemu_lib import Guest
-OUT=ROOT/'docs/bursztynowa-tarcza/dowody/etap5a/gui';OUT.mkdir(parents=True,exist_ok=True)
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--out',type=Path,default=ROOT/'.tarcza-test/etap5a/gui')
+OUT=parser.parse_args().out;OUT.mkdir(parents=True,exist_ok=True)
 layout=json.loads(subprocess.check_output([ROOT/'.tarcza-test/etap5a/ui-layout'],text=True))
 g=Guest(ROOT/'BursztynOS-dev.iso',OUT,timeout=420)
 results=[]

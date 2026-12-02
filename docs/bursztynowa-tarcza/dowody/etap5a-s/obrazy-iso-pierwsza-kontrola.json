@@ -1,0 +1,26 @@
+[
+  {
+    "iso": "BursztynOS-dev.iso",
+    "sha256": "71c095ce2baa4a214744764bb36e5e343ac0da4b66058f89ee7260f9983d95e5",
+    "kernel_sha256": "a7f45415b4a0fa1d71a5c0cdadb78ca8f051e2042d025c9683bfd3c9934ff8f8",
+    "same_kernel": false
+  },
+  {
+    "iso": ".bursztyn_ci_test.iso",
+    "sha256": "d033314b5c3eb69227593698b1619b1f9ad447b0008f361ec9a22c604c766d4f",
+    "kernel_sha256": "96c9574ded090b8d7cc4affd934028e934965c8d4d74215f24e5c4c1ccde2119",
+    "same_kernel": true
+  },
+  {
+    "iso": ".bursztyn_ci_blk_destructive.iso",
+    "sha256": "0023df4e71c330c35b2a03635372a6e8569f052bee98422cf398079c3170116e",
+    "kernel_sha256": "96c9574ded090b8d7cc4affd934028e934965c8d4d74215f24e5c4c1ccde2119",
+    "same_kernel": true
+  },
+  {
+    "iso": ".bursztyn_ci_destructive_only.iso",
+    "sha256": "e6791256370723d36a400014a49cc12420128872cf3cfac582268a5c3ba57d4c",
+    "kernel_sha256": "96c9574ded090b8d7cc4affd934028e934965c8d4d74215f24e5c4c1ccde2119",
+    "same_kernel": true
+  }
+]

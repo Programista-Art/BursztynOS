@@ -595,6 +595,32 @@ static void kontroler() {
     }
 }
 
+// A nested callback to ANOTHER controller must not share the in-flight response.
+static Kontroler* nested_controller=nullptr;
+static void* outer_list=nullptr;
+static unsigned list_mode=0;
+static uint64_t owned_response(uint64_t nr,uint64_t a,uint64_t b,uint64_t c,uint64_t){
+    if(nr==BWS_ZASOBNIK_STAN){auto& s=*reinterpret_cast<BwsZasobnikStanV1*>(a);s={};s.wersja=BWS_ZASOBNIK_V1;s.rozmiar=sizeof s;s.powiadomienia_generacja=42;return BWS_ZAS_OK;}
+    if(nr!=BWS_POWIADOMIENIA)return 0;
+    CHECK(a==BWS_POW_POL_POBIERZ && c==sizeof(BwsPowiadomieniaListaV1));
+    auto& l=*reinterpret_cast<BwsPowiadomieniaListaV1*>(b);
+    const auto* bytes=reinterpret_cast<const unsigned char*>(&l);for(size_t i=0;i<sizeof l;++i)CHECK(bytes[i]==0);
+    if(nested_controller){auto* next=nested_controller;nested_controller=nullptr;outer_list=&l;next->odswiez(1,true);CHECK(outer_list==&l);outer_list=nullptr;}
+    else CHECK(&l!=outer_list);
+    l.wersja=BWS_ZASOBNIK_V1;l.rozmiar=sizeof l;l.liczba=1;l.generacja=42;
+    memset(l.wpisy[0].tresc,'X',sizeof l.wpisy[0].tresc);
+    if(list_mode==1)return BWS_ZAS_ZLY_BUFOR;  // failed copy may leave partial data
+    if(list_mode==2)l.liczba=BWS_POW_MAKS+1;
+    return BWS_ZAS_OK;
+}
+static void ownership_cases(){
+    Kontroler a,b;a.bws=owned_response;b.bws=owned_response;nested_controller=&b;
+    a.odswiez(1,true);CHECK(a.dane.lista_ok && b.dane.lista_ok && a.dane.lista.liczba==1);
+    CHECK(a.dane.lista.wpisy[0].tresc[sizeof(a.dane.lista.wpisy[0].tresc)-1]==0);
+    for(unsigned mode:{1U,2U}){list_mode=mode;a.dane.lista_ok=false;a.odswiez(mode+1,true);CHECK(!a.dane.lista_ok && a.dane.lista.liczba==0);CHECK(b.dane.lista_ok && b.dane.lista.liczba==1);}
+    list_mode=0;
+}
+
 int main() {
     rejestr();
     uklad();
@@ -604,6 +630,7 @@ int main() {
     glosnosc();
     jadro();
     kontroler();
+    ownership_cases();
     std::printf("test-zasobnik-host: %u sprawdzen OK\n", checks);
     return 0;
 }

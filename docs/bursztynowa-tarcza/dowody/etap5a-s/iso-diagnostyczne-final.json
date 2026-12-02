@@ -1,0 +1,11 @@
+{
+  "cmd": [
+    "make",
+    "-j4",
+    ".bursztyn_ci_test.iso",
+    ".bursztyn_ci_blk_destructive.iso",
+    ".bursztyn_ci_destructive_only.iso"
+  ],
+  "kod": 0,
+  "czas_s": 2.119694936000087
+}

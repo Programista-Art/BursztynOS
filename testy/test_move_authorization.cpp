@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vector>
 void* kmalloc(size_t n) {return std::malloc(n);}
+void kfree(void* p) {std::free(p);}
 void wypisz_log(const char*) {}
 bool instalator_tryb() {return false;}
 bool pobierz_czas_rtc_bezpiecznie(czas_rtc*) {return false;}

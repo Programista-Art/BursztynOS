@@ -1,0 +1,6 @@
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Iprogramy/menedzer_zadan -std=c++17 -O2 -g -DBURSZTYN_PSF_HOST_TEST -ffunction-sections -fdata-sections /tmp/stack-bench-bm2s3mz7/baseline.cpp jadro/fs/storage_format.cpp /tmp/stack-bench-bm2s3mz7/psf.cpp -Wl,--gc-sections -o /tmp/stack-bench-bm2s3mz7/baseline
+In file included from /tmp/stack-bench-bm2s3mz7/baseline.cpp:3:
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/instalator/test_storage.cpp: In function ‘int storage_fixture_unused_main()’:
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/instalator/test_storage.cpp:530:1: warning: control reaches end of non-void function [-Wreturn-type]
+  530 | }
+      | ^

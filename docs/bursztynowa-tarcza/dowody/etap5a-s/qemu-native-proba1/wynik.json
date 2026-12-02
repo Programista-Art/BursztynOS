@@ -1,0 +1,9 @@
+{
+  "tray": "PASS: native bounded snapshot available",
+  "devices": {
+    "status": "PASS",
+    "disks": 1,
+    "samples": 5
+  },
+  "shell": "PASS: heap input lifetime, Unicode editing, command execution and history"
+}

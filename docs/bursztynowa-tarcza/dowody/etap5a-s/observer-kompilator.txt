@@ -1,0 +1,4 @@
+
+String dump of section '.comment':
+  [     0]  GCC: (Ubuntu 13.4.0-10ubuntu1) 13.4.0
+

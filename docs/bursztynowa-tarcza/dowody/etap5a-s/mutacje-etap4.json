@@ -1,0 +1,8 @@
+{
+  "cmd": [
+    "python3",
+    "testy/test_tarcza_etap4_mutacje.py"
+  ],
+  "kod": 0,
+  "czas_s": 19.682974823999757
+}

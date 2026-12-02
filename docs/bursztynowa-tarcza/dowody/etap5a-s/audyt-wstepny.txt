@@ -1,0 +1,91 @@
+================================================================================
+ BURSZTYN OS - AUDYT ROZMIARU RAMEK STOSU JADRA (BUILD-TIME STACK USAGE)
+================================================================================
+Liczba przeanalizowanych plikow .su: 188
+Oczekiwane jednostki C/C++ (OBJS):    166
+Pokryte przez .su:                    166
+Brakujace .su:                        0
+Obiekty assembler-only (bez .su):     4 (boot.o, przerwania.o, ring3.o, syscall.o)
+Obiekty binarne (*blob.o, bez .su):     69
+Liczba przeanalizowanych funkcji:     8923
+  static:                             8527
+  dynamic,bounded:                    396
+  dynamic (nieznane, nie zero!):      0
+Limit bledu (max frame):             6144 B (6 KiB)
+Prog ostrzezenia (warn frame):       3072 B (3 KiB)
+--------------------------------------------------------------------------------
+   Rozmiar  Typ               Lokalizacja i funkcja
+--------------------------------------------------------------------------------
+    6032 B  static            programy/menedzer_zadan/urzadzenia.h:91:10:bool MenedzerZadan::ModelUrzadzen::zastosuj(const BwsUrzadzeniaOdpowiedz&) *
+    5536 B  static            programy/menedzer_zadan/model.h:324:10:bool MenedzerZadan::Model::zastosuj(const BwsProcesyNaglowek&, const BwsProcesInfoV2*, uint64_t) *
+    5504 B  static            programy/tarcza/../menedzer_zadan/model.h:324:10:bool MenedzerZadan::Model::zastosuj(const BwsProcesyNaglowek&, const BwsProcesInfoV2*, uint64_t) *
+    5408 B  static            bsf/bsf.cpp:218:6:bool BSF::Face::open_index(const void*, size_t, unsigned int, uint32_t) *
+    4736 B  static            bsf/runtime.cpp:296:6:void BSF::{anonymous}::init() *
+    4720 B  static            programy/przegladarka/../husarz/resource.h:29:10:void Husarz::ResourceCache::remove(Husarz::ResourceEntry&) *
+    4720 B  static            programy/przegladarka/../husarz/resource.h:29:10:void Husarz::ResourceCache::remove(Husarz::ResourceEntry&) *
+    4720 B  static            programy/shell/shell.cpp:1737:6:void {anonymous}::wykonaj_polecenie(const Argumenty&) *
+    4592 B  static            bsf/cff.inc:1268:6:bool BSF::{anonymous}::cff_charstring(const BSF::CffFace&, unsigned int, CffSink&, double&, const int16_t*, unsigned int, bool) *
+    4576 B  static            jadro/siec/tls.cpp:1183:17:bool kernel_siec_pobierz_https(uint8_t*, const char*, const char*, char*, uint32_t, const char*) *
+    4464 B  static            bsf/runtime.cpp:744:15:BSF::InstallResult BSF::install_large_font(const char*, const char*, uint32_t) *
+    4352 B  static            jadro/siec/siec.cpp:4225:17:bool kernel_siec_pobierz_http(uint8_t*, const char*, const char*, char*, uint32_t, const char*) *
+    4320 B  static            jadro/bws/bws_nowoczesne.cpp:1561:10:uint64_t {anonymous}::okno_podrzedne_tresc(proces_t&, uint64_t, uint64_t) *
+    4304 B  static            jadro/gui/motyw.cpp:697:6:bool motyw_zaladuj_z_pliku(const char*, BursztynMotyw*) *
+    4272 B  static            programy/test_dzwieku/test_dzwieku.cpp:726:10:void {anonymous}::OknoTestDzwieku::odswiez_wszystko() *
+    4464 B  dynamic,bounded   bsf/cff.inc:250:6:bool BSF::CffFace::open(BSF::Bytes, unsigned int, bool) *
+    2944 B  dynamic,bounded   programy/przegladarka/../husarz/script_runtime.inc:62:6:void {anonymous}::browser_script_step(uint64_t)  
+    2864 B  dynamic,bounded   programy/przegladarka/../husarz/async_runtime.inc:152:6:void {anonymous}::queue_document_resources(Zakladka&)  
+    2672 B  dynamic,bounded   programy/przegladarka/../husarz/webfont_runtime.inc:131:6:void {anonymous}::webfont_queue(Zakladka&, unsigned int)  
+    2448 B  dynamic,bounded   programy/przegladarka/../husarz/async_runtime.inc:201:31:Frame*)  
+    2400 B  dynamic,bounded   programy/przegladarka/../husarz/async_runtime.inc:306:23:void {anonymous}::async_dispatch()  
+    2368 B  dynamic,bounded   programy/przegladarka/../husarz/async_runtime.inc:109:6:void {anonymous}::queue_images(Zakladka&)  
+    2272 B  dynamic,bounded   programy/przegladarka/przegladarka.cpp:2715:6:void {anonymous}::Nawiguj(bool, bool)  
+    2256 B  dynamic,bounded   programy/przegladarka/../husarz/script_runtime.inc:54:6:0()  
+    2112 B  dynamic,bounded   ./sterowniki/usb/xhci_enumeration.inc:87:6:void {anonymous}::enumeration_step(Controller&)  
+    2096 B  dynamic,bounded   jadro/fs/loader.cpp:1133:13:bool uruchom_program_z_pliku_impl(const char*, uint8_t, uint64_t, bool, const char*, bool)  
+    1520 B  dynamic,bounded   jadro/rdzen/kernel.cpp:2882:17:void kernel_main(uint64_t, uint64_t)  
+    1424 B  dynamic,bounded   jadro/gui/instalator.cpp:154:6:void {anonymous}::perform()  
+    1328 B  dynamic,bounded   obrazy/vendor/stb_image.h:5113:12:int stbi__parse_png_file(stbi__png*, int, int)  
+    1264 B  dynamic,bounded   jadro/fs/podpis_paczki.cpp:101:26:constprop(const char*, WeryfikacjaObrazu&)  
+--------------------------------------------------------------------------------
+[OSTRZEZENIE] 37 funkcji przekracza prog ostrzegawczy (3072 B):
+  - 6032 B [static] menedzer_zadan_tmp.su: programy/menedzer_zadan/urzadzenia.h:91:10:bool MenedzerZadan::ModelUrzadzen::zastosuj(const BwsUrzadzeniaOdpowiedz&)
+  - 5536 B [static] menedzer_zadan_tmp.su: programy/menedzer_zadan/model.h:324:10:bool MenedzerZadan::Model::zastosuj(const BwsProcesyNaglowek&, const BwsProcesInfoV2*, uint64_t)
+  - 5504 B [static] tarcza_tmp.su: programy/tarcza/../menedzer_zadan/model.h:324:10:bool MenedzerZadan::Model::zastosuj(const BwsProcesyNaglowek&, const BwsProcesInfoV2*, uint64_t)
+  - 5408 B [static] bsf_core.su: bsf/bsf.cpp:218:6:bool BSF::Face::open_index(const void*, size_t, unsigned int, uint32_t)
+  - 4736 B [static] bsf_runtime.su: bsf/runtime.cpp:296:6:void BSF::{anonymous}::init()
+  - 4720 B [static] husarz_worker_tmp.su: programy/przegladarka/../husarz/resource.h:29:10:void Husarz::ResourceCache::remove(Husarz::ResourceEntry&)
+  - 4720 B [static] przegladarka_tmp.su: programy/przegladarka/../husarz/resource.h:29:10:void Husarz::ResourceCache::remove(Husarz::ResourceEntry&)
+  - 4720 B [static] shell_tmp.su: programy/shell/shell.cpp:1737:6:void {anonymous}::wykonaj_polecenie(const Argumenty&)
+  - 4592 B [static] bsf_core.su: bsf/cff.inc:1268:6:bool BSF::{anonymous}::cff_charstring(const BSF::CffFace&, unsigned int, CffSink&, double&, const int16_t*, unsigned int, bool)
+  - 4576 B [static] tls.su: jadro/siec/tls.cpp:1183:17:bool kernel_siec_pobierz_https(uint8_t*, const char*, const char*, char*, uint32_t, const char*)
+  - 4464 B [static] bsf_runtime.su: bsf/runtime.cpp:744:15:BSF::InstallResult BSF::install_large_font(const char*, const char*, uint32_t)
+  - 4352 B [static] siec.su: jadro/siec/siec.cpp:4225:17:bool kernel_siec_pobierz_http(uint8_t*, const char*, const char*, char*, uint32_t, const char*)
+  - 4320 B [static] bws_nowoczesne.su: jadro/bws/bws_nowoczesne.cpp:1561:10:uint64_t {anonymous}::okno_podrzedne_tresc(proces_t&, uint64_t, uint64_t)
+  - 4304 B [static] motyw.su: jadro/gui/motyw.cpp:697:6:bool motyw_zaladuj_z_pliku(const char*, BursztynMotyw*)
+  - 4272 B [static] test_dzwieku_tmp.su: programy/test_dzwieku/test_dzwieku.cpp:726:10:void {anonymous}::OknoTestDzwieku::odswiez_wszystko()
+  - 4464 B [dynamic,bounded] bsf_core.su: bsf/cff.inc:250:6:bool BSF::CffFace::open(BSF::Bytes, unsigned int, bool)
+  - 4272 B [static] vmm.su: jadro/mm/vmm.cpp:1510:13:bool {anonymous}::mapuj_jadro_z_routingiem(uint64_t*, uint64_t, uint64_t, uint64_t)
+  - 4240 B [static] bsf_core.su: bsf/cff.inc:148:6:bool BSF::{anonymous}::cff_dict(BSF::Bytes, bool, unsigned int, const float*, F&&) [with F = BSF::CffFace::parse_private(BSF::Bytes, uint32_t, BSF::CffPrivate&, const int16_t*, unsigned int) const::<lambda(unsigned int, DictValues&)>]
+  - 4240 B [static] eksplorator_tmp.su: programy/eksplorator/eksplorator-plikow.cpp:2890:43:void _start()
+  - 4224 B [static] bsf_core.su: bsf/cff.inc:148:6:bool BSF::{anonymous}::cff_dict(BSF::Bytes, bool, unsigned int, const float*, F&&) [with F = BSF::CffFace::private_for(unsigned int, BSF::CffPrivate&, const int16_t*, unsigned int) const::<lambda(unsigned int, DictValues&)>]
+  - 4192 B [static] kernel.su: jadro/rdzen/kernel.cpp:2743:6:bool kernel_weryfikuj_system()
+  - 4192 B [static] psf.su: jadro/fs/psf.cpp:3738:6:bool psf_weryfikuj_dysk()
+  - 4176 B [static] psf.su: jadro/fs/psf.cpp:3757:6:bool psf_weryfikuj_dysk_step(uint64_t*, bool*)
+  - 4160 B [static] bsf_core.su: bsf/cff.inc:1043:8:bool BSF::{anonymous}::CffMachine::escape(unsigned int)
+  - 4160 B [static] image_png_ring3.su: obrazy/vendor/stb_image.h:4555:15:char* stbi_zlib_decode_malloc_guesssize(const char*, int, int, int*)
+  - 4160 B [static] image_png_ring3.su: obrazy/vendor/stb_image.h:4576:15:char* stbi_zlib_decode_malloc_guesssize_headerflag(const char*, int, int, int*, int)
+  - 4160 B [static] skladacz_obrazu.su: jadro/gui/skladacz_obrazu.cpp:601:6:void {anonymous}::oproznij_odroczone()
+  - 4144 B [static] image_png_ring3.su: obrazy/vendor/stb_image.h:4603:15:char* stbi_zlib_decode_noheader_malloc(const char*, int, int*)
+  - 4128 B [static] image_png_ring3.su: obrazy/vendor/stb_image.h:4592:13:int stbi_zlib_decode_buffer(char*, int, const char*, int)
+  - 4128 B [static] image_png_ring3.su: obrazy/vendor/stb_image.h:4619:13:int stbi_zlib_decode_noheader_buffer(char*, int, const char*, int)
+  - 3952 B [static] bsf_runtime.su: bsf/runtime.cpp:543:7:BSF::Face* BSF::{anonymous}::load(const BSF::FontInfo*)
+  - 3936 B [static] bsf_runtime.su: bsf/runtime.cpp:1397:10:uint32_t BSF::register_scoped_face(uint64_t, const char*, const ScopedDescriptor&, uint8_t*, size_t)
+  - 3872 B [static] husarz_worker_tmp.su: programy/przegladarka/../husarz/worker.inc:23:32:void {anonymous}::browser_worker_main()
+  - 3552 B [static] menedzer_okien_tmp.su: ./obrazy/png_dekoder.h:109:12:int BursztynPNG::tinf_uncompress(uint8_t*, size_t*, const uint8_t*, size_t)
+  - 3376 B [static] menedzer_zadan_tmp.su: programy/menedzer_zadan/okno.h:358:10:void MenedzerZadan::OknoMenedzera::pokaz_widok(bool)
+  - 3200 B [static] kernel.su: jadro/rdzen/kernel.cpp:1466:6:void {anonymous}::instaluj_wbudowane_programy()
+  - 3168 B [static] diagnostyka_tmp.su: programy/diagnostyka/../../bursztyn_ui/pole_wielowierszowe.h:111:12:size_t BursztynUI::PoleWielowierszowe::spany_zaznaczenia(size_t, int*, int*, size_t) const
+[SUKCES] Zadna zweryfikowana funkcja nie przekracza twardego limitu (6144 B).
+Najwieksza ramka statyczna: 6032 B (programy/menedzer_zadan/urzadzenia.h:91:10:bool MenedzerZadan::ModelUrzadzen::zastosuj(const BwsUrzadzeniaOdpowiedz&)).
+Brak funkcji o w pelni dynamicznym zuzyciu.
+================================================================================

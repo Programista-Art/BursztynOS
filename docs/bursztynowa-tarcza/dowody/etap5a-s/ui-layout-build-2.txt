@@ -1,0 +1,8 @@
+In file included from /usr/include/alloca.h:24,
+                 from /usr/include/stdlib.h:728,
+                 from /usr/include/c++/13/cstdlib:79,
+                 from testy/stos_qemu_layout.cpp:4:
+testy/stos_qemu_layout.cpp: In function ‘int main(int, char**)’:
+testy/stos_qemu_layout.cpp:21:81: warning: ‘offsetof’ within non-standard-layout type ‘MenedzerZadan::OknoMenedzera’ is conditionally-supported [-Winvalid-offsetof]
+   21 |  printf("\"devices\":%zu,\"device_count\":%zu,\"device_samples\":%zu,",offsetof(MenedzerZadan::OknoMenedzera,urzadzenia_),offsetof(MenedzerZadan::ModelUrzadzen,liczba_dyskow_),offsetof(MenedzerZadan::ModelUrzadzen,probki_));
+      |                                                                                 ^

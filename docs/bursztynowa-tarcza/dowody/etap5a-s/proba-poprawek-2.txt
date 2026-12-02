@@ -1,0 +1,46 @@
+make: 'menedzer_zadan_tmp.o' is up to date.
+x86_64-linux-gnu-g++-13 -mgeneral-regs-only -std=gnu++17 -O2 -g -I. -ffreestanding -fno-asynchronous-unwind-tables -fno-unwind-tables -mcmodel=large -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -fno-pic -fno-pie -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti -fstack-usage -DMBEDTLS_USER_CONFIG_FILE=\"bursztyn_mbedtls_config.h\" -Ibiblioteki/mbedtls/include -Ibiblioteki/mbedtls -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -DBURSZTYN_DEFAULT_DISPLAY_720P=1 -MMD -MP -I. -c sterowniki/virtio/virtio_blk.cpp -o virtio_blk.o
+x86_64-linux-gnu-g++-13 -mgeneral-regs-only -std=gnu++17 -O2 -g -I. -ffreestanding -fno-asynchronous-unwind-tables -fno-unwind-tables -mcmodel=large -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -fno-pic -fno-pie -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti -fstack-usage -DMBEDTLS_USER_CONFIG_FILE=\"bursztyn_mbedtls_config.h\" -Ibiblioteki/mbedtls/include -Ibiblioteki/mbedtls -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -DBURSZTYN_DEFAULT_DISPLAY_720P=1 -MMD -MP -c jadro/fs/psf.cpp -o psf.o
+x86_64-linux-gnu-g++-13 -std=gnu++17 -O2 -I. -ffreestanding -fno-asynchronous-unwind-tables -fno-unwind-tables -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -Wall -Wextra -Wpedantic -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti -fno-threadsafe-statics -DBSF_NATIVE=1 -fcheck-new -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -mcmodel=small -fPIE -fvisibility=hidden -MMD -MP -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Os -fstack-usage -c bsf/runtime.cpp -o bsf_runtime.o
+x86_64-linux-gnu-g++-13 -std=gnu++17 -O2 -I. -ffreestanding -fno-asynchronous-unwind-tables -fno-unwind-tables -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -Wall -Wextra -Wpedantic -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti -fno-threadsafe-statics -DBSF_NATIVE=1 -fcheck-new -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -mcmodel=small -fPIE -fvisibility=hidden -MMD -MP -I. -Os -fstack-usage -c programy/shell/shell.cpp -o shell_tmp.o
+bsf/runtime.cpp: In function ‘bool BSF::{anonymous}::read_range(const char*, uint64_t, size_t, uint8_t*)’:
+bsf/runtime.cpp:130:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  130 |     if(got!=uint64_t(k)+1)return false;at+=k;
+      |     ^~
+bsf/runtime.cpp:130:40: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  130 |     if(got!=uint64_t(k)+1)return false;at+=k;
+      |                                        ^~
+bsf/runtime.cpp: In function ‘void BSF::{anonymous}::examine(const char*, unsigned int)’:
+bsf/runtime.cpp:240:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  240 |         if(collection)++resource_info.collection_faces;any=true;
+      |         ^~
+bsf/runtime.cpp:240:56: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  240 |         if(collection)++resource_info.collection_faces;any=true;
+      |                                                        ^~~
+bsf/runtime.cpp:263:7: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  263 |       if(previous[k].count!=dir.count)continue;bool same_dir=true;
+      |       ^~
+bsf/runtime.cpp:263:48: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  263 |       if(previous[k].count!=dir.count)continue;bool same_dir=true;
+      |                                                ^~~~
+bsf/runtime.cpp: In lambda function:
+bsf/runtime.cpp:273:7: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  273 |       if(collection)++resource_info.collection_faces;any=true;
+      |       ^~
+bsf/runtime.cpp:273:54: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  273 |       if(collection)++resource_info.collection_faces;any=true;
+      |                                                      ^~~
+bsf/runtime.cpp: In lambda function:
+bsf/runtime.cpp:626:5: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  626 |     if(!may_cover(*item,cp))return false;auto* f=load(item);return f && f->glyph(cp)!=0;};
+      |     ^~
+bsf/runtime.cpp:626:42: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  626 |     if(!may_cover(*item,cp))return false;auto* f=load(item);return f && f->glyph(cp)!=0;};
+      |                                          ^~~~
+bsf/runtime.cpp: In function ‘BSF::Face* BSF::by_id(uint32_t)’:
+bsf/runtime.cpp:689:3: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+  689 |   for(unsigned i=0;scoped&&i<MaxScopedFaces;++i)if(scoped[i].used&&scoped[i].info.id==id)return &scoped[i].face;return nullptr;}
+      |   ^~~
+bsf/runtime.cpp:689:113: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘for’
+  689 |   for(unsigned i=0;scoped&&i<MaxScopedFaces;++i)if(scoped[i].used&&scoped[i].info.id==id)return &scoped[i].face;return nullptr;}
+      |                                                                                                                 ^~~~~~

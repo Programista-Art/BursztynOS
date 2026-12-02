@@ -1,0 +1,59 @@
+{
+  "tray": "PASS: native bounded snapshot available",
+  "devices": {
+    "status": "PASS",
+    "disks": 1,
+    "samples": 6
+  },
+  "shell": "PASS: heap input lifetime, Unicode editing, command execution and history",
+  "move": "PASS: native Explorer cut/paste moved directory with child; rename and source removal verified",
+  "fonts": "PASS: actual per-process BSF catalogs and native rendering; host tests cover OTF/TTC malformed inputs",
+  "watermarks": [
+    {
+      "pid": 1,
+      "bytes": 65536,
+      "observed_watermark": 6056,
+      "sampled_max": 6056,
+      "remaining_watermark": 59480,
+      "canary_ok": true,
+      "lower_guard_unmapped": true
+    },
+    {
+      "pid": 2,
+      "bytes": 65536,
+      "observed_watermark": 3496,
+      "sampled_max": 3496,
+      "remaining_watermark": 62040,
+      "canary_ok": true,
+      "lower_guard_unmapped": true
+    },
+    {
+      "pid": 3,
+      "bytes": 65536,
+      "observed_watermark": 3496,
+      "sampled_max": 3496,
+      "remaining_watermark": 62040,
+      "canary_ok": true,
+      "lower_guard_unmapped": true
+    },
+    {
+      "pid": 4,
+      "bytes": 65536,
+      "observed_watermark": 3496,
+      "sampled_max": 3496,
+      "remaining_watermark": 62040,
+      "canary_ok": true,
+      "lower_guard_unmapped": true
+    },
+    {
+      "pid": 5,
+      "bytes": 65536,
+      "observed_watermark": 6056,
+      "sampled_max": 6056,
+      "remaining_watermark": 59480,
+      "canary_ok": true,
+      "lower_guard_unmapped": true
+    }
+  ],
+  "watermark_limits": "Observed diagnostic snapshot, no exhaustive call-chain bound, no Ring 3 watermark, no physical hardware claim."
+}

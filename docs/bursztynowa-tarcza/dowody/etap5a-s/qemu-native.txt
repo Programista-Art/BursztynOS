@@ -1,0 +1,13 @@
+PASS: native bounded snapshot available
+PASS: real Task Manager device model refreshes
+PASS: heap input lifetime, Unicode editing, command execution and history
+Traceback (most recent call last):
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_stos_s_qemu.py", line 83, in <module>
+    navigate(docs+'/stack-src');create('new_file','proof.txt');navigate(docs)
+                                ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_stos_s_qemu.py", line 76, in create
+    click_rect(geom()[kind]);g.type_text(name);g.key('ret');g.wait(lambda:name in entries(),'created '+name,30)
+                                                            ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/desktop_qemu_lib.py", line 120, in wait
+    raise TimeoutError(label)
+TimeoutError: created proof.txt

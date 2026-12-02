@@ -1,0 +1,8 @@
+{
+  "cmd": [
+    "python3",
+    "testy/test_pzb_domeny_mutacje.py"
+  ],
+  "kod": 0,
+  "czas_s": 19.183669369998825
+}

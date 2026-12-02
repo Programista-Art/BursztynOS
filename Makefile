@@ -3761,3 +3761,18 @@ bench-tozsamosc-host:
 	.tarcza-test/etap5a/sha-bench tarcza.bin przegladarka.bin husarz_worker.bin > .tarcza-test/etap5a/hash-host.json
 	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -DBURSZTYN_BENCH_TOZSAMOSC testy/test_tozsamosc_inspekcja.cpp -Wl,--gc-sections -o .tarcza-test/etap5a/inspection-bench
 	.tarcza-test/etap5a/inspection-bench > .tarcza-test/etap5a/inspection-host.json
+
+# Etap 5A-S: lokalne granice wlasnosci scratch, bez zmian globalnego audytu.
+.PHONY: test-stos-wlasnosc-host
+test-stos-wlasnosc-host:
+	@mkdir -p .tarcza-test/etap5a-s
+	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) -ffunction-sections -fdata-sections testy/test_stos_virtio_gpt.cpp -Wl,--gc-sections -o .tarcza-test/etap5a-s/virtio-gpt
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/virtio-gpt
+	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) -DBURSZTYN_BSF_STACK_TEST -fcheck-new $(FREETYPE_CFLAGS) testy/test_bsf22_font_catalog.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp bsf/terminal.cpp $(FREETYPE_LIBS) -Wl,--wrap=_Znam,--wrap=_ZdaPv -o .tarcza-test/etap5a-s/bsf-workspace
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/bsf-workspace
+
+.PHONY: test-stos-shell-host
+test-stos-shell-host:
+	@mkdir -p .tarcza-test/etap5a-s
+	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) -DBURSZTYN_SHELL_STACK_TEST -fcheck-new -ffunction-sections -fdata-sections testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp -Wl,--gc-sections,--wrap=_Znam -o .tarcza-test/etap5a-s/shell
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/shell

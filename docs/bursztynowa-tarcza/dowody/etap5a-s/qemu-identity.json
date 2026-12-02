@@ -1,0 +1,10 @@
+{
+  "cmd": [
+    "python3",
+    "testy/test_tozsamosc_gui_qemu.py",
+    "--out",
+    "docs/bursztynowa-tarcza/dowody/etap5a-s/qemu-identity"
+  ],
+  "kod": 0,
+  "czas_s": 59.13842795999881
+}

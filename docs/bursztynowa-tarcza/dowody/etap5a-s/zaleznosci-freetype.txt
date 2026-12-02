@@ -1,0 +1,2 @@
+Get:1 http://pl.archive.ubuntu.com/ubuntu resolute-updates/main amd64 libfreetype-dev amd64 2.14.2+dfsg-1ubuntu0.2 [586 kB]
+Fetched 586 kB in 0s (1716 kB/s)

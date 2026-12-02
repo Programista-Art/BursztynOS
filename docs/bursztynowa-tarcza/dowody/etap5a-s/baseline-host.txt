@@ -1,0 +1,390 @@
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tozsamosc_inspekcja.cpp -o .tarcza-test/etap5a/inspekcja
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a/inspekcja
+PASS: actual BWS117 authorization, full range R/W, versions/sizes, zeroed request, PID/generation, lifecycle and read-only state
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_ui_host.cpp -o .tarcza-test/ui
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/ui
+PASS: prawa, filtry kategorii i PID/generacji, PID reuse, cykl zycia GUI
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_menedzer_zadan_host.cpp -o .bsf-test/menedzer-zadan
+In file included from testy/../bursztyn_ui/bursztyn_ui.h:25,
+                 from testy/bursztyn_ui_host_fixture.h:280,
+                 from testy/test_menedzer_zadan_host.cpp:13:
+testy/../bursztyn_ui/pole_wielowierszowe.h: In member function ‘size_t BursztynUI::PoleWielowierszowe::granica_utf8(size_t) const’:
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |         ^~
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:40: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |                                        ^~~~~
+testy/test_menedzer_zadan_host.cpp: In function ‘void okno_cases()’:
+testy/test_menedzer_zadan_host.cpp:915:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+  915 |     for (int i = 0; i < HISTORIA + 10; ++i) { przebieg(i); KontekstRysowania c; o->rysuj(c, false); }
+      |                     ~~^~~~~~~~~~~~~~~
+testy/test_menedzer_zadan_host.cpp: In function ‘void wydajnosc_urzadzen_cases()’:
+testy/test_menedzer_zadan_host.cpp:1217:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+ 1217 |     for (int i = 0; i < HISTORIA + 3; ++i) { j.uplyw(1000000000ULL, {}); o->odswiez(); rysuj(*o); }
+      |                     ~~^~~~~~~~~~~~~~
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/menedzer-zadan
+test-menedzer-zadan-host: 1805 sprawdzen OK
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_zasobnik_host.cpp -o .bsf-test/zasobnik
+In file included from testy/../bursztyn_ui/bursztyn_ui.h:25,
+                 from testy/bursztyn_ui_host_fixture.h:280,
+                 from testy/test_zasobnik_host.cpp:5:
+testy/../bursztyn_ui/pole_wielowierszowe.h: In member function ‘size_t BursztynUI::PoleWielowierszowe::granica_utf8(size_t) const’:
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |         ^~
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:40: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |                                        ^~~~~
+testy/test_zasobnik_host.cpp: In function ‘void uklad()’:
+testy/test_zasobnik_host.cpp:67:25: warning: narrowing conversion of ‘(uint32_t)skala’ from ‘uint32_t’ {aka ‘unsigned int’} to ‘int’ [-Wnarrowing]
+   67 |         const SkalaUI s{uint32_t(skala)};
+      |                         ^~~~~~~~~~~~~~~
+testy/test_zasobnik_host.cpp:101:25: warning: narrowing conversion of ‘(uint32_t)skala’ from ‘uint32_t’ {aka ‘unsigned int’} to ‘int’ [-Wnarrowing]
+  101 |         const SkalaUI s{uint32_t(skala)};
+      |                         ^~~~~~~~~~~~~~~
+testy/test_zasobnik_host.cpp: In function ‘void kontroler()’:
+testy/test_zasobnik_host.cpp:583:29: warning: narrowing conversion of ‘(uint32_t)skala’ from ‘uint32_t’ {aka ‘unsigned int’} to ‘int’ [-Wnarrowing]
+  583 |             const SkalaUI s{uint32_t(skala)};
+      |                             ^~~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel::Panel(Zasobnik::Kontroler*, const char*)’ at jadro/gui/zasobnik_panele.h:42:36:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In file included from testy/test_zasobnik_host.cpp:21:
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::Panel::Panel(Zasobnik::Kontroler*, const char*)’:
+jadro/gui/zasobnik_panele.h:42:36: note: returned from ‘void* operator new(size_t)’
+   42 |         tytul_ = new Etykieta(tytul);
+      |                                    ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:559:26:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:559:26:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:564:26:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:564:26:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:566:25:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:566:25:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:576:30:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:576:30:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:563:40:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:563:40: note: returned from ‘void* operator new(size_t)’
+  563 |         wycisz_ = new Przycisk("Wycisz");
+      |                                        ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:567:37:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:567:36: note: returned from ‘void* operator new(size_t)’
+  567 |         siec_ = new Przycisk("Sieć");
+      |                                    ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:568:54:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:568:54: note: returned from ‘void* operator new(size_t)’
+  568 |         powiadomienia_ = new Przycisk("Powiadomienia");
+      |                                                      ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:569:38:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:569:38: note: returned from ‘void* operator new(size_t)’
+  569 |         ekran_ = new Przycisk("Ekran");
+      |                                      ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:570:48:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:570:48: note: returned from ‘void* operator new(size_t)’
+  570 |         ustawienia_ = new Przycisk("Ustawienia");
+      |                                                ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:460:22:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:460:22:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:463:33:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:463:33:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:465:34:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:465:34:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:466:34:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:466:34:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:477:25:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:477:25:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:464:41:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:464:40: note: returned from ‘void* operator new(size_t)’
+  464 |             usun_[i] = new Przycisk("×");
+      |                                        ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:478:62:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:478:62: note: returned from ‘void* operator new(size_t)’
+  478 |         przeczytane_ = new Przycisk("Oznacz jako przeczytane");
+      |                                                              ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:479:44:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:479:42: note: returned from ‘void* operator new(size_t)’
+  479 |         wyczysc_ = new Przycisk("Wyczyść");
+      |                                          ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:341:31:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:341:31:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:345:28:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:345:28:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:348:22:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:348:22:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:349:30:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:349:30:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:347:40:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:347:40: note: returned from ‘void* operator new(size_t)’
+  347 |         wycisz_ = new Przycisk("Wycisz");
+      |                                        ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSieci::PanelSieci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:411:31:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSieci::PanelSieci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:411:31:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelSieci::PanelSieci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:412:36:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelSieci::PanelSieci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:412:36:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelNosnikow::PanelNosnikow(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:630:84:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelNosnikow::PanelNosnikow(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:630:84:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelNosnikow::PanelNosnikow(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:631:23:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelNosnikow::PanelNosnikow(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:631:23:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’ at jadro/gui/zasobnik_panele.h:667:81:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In member function ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’:
+jadro/gui/zasobnik_panele.h:667:81: note: returned from ‘void* operator new(size_t)’
+  667 |             case Id::SzybkieUstawienia: panele_[i] = new PanelSzybkichUstawien(k); break;
+      |                                                                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’ at jadro/gui/zasobnik_panele.h:668:72:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In member function ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’:
+jadro/gui/zasobnik_panele.h:668:72: note: returned from ‘void* operator new(size_t)’
+  668 |             case Id::Powiadomienia: panele_[i] = new PanelPowiadomien(k); break;
+      |                                                                        ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’ at jadro/gui/zasobnik_panele.h:669:63:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In member function ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’:
+jadro/gui/zasobnik_panele.h:669:63: note: returned from ‘void* operator new(size_t)’
+  669 |             case Id::Dzwiek: panele_[i] = new PanelGlosnosci(k); break;
+      |                                                               ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’ at jadro/gui/zasobnik_panele.h:670:57:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In member function ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’:
+jadro/gui/zasobnik_panele.h:670:57: note: returned from ‘void* operator new(size_t)’
+  670 |             case Id::Siec: panele_[i] = new PanelSieci(k); break;
+      |                                                         ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’ at jadro/gui/zasobnik_panele.h:671:63:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In member function ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’:
+jadro/gui/zasobnik_panele.h:671:63: note: returned from ‘void* operator new(size_t)’
+  671 |             case Id::Nosniki: panele_[i] = new PanelNosnikow(k); break;
+      |                                                               ^
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/zasobnik
+test-zasobnik-host: 1468 sprawdzen OK

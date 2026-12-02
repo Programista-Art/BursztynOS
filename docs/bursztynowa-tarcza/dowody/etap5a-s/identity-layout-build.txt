@@ -1,0 +1,12 @@
+In file included from /usr/include/c++/13/cstddef:50,
+                 from testy/tozsamosc_ui_layout.cpp:2:
+testy/tozsamosc_ui_layout.cpp: In function ‘int main()’:
+testy/tozsamosc_ui_layout.cpp:11:92: warning: ‘offsetof’ within non-standard-layout type ‘TarczaUI::OknoTarczy’ is conditionally-supported [-Winvalid-offsetof]
+   11 | int main(){printf("{\"identity\":%zu,\"details\":%zu,\"details_identity\":%zu}\n",offsetof(TarczaUI::OknoTarczy,tozsamosc),offsetof(TarczaUI::OknoTarczy,szczegoly),offsetof(TarczaUI::Dane,tozsamosc));}
+      |                                                                                            ^
+testy/tozsamosc_ui_layout.cpp:11:133: warning: ‘offsetof’ within non-standard-layout type ‘TarczaUI::OknoTarczy’ is conditionally-supported [-Winvalid-offsetof]
+   11 | int main(){printf("{\"identity\":%zu,\"details\":%zu,\"details_identity\":%zu}\n",offsetof(TarczaUI::OknoTarczy,tozsamosc),offsetof(TarczaUI::OknoTarczy,szczegoly),offsetof(TarczaUI::Dane,tozsamosc));}
+      |                                                                                                                                     ^
+testy/tozsamosc_ui_layout.cpp:11:174: warning: ‘offsetof’ within non-standard-layout type ‘TarczaUI::Dane’ is conditionally-supported [-Winvalid-offsetof]
+   11 | int main(){printf("{\"identity\":%zu,\"details\":%zu,\"details_identity\":%zu}\n",offsetof(TarczaUI::OknoTarczy,tozsamosc),offsetof(TarczaUI::OknoTarczy,szczegoly),offsetof(TarczaUI::Dane,tozsamosc));}
+      |                                                                                                                                                                              ^

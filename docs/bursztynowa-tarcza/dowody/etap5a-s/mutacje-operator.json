@@ -1,0 +1,8 @@
+{
+  "cmd": [
+    "python3",
+    "testy/test_pzb_operator_mutacje.py"
+  ],
+  "kod": 0,
+  "czas_s": 22.68093736300034
+}

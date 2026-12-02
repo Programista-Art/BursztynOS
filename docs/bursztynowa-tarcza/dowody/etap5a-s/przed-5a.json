@@ -1,0 +1,38 @@
+[
+  {
+    "plik": "programy/menedzer_zadan/urzadzenia.h",
+    "a513_sha256": "0b0c1f358c466112434d6ce2bf9e4c258fd35da3e74633cec7380f729b8a7cf8",
+    "273d_sha256": "0b0c1f358c466112434d6ce2bf9e4c258fd35da3e74633cec7380f729b8a7cf8",
+    "identyczne": true
+  },
+  {
+    "plik": "jadro/gui/zasobnik_panele.h",
+    "a513_sha256": "b795e8110bef27701e57c135820ba5e286a6691e80eb3be963f5783874aeca47",
+    "273d_sha256": "b795e8110bef27701e57c135820ba5e286a6691e80eb3be963f5783874aeca47",
+    "identyczne": true
+  },
+  {
+    "plik": "sterowniki/virtio/virtio_blk.cpp",
+    "a513_sha256": "120395d06ede9fe4f3832eaba1de03d19923bff6681e12ab3b200a018522cdf8",
+    "273d_sha256": "120395d06ede9fe4f3832eaba1de03d19923bff6681e12ab3b200a018522cdf8",
+    "identyczne": true
+  },
+  {
+    "plik": "jadro/fs/psf.cpp",
+    "a513_sha256": "de789e6a20f690f91f949aaa00c2ff086a77ede9fda5c774a6dc1a72f91f4374",
+    "273d_sha256": "de789e6a20f690f91f949aaa00c2ff086a77ede9fda5c774a6dc1a72f91f4374",
+    "identyczne": true
+  },
+  {
+    "plik": "bsf/runtime.cpp",
+    "a513_sha256": "f1be7726427a374328b03371174e2b20bb428d162727af319f7667382849726e",
+    "273d_sha256": "f1be7726427a374328b03371174e2b20bb428d162727af319f7667382849726e",
+    "identyczne": true
+  },
+  {
+    "plik": "programy/shell/shell.cpp",
+    "a513_sha256": "f01268f033b36b02aaa4c11f1bde96037e5297743604b3e2a4c90993c0eac41a",
+    "273d_sha256": "f01268f033b36b02aaa4c11f1bde96037e5297743604b3e2a4c90993c0eac41a",
+    "identyczne": true
+  }
+]

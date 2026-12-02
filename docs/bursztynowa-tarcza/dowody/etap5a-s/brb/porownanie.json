@@ -1,0 +1,42 @@
+[
+  {
+    "path": "Makefile",
+    "identical_lines": false,
+    "changed_lines": 1006
+  },
+  {
+    "path": "narzedzia/analiza_stosu.py",
+    "identical_lines": false,
+    "changed_lines": 25
+  },
+  {
+    "path": "programy/menedzer_zadan/urzadzenia.h",
+    "identical_lines": false,
+    "changed_lines": 11
+  },
+  {
+    "path": "jadro/gui/zasobnik_panele.h",
+    "identical_lines": false,
+    "changed_lines": 10
+  },
+  {
+    "path": "sterowniki/virtio/virtio_blk.cpp",
+    "identical_lines": false,
+    "changed_lines": 26
+  },
+  {
+    "path": "jadro/fs/psf.cpp",
+    "identical_lines": false,
+    "changed_lines": 11
+  },
+  {
+    "path": "bsf/runtime.cpp",
+    "identical_lines": false,
+    "changed_lines": 16
+  },
+  {
+    "path": "programy/shell/shell.cpp",
+    "identical_lines": false,
+    "changed_lines": 7
+  }
+]

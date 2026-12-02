@@ -69,7 +69,20 @@ bool gui_minimalizuj_okno() { return true; }
 gui_akcja_belki gui_hit_test_belki(int,int,int,int,int) { return GUI_BELKA_BRAK; }
 bool gui_pobierz_monitor(uint32_t,GuiMonitorInfo*) { return false; }
 void gui_pobierz_rozdzielczosc(int* w,int* h) { *w=1280;*h=720; }
-extern "C" void gui_zakoncz_aplikacje() { std::abort(); }
+#ifdef BURSZTYN_SHELL_STACK_TEST
+struct EntryExit {};
+static bool fail_input=false,input_failed=false,entry_exit=false;
+extern "C" void* __real__Znam(size_t);
+extern "C" void* __wrap__Znam(size_t n){if(fail_input && n==SHELL_INPUT_CAPACITY){fail_input=false;input_failed=true;return nullptr;}return __real__Znam(n);}
+bool gui_ustaw_tytul_okna(const char*){return true;}
+int bws_utworz_warstwe(int,int,int,int,int){return 1;}
+#endif
+extern "C" void gui_zakoncz_aplikacje() {
+#ifdef BURSZTYN_SHELL_STACK_TEST
+    if(entry_exit)throw EntryExit{};
+#endif
+    std::abort();
+}
 uint64_t bws_wywolaj(uint64_t fn,uint64_t a,uint64_t b,uint64_t c,uint64_t) {
     if(fn==92){if(a)font_config=*(BSF::Config*)b;else *(BSF::Config*)b=font_config;return 1;}
     if(fn==6){std::string list;for(auto& f:font_files)list+="[F] "+f.first.substr(14)+"\n";assert(list.size()+1<=c);memcpy((void*)b,list.c_str(),list.size()+1);return 1;}
@@ -325,6 +338,17 @@ int main() {
     g_terminal_ttf=false;g_terminal_generation=~0U;shell_sync_font();assert(!g_terminal_face);
     g_terminal_ttf=true;g_terminal_generation=~0U;shell_sync_font();assert(g_terminal_face);
     BSF::shutdown();
+#endif
+#ifdef BURSZTYN_SHELL_STACK_TEST
+    { // Exercise the real _start allocation failure path, not a copied helper.
+      auto* old_lines=g_linie;auto* old_scroll=g_pasek_przewijania;
+      fail_input=entry_exit=true;
+      try{shell_test_entry();assert(false);}catch(const EntryExit&){}
+      assert(input_failed && !fail_input);
+      delete[] g_linie;g_linie=old_lines;
+      delete g_pasek_przewijania;g_pasek_przewijania=old_scroll;entry_exit=false;
+      puts("PASS: real shell entry terminates after injected input allocation failure");
+    }
 #endif
     printf("Shell host: %u/%u PASS\n",checks,checks);
     puts("Host checks passed: editor, popup, clipboard, sponsors and version (100%, 125%); not OS runtime validation.");

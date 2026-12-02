@@ -17,6 +17,7 @@ import time
 import struct
 import zlib
 import argparse
+import tempfile
 import subprocess
 from pathlib import Path
 
@@ -60,11 +61,13 @@ def run_scenario(scenario_num, name, iso_path, marker_fn, expected_logs, forbidd
     print(f"  ISO:  {iso_path.name}")
     print("-" * 70)
 
-    disk = ROOT / "wirtualny_dysk.img"
-    if not disk.exists():
-        subprocess.run(["make", "prepare-disk"], cwd=str(ROOT), check=True)
-
-    blk_disk = ROOT / f".virtio_blk_test_s{scenario_num}.img"
+    # Every attachment belongs to this scenario, including the AHCI system
+    # candidate. Never reuse or prepare the user's wirtualny_dysk.img.
+    temporary = tempfile.TemporaryDirectory(prefix="stack-virtio-blk-")
+    disk = Path(temporary.name) / "ahci-blank.img"
+    with disk.open("wb") as f:
+        f.truncate(128 * 1024 * 1024)
+    blk_disk = Path(temporary.name) / "virtio-scratch.img"
     with open(blk_disk, "wb") as f:
         f.truncate(64 * 1024 * 1024) # 64 MiB scratch disk
 
@@ -166,6 +169,7 @@ def run_scenario(scenario_num, name, iso_path, marker_fn, expected_logs, forbidd
         if not disk_ok:
             print(f"   Blad weryfikacji dysku: {disk_msg}", file=sys.stderr)
 
+    temporary.cleanup()
     return success
 
 def main():

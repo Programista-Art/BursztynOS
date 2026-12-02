@@ -1,0 +1,8 @@
+{
+  "cmd": [
+    "make",
+    "test-stack-protector-host"
+  ],
+  "kod": 0,
+  "czas_s": 0.4410831519999192
+}

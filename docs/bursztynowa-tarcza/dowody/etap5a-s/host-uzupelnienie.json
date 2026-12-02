@@ -1,0 +1,14 @@
+{
+  "cmd": [
+    "make",
+    "FREETYPE_CFLAGS=-I.bsf-test/deps/usr/include/freetype2",
+    "FREETYPE_LIBS=-l:libfreetype.so.6",
+    "test-filesystem-move-host",
+    "test-psf-bootstrap-host",
+    "test-virtio-pci",
+    "test-explorer-host",
+    "test-bsf22-host"
+  ],
+  "kod": 0,
+  "czas_s": 406.3827737020001
+}

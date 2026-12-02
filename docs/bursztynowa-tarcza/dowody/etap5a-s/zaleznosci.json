@@ -1,0 +1,5 @@
+{
+  "pakiet": ".bsf-test/libfreetype-dev_2.14.2+dfsg-1ubuntu0.2_amd64.deb",
+  "sha256": "215038a81ba0895911f0f2975c8d5fadc064961493d090252ce26b86f8b90c2b",
+  "uwaga": "Rozpakowano tylko w ignorowanym fixture; nie instalowano systemowo. Hostowa biblioteka libfreetype.so.6 pozostala bez zmian."
+}

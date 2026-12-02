@@ -1,0 +1,70 @@
+{
+  "baseline_head": "273d00455b33336452e123e153c3a61c976384a6",
+  "baseline_end": "0xd93000",
+  "final_end": "0xd94000",
+  "end_delta": 4096,
+  "headroom_E00000": 442368,
+  "headroom_F00000": 1490944,
+  "sections": {
+    ".text": {
+      "before": 1243312,
+      "after": 1243392,
+      "delta": 80
+    },
+    ".rodata": {
+      "before": 516816,
+      "after": 516880,
+      "delta": 64
+    },
+    ".data": {
+      "before": 7767456,
+      "after": 7770208,
+      "delta": 2752
+    },
+    ".bss": {
+      "before": 3645168,
+      "after": 3645168,
+      "delta": 0
+    }
+  },
+  "kernel_sha256": "96c9574ded090b8d7cc4affd934028e934965c8d4d74215f24e5c4c1ccde2119",
+  "iso_sha256": "71c095ce2baa4a214744764bb36e5e343ac0da4b66058f89ee7260f9983d95e5",
+  "apps": [
+    {
+      "path": "tarcza.bin",
+      "sha256": "04d29df812de2dfc7e0bd9eeffec6bf7e831211cf7b87c71c11391ba3fa08f6c",
+      "bytes": 358392,
+      "v2_stack_bytes": 65536
+    },
+    {
+      "path": "menedzer_zadan.bin",
+      "sha256": "e49429e79c3012fdb77b6c649d12dfea2beb3c90950789e67ea0f2eb26eb5980",
+      "bytes": 364160,
+      "v2_stack_bytes": 65536
+    },
+    {
+      "path": "menedzer_okien.bin",
+      "sha256": "b253a1fa99032d0f13f70e30c1db79daa0009a50b82543c96cb9d9a7f62009f9",
+      "bytes": 604816,
+      "v2_stack_bytes": 65536
+    },
+    {
+      "path": "shell.bin",
+      "sha256": "5be8923f23ab2c912269b33a1e5b5db04fb46c6ca89097aafbe33a4e9f91c028",
+      "bytes": 291000,
+      "v2_stack_bytes": 65536
+    },
+    {
+      "path": "przegladarka.bin",
+      "sha256": "05902c9e48f2b0a227a2897df1e4f43aee4fa632df2acc519884cf5436219d56",
+      "bytes": 709144,
+      "v2_stack_bytes": 65536
+    },
+    {
+      "path": "husarz_worker.bin",
+      "sha256": "1196a87e513e72bf65d2572a434b5e5779b2a240b8f466a22bafc806c67c7235",
+      "bytes": 255560,
+      "v2_stack_bytes": 65536
+    }
+  ]
+}

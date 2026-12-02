@@ -1,0 +1,206 @@
+{
+  "UTC": "2026-12-02T11:09:55.441774+00:00",
+  "head": "273d00455b33336452e123e153c3a61c976384a6",
+  "branch": "feature/tarcza",
+  "status": "PASS",
+  "checks": {
+    "branch": true,
+    "HEAD": true,
+    "scope": true,
+    "no_removed_tracked_files": true,
+    "all_other_tracked_files_unchanged": true,
+    "historical_docs_and_evidence_unchanged": true,
+    "Makefile_original_prefix": true,
+    "auditor_unchanged": true,
+    "kernel_matches_memory_report": true,
+    "normal_apps_match_memory_report": true,
+    "ISO_entry_and_load_segments": true,
+    "normal_images_restored": true,
+    "diff_check": true,
+    "required_final_runs_succeeded": true,
+    "document_links": true
+  },
+  "modified_tracked": [
+    "Makefile",
+    "bsf/runtime.cpp",
+    "jadro/fs/psf.cpp",
+    "jadro/gui/zasobnik_panele.h",
+    "narzedzia/instalator/test_storage.cpp",
+    "programy/menedzer_zadan/model.h",
+    "programy/menedzer_zadan/urzadzenia.h",
+    "programy/shell/shell.cpp",
+    "programy/tarcza/okno.h",
+    "sterowniki/virtio/virtio_blk.cpp",
+    "testy/test_bsf22_font_catalog.cpp",
+    "testy/test_move_authorization.cpp",
+    "testy/test_shell_terminal.cpp",
+    "testy/test_telemetria_urzadzen_host.cpp",
+    "testy/test_tozsamosc_gui_qemu.py",
+    "testy/test_virtio_blk_qemu.py",
+    "testy/test_zasobnik_host.cpp"
+  ],
+  "unexpected_changes": [],
+  "unexpected_new": [],
+  "broken_links": [],
+  "runs": {
+    "final-stos": {
+      "cmd": [
+        "make",
+        "-j4",
+        "test-stos-jadra"
+      ],
+      "kod": 0,
+      "czas_s": 81.39231333600037
+    },
+    "host-uzupelnienie": {
+      "cmd": [
+        "make",
+        "FREETYPE_CFLAGS=-I.bsf-test/deps/usr/include/freetype2",
+        "FREETYPE_LIBS=-l:libfreetype.so.6",
+        "test-filesystem-move-host",
+        "test-psf-bootstrap-host",
+        "test-virtio-pci",
+        "test-explorer-host",
+        "test-bsf22-host"
+      ],
+      "kod": 0,
+      "czas_s": 406.3827737020001
+    },
+    "mutacje-operator": {
+      "cmd": [
+        "python3",
+        "testy/test_pzb_operator_mutacje.py"
+      ],
+      "kod": 0,
+      "czas_s": 22.68093736300034
+    },
+    "mutacje-domeny": {
+      "cmd": [
+        "python3",
+        "testy/test_pzb_domeny_mutacje.py"
+      ],
+      "kod": 0,
+      "czas_s": 19.183669369998825
+    },
+    "mutacje-tarcza": {
+      "cmd": [
+        "python3",
+        "testy/test_tarcza_mutacje.py"
+      ],
+      "kod": 0,
+      "czas_s": 2.125493984000059
+    },
+    "mutacje-etap4": {
+      "cmd": [
+        "python3",
+        "testy/test_tarcza_etap4_mutacje.py"
+      ],
+      "kod": 0,
+      "czas_s": 19.682974823999757
+    },
+    "mutacje-5a": {
+      "cmd": [
+        "python3",
+        "testy/test_tozsamosc_mutacje.py"
+      ],
+      "kod": 0,
+      "czas_s": 47.90706080399832
+    },
+    "ssp-pipeline": {
+      "cmd": [
+        "make",
+        "test-stack-protector-host"
+      ],
+      "kod": 0,
+      "czas_s": 0.4410831519999192
+    },
+    "pipeline-host": {
+      "cmd": [
+        "python3",
+        "narzedzia/test_build_system.py",
+        "-v"
+      ],
+      "kod": 0,
+      "czas_s": 2.094479142999262
+    },
+    "benchmark-final": {
+      "cmd": [
+        "python3",
+        "testy/bench_stos_s.py"
+      ],
+      "kod": 0,
+      "czas_s": 8.967848877000506
+    },
+    "check-tools-final": {
+      "cmd": [
+        "make",
+        "check-tools"
+      ],
+      "kod": 0,
+      "czas_s": 0.19815703699896403
+    },
+    "all-final": {
+      "cmd": [
+        "make",
+        "-j4",
+        "all"
+      ],
+      "kod": 0,
+      "czas_s": 1.6770089770016057
+    },
+    "iso-dev-final": {
+      "cmd": [
+        "make",
+        "-j4",
+        "iso-dev"
+      ],
+      "kod": 0,
+      "czas_s": 10.130684850999387
+    },
+    "qemu-native-final": {
+      "cmd": [
+        "python3",
+        "testy/test_stos_s_qemu.py"
+      ],
+      "kod": 0,
+      "czas_s": 144.38678634999997
+    },
+    "qemu-runtime": {
+      "cmd": [
+        "python3",
+        "testy/test_tarcza_etap4.py"
+      ],
+      "kod": 0,
+      "czas_s": 285.99618934200043
+    },
+    "qemu-identity": {
+      "cmd": [
+        "python3",
+        "testy/test_tozsamosc_gui_qemu.py",
+        "--out",
+        "docs/bursztynowa-tarcza/dowody/etap5a-s/qemu-identity"
+      ],
+      "kod": 0,
+      "czas_s": 59.13842795999881
+    },
+    "qemu-husarz": {
+      "cmd": [
+        "python3",
+        "testy/test_tarcza_husarz_qemu.py"
+      ],
+      "kod": 0,
+      "czas_s": 94.00480867199985
+    },
+    "qemu-virtio": {
+      "cmd": [
+        "python3",
+        "testy/test_virtio_blk_qemu.py"
+      ],
+      "kod": 0,
+      "czas_s": 33.78534029000002
+    }
+  },
+  "first_host_attempt": "FAIL at fixture link dependency kfree; earlier targets passed, subsequent corrected targets rerun in host-uzupelnienie; preserve original log.",
+  "inventory_sha256": "ea7e72b39e2cb8e62cf0d8c30f2da565417c32a6c6141b3c7677843d6ffcfdce",
+  "limits": "Per-frame acceptance only. Complete cumulative stack proof PARTIAL, physical hardware NOT RUN; Stage4 legacy PARTIAL, production GRUB BLOCKED, Stage5B not authorized."
+}

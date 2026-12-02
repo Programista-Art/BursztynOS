@@ -1,0 +1,17 @@
+{
+  "przed": {
+    "tarcza.bin": "04d29df812de2dfc7e0bd9eeffec6bf7e831211cf7b87c71c11391ba3fa08f6c",
+    "przegladarka.bin": "05902c9e48f2b0a227a2897df1e4f43aee4fa632df2acc519884cf5436219d56",
+    "test.bin": "a7be8de1df81875ab4fb8f921cd92acf038c534bd0ace0bbf947c0628b0bc3f9",
+    "husarz_worker.bin": "1196a87e513e72bf65d2572a434b5e5779b2a240b8f466a22bafc806c67c7235",
+    "grajek.bin": "2e438e370e94bc7a901a3e6e717245f076d5070ee6f6b1f362555eeed702bfe1"
+  },
+  "po": {
+    "tarcza.bin": "04d29df812de2dfc7e0bd9eeffec6bf7e831211cf7b87c71c11391ba3fa08f6c",
+    "przegladarka.bin": "05902c9e48f2b0a227a2897df1e4f43aee4fa632df2acc519884cf5436219d56",
+    "test.bin": "a7be8de1df81875ab4fb8f921cd92acf038c534bd0ace0bbf947c0628b0bc3f9",
+    "husarz_worker.bin": "1196a87e513e72bf65d2572a434b5e5779b2a240b8f466a22bafc806c67c7235",
+    "grajek.bin": "2e438e370e94bc7a901a3e6e717245f076d5070ee6f6b1f362555eeed702bfe1"
+  },
+  "zgodne": true
+}

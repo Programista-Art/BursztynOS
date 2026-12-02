@@ -1,0 +1,12 @@
+PASS: assertion detected mutation — caller rights
+PASS: assertion detected mutation — complete output range
+PASS: assertion detected mutation — write mapping
+PASS: assertion detected mutation — ABI version
+PASS: assertion detected mutation — request size
+PASS: assertion detected mutation — live generation
+PASS: assertion detected mutation — process state
+PASS: assertion detected mutation — sidecar generation
+PASS: assertion detected mutation — sidecar cleanup
+PASS: assertion detected mutation — successful cache reused
+PASS: assertion detected mutation — complete original buffer
+PASS: assertion detected mutation — signature grants no role

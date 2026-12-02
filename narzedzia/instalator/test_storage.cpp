@@ -14,8 +14,20 @@
 #include <cassert>
 #include <string>
 using namespace Storage;
-void* kmalloc(size_t n){return std::malloc(n);}
-void kfree(void* p){std::free(p);}
+static bool fail_move_backup=false;
+static void* move_backups[4]{};
+static size_t backup_allocations=0,backup_live=0;
+void* kmalloc(size_t n){
+    const bool backup=n==2*sizeof(wezel_indeksowy);
+    if(backup && fail_move_backup){fail_move_backup=false;assert(psf_test_lock_held());return nullptr;}
+    void* p=std::malloc(n);
+    if(backup && p){assert(psf_test_lock_held());assert(backup_live<4);move_backups[backup_live++]=p;++backup_allocations;}
+    return p;
+}
+void kfree(void* p){
+    for(size_t i=0;i<backup_live;++i)if(move_backups[i]==p){assert(psf_test_lock_held());move_backups[i]=move_backups[--backup_live];break;}
+    std::free(p);
+}
 void wypisz_log(const char*){}
 bool pobierz_czas_rtc_bezpiecznie(czas_rtc*){return false;}
 bool authorized=true;
@@ -329,11 +341,17 @@ static void native_move_cases() {
     for(auto c:{Case{"/desktop/one","/dest",PSF_MOVE_COLLISION},Case{"/desktop/one","/desktop/one",PSF_MOVE_SELF_DESCENDANT},Case{"/desktop/one","/desktop/one/sub",PSF_MOVE_SELF_DESCENDANT},Case{"/desktop/empty","/missing",PSF_MOVE_BAD_DESTINATION},Case{"/desktop/empty","/dest/file",PSF_MOVE_BAD_DESTINATION},Case{"/missing","/dest",PSF_MOVE_MISSING_SOURCE},Case{"/","/dest",PSF_MOVE_ROOT},Case{"relative","/dest",PSF_MOVE_BAD_PATH}}) {
         CHECK(psf_przenies_twor_wynik(c.src,c.dst)==c.result);CHECK(!psf_test_lock_held());CHECK(exists("/desktop/one/sub/�r�d�o.txt"));CHECK(exists("/desktop/empty"));CHECK(!exists("/dest/empty"));CHECK(utworz_plik("/probe"));CHECK(usun_twor("/probe"));
     }
+    const size_t before_backup=backup_allocations;
+    fail_move_backup=true;
+    CHECK(psf_przenies_twor_wynik("/desktop/empty","/dest")==PSF_MOVE_PREPARE_FAILED);
+    CHECK(!fail_move_backup && backup_live==0 && backup_allocations==before_backup);
+    CHECK(exists("/desktop/empty") && !exists("/dest/empty") && !psf_test_lock_held());
     for(unsigned stage:{1U,2U,3U}) {
         psf_test_move_failure(stage);CHECK(!przenies_twor("/desktop/empty","/dest"));psf_test_move_failure(0);
         CHECK(exists("/desktop/empty"));CHECK(!exists("/dest/empty"));CHECK(!psf_test_lock_held());CHECK(utworz_plik("/probe"));CHECK(usun_twor("/probe"));
         CHECK(przenies_twor("/desktop/empty","/dest"));CHECK(przenies_twor("/dest/empty","/desktop"));
     }
+    CHECK(backup_live==0 && backup_allocations>before_backup);
     printf("Native directory/file move: %u assertions PASS (RAM)\n",checks-start);
 }
 

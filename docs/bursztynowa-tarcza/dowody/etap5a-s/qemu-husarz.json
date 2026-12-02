@@ -1,0 +1,8 @@
+{
+  "cmd": [
+    "python3",
+    "testy/test_tarcza_husarz_qemu.py"
+  ],
+  "kod": 0,
+  "czas_s": 94.00480867199985
+}

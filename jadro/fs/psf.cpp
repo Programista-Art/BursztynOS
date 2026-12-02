@@ -4931,7 +4931,15 @@ extern "C" PsfMoveWynik psf_przenies_twor_wynik(const char* sciezka,const char* 
     auto* old_entries=pobierz_wpisy_katalogowe(old_slot.id_bloku_danych);
     if(!old_entries || old_slot.indeks_wpisu>=wpisow_katalogowych_na_blok())return PSF_MOVE_PREPARE_FAILED;
     const wpis_katalogowy saved_entry=old_entries[old_slot.indeks_wpisu];
-    const wezel_indeksowy saved_old=*stary,saved_new=*nowy;
+    // Wylaczny backup jednej operacji, pod istniejaca BlokadaPSF. Alokacja
+    // poprzedza pierwsza mutacje; RAII zwalnia takze po kazdym rollback/bledzie.
+    struct Backup { wezel_indeksowy old_inode, new_inode; };
+    struct Owner { Backup* p; ~Owner() { if(p) kfree(p); } };
+    Owner backup{static_cast<Backup*>(kmalloc(sizeof(Backup)))};
+    if(!backup.p)return PSF_MOVE_PREPARE_FAILED;
+    backup.p->old_inode=*stary;backup.p->new_inode=*nowy;
+    const auto& saved_old=backup.p->old_inode;
+    const auto& saved_new=backup.p->new_inode;
 #ifdef BURSZTYN_PSF_HOST_TEST
     if(move_failure_stage==1)return PSF_MOVE_PREPARE_FAILED;
 #endif

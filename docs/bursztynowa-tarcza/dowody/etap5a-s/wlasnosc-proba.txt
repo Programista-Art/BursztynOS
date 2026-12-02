@@ -1,0 +1,26 @@
+Package freetype2 was not found in the pkg-config search path.
+Perhaps you should add the directory containing `freetype2.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'freetype2' not found
+Package freetype2 was not found in the pkg-config search path.
+Perhaps you should add the directory containing `freetype2.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'freetype2' not found
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_stos_virtio_gpt.cpp -Wl,--gc-sections -o .tarcza-test/etap5a-s/virtio-gpt
+testy/test_stos_virtio_gpt.cpp:28:21: error: redefinition of ‘uint32_t rozruch_oblicz_crc32(const void*, size_t)’
+   28 | extern "C" uint32_t rozruch_oblicz_crc32(const void* data,size_t n){uint32_t h=0;for(size_t i=0;i<n;++i)h=h*33+static_cast<const uint8_t*>(data)[i];return h;}
+      |                     ^~~~~~~~~~~~~~~~~~~~
+In file included from testy/../sterowniki/virtio/virtio_blk.h:16,
+                 from testy/../sterowniki/virtio/virtio_blk.cpp:12,
+                 from testy/test_stos_virtio_gpt.cpp:3:
+jadro/aktualizacja/aktualizacja_rozruch.h:110:24: note: ‘uint32_t rozruch_oblicz_crc32(const void*, size_t)’ previously defined here
+  110 | static inline uint32_t rozruch_oblicz_crc32(const void* dane, size_t n) {
+      |                        ^~~~~~~~~~~~~~~~~~~~
+testy/test_stos_virtio_gpt.cpp:29:12: error: redefinition of ‘BlockError BlockDevice::read(uint64_t, uint32_t, void*)’
+   29 | BlockError BlockDevice::read(uint64_t lba,uint32_t count,void* out){
+      |            ^~~~~~~~~~~
+In file included from testy/../sterowniki/virtio/virtio_blk.h:15:
+sterowniki/magazyn/block_device.h:228:19: note: ‘BlockError BlockDevice::read(uint64_t, uint32_t, void*)’ previously defined here
+  228 | inline BlockError BlockDevice::read(uint64_t lba, uint32_t count, void* buf) {
+      |                   ^~~~~~~~~~~
+make: *** [Makefile:3769: test-stos-wlasnosc-host] Error 1

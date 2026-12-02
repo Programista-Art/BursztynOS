@@ -13,6 +13,9 @@
 #include "idt.h"
 #include "apic.h"
 #include "jadro/dzwiek/punkt_kontrolny_audio.h"   // host: wersje bez efektu (BURSZTYN_VIRTIO_HOST_TEST)
+#ifndef BURSZTYN_VIRTIO_HOST_TEST
+#include "virtio_blk_scratch.h"
+#endif
 
 #ifdef BURSZTYN_VIRTIO_HOST_TEST
 #include <cstdio>
@@ -1133,8 +1136,12 @@ static bool virtio_blk_validate_scratch_disk(VirtioBlkDriver* drv, uint64_t* out
     }
 
     // 8. Weryfikacja ze dysk nie zawiera aktywnej tablicy GPT ani partycji BSP2/ESP
-    Storage::Table tbl{};
-    if (Storage::gpt_read(&drv->bdev, &tbl)) {
+    const auto gpt = VirtioBlkScratch::sprawdz_gpt(&drv->bdev);
+    if (gpt == VirtioBlkScratch::Gpt::BrakPamieci) {
+        blk_klog("[VIRTIO-BLK-STRESS] Step 3 skipped: no memory for GPT validation.");
+        return false;
+    }
+    if (gpt == VirtioBlkScratch::Gpt::Wykryto) {
         blk_klog("[VIRTIO-BLK-STRESS] Step 3 skipped: disk contains valid GPT partition table.");
         return false;
     }

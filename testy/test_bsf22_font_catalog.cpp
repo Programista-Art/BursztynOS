@@ -9,6 +9,26 @@
 #include "../jadro/gui/bursztyn_gui.h"
 #include <map>
 
+#ifdef BURSZTYN_BSF_STACK_TEST
+// Linker wraps only array new/delete, matching the runtime allocator ABI.
+// Returning nullptr is supported by this target's -fcheck-new, as in Ring 3.
+static bool fail_directories=false;
+static size_t directory_allocs=0,directory_fails=0,directory_live=0;
+static void* directories[8]{};
+extern "C" void* __real__Znam(size_t);
+extern "C" void __real__ZdaPv(void*);
+extern "C" void* __wrap__Znam(size_t n){
+  if(n==4*sizeof(BSF::TableDirectory) && fail_directories){fail_directories=false;++directory_fails;return nullptr;}
+  void* p=__real__Znam(n);
+  if(n==4*sizeof(BSF::TableDirectory)&&p){CHECK(directory_live<8);directories[directory_live++]=p;++directory_allocs;}
+  return p;
+}
+extern "C" void __wrap__ZdaPv(void* p){
+  for(size_t i=0;i<directory_live;++i)if(directories[i]==p){directories[i]=directories[--directory_live];break;}
+  __real__ZdaPv(p);
+}
+#endif
+
 static std::map<std::string, std::string> files;
 static std::map<std::string, std::string> listings;
 static BSF::Config stored;
@@ -184,6 +204,16 @@ int main() {
   bogus.terminal_family = 0xdeadbeef;
   CHECK(!BSF::apply(bogus));
   CHECK(stored.terminal_family == mono);
+#ifdef BURSZTYN_BSF_STACK_TEST
+  CHECK(directory_allocs>0 && directory_live==0);
+  const unsigned before_count=BSF::enumerate();
+  fail_directories=true;
+  BSF::rescan();
+  CHECK(directory_fails==1 && !fail_directories && directory_live==0);
+  CHECK(BSF::resources().rejected>0 && BSF::enumerate()<before_count);
+  BSF::rescan();
+  CHECK(BSF::enumerate()==before_count && directory_live==0);
+#endif
   // ---- Refresh: new, modified and removed files ------------------------
   uint32_t generation = BSF::generation();
   put("/czcionki/otf/NotoNaskhArabic-Regular.otf", slurp(fx + "NotoNaskhArabic-Regular.otf"));
@@ -220,5 +250,9 @@ int main() {
   BSF::rescan();
   CHECK(BSF::resources().examined <= BSF::MaxExaminedFiles);
   BSF::shutdown();
+#ifdef BURSZTYN_BSF_STACK_TEST
+  CHECK(directory_live==0);
+  std::printf("BSF directory workspaces: %zu allocs, %zu injected failures, zero outstanding\n",directory_allocs,directory_fails);
+#endif
   std::printf("BSF 2.2 font catalog/Settings/Terminal: %lu checks PASS\n", checks);
 }

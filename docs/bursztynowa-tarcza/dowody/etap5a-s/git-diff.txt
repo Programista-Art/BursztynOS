@@ -1,0 +1,523 @@
+diff --git a/Makefile b/Makefile
+index 3c03f4d..efc2c86 100644
+--- a/Makefile
++++ b/Makefile
+@@ -3761,3 +3761,18 @@ bench-tozsamosc-host:
+ 	.tarcza-test/etap5a/sha-bench tarcza.bin przegladarka.bin husarz_worker.bin > .tarcza-test/etap5a/hash-host.json
+ 	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -DBURSZTYN_BENCH_TOZSAMOSC testy/test_tozsamosc_inspekcja.cpp -Wl,--gc-sections -o .tarcza-test/etap5a/inspection-bench
+ 	.tarcza-test/etap5a/inspection-bench > .tarcza-test/etap5a/inspection-host.json
++
++# Etap 5A-S: lokalne granice wlasnosci scratch, bez zmian globalnego audytu.
++.PHONY: test-stos-wlasnosc-host
++test-stos-wlasnosc-host:
++	@mkdir -p .tarcza-test/etap5a-s
++	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) -ffunction-sections -fdata-sections testy/test_stos_virtio_gpt.cpp -Wl,--gc-sections -o .tarcza-test/etap5a-s/virtio-gpt
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/virtio-gpt
++	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) -DBURSZTYN_BSF_STACK_TEST -fcheck-new $(FREETYPE_CFLAGS) testy/test_bsf22_font_catalog.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp bsf/terminal.cpp $(FREETYPE_LIBS) -Wl,--wrap=_Znam,--wrap=_ZdaPv -o .tarcza-test/etap5a-s/bsf-workspace
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/bsf-workspace
++
++.PHONY: test-stos-shell-host
++test-stos-shell-host:
++	@mkdir -p .tarcza-test/etap5a-s
++	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) -DBURSZTYN_SHELL_STACK_TEST -fcheck-new -ffunction-sections -fdata-sections testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp -Wl,--gc-sections,--wrap=_Znam -o .tarcza-test/etap5a-s/shell
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/shell
+diff --git a/bsf/runtime.cpp b/bsf/runtime.cpp
+index bbedbe3..549ccb2 100644
+--- a/bsf/runtime.cpp
++++ b/bsf/runtime.cpp
+@@ -249,7 +249,11 @@ void examine(const char* path,unsigned directory){
+   uint8_t head[4]{};bool collection=read_range(path,0,4,head)&&head[0]=='t'&&head[1]=='t'&&head[2]=='c'&&head[3]=='f';
+   // Collections and large files: metadata tables per face, outline payload
+   // deferred to the first render (validated then).
+-  TableDirectory previous[4];unsigned remembered=0;bool any=false;
++  // Cztery katalogi maja czas zycia jednej inspekcji, rowniez przez odczyty
++  // BWS. Nie sa wspolnym scratch ani trwalym elementem katalogu fontow.
++  auto* previous=new TableDirectory[4];
++  if(!previous){++resource_info.rejected;wypisz("[BSF] No memory for font inspection; fallback retained.\n");return;}
++  unsigned remembered=0;bool any=false;
+   for(unsigned index=0;index<faces&&count<MaxFiles;++index){
+     TableDirectory dir;
+     if(!face_directory(fr,index,dir)){++resource_info.rejected;continue;}
+@@ -270,6 +274,7 @@ void examine(const char* path,unsigned directory){
+     });
+     if(!ok)++resource_info.rejected;
+   }
++  delete[] previous;
+   if(!any)wypisz("[BSF] Rejected font; fallback retained.\n");
+ }
+ #if BURSZTYNDIAGGUIRUNTIME
+diff --git a/jadro/fs/psf.cpp b/jadro/fs/psf.cpp
+index dc07049..3d07d94 100644
+--- a/jadro/fs/psf.cpp
++++ b/jadro/fs/psf.cpp
+@@ -4931,7 +4931,15 @@ extern "C" PsfMoveWynik psf_przenies_twor_wynik(const char* sciezka,const char*
+     auto* old_entries=pobierz_wpisy_katalogowe(old_slot.id_bloku_danych);
+     if(!old_entries || old_slot.indeks_wpisu>=wpisow_katalogowych_na_blok())return PSF_MOVE_PREPARE_FAILED;
+     const wpis_katalogowy saved_entry=old_entries[old_slot.indeks_wpisu];
+-    const wezel_indeksowy saved_old=*stary,saved_new=*nowy;
++    // Wylaczny backup jednej operacji, pod istniejaca BlokadaPSF. Alokacja
++    // poprzedza pierwsza mutacje; RAII zwalnia takze po kazdym rollback/bledzie.
++    struct Backup { wezel_indeksowy old_inode, new_inode; };
++    struct Owner { Backup* p; ~Owner() { if(p) kfree(p); } };
++    Owner backup{static_cast<Backup*>(kmalloc(sizeof(Backup)))};
++    if(!backup.p)return PSF_MOVE_PREPARE_FAILED;
++    backup.p->old_inode=*stary;backup.p->new_inode=*nowy;
++    const auto& saved_old=backup.p->old_inode;
++    const auto& saved_new=backup.p->new_inode;
+ #ifdef BURSZTYN_PSF_HOST_TEST
+     if(move_failure_stage==1)return PSF_MOVE_PREPARE_FAILED;
+ #endif
+diff --git a/jadro/gui/zasobnik_panele.h b/jadro/gui/zasobnik_panele.h
+index b078e2b..487d907 100644
+--- a/jadro/gui/zasobnik_panele.h
++++ b/jadro/gui/zasobnik_panele.h
+@@ -299,10 +299,14 @@ private:
+         przerysuj_ = true;
+     }
+     void pobierz_liste() {
+-        BwsPowiadomieniaListaV1 l{};
++        // Bufor nalezy do tej instancji kontrolera. BWS nie pompuje zdarzen GUI;
++        // panel odczytuje liste dopiero po powrocie i walidacji calej odpowiedzi.
++        auto& l = dane.lista;
++        l = {};
++        dane.lista_ok = false;
+         const uint64_t w = bws(BWS_POWIADOMIENIA, BWS_POW_POL_POBIERZ, reinterpret_cast<uint64_t>(&l), sizeof(l), 0);
+         dane.lista_ok = w == BWS_ZAS_OK && l.wersja == uint32_t(BWS_ZASOBNIK_V1) && l.rozmiar == sizeof(l) && l.liczba <= BWS_POW_MAKS;
+-        dane.lista = dane.lista_ok ? l : BwsPowiadomieniaListaV1{};
++        if (!dane.lista_ok) l = {};
+         for (uint32_t i = 0; i < dane.lista.liczba; ++i) {               // obrona: zawsze NUL w polach tekstowych
+             BwsPowiadomienieV1& p = dane.lista.wpisy[i];
+             p.nadawca[sizeof(p.nadawca) - 1] = p.tytul[sizeof(p.tytul) - 1] = p.tresc[sizeof(p.tresc) - 1] = '\0';
+diff --git a/narzedzia/instalator/test_storage.cpp b/narzedzia/instalator/test_storage.cpp
+index 578a2d1..316971d 100644
+--- a/narzedzia/instalator/test_storage.cpp
++++ b/narzedzia/instalator/test_storage.cpp
+@@ -14,8 +14,20 @@
+ #include <cassert>
+ #include <string>
+ using namespace Storage;
+-void* kmalloc(size_t n){return std::malloc(n);}
+-void kfree(void* p){std::free(p);}
++static bool fail_move_backup=false;
++static void* move_backups[4]{};
++static size_t backup_allocations=0,backup_live=0;
++void* kmalloc(size_t n){
++    const bool backup=n==2*sizeof(wezel_indeksowy);
++    if(backup && fail_move_backup){fail_move_backup=false;assert(psf_test_lock_held());return nullptr;}
++    void* p=std::malloc(n);
++    if(backup && p){assert(psf_test_lock_held());assert(backup_live<4);move_backups[backup_live++]=p;++backup_allocations;}
++    return p;
++}
++void kfree(void* p){
++    for(size_t i=0;i<backup_live;++i)if(move_backups[i]==p){assert(psf_test_lock_held());move_backups[i]=move_backups[--backup_live];break;}
++    std::free(p);
++}
+ void wypisz_log(const char*){}
+ bool pobierz_czas_rtc_bezpiecznie(czas_rtc*){return false;}
+ bool authorized=true;
+@@ -329,11 +341,17 @@ static void native_move_cases() {
+     for(auto c:{Case{"/desktop/one","/dest",PSF_MOVE_COLLISION},Case{"/desktop/one","/desktop/one",PSF_MOVE_SELF_DESCENDANT},Case{"/desktop/one","/desktop/one/sub",PSF_MOVE_SELF_DESCENDANT},Case{"/desktop/empty","/missing",PSF_MOVE_BAD_DESTINATION},Case{"/desktop/empty","/dest/file",PSF_MOVE_BAD_DESTINATION},Case{"/missing","/dest",PSF_MOVE_MISSING_SOURCE},Case{"/","/dest",PSF_MOVE_ROOT},Case{"relative","/dest",PSF_MOVE_BAD_PATH}}) {
+         CHECK(psf_przenies_twor_wynik(c.src,c.dst)==c.result);CHECK(!psf_test_lock_held());CHECK(exists("/desktop/one/sub/�r�d�o.txt"));CHECK(exists("/desktop/empty"));CHECK(!exists("/dest/empty"));CHECK(utworz_plik("/probe"));CHECK(usun_twor("/probe"));
+     }
++    const size_t before_backup=backup_allocations;
++    fail_move_backup=true;
++    CHECK(psf_przenies_twor_wynik("/desktop/empty","/dest")==PSF_MOVE_PREPARE_FAILED);
++    CHECK(!fail_move_backup && backup_live==0 && backup_allocations==before_backup);
++    CHECK(exists("/desktop/empty") && !exists("/dest/empty") && !psf_test_lock_held());
+     for(unsigned stage:{1U,2U,3U}) {
+         psf_test_move_failure(stage);CHECK(!przenies_twor("/desktop/empty","/dest"));psf_test_move_failure(0);
+         CHECK(exists("/desktop/empty"));CHECK(!exists("/dest/empty"));CHECK(!psf_test_lock_held());CHECK(utworz_plik("/probe"));CHECK(usun_twor("/probe"));
+         CHECK(przenies_twor("/desktop/empty","/dest"));CHECK(przenies_twor("/dest/empty","/desktop"));
+     }
++    CHECK(backup_live==0 && backup_allocations>before_backup);
+     printf("Native directory/file move: %u assertions PASS (RAM)\n",checks-start);
+ }
+ 
+diff --git a/programy/menedzer_zadan/model.h b/programy/menedzer_zadan/model.h
+index 7507939..f065c1c 100644
+--- a/programy/menedzer_zadan/model.h
++++ b/programy/menedzer_zadan/model.h
+@@ -17,6 +17,7 @@
+  */
+ #include <stdint.h>
+ #include <stddef.h>
++#include <new>
+ #include "procesy_migawka.h"
+ #include "urzadzenia_telemetria.h"
+ #include "desktop_entries.h"
+@@ -270,6 +271,9 @@ enum class Zdarzenie : uint8_t { Nic, Zakonczony, NadalKonczony, PrzekroczonyCza
+ 
+ class Model {
+ public:
++    // Odtworz domyslny, bezalokacyjny model w jego wlasnej pamieci.
++    // Bez tymczasowej kopii calego Model na stosie; brak referencji do starych wierszy.
++    void wyzeruj() { this->~Model(); ::new (static_cast<void*>(this)) Model{}; }
+     /*
+      * Liczniki I/O (BWS 106) - wolac PRZED zastosuj() tej samej probki: zastosuj() wpisuje tempa do wierszy
+      * przed sortowaniem. Tempo = roznica licznikow tej samej (PID, generacja) / roznica czas_ns. Generacja,
+diff --git a/programy/menedzer_zadan/urzadzenia.h b/programy/menedzer_zadan/urzadzenia.h
+index f9ae2e4..9367fff 100644
+--- a/programy/menedzer_zadan/urzadzenia.h
++++ b/programy/menedzer_zadan/urzadzenia.h
+@@ -102,6 +102,9 @@ public:
+         const bool zegar = (n.flagi & BWS_URZ_ZEGAR) && n.czas_ns;
+         const uint64_t dt = zegar && ma_poprzednia_ && n.czas_ns > poprz_ns_ ? n.czas_ns - poprz_ns_ : 0;
+ 
++        // Etapy nie wywoluja BWS ani callbackow. Zatwierdzenie dyskow przed
++        // siecia konczy czas zycia nd; tablice nie wspolistnieja na stosie.
++        {
+         Dysk nd[BWS_URZ_MAKS_DYSKOW];
+         for (uint32_t i = 0; i < n.liczba_dyskow; ++i) {
+             const BwsDyskInfoV1& w = o.dyski[i];
+@@ -133,6 +136,10 @@ public:
+             }
+             d.h_odczyt.dodaj(kib_na_s(d.odczyt_bps)); d.h_zapis.dodaj(kib_na_s(d.zapis_bps));
+         }
++        for (uint32_t i = 0; i < n.liczba_dyskow; ++i) dyski_[i] = nd[i];
++        liczba_dyskow_ = n.liczba_dyskow;
++        }
++        {
+         Siec ns_[BWS_URZ_MAKS_SIECI];
+         for (uint32_t i = 0; i < n.liczba_sieci; ++i) {
+             const BwsSiecInfoV1& w = o.sieci[i];
+@@ -148,6 +155,9 @@ public:
+             if (!d.tempo) { d.rx_bps = d.tx_bps = d.rx_pps = d.tx_pps = 0; continue; }
+             d.h_rx.dodaj(kib_na_s(d.rx_bps)); d.h_tx.dodaj(kib_na_s(d.tx_bps));
+         }
++        for (uint32_t i = 0; i < n.liczba_sieci; ++i) sieci_[i] = ns_[i];
++        liczba_sieci_ = n.liczba_sieci;
++        }
+         Grafika ng{};
+         const bool jest_grafika = n.liczba_grafiki > 0 && o.grafika[0].backend != 0;
+         if (jest_grafika) {
+@@ -173,10 +183,6 @@ public:
+             }
+         }
+ 
+-        for (uint32_t i = 0; i < n.liczba_dyskow; ++i) dyski_[i] = nd[i];
+-        liczba_dyskow_ = n.liczba_dyskow;
+-        for (uint32_t i = 0; i < n.liczba_sieci; ++i) sieci_[i] = ns_[i];
+-        liczba_sieci_ = n.liczba_sieci;
+         grafika_ = ng;
+         ma_grafike_ = jest_grafika;
+         naglowek_ = n;
+diff --git a/programy/shell/shell.cpp b/programy/shell/shell.cpp
+index efeab3c..506b0c8 100644
+--- a/programy/shell/shell.cpp
++++ b/programy/shell/shell.cpp
+@@ -2526,10 +2526,13 @@ void _start() {
+         "Wpisz 'pomoc', aby zobaczyć polecenia.\n"
+     );
+ 
+-    char linia[SHELL_INPUT_CAPACITY] = {};
++    // Jeden bufor nalezacy do tej instancji powloki, przez cala petle polecen.
++    // _start nie wraca; zakonczenie procesu odzyskuje jego sterte.
++    char* const linia = new char[SHELL_INPUT_CAPACITY]{};
++    if (!linia) gui_zakoncz_aplikacje();
+ 
+     for (;;) {
+-        const bool cala_linia = pobierz_linie(linia, sizeof(linia));
++        const bool cala_linia = pobierz_linie(linia, SHELL_INPUT_CAPACITY);
+ 
+         if (!cala_linia) {
+             wypisz("Błąd: polecenie przekracza limit 2047 bajtów i zostało odrzucone.\n");
+diff --git a/programy/tarcza/okno.h b/programy/tarcza/okno.h
+index e739508..325bc53 100644
+--- a/programy/tarcza/okno.h
++++ b/programy/tarcza/okno.h
+@@ -301,7 +301,7 @@ public:
+         uint64_t r=bws_wywolaj(BWS_PROCESY_MIGAWKA,reinterpret_cast<uint64_t>(&bufor),sizeof(bufor),BWS_PROCESY_V2_ABI,przeglad&&przeglad->aktywna_karta()==4?0:BWS_PROCESY_BEZ_POMIARU_PAMIECI);
+         const bool procesy_dostepne=r==BWS_MIGAWKA_OK&&model.zastosuj(bufor.n,bufor.w);
+         if(!procesy_dostepne){
+-            model=MenedzerZadan::Model{};stan->ustaw_tekst("Dane procesów niedostępne — odczyt odrzucony. Zaznaczenie usunięto.");
++            model.wyzeruj();stan->ustaw_tekst("Dane procesów niedostępne — odczyt odrzucony. Zaznaczenie usunięto.");
+         }else stan->ustaw_tekst("Dane z jądra. Model lokalnego operatora; polityka runtime domeny.");
+         r=bws_wywolaj(BWS_TARCZA_ZDARZENIA,reinterpret_cast<uint64_t>(&zdarzenia2),sizeof zdarzenia2,Tarcza::WERSJA_V2);
+         log.zdarzenia2=nullptr;
+diff --git a/sterowniki/virtio/virtio_blk.cpp b/sterowniki/virtio/virtio_blk.cpp
+index 04f4db1..6105360 100644
+--- a/sterowniki/virtio/virtio_blk.cpp
++++ b/sterowniki/virtio/virtio_blk.cpp
+@@ -13,6 +13,9 @@
+ #include "idt.h"
+ #include "apic.h"
+ #include "jadro/dzwiek/punkt_kontrolny_audio.h"   // host: wersje bez efektu (BURSZTYN_VIRTIO_HOST_TEST)
++#ifndef BURSZTYN_VIRTIO_HOST_TEST
++#include "virtio_blk_scratch.h"
++#endif
+ 
+ #ifdef BURSZTYN_VIRTIO_HOST_TEST
+ #include <cstdio>
+@@ -1133,8 +1136,12 @@ static bool virtio_blk_validate_scratch_disk(VirtioBlkDriver* drv, uint64_t* out
+     }
+ 
+     // 8. Weryfikacja ze dysk nie zawiera aktywnej tablicy GPT ani partycji BSP2/ESP
+-    Storage::Table tbl{};
+-    if (Storage::gpt_read(&drv->bdev, &tbl)) {
++    const auto gpt = VirtioBlkScratch::sprawdz_gpt(&drv->bdev);
++    if (gpt == VirtioBlkScratch::Gpt::BrakPamieci) {
++        blk_klog("[VIRTIO-BLK-STRESS] Step 3 skipped: no memory for GPT validation.");
++        return false;
++    }
++    if (gpt == VirtioBlkScratch::Gpt::Wykryto) {
+         blk_klog("[VIRTIO-BLK-STRESS] Step 3 skipped: disk contains valid GPT partition table.");
+         return false;
+     }
+diff --git a/testy/test_bsf22_font_catalog.cpp b/testy/test_bsf22_font_catalog.cpp
+index cd52c00..b956039 100644
+--- a/testy/test_bsf22_font_catalog.cpp
++++ b/testy/test_bsf22_font_catalog.cpp
+@@ -9,6 +9,26 @@
+ #include "../jadro/gui/bursztyn_gui.h"
+ #include <map>
+ 
++#ifdef BURSZTYN_BSF_STACK_TEST
++// Linker wraps only array new/delete, matching the runtime allocator ABI.
++// Returning nullptr is supported by this target's -fcheck-new, as in Ring 3.
++static bool fail_directories=false;
++static size_t directory_allocs=0,directory_fails=0,directory_live=0;
++static void* directories[8]{};
++extern "C" void* __real__Znam(size_t);
++extern "C" void __real__ZdaPv(void*);
++extern "C" void* __wrap__Znam(size_t n){
++  if(n==4*sizeof(BSF::TableDirectory) && fail_directories){fail_directories=false;++directory_fails;return nullptr;}
++  void* p=__real__Znam(n);
++  if(n==4*sizeof(BSF::TableDirectory)&&p){CHECK(directory_live<8);directories[directory_live++]=p;++directory_allocs;}
++  return p;
++}
++extern "C" void __wrap__ZdaPv(void* p){
++  for(size_t i=0;i<directory_live;++i)if(directories[i]==p){directories[i]=directories[--directory_live];break;}
++  __real__ZdaPv(p);
++}
++#endif
++
+ static std::map<std::string, std::string> files;
+ static std::map<std::string, std::string> listings;
+ static BSF::Config stored;
+@@ -184,6 +204,16 @@ int main() {
+   bogus.terminal_family = 0xdeadbeef;
+   CHECK(!BSF::apply(bogus));
+   CHECK(stored.terminal_family == mono);
++#ifdef BURSZTYN_BSF_STACK_TEST
++  CHECK(directory_allocs>0 && directory_live==0);
++  const unsigned before_count=BSF::enumerate();
++  fail_directories=true;
++  BSF::rescan();
++  CHECK(directory_fails==1 && !fail_directories && directory_live==0);
++  CHECK(BSF::resources().rejected>0 && BSF::enumerate()<before_count);
++  BSF::rescan();
++  CHECK(BSF::enumerate()==before_count && directory_live==0);
++#endif
+   // ---- Refresh: new, modified and removed files ------------------------
+   uint32_t generation = BSF::generation();
+   put("/czcionki/otf/NotoNaskhArabic-Regular.otf", slurp(fx + "NotoNaskhArabic-Regular.otf"));
+@@ -220,5 +250,9 @@ int main() {
+   BSF::rescan();
+   CHECK(BSF::resources().examined <= BSF::MaxExaminedFiles);
+   BSF::shutdown();
++#ifdef BURSZTYN_BSF_STACK_TEST
++  CHECK(directory_live==0);
++  std::printf("BSF directory workspaces: %zu allocs, %zu injected failures, zero outstanding\n",directory_allocs,directory_fails);
++#endif
+   std::printf("BSF 2.2 font catalog/Settings/Terminal: %lu checks PASS\n", checks);
+ }
+diff --git a/testy/test_move_authorization.cpp b/testy/test_move_authorization.cpp
+index bac940e..a8e428c 100644
+--- a/testy/test_move_authorization.cpp
++++ b/testy/test_move_authorization.cpp
+@@ -5,6 +5,7 @@
+ #include <cstring>
+ #include <vector>
+ void* kmalloc(size_t n) {return std::malloc(n);}
++void kfree(void* p) {std::free(p);}
+ void wypisz_log(const char*) {}
+ bool instalator_tryb() {return false;}
+ bool pobierz_czas_rtc_bezpiecznie(czas_rtc*) {return false;}
+diff --git a/testy/test_shell_terminal.cpp b/testy/test_shell_terminal.cpp
+index 5c30e1e..11e859c 100644
+--- a/testy/test_shell_terminal.cpp
++++ b/testy/test_shell_terminal.cpp
+@@ -69,7 +69,20 @@ bool gui_minimalizuj_okno() { return true; }
+ gui_akcja_belki gui_hit_test_belki(int,int,int,int,int) { return GUI_BELKA_BRAK; }
+ bool gui_pobierz_monitor(uint32_t,GuiMonitorInfo*) { return false; }
+ void gui_pobierz_rozdzielczosc(int* w,int* h) { *w=1280;*h=720; }
+-extern "C" void gui_zakoncz_aplikacje() { std::abort(); }
++#ifdef BURSZTYN_SHELL_STACK_TEST
++struct EntryExit {};
++static bool fail_input=false,input_failed=false,entry_exit=false;
++extern "C" void* __real__Znam(size_t);
++extern "C" void* __wrap__Znam(size_t n){if(fail_input && n==SHELL_INPUT_CAPACITY){fail_input=false;input_failed=true;return nullptr;}return __real__Znam(n);}
++bool gui_ustaw_tytul_okna(const char*){return true;}
++int bws_utworz_warstwe(int,int,int,int,int){return 1;}
++#endif
++extern "C" void gui_zakoncz_aplikacje() {
++#ifdef BURSZTYN_SHELL_STACK_TEST
++    if(entry_exit)throw EntryExit{};
++#endif
++    std::abort();
++}
+ uint64_t bws_wywolaj(uint64_t fn,uint64_t a,uint64_t b,uint64_t c,uint64_t) {
+     if(fn==92){if(a)font_config=*(BSF::Config*)b;else *(BSF::Config*)b=font_config;return 1;}
+     if(fn==6){std::string list;for(auto& f:font_files)list+="[F] "+f.first.substr(14)+"\n";assert(list.size()+1<=c);memcpy((void*)b,list.c_str(),list.size()+1);return 1;}
+@@ -325,6 +338,17 @@ int main() {
+     g_terminal_ttf=false;g_terminal_generation=~0U;shell_sync_font();assert(!g_terminal_face);
+     g_terminal_ttf=true;g_terminal_generation=~0U;shell_sync_font();assert(g_terminal_face);
+     BSF::shutdown();
++#endif
++#ifdef BURSZTYN_SHELL_STACK_TEST
++    { // Exercise the real _start allocation failure path, not a copied helper.
++      auto* old_lines=g_linie;auto* old_scroll=g_pasek_przewijania;
++      fail_input=entry_exit=true;
++      try{shell_test_entry();assert(false);}catch(const EntryExit&){}
++      assert(input_failed && !fail_input);
++      delete[] g_linie;g_linie=old_lines;
++      delete g_pasek_przewijania;g_pasek_przewijania=old_scroll;entry_exit=false;
++      puts("PASS: real shell entry terminates after injected input allocation failure");
++    }
+ #endif
+     printf("Shell host: %u/%u PASS\n",checks,checks);
+     puts("Host checks passed: editor, popup, clipboard, sponsors and version (100%, 125%); not OS runtime validation.");
+diff --git a/testy/test_telemetria_urzadzen_host.cpp b/testy/test_telemetria_urzadzen_host.cpp
+index c9a48ed..6e1183a 100644
+--- a/testy/test_telemetria_urzadzen_host.cpp
++++ b/testy/test_telemetria_urzadzen_host.cpp
+@@ -428,6 +428,28 @@ static void testy_rozliczania_io() {
+     CHECK(d.io.write_bytes == 4096 && t2.procesy[3].v[PlikZapis] == 10000);
+ }
+ 
++static void testy_czasu_zycia() {
++    using namespace MenedzerZadan;
++    Model process; process.wybierz_indeks(0); auto* address=&process;
++    process.wyzeruj();CHECK(&process==address && process.liczba()==0 && process.wybor().pusta());
++    // Pelna pojemnosc, permutacje ID, wymiana rekordow oraz dwa niezalezne modele.
++    ModelUrzadzen a,b;BwsUrzadzeniaOdpowiedz o{};
++    auto& h=o.naglowek;h.wersja=BWS_URZADZENIA_V1_ABI;h.rozmiar_naglowka=sizeof h;
++    h.rozmiar_dysku=sizeof(BwsDyskInfoV1);h.rozmiar_sieci=sizeof(BwsSiecInfoV1);h.rozmiar_grafiki=sizeof(BwsGrafikaInfoV1);
++    h.liczba_dyskow=BWS_URZ_MAKS_DYSKOW;h.liczba_sieci=BWS_URZ_MAKS_SIECI;h.flagi=BWS_URZ_ZEGAR;h.czas_ns=1000000000;
++    for(unsigned i=0;i<8;++i){o.dyski[i].id=i;o.sieci[i].id=i;}
++    CHECK(a.zastosuj(o) && b.zastosuj(o));
++    for(unsigned step=1;step<40;++step){
++        h.czas_ns+=1000000000;
++        for(unsigned i=0;i<8;++i){unsigned id=(i+step)%8;o.dyski[i].id=id;o.sieci[i].id=id;o.dyski[i].bajty_odczytane=step*(id+1)*1024;o.sieci[i].rx_bajty=step*(id+1)*2048;}
++        CHECK(a.zastosuj(o));
++        for(unsigned i=0;i<8;++i){CHECK(a.dysk(i)->info.id==o.dyski[i].id);CHECK(a.dysk(i)->odczyt_bps==(o.dyski[i].id+1)*1024);CHECK(a.siec(i)->rx_bps==(o.sieci[i].id+1)*2048);CHECK(a.dysk(i)->h_odczyt.n==step);}
++    }
++    CHECK(b.probki()==1 && b.dysk(0)->h_odczyt.n==0);
++    auto count=a.probki();auto prior=a.dysk(0)->info.id;h.liczba_sieci=9;
++    CHECK(!a.zastosuj(o) && a.probki()==count && a.dysk(0)->info.id==prior);
++}
++
+ int main() {
+     testy_dysku();
+     testy_migawki_dysku();
+@@ -435,6 +457,7 @@ int main() {
+     testy_grafiki();
+     testy_bez_wskaznikow();
+     testy_modelu();
++    testy_czasu_zycia();
+     testy_rozliczania_io();
+     std::printf("test_telemetria_urzadzen_host: %d OK, %d bledow\n", g_ok, g_bledy);
+     return g_bledy ? 1 : 0;
+diff --git a/testy/test_tozsamosc_gui_qemu.py b/testy/test_tozsamosc_gui_qemu.py
+index 096efc6..53e32a6 100644
+--- a/testy/test_tozsamosc_gui_qemu.py
++++ b/testy/test_tozsamosc_gui_qemu.py
+@@ -1,10 +1,12 @@
+ #!/usr/bin/env python3
+ """Ordinary native apps and identity GUI; read-only QMP observation, no data disk."""
+ from pathlib import Path
+-import sys,struct,json,time,hashlib,subprocess
++import sys,struct,json,time,hashlib,subprocess,argparse
+ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'narzedzia'))
+ from desktop_qemu_lib import Guest
+-OUT=ROOT/'docs/bursztynowa-tarcza/dowody/etap5a/gui';OUT.mkdir(parents=True,exist_ok=True)
++parser=argparse.ArgumentParser(description=__doc__)
++parser.add_argument('--out',type=Path,default=ROOT/'.tarcza-test/etap5a/gui')
++OUT=parser.parse_args().out;OUT.mkdir(parents=True,exist_ok=True)
+ layout=json.loads(subprocess.check_output([ROOT/'.tarcza-test/etap5a/ui-layout'],text=True))
+ g=Guest(ROOT/'BursztynOS-dev.iso',OUT,timeout=420)
+ results=[]
+diff --git a/testy/test_virtio_blk_qemu.py b/testy/test_virtio_blk_qemu.py
+index 94aadb8..c5d458f 100644
+--- a/testy/test_virtio_blk_qemu.py
++++ b/testy/test_virtio_blk_qemu.py
+@@ -17,6 +17,7 @@ import time
+ import struct
+ import zlib
+ import argparse
++import tempfile
+ import subprocess
+ from pathlib import Path
+ 
+@@ -60,11 +61,13 @@ def run_scenario(scenario_num, name, iso_path, marker_fn, expected_logs, forbidd
+     print(f"  ISO:  {iso_path.name}")
+     print("-" * 70)
+ 
+-    disk = ROOT / "wirtualny_dysk.img"
+-    if not disk.exists():
+-        subprocess.run(["make", "prepare-disk"], cwd=str(ROOT), check=True)
+-
+-    blk_disk = ROOT / f".virtio_blk_test_s{scenario_num}.img"
++    # Every attachment belongs to this scenario, including the AHCI system
++    # candidate. Never reuse or prepare the user's wirtualny_dysk.img.
++    temporary = tempfile.TemporaryDirectory(prefix="stack-virtio-blk-")
++    disk = Path(temporary.name) / "ahci-blank.img"
++    with disk.open("wb") as f:
++        f.truncate(128 * 1024 * 1024)
++    blk_disk = Path(temporary.name) / "virtio-scratch.img"
+     with open(blk_disk, "wb") as f:
+         f.truncate(64 * 1024 * 1024) # 64 MiB scratch disk
+ 
+@@ -166,6 +169,7 @@ def run_scenario(scenario_num, name, iso_path, marker_fn, expected_logs, forbidd
+         if not disk_ok:
+             print(f"   Blad weryfikacji dysku: {disk_msg}", file=sys.stderr)
+ 
++    temporary.cleanup()
+     return success
+ 
+ def main():
+diff --git a/testy/test_zasobnik_host.cpp b/testy/test_zasobnik_host.cpp
+index afebee6..b9da726 100644
+--- a/testy/test_zasobnik_host.cpp
++++ b/testy/test_zasobnik_host.cpp
+@@ -595,6 +595,32 @@ static void kontroler() {
+     }
+ }
+ 
++// A nested callback to ANOTHER controller must not share the in-flight response.
++static Kontroler* nested_controller=nullptr;
++static void* outer_list=nullptr;
++static unsigned list_mode=0;
++static uint64_t owned_response(uint64_t nr,uint64_t a,uint64_t b,uint64_t c,uint64_t){
++    if(nr==BWS_ZASOBNIK_STAN){auto& s=*reinterpret_cast<BwsZasobnikStanV1*>(a);s={};s.wersja=BWS_ZASOBNIK_V1;s.rozmiar=sizeof s;s.powiadomienia_generacja=42;return BWS_ZAS_OK;}
++    if(nr!=BWS_POWIADOMIENIA)return 0;
++    CHECK(a==BWS_POW_POL_POBIERZ && c==sizeof(BwsPowiadomieniaListaV1));
++    auto& l=*reinterpret_cast<BwsPowiadomieniaListaV1*>(b);
++    const auto* bytes=reinterpret_cast<const unsigned char*>(&l);for(size_t i=0;i<sizeof l;++i)CHECK(bytes[i]==0);
++    if(nested_controller){auto* next=nested_controller;nested_controller=nullptr;outer_list=&l;next->odswiez(1,true);CHECK(outer_list==&l);outer_list=nullptr;}
++    else CHECK(&l!=outer_list);
++    l.wersja=BWS_ZASOBNIK_V1;l.rozmiar=sizeof l;l.liczba=1;l.generacja=42;
++    memset(l.wpisy[0].tresc,'X',sizeof l.wpisy[0].tresc);
++    if(list_mode==1)return BWS_ZAS_ZLY_BUFOR;  // failed copy may leave partial data
++    if(list_mode==2)l.liczba=BWS_POW_MAKS+1;
++    return BWS_ZAS_OK;
++}
++static void ownership_cases(){
++    Kontroler a,b;a.bws=owned_response;b.bws=owned_response;nested_controller=&b;
++    a.odswiez(1,true);CHECK(a.dane.lista_ok && b.dane.lista_ok && a.dane.lista.liczba==1);
++    CHECK(a.dane.lista.wpisy[0].tresc[sizeof(a.dane.lista.wpisy[0].tresc)-1]==0);
++    for(unsigned mode:{1U,2U}){list_mode=mode;a.dane.lista_ok=false;a.odswiez(mode+1,true);CHECK(!a.dane.lista_ok && a.dane.lista.liczba==0);CHECK(b.dane.lista_ok && b.dane.lista.liczba==1);}
++    list_mode=0;
++}
++
+ int main() {
+     rejestr();
+     uklad();
+@@ -604,6 +630,7 @@ int main() {
+     glosnosc();
+     jadro();
+     kontroler();
++    ownership_cases();
+     std::printf("test-zasobnik-host: %u sprawdzen OK\n", checks);
+     return 0;
+ }

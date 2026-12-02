@@ -299,10 +299,14 @@ private:
         przerysuj_ = true;
     }
     void pobierz_liste() {
-        BwsPowiadomieniaListaV1 l{};
+        // Bufor nalezy do tej instancji kontrolera. BWS nie pompuje zdarzen GUI;
+        // panel odczytuje liste dopiero po powrocie i walidacji calej odpowiedzi.
+        auto& l = dane.lista;
+        l = {};
+        dane.lista_ok = false;
         const uint64_t w = bws(BWS_POWIADOMIENIA, BWS_POW_POL_POBIERZ, reinterpret_cast<uint64_t>(&l), sizeof(l), 0);
         dane.lista_ok = w == BWS_ZAS_OK && l.wersja == uint32_t(BWS_ZASOBNIK_V1) && l.rozmiar == sizeof(l) && l.liczba <= BWS_POW_MAKS;
-        dane.lista = dane.lista_ok ? l : BwsPowiadomieniaListaV1{};
+        if (!dane.lista_ok) l = {};
         for (uint32_t i = 0; i < dane.lista.liczba; ++i) {               // obrona: zawsze NUL w polach tekstowych
             BwsPowiadomienieV1& p = dane.lista.wpisy[i];
             p.nadawca[sizeof(p.nadawca) - 1] = p.tytul[sizeof(p.tytul) - 1] = p.tresc[sizeof(p.tresc) - 1] = '\0';

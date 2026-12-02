@@ -1,0 +1,8 @@
+{
+  "cmd": [
+    "python3",
+    "testy/test_stos_s_qemu.py"
+  ],
+  "kod": 0,
+  "czas_s": 144.38678634999997
+}

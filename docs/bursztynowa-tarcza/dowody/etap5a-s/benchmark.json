@@ -1,0 +1,8 @@
+{
+  "cmd": [
+    "python3",
+    "testy/bench_stos_s.py"
+  ],
+  "kod": 0,
+  "czas_s": 9.028387238000505
+}

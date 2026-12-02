@@ -1,0 +1,5 @@
+PASS: zwykły Husarz i worker pobrały stronę z lokalnego HTTP
+PASS: zwykły Husarz i worker mają pełne ImageId zgodne z oryginalnymi BUR
+PASS: nowy niebuforowany URL odrzucony; brak żądania na serwerze i rzeczywisty błąd pobierania
+PASS: nowy URL pobrany po przywróceniu domeny, zwykły worker działa
+PASS: natywny dziennik i pomiary GUI; brak błędu gościa

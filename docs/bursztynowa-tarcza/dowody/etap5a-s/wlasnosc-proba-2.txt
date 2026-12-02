@@ -1,0 +1,78 @@
+Package freetype2 was not found in the pkg-config search path.
+Perhaps you should add the directory containing `freetype2.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'freetype2' not found
+Package freetype2 was not found in the pkg-config search path.
+Perhaps you should add the directory containing `freetype2.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'freetype2' not found
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_stos_virtio_gpt.cpp -Wl,--gc-sections -o .tarcza-test/etap5a-s/virtio-gpt
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `blk_dma_free(void*, unsigned long, unsigned long)':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:71:(.text._ZL12blk_dma_freePvmm+0xf6): undefined reference to `dma_release(DmaBuffer*)'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `(anonymous namespace)::virtio_blk_op_revalidate(BlockDevice*)':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:672:(.text._ZN12_GLOBAL__N_1L24virtio_blk_op_revalidateEP11BlockDevice+0x1b3): undefined reference to `virtio_pci_get_status'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:680:(.text._ZN12_GLOBAL__N_1L24virtio_blk_op_revalidateEP11BlockDevice+0x225): undefined reference to `virtio_pci_read_device_config_consistent'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `PunktKontrolnyAudio::SrodowiskoJadra::praca_oczekuje() const':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/./jadro/dzwiek/punkt_kontrolny_audio.h:120:(.text._ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb[_ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb]+0x24): undefined reference to `hda_pcm_praca_oczekuje()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `PunktKontrolnyAudio::SrodowiskoJadra::blokada_audio_zajeta() const':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/./jadro/dzwiek/punkt_kontrolny_audio.h:128:(.text._ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb[_ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb]+0xaa): undefined reference to `hda_blokada_aktywna()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `hda_wykonaj_zaplanowana_prace_odroczona()':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/./sterowniki/dzwiek/hda_praca_odroczona.h:16:(.text._ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb[_ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb]+0xc0): undefined reference to `hda_pcm_praca_oczekuje()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/./sterowniki/dzwiek/hda_praca_odroczona.h:17:(.text._ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb[_ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb]+0xcd): undefined reference to `ac97_praca_oczekuje()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `PunktKontrolnyAudio::SrodowiskoJadra::praca_oczekuje() const':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/./jadro/dzwiek/punkt_kontrolny_audio.h:120:(.text._ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb[_ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb]+0x158): undefined reference to `ac97_praca_oczekuje()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `hda_wykonaj_zaplanowana_prace_odroczona()':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/./sterowniki/dzwiek/hda_praca_odroczona.h:16:(.text._ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb[_ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb]+0x30a): undefined reference to `hda_obsluz_okresowo()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/./sterowniki/dzwiek/hda_praca_odroczona.h:17:(.text._ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb[_ZN19PunktKontrolnyAudio6obsluzINS_15SrodowiskoJadraEEENS_5WynikERT_RNS_10StatystykiERb]+0x314): undefined reference to `ac97_obsluz_okresowo()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `blk_punkt_audio(unsigned long, unsigned long*, unsigned long*, unsigned long)':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:75:(.text._ZL15blk_punkt_audiomPmS_m+0xfe): undefined reference to `hpet_dostepny()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `blk_monotonic_ns':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:76:(.text._ZL15blk_punkt_audiomPmS_m+0x221): undefined reference to `czas_monotoniczny_ns()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `(anonymous namespace)::virtio_blk_reset_locked(VirtioBlkDriver*)':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:206:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x267): undefined reference to `virtio_pci_set_status'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:75:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x26c): undefined reference to `hpet_dostepny()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:190:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x3d1): undefined reference to `virtio_pci_mask_msix_entry'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:191:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x523): undefined reference to `pci_msix_disable'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:193:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x5c4): undefined reference to `virtio_pci_select_queue'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:194:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x5f7): undefined reference to `virtio_pci_set_queue_msix_vector'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:197:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x780): undefined reference to `idt_wyrejestruj_irq'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:198:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x7b5): undefined reference to `idt_zwolnij_wektor_irq'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `blk_monotonic_ns':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:76:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x878): undefined reference to `czas_monotoniczny_ns()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `(anonymous namespace)::virtio_blk_reset_locked(VirtioBlkDriver*)':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:76:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x8a3): undefined reference to `czas_monotoniczny_ns()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:217:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x904): undefined reference to `virtio_pci_get_status'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `blk_monotonic_ns':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:75:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x90d): undefined reference to `hpet_dostepny()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `(anonymous namespace)::virtio_blk_reset_locked(VirtioBlkDriver*)':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:244:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x99a): undefined reference to `virtqueue_destroy'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:229:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x151a): undefined reference to `virtio_pci_get_status'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:235:(.text._ZN12_GLOBAL__N_1L23virtio_blk_reset_lockedEP15VirtioBlkDriver+0x1549): undefined reference to `virtio_pci_set_status'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `(anonymous namespace)::virtio_blk_submit_request_locked(VirtioBlkDriver*, (anonymous namespace)::BlkReqOp, unsigned long, unsigned int, void*)':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:393:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x76c): undefined reference to `virtqueue_submit'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:400:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x809): undefined reference to `virtqueue_kick'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:75:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x80e): undefined reference to `hpet_dostepny()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `blk_monotonic_ns':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:76:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x1062): undefined reference to `czas_monotoniczny_ns()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `(anonymous namespace)::virtio_blk_submit_request_locked(VirtioBlkDriver*, (anonymous namespace)::BlkReqOp, unsigned long, unsigned int, void*)':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:421:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x1125): undefined reference to `virtqueue_pop_used'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:75:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x113b): undefined reference to `hpet_dostepny()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:420:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x11e6): undefined reference to `virtqueue_has_used'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `blk_monotonic_ns':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:76:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x129c): undefined reference to `czas_monotoniczny_ns()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `(anonymous namespace)::virtio_blk_submit_request_locked(VirtioBlkDriver*, (anonymous namespace)::BlkReqOp, unsigned long, unsigned int, void*)':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:444:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x139a): undefined reference to `virtqueue_has_used'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:445:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x13cf): undefined reference to `virtqueue_pop_used'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:75:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x163d): undefined reference to `hpet_dostepny()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:458:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x16a5): undefined reference to `virtqueue_has_used'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:459:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x16e6): undefined reference to `virtqueue_pop_used'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `blk_monotonic_ns':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:76:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x1769): undefined reference to `czas_monotoniczny_ns()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `(anonymous namespace)::virtio_blk_submit_request_locked(VirtioBlkDriver*, (anonymous namespace)::BlkReqOp, unsigned long, unsigned int, void*)':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:480:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x17ca): undefined reference to `virtqueue_has_used'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:75:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x17d7): undefined reference to `hpet_dostepny()'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:481:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x18de): undefined reference to `virtqueue_pop_used'
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/cclUR5BN.o: in function `blk_monotonic_ns':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/../sterowniki/virtio/virtio_blk.cpp:76:(.text._ZN12_GLOBAL__N_1L32virtio_blk_submit_request_lockedEP15VirtioBlkDriverNS_8BlkReqOpEmjPv+0x190b): undefined reference to `czas_monotoniczny_ns()'
+collect2: error: ld returned 1 exit status
+make: *** [Makefile:3769: test-stos-wlasnosc-host] Error 1

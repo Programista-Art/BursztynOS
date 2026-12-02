@@ -1,0 +1,25 @@
+ M Makefile
+ M bsf/runtime.cpp
+ M jadro/fs/psf.cpp
+ M jadro/gui/zasobnik_panele.h
+ M narzedzia/instalator/test_storage.cpp
+ M programy/menedzer_zadan/model.h
+ M programy/menedzer_zadan/urzadzenia.h
+ M programy/shell/shell.cpp
+ M programy/tarcza/okno.h
+ M sterowniki/virtio/virtio_blk.cpp
+ M testy/test_bsf22_font_catalog.cpp
+ M testy/test_move_authorization.cpp
+ M testy/test_shell_terminal.cpp
+ M testy/test_telemetria_urzadzen_host.cpp
+ M testy/test_tozsamosc_gui_qemu.py
+ M testy/test_virtio_blk_qemu.py
+ M testy/test_zasobnik_host.cpp
+?? docs/bursztynowa-tarcza/dowody/etap5a-s/
+?? docs/bursztynowa-tarcza/raport-etap5a-s.md
+?? sterowniki/virtio/virtio_blk_scratch.h
+?? testy/bench_stos_s.cpp
+?? testy/bench_stos_s.py
+?? testy/stos_qemu_layout.cpp
+?? testy/test_stos_s_qemu.py
+?? testy/test_stos_virtio_gpt.cpp

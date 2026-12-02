@@ -249,7 +249,11 @@ void examine(const char* path,unsigned directory){
   uint8_t head[4]{};bool collection=read_range(path,0,4,head)&&head[0]=='t'&&head[1]=='t'&&head[2]=='c'&&head[3]=='f';
   // Collections and large files: metadata tables per face, outline payload
   // deferred to the first render (validated then).
-  TableDirectory previous[4];unsigned remembered=0;bool any=false;
+  // Cztery katalogi maja czas zycia jednej inspekcji, rowniez przez odczyty
+  // BWS. Nie sa wspolnym scratch ani trwalym elementem katalogu fontow.
+  auto* previous=new TableDirectory[4];
+  if(!previous){++resource_info.rejected;wypisz("[BSF] No memory for font inspection; fallback retained.\n");return;}
+  unsigned remembered=0;bool any=false;
   for(unsigned index=0;index<faces&&count<MaxFiles;++index){
     TableDirectory dir;
     if(!face_directory(fr,index,dir)){++resource_info.rejected;continue;}
@@ -270,6 +274,7 @@ void examine(const char* path,unsigned directory){
     });
     if(!ok)++resource_info.rejected;
   }
+  delete[] previous;
   if(!any)wypisz("[BSF] Rejected font; fallback retained.\n");
 }
 #if BURSZTYNDIAGGUIRUNTIME

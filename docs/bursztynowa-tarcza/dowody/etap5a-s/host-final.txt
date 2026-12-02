@@ -1,0 +1,642 @@
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tozsamosc_inspekcja.cpp -o .tarcza-test/etap5a/inspekcja
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a/inspekcja
+PASS: actual BWS117 authorization, full range R/W, versions/sizes, zeroed request, PID/generation, lifecycle and read-only state
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_ui_host.cpp -o .tarcza-test/ui
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/ui
+PASS: prawa, filtry kategorii i PID/generacji, PID reuse, cykl zycia GUI
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_host.cpp -o .tarcza-test/host
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/host
+PASS: autoryzacja, tabela, kategorie, milion odmow, generacje; 279739016 ns / milion; bufor 71736 B
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_dziennik_v2.cpp -o .tarcza-test/etap4/dziennik-v2
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap4/dziennik-v2
+PASS: v2 aggregation, all identity keys, flood isolation, overwrite occurrences, v1 ABI; logger=71736 snapshot=65584 B
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_host.cpp -o .tarcza-test/etap2/domeny-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-host
+PASS: domeny, stare i nowe potomstwo, wielopokoleniowosc, smierc rodzica, PID reuse, stale IPC, przywracanie; tabela 3856 B
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_runtime.cpp jadro/bws/pzb_domeny.cpp -o .tarcza-test/etap2/domeny-runtime
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-runtime
+PASS: scheduling cleanup, membership, termination, authorization, temporary resource barrier, epoch exhaustion
+PASS: rzeczywisty adapter jadra, odroczenie busy, blad cleanup, publikacja masek, stale tozsamosci
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_pzb_fs_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap2/fs-host
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/fs-host
+PASS: rzeczywiste BWS plikowe + domena, 3057 asercji, prywatne ustawienia, odczyt/zapis/przywracanie, pelny dziennik
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_socket_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap2/socket-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/socket-host
+PASS: rzeczywisty IPC 114 v2, zakolejkowane i odebrane zlecenia, epoki, PID reuse, GUI bez dodatkowych praw
+PASS: rzeczywista delegacja endpointu Tapety, normalna zgodnosc, jawny zakaz zapisu/odczytu i zdarzenia
+PASS: rzeczywisty BWS TCP, PID/generacja, stale uchwyty, busy, cleanup bez prawa sieci, nowy wlasciciel
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_operator_host.cpp -o .tarcza-test/etap3/operator-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/operator-host
+PASS: nowa interakcja, fokus, potwierdzenia, anulowanie, TTL, PID reuse, obca delegacja i zycie domeny
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_zarzadzanie_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap3/zarzadzanie-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-host
+PASS: rzeczywisty handler BWS 115, autoryzacja, inspekcja bez mutacji, tozsamosc, wersje, zakresy, stale cele, interakcja, busy, cofniecie i przywrocenie
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_delegacja_host.cpp -o .tarcza-test/etap3/delegacja-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/delegacja-host
+PASS: kontekst zlecenia PZB, epoki, TTL, PID reuse, scoping, nested, restore; tabela 1160 B
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_zarzadzanie_ui.cpp -o .tarcza-test/etap3/zarzadzanie-ui
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-ui
+PASS: GUI nie stosuje optymistycznej polityki, anulowanie, stale potwierdzenie, busy, pobranie stanu, przywracanie i 20 cykli modalnych
+python3 testy/test_podpis_paczki.py
+[AKTUALIZACJA BUILD] Klucz aktualizacji TEST (odcisk: fffdeebb5ef23df6...)
+Package signature: valid RSA, altered payload/signature, missing/short signature and 520 path boundaries PASS
+python3 testy/test_dzwieku_repair.py
++ python3 testy/test_dzwieku_size.py test_dzwieku.bin
+Test dźwięku: file=361888 maximum=524288 margin=162400
+Test dźwięku: file=524289 maximum=524288 margin=-1
+size gate: one byte above app budget rejected PASS
++ python3 testy/test_dzwieku_packaging.py
+BUR v2 file=361888 text=253952 rodata=61440 initialized_data=16384 zero_fill=4497408 mapped=4833280
+packaging-audit: 64 pass, 0 fail
++ gcc-13 -O1 -g -fno-pie -fsanitize=address,undefined -Ibiblioteki/mbedtls/include -I/home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair -DMBEDTLS_CONFIG_FILE="sha-config.h" -c biblioteki/mbedtls/library/sha256.c -o /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/sha256-identity.o
++ gcc-13 -O1 -g -fno-pie -fsanitize=address,undefined -Ibiblioteki/mbedtls/include -I/home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair -DMBEDTLS_CONFIG_FILE="sha-config.h" -c biblioteki/mbedtls/library/platform_util.c -o /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/platform_util-identity.o
++ g++-13 -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -fsanitize=address,undefined -Wl,--gc-sections -I. -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Isterowniki/pci -Isterowniki/virtio -Isterowniki/czas -Isterowniki/platforma -Isterowniki/magazyn -Isterowniki/grafika -Isterowniki/siec -Isterowniki/wejscie -Isterowniki -Ibiblioteki/mbedtls/include -I/home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair -DMBEDTLS_CONFIG_FILE="sha-config.h" -DBURSZTYN_LOADER_RUNTIME_HOST_TEST -DBURSZTYN_PSF_HOST_TEST -DBURSZTYNDIAGTESTDZWIEKU=0 jadro/fs/loader.cpp jadro/fs/storage_format.cpp testy/test_dzwieku_loader.cpp jadro/bws/pzb_domeny.cpp /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/sha256-identity.o /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/platform_util-identity.o -o /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/loader-0
+jadro/fs/loader.cpp: In destructor ‘{anonymous}::ProbaUruchomienia::~ProbaUruchomienia()’:
+jadro/fs/loader.cpp:1088:13: warning: enumerated and non-enumerated type in conditional expression [-Wextra]
+ 1087 |         g_ostatni_blad_loadera = sukces
+      |                                  ~~~~~~
+ 1088 |             ? uruchamianie::BLAD_BRAK
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~
+ 1089 |             : uruchamianie::klasyfikuj_blad_loadera(obraz.blad);
+      |             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++ /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/loader-0 /home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/fixtures/bur_v1_legacy/aktualizacje.bin /home/programista-art/Pulpit/Bursztyn/BursztynOS/test_dzwieku.bin
+install/repair isolation PASS (repair, strict CRC records, plan-only, stack source rejected)
+loader PASS ready pid=1 RIP=0x1001000 pages=144 file=202368 zero_fill=129408
+negative PASS truncated-header
+negative PASS invalid-magic
+negative PASS text-file-offset-out-of-range
+negative PASS text-size-out-of-range
+negative PASS text-address-overflow-or-outside-user-image
+negative PASS data-file-offset-out-of-range
+negative PASS data-size-out-of-range
+negative PASS data-address-overflow-or-outside-user-image
+negative PASS segments-overlap-in-memory
+negative PASS segments-overlap-in-file
+negative PASS entry-outside-text
+negative PASS data-size-out-of-range
+negative PASS text-address-overflow-or-outside-user-image
+negative PASS text-address-overflow-or-outside-user-image
+negative PASS data-address-overflow-or-outside-user-image
+negative PASS data-address-overflow-or-outside-user-image
+negative PASS text-file-end-overflow-or-truncated
+PASS: BUR v1 identity from private snapshot, file replacement during mapping, full digest, copy, padding, generation cleanup, optional hash failure without admission change
+PASS: BUR v2 identity from private snapshot, file replacement during mapping, full digest, copy, padding, generation cleanup, optional hash failure without admission change
+BUR v2 production loader rollback: 1196 frame and mapping failure stages PASS; NX/entropy denial PASS
+Test dzwieku loader/package: 34 scenarios, 11970317 checks PASS; ASan+UBSan
++ g++-13 -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -fsanitize=address,undefined -Wl,--gc-sections -I. -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Isterowniki/pci -Isterowniki/virtio -Isterowniki/czas -Isterowniki/platforma -Isterowniki/magazyn -Isterowniki/grafika -Isterowniki/siec -Isterowniki/wejscie -Isterowniki -Ibiblioteki/mbedtls/include -I/home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair -DMBEDTLS_CONFIG_FILE="sha-config.h" -DBURSZTYN_LOADER_RUNTIME_HOST_TEST -DBURSZTYN_PSF_HOST_TEST -DBURSZTYNDIAGTESTDZWIEKU=1 jadro/fs/loader.cpp jadro/fs/storage_format.cpp testy/test_dzwieku_loader.cpp jadro/bws/pzb_domeny.cpp /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/sha256-identity.o /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/platform_util-identity.o -o /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/loader-1
+jadro/fs/loader.cpp: In destructor ‘{anonymous}::ProbaUruchomienia::~ProbaUruchomienia()’:
+jadro/fs/loader.cpp:1088:13: warning: enumerated and non-enumerated type in conditional expression [-Wextra]
+ 1087 |         g_ostatni_blad_loadera = sukces
+      |                                  ~~~~~~
+ 1088 |             ? uruchamianie::BLAD_BRAK
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~
+ 1089 |             : uruchamianie::klasyfikuj_blad_loadera(obraz.blad);
+      |             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++ /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/loader-1 /home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/fixtures/bur_v1_legacy/aktualizacje.bin /home/programista-art/Pulpit/Bursztyn/BursztynOS/test_dzwieku.bin
+install/repair isolation PASS (repair, strict CRC records, plan-only, stack source rejected)
+loader PASS ready pid=1 RIP=0x1001000 pages=144 file=202368 zero_fill=129408
+negative PASS truncated-header
+negative PASS invalid-magic
+negative PASS text-file-offset-out-of-range
+negative PASS text-size-out-of-range
+negative PASS text-address-overflow-or-outside-user-image
+negative PASS data-file-offset-out-of-range
+negative PASS data-size-out-of-range
+negative PASS data-address-overflow-or-outside-user-image
+negative PASS segments-overlap-in-memory
+negative PASS segments-overlap-in-file
+negative PASS entry-outside-text
+negative PASS data-size-out-of-range
+negative PASS text-address-overflow-or-outside-user-image
+negative PASS text-address-overflow-or-outside-user-image
+negative PASS data-address-overflow-or-outside-user-image
+negative PASS data-address-overflow-or-outside-user-image
+negative PASS text-file-end-overflow-or-truncated
+PASS: BUR v1 identity from private snapshot, file replacement during mapping, full digest, copy, padding, generation cleanup, optional hash failure without admission change
+PASS: BUR v2 identity from private snapshot, file replacement during mapping, full digest, copy, padding, generation cleanup, optional hash failure without admission change
+BUR v2 production loader rollback: 1196 frame and mapping failure stages PASS; NX/entropy denial PASS
+Test dzwieku loader/package: 34 scenarios, 11970322 checks PASS; ASan+UBSan
++ g++-13 -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -fsanitize=address,undefined -Wl,--gc-sections -I. -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Isterowniki/pci -Isterowniki/virtio -Isterowniki/czas -Isterowniki/platforma -Isterowniki/magazyn -Isterowniki/grafika -Isterowniki/siec -Isterowniki/wejscie -Isterowniki -Ibiblioteki/mbedtls/include -I/home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair -DMBEDTLS_CONFIG_FILE="sha-config.h" -DBURSZTYNDIAGTESTDZWIEKU=1 testy/test_dzwieku_gui.cpp jadro/fs/storage_format.cpp jadro/bws/pzb_delegacja.cpp -o /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/gui
+In file included from testy/../bursztyn_ui/bursztyn_ui.h:25,
+                 from testy/bursztyn_ui_host_fixture.h:280,
+                 from testy/test_dzwieku_gui.cpp:12:
+testy/../bursztyn_ui/pole_wielowierszowe.h: In member function ‘size_t BursztynUI::PoleWielowierszowe::granica_utf8(size_t) const’:
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |         ^~
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:40: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |                                        ^~~~~
+testy/test_dzwieku_gui.cpp: In function ‘int main(int, char**)’:
+testy/test_dzwieku_gui.cpp:209:27: warning: unused parameter ‘argv’ [-Wunused-parameter]
+  209 | int main(int argc, char** argv) {
+      |                    ~~~~~~~^~~~
++ /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/gui /home/programista-art/Pulpit/Bursztyn/BursztynOS/test_dzwieku.bin
+two-controller 128-widget report: 940346 bytes, complete file roundtrip PASS
+Test dzwieku GUI/font/report: 29 scenarios, 2662 checks PASS; ASan+UBSan
++ g++-13 -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections -fsanitize=address,undefined -Wl,--gc-sections -I. -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Isterowniki/pci -Isterowniki/virtio -Isterowniki/czas -Isterowniki/platforma -Isterowniki/magazyn -Isterowniki/grafika -Isterowniki/siec -Isterowniki/wejscie -Isterowniki -Ibiblioteki/mbedtls/include -I/home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair -DMBEDTLS_CONFIG_FILE="sha-config.h" -DBURSZTYN_HDA_HOST_TEST testy/test_dzwieku_hda_bws.cpp sterowniki/dzwiek/hda_transport.cpp sterowniki/dzwiek/hda_diag.cpp jadro/bws/pzb_delegacja.cpp -o /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/hda-bws
++ /home/programista-art/Pulpit/Bursztyn/BursztynOS/.hda-test/repair/hda-bws
+Actual BWS89 maximum host elapsed 58443 ns; instrumented service 800 ns
+Test dzwieku actual BWS89/90/HDA: 8 scenarios, 2156 checks PASS; ASan+UBSan
+TEST DŹWIĘKU: ASan + UBSan PASS (production and bounded startup trace)
+python3 testy/test_bur_loader.py
+==================================================
+  Bursztyn OS - Weryfikacja Loadera i Aktualizacji
+==================================================
+--- 1. Uruchamianie testow jednostkowych C++ ---
+PASS harness-kompilacja
+=== TESTY LOADERA BURSZTYN OS (.bur) ===
+  PASS [1.1 small-existing-app-32k]
+  PASS [2.1 aktualizacje-systemu-192k]
+  PASS [3.1 exactly-at-text-maximum-64m]
+  PASS [4.1 64m-plus-1-byte-rejected]
+  PASS [4.2 unaligned-text-size-rejected]
+  PASS [4.3 unaligned-text-offset-rejected]
+  PASS [4.4 unaligned-text-va-rejected]
+  PASS [4.5 unaligned-data-size-rejected]
+  PASS [4.6 unaligned-data-offset-rejected]
+  PASS [4.7 unaligned-data-va-rejected]
+  PASS [5.1 truncated-text-rejected]
+  PASS [6.1 oversized-text-rejected]
+  PASS [7.1 text-file-offset-overflow-rejected]
+  PASS [7.2 text-va-overflow-rejected]
+  PASS [8.1 total-size-exceeds-128m-rejected]
+  PASS [8.2 text-plus-data-arithmetic-overflow-rejected]
+  PASS [9.1 data-va-overlap-rejected]
+  PASS [9.2 data-file-overlap-rejected]
+  PASS [10.1 text-stack-overlap-rejected]
+  PASS [10.2 text-stack-guard-overlap-rejected]
+  PASS [10.3 data-stack-overlap-rejected]
+  PASS [11.1 entry-below-text-rejected]
+  PASS [11.2 entry-at-text-end-rejected]
+  PASS [11.3 entry-in-data-rejected]
+  PASS [11.4 entry-in-stack-rejected]
+  PASS [12.1 file-size-less-than-header-rejected]
+  PASS [12.2 file-size-zero-rejected]
+  PASS [12.3 corrupted-magic-rejected]
+  PASS [12.4 null-magic-rejected]
+  PASS [12.5 elf-magic-rejected]
+  PASS [12.6 zero-text-size-rejected]
+  PASS [12.7 text-offset-less-than-header-rejected]
+  PASS [13.1 canonical-bur0-accepted]
+  PASS [13.2 unknown-version-bur1-rejected]
+  PASS [13.3 unknown-version-bur2-rejected]
+========================================
+WYNIKI TESTOW: zdane=35, zlane=0
+PASS harness-wszystkie-testy-wykonane
+--- 2. Weryfikacja binarnego pliku aktualizacje.bin ---
+PASS aktualizacje-bin-rozmiar-naglowka
+PASS aktualizacje-bin-magia-BUR0
+PASS aktualizacje-bin-text-przesuniecie-4k
+PASS aktualizacje-bin-text-rozmiar-4k
+PASS aktualizacje-bin-text-va-4k
+PASS aktualizacje-bin-data-przesuniecie-4k
+PASS aktualizacje-bin-data-rozmiar-4k
+PASS aktualizacje-bin-data-va-4k
+PASS aktualizacje-bin-entry-point-w-tekscie
+PASS aktualizacje-bin-tekst-miesci-sie-w-pliku
+PASS aktualizacje-bin-text-pod-limitem-64m
+PASS aktualizacje-bin-data-pod-limitem-64m
+PASS aktualizacje-bin-calkowity-pod-limitem-128m
+PASS aktualizacje-bin-brak-kolizji-ze-sterta
+PASS aktualizacje-bin-brak-kolizji-ze-stosem
+==================================================
+PODSUMOWANIE: zdane=17, zlane=0
+LOADER BUR: WSZYSTKIE TESTY ZDANE.
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -DBURSZTYN_LOADER_HOST_TEST -fsanitize=address,undefined jadro/fs/loader.cpp testy/test_bur_v2_aslr_host.cpp -o .aslr-test/test_bur_v2_aslr_host
+jadro/fs/loader.cpp:236:13: warning: ‘bool {anonymous}::takie_same_sciezki(const char*, const char*)’ declared ‘static’ but never defined [-Wunused-function]
+  236 | static bool takie_same_sciezki(const char* a, const char* b);
+      |             ^~~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:302:10: warning: ‘{anonymous}::g_baza_stosu_user’ defined but not used [-Wunused-variable]
+  302 | uint64_t g_baza_stosu_user[PZB_MAKS_PROCESOW] = {};
+      |          ^~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:290:6: warning: ‘bool {anonymous}::loader_wymaga_podpisu_wszystkiego()’ defined but not used [-Wunused-function]
+  290 | bool loader_wymaga_podpisu_wszystkiego() {
+      |      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:245:6: warning: ‘bool {anonymous}::zakres_sciezki_systemowej(const char*)’ defined but not used [-Wunused-function]
+  245 | bool zakres_sciezki_systemowej(const char* sciezka) {
+      |      ^~~~~~~~~~~~~~~~~~~~~~~~~
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .aslr-test/test_bur_v2_aslr_host
+[BUR-V2-ASLR-HOST] okna jadra: 26005 z 1048576 slotow PIE odrzuconych (obraz 22 stron)
+[BUR-V2-ASLR-HOST] PASS: BUR v1 compat, BUR v2 validator, W^X relocator, and 10,000 ASLR layout trials verified!
+g++-13 -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Ijadro/bws testy/test_uruchamianie_polityka.cpp -o .bsf-test/launchpolicy
+UBSAN_OPTIONS=halt_on_error=1 .bsf-test/launchpolicy
+uruchamianie_polityka: 74 checks, 0 failures
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_system_binary_protection.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .installertest/test-system-binary-protection
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .installertest/test-system-binary-protection
+System binary protection: 140 assertions PASS (production BWS + RAM PSF)
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ochrona_sciezek_host.cpp -o .bsf-test/ochrona-sciezek
+UBSAN_OPTIONS=halt_on_error=1 .bsf-test/ochrona-sciezek
+PASS test_ochrona_sciezek_host: 35 checks, 0 failed
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_menedzer_zadan_host.cpp -o .bsf-test/menedzer-zadan
+In file included from testy/../bursztyn_ui/bursztyn_ui.h:25,
+                 from testy/bursztyn_ui_host_fixture.h:280,
+                 from testy/test_menedzer_zadan_host.cpp:13:
+testy/../bursztyn_ui/pole_wielowierszowe.h: In member function ‘size_t BursztynUI::PoleWielowierszowe::granica_utf8(size_t) const’:
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |         ^~
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:40: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |                                        ^~~~~
+testy/test_menedzer_zadan_host.cpp: In function ‘void okno_cases()’:
+testy/test_menedzer_zadan_host.cpp:915:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+  915 |     for (int i = 0; i < HISTORIA + 10; ++i) { przebieg(i); KontekstRysowania c; o->rysuj(c, false); }
+      |                     ~~^~~~~~~~~~~~~~~
+testy/test_menedzer_zadan_host.cpp: In function ‘void wydajnosc_urzadzen_cases()’:
+testy/test_menedzer_zadan_host.cpp:1217:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+ 1217 |     for (int i = 0; i < HISTORIA + 3; ++i) { j.uplyw(1000000000ULL, {}); o->odswiez(); rysuj(*o); }
+      |                     ~~^~~~~~~~~~~~~~
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/menedzer-zadan
+test-menedzer-zadan-host: 1805 sprawdzen OK
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_zasobnik_host.cpp -o .bsf-test/zasobnik
+In file included from testy/../bursztyn_ui/bursztyn_ui.h:25,
+                 from testy/bursztyn_ui_host_fixture.h:280,
+                 from testy/test_zasobnik_host.cpp:5:
+testy/../bursztyn_ui/pole_wielowierszowe.h: In member function ‘size_t BursztynUI::PoleWielowierszowe::granica_utf8(size_t) const’:
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |         ^~
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:40: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |                                        ^~~~~
+testy/test_zasobnik_host.cpp: In function ‘void uklad()’:
+testy/test_zasobnik_host.cpp:67:25: warning: narrowing conversion of ‘(uint32_t)skala’ from ‘uint32_t’ {aka ‘unsigned int’} to ‘int’ [-Wnarrowing]
+   67 |         const SkalaUI s{uint32_t(skala)};
+      |                         ^~~~~~~~~~~~~~~
+testy/test_zasobnik_host.cpp:101:25: warning: narrowing conversion of ‘(uint32_t)skala’ from ‘uint32_t’ {aka ‘unsigned int’} to ‘int’ [-Wnarrowing]
+  101 |         const SkalaUI s{uint32_t(skala)};
+      |                         ^~~~~~~~~~~~~~~
+testy/test_zasobnik_host.cpp: In function ‘void kontroler()’:
+testy/test_zasobnik_host.cpp:583:29: warning: narrowing conversion of ‘(uint32_t)skala’ from ‘uint32_t’ {aka ‘unsigned int’} to ‘int’ [-Wnarrowing]
+  583 |             const SkalaUI s{uint32_t(skala)};
+      |                             ^~~~~~~~~~~~~~~
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel::Panel(Zasobnik::Kontroler*, const char*)’ at jadro/gui/zasobnik_panele.h:42:36:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In file included from testy/test_zasobnik_host.cpp:21:
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::Panel::Panel(Zasobnik::Kontroler*, const char*)’:
+jadro/gui/zasobnik_panele.h:42:36: note: returned from ‘void* operator new(size_t)’
+   42 |         tytul_ = new Etykieta(tytul);
+      |                                    ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:563:26:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:563:26:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:568:26:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:568:26:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:570:25:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:570:25:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:580:30:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:580:30:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:567:40:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:567:40: note: returned from ‘void* operator new(size_t)’
+  567 |         wycisz_ = new Przycisk("Wycisz");
+      |                                        ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:571:37:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:571:36: note: returned from ‘void* operator new(size_t)’
+  571 |         siec_ = new Przycisk("Sieć");
+      |                                    ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:572:54:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:572:54: note: returned from ‘void* operator new(size_t)’
+  572 |         powiadomienia_ = new Przycisk("Powiadomienia");
+      |                                                      ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:573:38:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:573:38: note: returned from ‘void* operator new(size_t)’
+  573 |         ekran_ = new Przycisk("Ekran");
+      |                                      ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:574:48:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelSzybkichUstawien::PanelSzybkichUstawien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:574:48: note: returned from ‘void* operator new(size_t)’
+  574 |         ustawienia_ = new Przycisk("Ustawienia");
+      |                                                ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:464:22:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:464:22:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:467:33:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:467:33:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:469:34:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:469:34:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:470:34:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:470:34:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:481:25:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:481:25:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:468:41:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:468:40: note: returned from ‘void* operator new(size_t)’
+  468 |             usun_[i] = new Przycisk("×");
+      |                                        ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:482:62:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:482:62: note: returned from ‘void* operator new(size_t)’
+  482 |         przeczytane_ = new Przycisk("Oznacz jako przeczytane");
+      |                                                              ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:483:44:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelPowiadomien::PanelPowiadomien(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:483:42: note: returned from ‘void* operator new(size_t)’
+  483 |         wyczysc_ = new Przycisk("Wyczyść");
+      |                                          ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:345:31:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:345:31:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:349:28:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:349:28:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:352:22:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:352:22:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:353:30:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:353:30:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:351:40:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In constructor ‘Zasobnik::PanelGlosnosci::PanelGlosnosci(Zasobnik::Kontroler*)’:
+jadro/gui/zasobnik_panele.h:351:40: note: returned from ‘void* operator new(size_t)’
+  351 |         wycisz_ = new Przycisk("Wycisz");
+      |                                        ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSieci::PanelSieci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:415:31:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelSieci::PanelSieci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:415:31:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelSieci::PanelSieci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:416:36:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelSieci::PanelSieci(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:416:36:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘Zasobnik::PanelNosnikow::PanelNosnikow(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:634:84:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘Zasobnik::PanelNosnikow::PanelNosnikow(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:634:84:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’ at jadro/gui/zasobnik_panele.h:140:33,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelNosnikow::PanelNosnikow(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:635:23:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+In member function ‘BursztynUI::Etykieta* Zasobnik::Panel::etykieta(const char*)’,
+    inlined from ‘BursztynUI::Etykieta* Zasobnik::Panel::klucz(const char*)’ at jadro/gui/zasobnik_panele.h:145:27,
+    inlined from ‘Zasobnik::PanelNosnikow::PanelNosnikow(Zasobnik::Kontroler*)’ at jadro/gui/zasobnik_panele.h:635:23:
+jadro/gui/zasobnik_panele.h:140:33: note: returned from ‘void* operator new(size_t)’
+  140 |         auto* e = new Etykieta(t);
+      |                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’ at jadro/gui/zasobnik_panele.h:671:81:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In member function ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’:
+jadro/gui/zasobnik_panele.h:671:81: note: returned from ‘void* operator new(size_t)’
+  671 |             case Id::SzybkieUstawienia: panele_[i] = new PanelSzybkichUstawien(k); break;
+      |                                                                                 ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’ at jadro/gui/zasobnik_panele.h:672:72:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In member function ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’:
+jadro/gui/zasobnik_panele.h:672:72: note: returned from ‘void* operator new(size_t)’
+  672 |             case Id::Powiadomienia: panele_[i] = new PanelPowiadomien(k); break;
+      |                                                                        ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’ at jadro/gui/zasobnik_panele.h:673:63:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In member function ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’:
+jadro/gui/zasobnik_panele.h:673:63: note: returned from ‘void* operator new(size_t)’
+  673 |             case Id::Dzwiek: panele_[i] = new PanelGlosnosci(k); break;
+      |                                                               ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’ at jadro/gui/zasobnik_panele.h:674:57:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In member function ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’:
+jadro/gui/zasobnik_panele.h:674:57: note: returned from ‘void* operator new(size_t)’
+  674 |             case Id::Siec: panele_[i] = new PanelSieci(k); break;
+      |                                                         ^
+In function ‘void operator delete(void*, size_t)’,
+    inlined from ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’ at jadro/gui/zasobnik_panele.h:675:63:
+testy/test_zasobnik_host.cpp:17:54: warning: ‘void free(void*)’ called on pointer returned from a mismatched allocation function [-Wmismatched-new-delete]
+   17 | void operator delete(void* p, size_t) noexcept { free(p); }
+      |                                                  ~~~~^~~
+jadro/gui/zasobnik_panele.h: In member function ‘Zasobnik::Panel* Zasobnik::Kontroler::panel(Zasobnik::Id) const’:
+jadro/gui/zasobnik_panele.h:675:63: note: returned from ‘void* operator new(size_t)’
+  675 |             case Id::Nosniki: panele_[i] = new PanelNosnikow(k); break;
+      |                                                               ^
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/zasobnik
+test-zasobnik-host: 20010 sprawdzen OK
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -DBURSZTYN_NET_HOST_TEST -fsanitize=address,undefined -fno-omit-frame-pointer sterowniki/siec/network_device.cpp testy/test_telemetria_urzadzen_host.cpp -o .bsf-test/telemetria-urzadzen
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/telemetria-urzadzen
+test_telemetria_urzadzen_host: 1616 OK, 0 bledow
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -DBURSZTYN_SHELL_STACK_TEST -fcheck-new -ffunction-sections -fdata-sections testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp -Wl,--gc-sections,--wrap=_Znam -o .tarcza-test/etap5a-s/shell
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/shell
+PASS: real shell entry terminates after injected input allocation failure
+Shell host: 2003/2003 PASS
+Host checks passed: editor, popup, clipboard, sponsors and version (100%, 125%); not OS runtime validation.
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -DBSF_NATIVE=1 -ffunction-sections -fdata-sections -fsanitize=address,undefined -fno-pie -no-pie testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp bsf/runtime.cpp bsf/unicode_props.cpp bsf/bidi.cpp bsf/otl.cpp bsf/shape.cpp bsf/layout.cpp bsf/unicode_layout_static.cpp bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/shell-ttf
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/shell-ttf
+Shell host: 2204/2204 PASS
+Host checks passed: editor, popup, clipboard, sponsors and version (100%, 125%); not OS runtime validation.
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_stos_virtio_gpt.cpp -Wl,--gc-sections -o .tarcza-test/etap5a-s/virtio-gpt
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/virtio-gpt
+PASS: GPT scratch ownership, zero-init, allocation failure, GPT result, nested independent buffers; allocations=4 peak_bytes=12336 outstanding=0
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -DBURSZTYN_BSF_STACK_TEST -fcheck-new -I.bsf-test/deps/usr/include/freetype2 testy/test_bsf22_font_catalog.cpp bsf/bsf.cpp bsf/runtime.cpp bsf/unicode_props.cpp bsf/bidi.cpp bsf/otl.cpp bsf/shape.cpp bsf/layout.cpp bsf/unicode_layout_static.cpp bsf/bitmap.cpp bsf/terminal.cpp -l:libfreetype.so.6 -Wl,--wrap=_Znam,--wrap=_ZdaPv -o .tarcza-test/etap5a-s/bsf-workspace
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/bsf-workspace
+BSF directory workspaces: 28 allocs, 1 injected failures, zero outstanding
+BSF 2.2 font catalog/Settings/Terminal: 792 checks PASS
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined narzedzia/instalator/test_storage.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-storage
+ASAN_OPTIONS=detect_leaks=0 .installertest/test-storage
+Native directory/file move: 142 assertions PASS (RAM)
+Storage/BSP2 host: 10516 PASS, 0 FAIL (includes outside-partition sentinel, faults, >2 TiB GPT, A/B ESP, BlockDevice abstraction)
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_move_authorization.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-move-authorization
+/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/ccS6ydgZ.o: in function `psf_przenies_twor_wynik::Owner::~Owner()':
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/jadro/fs/psf.cpp:4937:(.text._ZZ23psf_przenies_twor_wynikEN5OwnerD2Ev+0x94): undefined reference to `kfree(void*)'
+collect2: error: ld returned 1 exit status
+make: *** [Makefile:2325: test-filesystem-move-host] Error 1

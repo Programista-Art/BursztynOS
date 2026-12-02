@@ -301,7 +301,7 @@ public:
         uint64_t r=bws_wywolaj(BWS_PROCESY_MIGAWKA,reinterpret_cast<uint64_t>(&bufor),sizeof(bufor),BWS_PROCESY_V2_ABI,przeglad&&przeglad->aktywna_karta()==4?0:BWS_PROCESY_BEZ_POMIARU_PAMIECI);
         const bool procesy_dostepne=r==BWS_MIGAWKA_OK&&model.zastosuj(bufor.n,bufor.w);
         if(!procesy_dostepne){
-            model=MenedzerZadan::Model{};stan->ustaw_tekst("Dane procesów niedostępne — odczyt odrzucony. Zaznaczenie usunięto.");
+            model.wyzeruj();stan->ustaw_tekst("Dane procesów niedostępne — odczyt odrzucony. Zaznaczenie usunięto.");
         }else stan->ustaw_tekst("Dane z jądra. Model lokalnego operatora; polityka runtime domeny.");
         r=bws_wywolaj(BWS_TARCZA_ZDARZENIA,reinterpret_cast<uint64_t>(&zdarzenia2),sizeof zdarzenia2,Tarcza::WERSJA_V2);
         log.zdarzenia2=nullptr;

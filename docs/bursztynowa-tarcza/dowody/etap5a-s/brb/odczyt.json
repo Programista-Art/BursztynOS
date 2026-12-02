@@ -1,0 +1,71 @@
+[
+  {
+    "path": "Makefile",
+    "sha": "2393357cd33419cafa5e282d3a2b3296f99880f2",
+    "url": "https://github.com/Programista-Art/BursztynOS/blob/52536085d1291079930b15ba9747c1b09fe61ca2/Makefile",
+    "file": "docs/bursztynowa-tarcza/dowody/etap5a-s/brb/Makefile.txt"
+  },
+  {
+    "path": "narzedzia/analiza_stosu.py",
+    "sha": "fefb5543a840e2d6db491c920c0b8f1a69a33ea0",
+    "url": "https://github.com/Programista-Art/BursztynOS/blob/52536085d1291079930b15ba9747c1b09fe61ca2/narzedzia/analiza_stosu.py",
+    "file": "docs/bursztynowa-tarcza/dowody/etap5a-s/brb/narzedzia_analiza_stosu.py.txt"
+  },
+  {
+    "path": "programy/tarcza/okno.h",
+    "error": {
+      "content": [
+        {
+          "type": "text",
+          "text": "GitHub API error 404: {\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/repos/contents#get-repository-content\",\"status\":\"404\"}"
+        }
+      ],
+      "structuredContent": {
+        "error": "GitHub API error 404: {\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/repos/contents#get-repository-content\",\"status\":\"404\"}",
+        "error_code": "NOT_FOUND",
+        "error_data": {
+          "message": "Not Found",
+          "documentation_url": "https://docs.github.com/rest/repos/contents#get-repository-content",
+          "status": "404"
+        }
+      },
+      "isError": true
+    }
+  },
+  {
+    "path": "programy/menedzer_zadan/urzadzenia.h",
+    "sha": "c62016bf30c703c4628a2f8ee29d25dd9521bb54",
+    "url": "https://github.com/Programista-Art/BursztynOS/blob/52536085d1291079930b15ba9747c1b09fe61ca2/programy/menedzer_zadan/urzadzenia.h",
+    "file": "docs/bursztynowa-tarcza/dowody/etap5a-s/brb/programy_menedzer_zadan_urzadzenia.h.txt"
+  },
+  {
+    "path": "jadro/gui/zasobnik_panele.h",
+    "sha": "9264ee5510def6f1fa69e9f0c6b41c45c995f602",
+    "url": "https://github.com/Programista-Art/BursztynOS/blob/52536085d1291079930b15ba9747c1b09fe61ca2/jadro/gui/zasobnik_panele.h",
+    "file": "docs/bursztynowa-tarcza/dowody/etap5a-s/brb/jadro_gui_zasobnik_panele.h.txt"
+  },
+  {
+    "path": "sterowniki/virtio/virtio_blk.cpp",
+    "sha": "0fc10a4653c1a60a272883ffd33835063fc0d2aa",
+    "url": "https://github.com/Programista-Art/BursztynOS/blob/52536085d1291079930b15ba9747c1b09fe61ca2/sterowniki/virtio/virtio_blk.cpp",
+    "file": "docs/bursztynowa-tarcza/dowody/etap5a-s/brb/sterowniki_virtio_virtio_blk.cpp.txt"
+  },
+  {
+    "path": "jadro/fs/psf.cpp",
+    "sha": "4ffc9e96e43237ad545d357fd428055d58aeb73b",
+    "url": "https://github.com/Programista-Art/BursztynOS/blob/52536085d1291079930b15ba9747c1b09fe61ca2/jadro/fs/psf.cpp",
+    "file": "docs/bursztynowa-tarcza/dowody/etap5a-s/brb/jadro_fs_psf.cpp.txt"
+  },
+  {
+    "path": "bsf/runtime.cpp",
+    "sha": "cfb77876c22e1cc5d36599dde81e2ccc2a3be6a6",
+    "url": "https://github.com/Programista-Art/BursztynOS/blob/52536085d1291079930b15ba9747c1b09fe61ca2/bsf/runtime.cpp",
+    "file": "docs/bursztynowa-tarcza/dowody/etap5a-s/brb/bsf_runtime.cpp.txt"
+  },
+  {
+    "path": "programy/shell/shell.cpp",
+    "sha": "00a88befb8a2981504871565678b2410fec98f66",
+    "url": "https://github.com/Programista-Art/BursztynOS/blob/52536085d1291079930b15ba9747c1b09fe61ca2/programy/shell/shell.cpp",
+    "file": "docs/bursztynowa-tarcza/dowody/etap5a-s/brb/programy_shell_shell.cpp.txt"
+  }
+]
