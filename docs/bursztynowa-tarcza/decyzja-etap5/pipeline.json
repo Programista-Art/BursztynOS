@@ -1,0 +1,31 @@
+[
+  {
+    "polecenie": [
+      "make",
+      "check-tools"
+    ],
+    "kod": 0,
+    "czas_s": 0.33665945899997496,
+    "log": "pipeline-check-tools.txt"
+  },
+  {
+    "polecenie": [
+      "make",
+      "-j4",
+      "all"
+    ],
+    "kod": 0,
+    "czas_s": 2.1624746649999906,
+    "log": "pipeline-all.txt"
+  },
+  {
+    "polecenie": [
+      "make",
+      "-j4",
+      "iso-dev"
+    ],
+    "kod": 0,
+    "czas_s": 16.935017958000003,
+    "log": "pipeline-iso-dev.txt"
+  }
+]

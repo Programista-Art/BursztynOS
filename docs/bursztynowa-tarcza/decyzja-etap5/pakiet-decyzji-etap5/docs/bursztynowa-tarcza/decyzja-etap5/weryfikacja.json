@@ -1,0 +1,331 @@
+{
+  "czas_utc": "2026-12-02T05:26:23.470661+00:00",
+  "status": "PASS_ZAKRES_DOKUMENTACJI",
+  "head": "b7f8a60ad4b93f2c1aae98185ebe743a72a9d5cb",
+  "galaz": "feature/tarcza",
+  "sledzone_sprawdzone_sha256": 3490,
+  "niezmienione_sledzone": 3489,
+  "zmienione_sledzone": [
+    "docs/bursztynowa-tarcza/polityki-trwale-projekt.md"
+  ],
+  "nowe_materialy": "wylacznie docs/bursztynowa-tarcza/decyzja-etap5/",
+  "produkcja_testy_historyczne_dowody_pipeline_linkery_boot_mm_scheduler": "bez zmian wedlug porownania pelnego inwentarza",
+  "odnośniki_lokalne": [
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "decyzja-etap5/README.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "raport-etap4.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "dowody/etap4/inwentarz.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "dowody/etap4/pomiary.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "decyzja-etap5/polityki-trwale-projekt-etap4-historyczny.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "decyzja-etap5/stan-poczatkowy.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/fs/loader.h",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/fs/bur_v2.h",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/fs/loader.cpp",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/fs/podpis_paczki.cpp",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/fs/tozsamosc_systemowa.h",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/bws/syscalls.cpp",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/bws/uruchamianie_polityka.h",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/bws/pzb_domeny.h",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/bws/pzb_domeny.cpp",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/bws/pzb_delegacja.h",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/bws/bws_nowoczesne.cpp",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/gui/app_identity.h",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/bws/ustawienia_aplikacji.h",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../07_ekosystem_i_formaty.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../05_bursztynowy_system_plikow.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/aktualizacja/aktualizacja_format.h",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/aktualizacja/aktualizacja.cpp",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/aktualizacja/aktualizacja_rozruch.h",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/fs/psf.cpp",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "../../jadro/fs/storage_format.cpp",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "decyzja-etap5/brb-4cs2-raport-zrodlowy.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "decyzja-etap5/brb-odczyt.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "decyzja-etap5/pamiec.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "dowody/etap4/pomiary.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "decyzja-etap5/regresje.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "decyzja-etap5/weryfikacja.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/polityki-trwale-projekt.md",
+      "cel": "decyzja-etap5/README.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "../polityki-trwale-projekt.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "../raport-etap4.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "../dowody/etap4/inwentarz.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "../dowody/etap4/pomiary.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "../dowody/etap4/srodowisko.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "polityki-trwale-projekt-etap4-historyczny.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "stan-poczatkowy.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "inwentarz-zrodel.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "mapa-zrodel.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "pamiec.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "brb-4cs2-raport-zrodlowy.md",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "brb-odczyt.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "pipeline.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "regresje.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "weryfikacja.json",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "pakiet-decyzji-etap5.zip",
+      "istnieje": true
+    },
+    {
+      "dokument": "docs/bursztynowa-tarcza/decyzja-etap5/README.md",
+      "cel": "pakiet-decyzji-etap5.zip.sha256",
+      "istnieje": true
+    }
+  ],
+  "git_diff_check_kod": 0,
+  "pipeline": [
+    {
+      "polecenie": [
+        "make",
+        "check-tools"
+      ],
+      "kod": 0,
+      "czas_s": 0.33665945899997496,
+      "log": "pipeline-check-tools.txt"
+    },
+    {
+      "polecenie": [
+        "make",
+        "-j4",
+        "all"
+      ],
+      "kod": 0,
+      "czas_s": 2.1624746649999906,
+      "log": "pipeline-all.txt"
+    },
+    {
+      "polecenie": [
+        "make",
+        "-j4",
+        "iso-dev"
+      ],
+      "kod": 0,
+      "czas_s": 16.935017958000003,
+      "log": "pipeline-iso-dev.txt"
+    }
+  ],
+  "regresje": [
+    {
+      "polecenie": [
+        "python3",
+        "narzedzia/test_build_system.py",
+        "-v"
+      ],
+      "kod": 0,
+      "czas_s": 3.5795462480000424,
+      "log": "regresja-1.txt"
+    },
+    {
+      "polecenie": [
+        "make",
+        "test-launch-policy-host",
+        "test-package-signature-host",
+        "test-pzb-domeny-host",
+        "test-pzb-delegacja-host",
+        "test-tarcza-dziennik-v2-host"
+      ],
+      "kod": 0,
+      "czas_s": 12.192674678000003,
+      "log": "regresja-2.txt"
+    }
+  ],
+  "integralnosc_zip": "CRC oraz SHA256SUMS i porownanie z kazdym lokalnym plikiem przez finalny generator",
+  "ograniczenia": [
+    "Etap 4 pozostaje PARTIAL; brak zmiany protokolu legacy.",
+    "Implementacja i testy etapu 5 NOT RUN; decyzje D01-D13 oczekuja.",
+    "Pelne QEMU, mutacje, fuzz i testy fizyczne nie byly ponawiane podczas architektonicznego przegladu.",
+    "BRB tylko odczyt dokumentacji i wybranych zrodel przy przypietym commicie; integracja NOT RUN.",
+    "Dev ISO ma 6 znalezisk; brak produkcyjnego PASS."
+  ],
+  "operacje_git": "Brak commit/push/merge/switch/reset/stash/fetch oraz tworzenia repo/galezi/worktree."
+}

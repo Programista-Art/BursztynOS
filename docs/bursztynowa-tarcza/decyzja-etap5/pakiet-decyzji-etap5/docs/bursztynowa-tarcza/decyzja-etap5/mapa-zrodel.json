@@ -1,0 +1,570 @@
+{
+  "head": "b7f8a60ad4b93f2c1aae98185ebe743a72a9d5cb",
+  "pliki": [
+    {
+      "plik": "jadro/fs/loader.cpp",
+      "sha256": "941a1c1267b0d02b7a7cc088e6f93fea170b57871fe8d4809763cb7664bff5bb",
+      "kotwice": [
+        {
+          "wzorzec": "static bool uruchom_program_z_pliku_impl",
+          "linie": [
+            1130
+          ]
+        },
+        {
+          "wzorzec": "PzbDomeny::inicjalizuj",
+          "linie": [
+            1211
+          ]
+        },
+        {
+          "wzorzec": "tozsamosc_systemowa_zweryfikuj",
+          "linie": [
+            1265,
+            1314
+          ]
+        },
+        {
+          "wzorzec": "g_tarcza_zweryfikowana[pid]",
+          "linie": [
+            520,
+            584,
+            626,
+            1276
+          ]
+        },
+        {
+          "wzorzec": "PROCES_GOTOWY",
+          "linie": [
+            1659,
+            1664
+          ]
+        },
+        {
+          "wzorzec": "pakiet_parsuj_manifest_tekst",
+          "linie": [
+            1814,
+            2028
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/fs/loader.h",
+      "sha256": "21538edbec6ead6a36294f636c7ef49494effe09a79cd35fc9b38349746c0526",
+      "kotwice": [
+        {
+          "wzorzec": "struct NaglowekBur",
+          "linie": [
+            69
+          ]
+        },
+        {
+          "wzorzec": "struct PakietManifest",
+          "linie": [
+            258
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/fs/bur_v2.h",
+      "sha256": "77a11f8942d20ce973981bb49842b1202293eb46d263b66ca9c40fb2e2b89c13",
+      "kotwice": [
+        {
+          "wzorzec": "struct NaglowekBurV2",
+          "linie": [
+            158
+          ]
+        },
+        {
+          "wzorzec": "metadane_uprawnien",
+          "linie": [
+            189,
+            220
+          ]
+        },
+        {
+          "wzorzec": "suma_kontrolna_naglowka",
+          "linie": [
+            104,
+            192,
+            223,
+            230,
+            234,
+            357,
+            358
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/fs/podpis_paczki.cpp",
+      "sha256": "a81bd5b813cd85f2234826a400eb50c8403542a6b94d3ef8f019cb2dd48370b2",
+      "kotwice": [
+        {
+          "wzorzec": "podpis_sha256",
+          "linie": [
+            96,
+            201
+          ]
+        },
+        {
+          "wzorzec": "podpis_paczki_weryfikuj",
+          "linie": [
+            101,
+            210
+          ]
+        },
+        {
+          "wzorzec": "tozsamosc_systemowa_zweryfikuj_tablica",
+          "linie": [
+            196,
+            214
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/fs/tozsamosc_systemowa.h",
+      "sha256": "fc90f34c341d7f0193e819d310e061b0969a2b978262cdb1b3dff5262a02d73c",
+      "kotwice": [
+        {
+          "wzorzec": "skrot_wbudowany_zgodny",
+          "linie": [
+            54
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/bws/syscalls.cpp",
+      "sha256": "58429f8842c497d0bc493f857cbbb578801ebc6badeabaab6a2003c9ff19b088",
+      "kotwice": [
+        {
+          "wzorzec": "const bool wymagaj_wbudowanego",
+          "linie": [
+            1969
+          ]
+        },
+        {
+          "wzorzec": "pakiet_wczytaj_manifest(sciezka",
+          "linie": [
+            1978
+          ]
+        },
+        {
+          "wzorzec": "loader_przekaz_argument_uruchomionemu",
+          "linie": [
+            2019
+          ]
+        },
+        {
+          "wzorzec": "static PzbOperator::Bramka",
+          "linie": [
+            3375
+          ]
+        },
+        {
+          "wzorzec": "static Tarcza::MigawkaV2",
+          "linie": [
+            3529
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/bws/uruchamianie_polityka.h",
+      "sha256": "b6d43d6106809317f56a88a7408cef8904e367ab5122a7f7cecb607804154a52",
+      "kotwice": [
+        {
+          "wzorzec": "kAplikacjeSystemowe",
+          "linie": [
+            31,
+            57
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/bws/pzb_domeny.h",
+      "sha256": "e55058e5d90710fea85e61b5b9a35ac28b5cd92d43fffc290aab15851efd7df3",
+      "kotwice": [
+        {
+          "wzorzec": "struct Slot",
+          "linie": [
+            10
+          ]
+        },
+        {
+          "wzorzec": "struct Domena",
+          "linie": [
+            13
+          ]
+        },
+        {
+          "wzorzec": "Delegacja delegacje_",
+          "linie": [
+            20
+          ]
+        },
+        {
+          "wzorzec": "bool ma_delegacje",
+          "linie": [
+            79
+          ]
+        },
+        {
+          "wzorzec": "bool ustaw_wlasne",
+          "linie": [
+            72
+          ]
+        },
+        {
+          "wzorzec": "uint64_t ograniczenia",
+          "linie": [
+            59
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/bws/pzb_domeny.cpp",
+      "sha256": "8d7a1fd54a871857aca245b6db97f62b3a22cd67d354386ae01a18b6f102ba95",
+      "kotwice": [
+        {
+          "wzorzec": "bool inicjalizuj",
+          "linie": [
+            11
+          ]
+        },
+        {
+          "wzorzec": "uint64_t zastosuj_wersje",
+          "linie": [
+            34
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/bws/pzb_delegacja.h",
+      "sha256": "94edbadf73fae4f3efa6bc4e0bf6008752404740cfeb913ae70c9753a69a1df0",
+      "kotwice": [
+        {
+          "wzorzec": "struct Kontekst",
+          "linie": [
+            6
+          ]
+        },
+        {
+          "wzorzec": "bool zakoncz",
+          "linie": [
+            28
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/bws/bws_nowoczesne.cpp",
+      "sha256": "2d1a1284a2b66517db0ab8da0df18f47cb505841ad2b6abbe25edf964fd5f901",
+      "kotwice": [
+        {
+          "wzorzec": "uint32_t shm_generacje",
+          "linie": [
+            237
+          ]
+        },
+        {
+          "wzorzec": "uint32_t gen = ++shm_generacje",
+          "linie": [
+            294
+          ]
+        },
+        {
+          "wzorzec": "uint32_t gen = ++endpoint_generacje",
+          "linie": [
+            454
+          ]
+        },
+        {
+          "wzorzec": "uint64_t ipc_receive",
+          "linie": [
+            621
+          ]
+        },
+        {
+          "wzorzec": "status=INNA_DOMENA",
+          "linie": [
+            658
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/fs/psf.cpp",
+      "sha256": "de789e6a20f690f91f949aaa00c2ff086a77ede9fda5c774a6dc1a72f91f4374",
+      "kotwice": [
+        {
+          "wzorzec": "journal",
+          "linie": [
+            26
+          ]
+        },
+        {
+          "wzorzec": "bool bsp_zapisz_zmiany",
+          "linie": [
+            807
+          ]
+        },
+        {
+          "wzorzec": "Storage::partition_flush",
+          "linie": [
+            832,
+            933
+          ]
+        },
+        {
+          "wzorzec": "psf_lba_bloku_pliku",
+          "linie": [
+            4540
+          ]
+        },
+        {
+          "wzorzec": "psf_porzuc_czyste_bloki_cache",
+          "linie": [
+            4559
+          ]
+        },
+        {
+          "wzorzec": "psf_ostatni_flush_ok",
+          "linie": [
+            4573
+          ]
+        },
+        {
+          "wzorzec": "psf_zapis_trwaly_aktywny",
+          "linie": [
+            4576
+          ]
+        },
+        {
+          "wzorzec": "extern \"C\" bool psf_flush_cache",
+          "linie": [
+            5023
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/fs/storage_format.cpp",
+      "sha256": "a4ba527b96da32cdc3d833cfd9fa2d1cafc366239547b029499ebac083b7ca88",
+      "kotwice": [
+        {
+          "wzorzec": "BlockError partition_flush",
+          "linie": [
+            55
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "sterowniki/magazyn/block_device.h",
+      "sha256": "2ff4b6832fc31bbde42d3026fce19c74f81579c5e5d5991a902a62dda181a68f",
+      "kotwice": [
+        {
+          "wzorzec": "inline BlockError BlockDevice::flush",
+          "linie": [
+            326
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "sterowniki/magazyn/ahci.cpp",
+      "sha256": "cb490580d1630bbb6a3976e9761b74379e8e1fa69c160d430cfe1b745e5166dc",
+      "kotwice": [
+        {
+          "wzorzec": "static BlockError ahci_bdev_flush_impl",
+          "linie": [
+            2415
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/aktualizacja/aktualizacja_format.h",
+      "sha256": "d64ca9f721adacb6ad86ab9d0a480c4a93e3b75d03f5c4f40499f81fd9f69368",
+      "kotwice": [
+        {
+          "wzorzec": "akt_czy_dozwolona_aktualizacja",
+          "linie": [
+            208
+          ]
+        },
+        {
+          "wzorzec": "Buduje kanoniczne",
+          "linie": [
+            478
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/aktualizacja/aktualizacja.cpp",
+      "sha256": "abf769c7947ab083d9ed6109eb8c615bb53f45782a380bd81aa0a9f832211acc",
+      "kotwice": [
+        {
+          "wzorzec": "bool aktualizacja_weryfikuj_podpis",
+          "linie": [
+            203
+          ]
+        },
+        {
+          "wzorzec": "stan_rozruchu.k0",
+          "linie": [
+            535,
+            575,
+            651,
+            671,
+            1010,
+            1036,
+            1411
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/aktualizacja/aktualizacja_rozruch.h",
+      "sha256": "854d28c18e712810603e28dfcb6162d81082ba6cd21ff70097ac4efc7177ff9e",
+      "kotwice": [
+        {
+          "wzorzec": "static inline void rozruch_podpisz_rekord",
+          "linie": [
+            191
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/gui/app_identity.h",
+      "sha256": "bde60309a87126cb165bf8f6e12e8d859694a8cf243d1abc8a43f948d949dc20",
+      "kotwice": [
+        {
+          "wzorzec": "namespace AppIdentity",
+          "linie": [
+            8
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/bws/ustawienia_aplikacji.h",
+      "sha256": "759b432be8b6d27e1a3bacf0e9463a959f69ad84627235b82cb65fe004e13eef",
+      "kotwice": [
+        {
+          "wzorzec": "id_z_sciezki_procesu",
+          "linie": [
+            44,
+            124
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/bws/ochrona_sciezek.h",
+      "sha256": "dd1f1e802351370d3a07a21674dd1e48709378de32090e4252107a52433ac3d9",
+      "kotwice": [
+        {
+          "wzorzec": "Chronione:",
+          "linie": [
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/bws/tarcza.h",
+      "sha256": "f318009d38ca6aa174a8771167514c374f940168a60e9ae857a2e249d7a87331",
+      "kotwice": [
+        {
+          "wzorzec": "POJEMNOSC_V2=512",
+          "linie": [
+            20
+          ]
+        },
+        {
+          "wzorzec": "class Dziennik",
+          "linie": [
+            57
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "jadro/arch/linker.ld",
+      "sha256": "c3f70cc8dab9763544df02e6ec457f6baf945d0cb33c43f8222ebf5e183e31b8",
+      "kotwice": [
+        {
+          "wzorzec": "__kernel_end <= (0x01000000",
+          "linie": [
+            595
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "Makefile",
+      "sha256": "f2386bf726a13acffb758e305097c8e49e689e72c9cad951694e49dc940cbad2",
+      "kotwice": [
+        {
+          "wzorzec": "HOST_CC ?=",
+          "linie": [
+            1
+          ]
+        },
+        {
+          "wzorzec": "SUPPORTED_GCC_MAJOR :=",
+          "linie": [
+            35
+          ]
+        },
+        {
+          "wzorzec": "iso-dev:",
+          "linie": [
+            1566
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "docs/07_ekosystem_i_formaty.md",
+      "sha256": "695586218365fb32ed6615cd299f1cc85ed9dcce19215edbc19bdce730fd8b97",
+      "kotwice": [
+        {
+          "wzorzec": "# 7.3",
+          "linie": [
+            30
+          ]
+        },
+        {
+          "wzorzec": "# 7.4",
+          "linie": [
+            47
+          ]
+        }
+      ]
+    },
+    {
+      "plik": "narzedzia/generuj_skroty_systemowe.py",
+      "sha256": "16ca488d0ace1b55e756d909dfbd55c506c6c1e3f4a2ca72618b1db4bf21d2ec",
+      "kotwice": [
+        {
+          "wzorzec": "sha256(data)",
+          "linie": [
+            17
+          ]
+        }
+      ]
+    }
+  ]
+}

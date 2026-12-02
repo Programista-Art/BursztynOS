@@ -1,0 +1,214 @@
+{
+  "ref": "52536085d1291079930b15ba9747c1b09fe61ca2",
+  "local_remote_tracking": "cb86fcf8084a26c4ca8601a36b3a16fa9b9081d3",
+  "report_blob": "b93b4397a82cb4bed2a2f773e5d3ef2551d5c571",
+  "source_url": "https://github.com/Programista-Art/BursztynOS/blob/52536085d1291079930b15ba9747c1b09fe61ca2/docs/brb/faza-4c-s2-aliasy-kodu-uzytkownika.md",
+  "files": [
+    {
+      "path": "jadro/fs/loader.cpp",
+      "blob": "fff08e7f5ea1334a65b204f2f4f38c5d4ffd7c8c",
+      "lines": [
+        {
+          "line": 51,
+          "text": " * Funkcja z bezpieczenstwo.cpp."
+        },
+        {
+          "line": 479,
+          "text": "static bool kopiuj_argument_startowy(char* cel, const char* zrodlo) {"
+        },
+        {
+          "line": 950,
+          "text": "     * RW+NX), jest pieczetowana (zadnego zapisywalnego aliasu) PRZED mapowaniem U+X; bez pieczeci VMM odrzuca"
+        },
+        {
+          "line": 951,
+          "text": "     * mapowanie wykonywalne. Bledy: VmmZwolnijRamkeKodu (nigdy ZwolnijRamke dla ramki kodu)."
+        },
+        {
+          "line": 954,
+          "text": "        if (wykonuj) (void)VmmZwolnijRamkeKodu(r);"
+        },
+        {
+          "line": 961,
+          "text": "        void* ramka = wykonuj ? VmmZaalokujRamkeKodu() : ZaalokujRamke();"
+        },
+        {
+          "line": 1000,
+          "text": "         * Faza 4C-S2: po ostatnim zapisie - pieczec (W=0 aliasom HHDM/tozsamosci), dopiero potem U+X."
+        },
+        {
+          "line": 1002,
+          "text": "        if (wykonuj && !VmmZapieczetujRamkeKodu(ramka)) {"
+        },
+        {
+          "line": 1128,
+          "text": "    // Faza 4C-S2: segment bez NX (tekst) - ramki strefy kodu, pieczec przed mapowaniem U+X (jak w BUR v1)."
+        },
+        {
+          "line": 1131,
+          "text": "        if (kod) (void)VmmZwolnijRamkeKodu(r);"
+        },
+        {
+          "line": 1136,
+          "text": "        void* frame = kod ? VmmZaalokujRamkeKodu() : ZaalokujRamke();"
+        },
+        {
+          "line": 1154,
+          "text": "        if (kod && !VmmZapieczetujRamkeKodu(frame)) { zwolnij(frame); return false; }"
+        },
+        {
+          "line": 1194,
+          "text": "    if (!kopiuj_argument_startowy(bezpieczny_argument, argument_startowy)) {"
+        },
+        {
+          "line": 1626,
+          "text": "     * z ZABLOKOWANY na GOTOWY."
+        },
+        {
+          "line": 1656,
+          "text": "    if (!kopiuj_argument_startowy("
+        },
+        {
+          "line": 1658,
+          "text": "        /* Faza 4C-S2: porazka po zmapowaniu obrazu nie moze zostawic przestrzeni z zapieczetowanymi ramkami kodu. */"
+        },
+        {
+          "line": 1673,
+          "text": "     * RELEASE gwarantuje, ze scheduler po zobaczeniu PROCES_GOTOWY"
+        },
+        {
+          "line": 1678,
+          "text": "        PROCES_GOTOWY,"
+        },
+        {
+          "line": 1776,
+          "text": "    if (!kopiuj_argument_startowy(kopia, argument_startowy)) return -1;"
+        },
+        {
+          "line": 1785,
+          "text": "            (void)kopiuj_argument_startowy("
+        }
+      ]
+    },
+    {
+      "path": "jadro/arch/linker.ld",
+      "blob": "868a96ddaeb1183bbf7d1aafe7d45202c2948564",
+      "lines": [
+        {
+          "line": 28,
+          "text": " * 2048 stron huge-page po 2 MiB."
+        },
+        {
+          "line": 106,
+          "text": "     * GRUB laduje jadro od 1 MiB."
+        },
+        {
+          "line": 368,
+          "text": "    __kernel_end = .;"
+        },
+        {
+          "line": 372,
+          "text": "        __kernel_end -"
+        },
+        {
+          "line": 378,
+          "text": "    __boot_identity_limit ="
+        },
+        {
+          "line": 444,
+          "text": "        \"Bursztyn OS: jadro musi zaczynac sie pod 1 MiB\""
+        },
+        {
+          "line": 477,
+          "text": "        __kernel_end <= BOOT_IDENTITY_LIMIT,"
+        },
+        {
+          "line": 584,
+          "text": "        __kernel_phys_end == __kernel_end,"
+        },
+        {
+          "line": 590,
+          "text": "     * Obraz jądra (__kernel_end) NIE MOŻE przekroczyć 15 MiB (0x00F00000)."
+        },
+        {
+          "line": 591,
+          "text": "     * Zostaje >= 1 MiB marginesu przed bazą Ring 3 (RING3_BASE = 0x01000000 = 16 MiB)."
+        },
+        {
+          "line": 592,
+          "text": "     * Limit podniesiony z 14 MiB po wzroscie osadzonego Husarza (TEXT ~0xD6160)."
+        },
+        {
+          "line": 595,
+          "text": "        __kernel_end <= (0x01000000 - 0x00100000),"
+        },
+        {
+          "line": 596,
+          "text": "        \"Bursztyn OS: __kernel_end przekracza limit 15 MiB (__kernel_end <= RING3_BASE - 1 MiB guard)!\""
+        }
+      ]
+    },
+    {
+      "path": "Makefile",
+      "blob": "2393357cd33419cafa5e282d3a2b3296f99880f2",
+      "lines": [
+        {
+          "line": 31,
+          "text": "CC      := $(CROSS)gcc"
+        },
+        {
+          "line": 32,
+          "text": "CXX     := $(CROSS)g++"
+        },
+        {
+          "line": 1983,
+          "text": "check-tools:"
+        },
+        {
+          "line": 3559,
+          "text": "\tg++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) testy/test_4cs_wx_host.cpp -o .brb-build/4c-s/test-4cs-wx-host"
+        },
+        {
+          "line": 3566,
+          "text": "\tg++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) testy/test_4cs2_ramki_kodu_host.cpp -o .brb-build/4c-s2/test-4cs2-ramki-kodu-host"
+        },
+        {
+          "line": 3573,
+          "text": "\tg++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) -DBURSZTYN_PMM_HOST_TEST -DBRB_TEST_HOSTA \\"
+        },
+        {
+          "line": 3727,
+          "text": "BRB_HOST_CXXFLAGS := -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -Wshadow \\"
+        },
+        {
+          "line": 3870,
+          "text": "\tg++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -DBRB_DIAG_STARY_4A -I. testy/test_brb_host.cpp $(BRB_ZRODLA_HOSTA) -o $@"
+        },
+        {
+          "line": 3874,
+          "text": "\tg++ $(BRB_HOST_CXXFLAGS) testy/brb_pe_walidator.cpp -o $@"
+        },
+        {
+          "line": 3878,
+          "text": "\tg++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_elf.cpp $(BRB_TESTY_ELF_ZRODLA) -o $@"
+        },
+        {
+          "line": 3882,
+          "text": "\tg++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/brb_fuzz_elf.cpp $(BRB_TESTY_ELF_ZRODLA) -o $@"
+        },
+        {
+          "line": 3886,
+          "text": "\tg++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_ladowanie.cpp $(BRB_TESTY_LAD_ZRODLA) -o $@"
+        },
+        {
+          "line": 3911,
+          "text": "\tg++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_r2.cpp $(BRB_ZRODLA_HOSTA) -o $@"
+        },
+        {
+          "line": 3925,
+          "text": "\tg++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) -DBRB_TEST_HOSTA -DBURSZTYN_PMM_HOST_TEST testy/test_brb_4b.cpp \\"
+        }
+      ]
+    }
+  ]
+}

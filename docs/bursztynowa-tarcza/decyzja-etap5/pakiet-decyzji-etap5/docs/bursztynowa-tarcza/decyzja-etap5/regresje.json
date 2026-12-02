@@ -1,0 +1,25 @@
+[
+  {
+    "polecenie": [
+      "python3",
+      "narzedzia/test_build_system.py",
+      "-v"
+    ],
+    "kod": 0,
+    "czas_s": 3.5795462480000424,
+    "log": "regresja-1.txt"
+  },
+  {
+    "polecenie": [
+      "make",
+      "test-launch-policy-host",
+      "test-package-signature-host",
+      "test-pzb-domeny-host",
+      "test-pzb-delegacja-host",
+      "test-tarcza-dziennik-v2-host"
+    ],
+    "kod": 0,
+    "czas_s": 12.192674678000003,
+    "log": "regresja-2.txt"
+  }
+]

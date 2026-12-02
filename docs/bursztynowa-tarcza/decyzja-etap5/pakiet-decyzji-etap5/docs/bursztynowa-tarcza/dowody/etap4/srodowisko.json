@@ -1,0 +1,20 @@
+{
+  "system": "Linux-7.0.0-43-generic-x86_64-with-glibc2.43",
+  "cpu": "Intel(R) Core(TM) i5-9300H CPU @ 2.40GHz",
+  "gcc": "gcc-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0",
+  "g++": "g++-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0",
+  "qemu": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.3)",
+  "firmware_sha256": "7f4fffc5098b51743dd242b7618de0b53ab98305e48eb254f63c7712af73c3e1",
+  "guest": {
+    "accel": "TCG",
+    "cpu": "max",
+    "smp": 1,
+    "ram_mib": 2048,
+    "firmware": "OVMF",
+    "iso": "readonly BursztynOS-dev.iso",
+    "dyski_danych": false
+  },
+  "host_benchmark": "G++13 -O2, bez sanitizerów, steady_clock; 32 warmup + 256 próbek, batching 128 dla krótkich operacji; rzeczywiste funkcje z makietami transportu/clock/user memory",
+  "sanitizery": "G++13 -O1 (PSF -O0), ASan + UBSan; ustawienia leak detection w logach",
+  "sprzet_fizyczny": "NOT RUN"
+}

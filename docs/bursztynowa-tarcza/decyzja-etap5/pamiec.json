@@ -1,0 +1,35 @@
+{
+  "czas_utc": "2026-12-02T05:23:08.921147+00:00",
+  "head": "b7f8a60ad4b93f2c1aae98185ebe743a72a9d5cb",
+  "plik": "system_operacyjny.bin",
+  "bajty_pliku": 14668592,
+  "sha256": "c6dbb4fc57542b880f174f311b027c63464b854cc18c4e9c5635420f7e710960",
+  "kernel_end": "0xd92000",
+  "limit_assert_w_tej_galezi": "0xf00000",
+  "zapas_assert_bajty": 1499136,
+  "zapas_assert_KiB": 1464.0,
+  "zapas_wzgledem_raportowego_progu_BRB_E00000_KiB": 440.0,
+  "symbole": [
+    "0000000000bfe0a0 0000000000000410 b obsluga_wywolan_systemowych_impl(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)::m",
+    "0000000000bfe4c0 0000000000000720 b obsluga_wywolan_systemowych_impl(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)::pelna",
+    "0000000000bed840 0000000000000810 b obsluga_wywolan_systemowych_impl(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)::odp",
+    "0000000000a142c0 0000000000000f10 D PzbDomeny::tabela",
+    "0000000000bee060 0000000000010030 b obsluga_wywolan_systemowych_impl(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)::v2",
+    "0000000000bdade0 0000000000011838 B Tarcza::dziennik"
+  ],
+  "size_A": "system_operacyjny.bin  :\nsection               size       addr\n.boot                   80    1048576\n.text              1240976    1052672\n.rodata             516816    2293760\n.data              7766144    2813952\n.bss               3643856   10584064\n.debug_info        2086452          0\n.debug_abbrev       132518          0\n.debug_loclists    1175339          0\n.debug_aranges        5888          0\n.debug_line         973568          0\n.debug_str          229673          0\n.debug_line_str       5938          0\n.debug_frame        104584          0\n.debug_rnglists     162699          0\nTotal             18044531\n\n\n",
+  "program_headers": "\nElf file type is EXEC (Executable file)\nEntry point 0x1193e2\nThere are 4 program headers, starting at offset 64\n\nProgram Headers:\n  Type           Offset   VirtAddr           PhysAddr           FileSiz  MemSiz   Flg Align\n  LOAD           0x001000 0x0000000000100000 0x0000000000100000 0x000050 0x000050 R   0x1000\n  LOAD           0x002000 0x0000000000101000 0x0000000000101000 0x12ef90 0x12ef90 R E 0x1000\n  LOAD           0x131000 0x0000000000230000 0x0000000000230000 0x07e2d0 0x07e2d0 R   0x1000\n  LOAD           0x1b0000 0x00000000002af000 0x00000000002af000 0x768080 0xae29d0 RW  0x1000\n\n Section to Segment mapping:\n  Segment Sections...\n   00     .boot \n   01     .text \n   02     .rodata \n   03     .data .bss \n",
+  "brb_raport": {
+    "commit": "52536085d1291079930b15ba9747c1b09fe61ca2",
+    "kernel_end": "0xD96000",
+    "limit_podany_w_raporcie": "0xE00000",
+    "zapas_KiB": 424,
+    "assert_odczytanego_linkera": "0xF00000"
+  },
+  "ograniczenia": [
+    "Inspekcja lokalnego artefaktu po pipeline, nie build integracji BRB.",
+    "Symbole i rozmiary sekcji nie sa pomiarem calego runtime RAM.",
+    "Nie sumowac narzutow bez ustalenia wspolnej bazy i blobow.",
+    "Rozbieznosc limitu raportu BRB i przypietego kodu linkera pozostaje otwarta."
+  ]
+}
