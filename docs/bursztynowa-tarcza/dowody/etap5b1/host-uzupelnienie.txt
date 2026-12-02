@@ -1,0 +1,82 @@
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -DBURSZTYN_SHELL_STACK_TEST -fcheck-new -ffunction-sections -fdata-sections testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp -Wl,--gc-sections,--wrap=_Znam -o .tarcza-test/etap5a-s/shell
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/shell
+PASS: real shell entry terminates after injected input allocation failure
+Shell host: 2003/2003 PASS
+Host checks passed: editor, popup, clipboard, sponsors and version (100%, 125%); not OS runtime validation.
+python3 narzedzia/aktualizacje/test_aktualizacje.py
+== Bursztyn OS: testy aktualizacji ==
+PASS wykaz-poprawny
+PASS wykaz-pusty
+PASS wykaz-duplikat
+PASS wykaz-brak-pol
+PASS wykaz-zly-format
+PASS wykaz-zla-wersja
+PASS wykaz-zly-kanal
+PASS wykaz-przepelnienie-rozmiaru
+PASS wykaz-zly-hash
+PASS wykaz-bez-lf
+PASS wykaz-nieznane-pole
+PASS wykaz-nul
+PASS wykaz-bom
+PASS wykaz-sciezka-absolutna
+PASS wykaz-traversal
+PASS wykaz-rozmiar-zero
+PASS wykaz-minimalna-wyzsza-niz-systemu
+PASS wykaz-zla-minimalna-wersja
+PASS wykaz-krotki-podpis
+PASS wykaz-za-dlugi-podpis
+PASS wykaz-non-hex-podpis
+PASS wykaz-uppercase-hex-podpis
+PASS wykaz-uciety-input
+PASS wykaz-oversized-input
+PASS wersja-dozwolona
+PASS wersja-ta-sama
+PASS wersja-downgrade
+PASS wersja-numeryczna-9<10
+PASS wersja-zla
+PASS wersja-zla2
+PASS wersja-pusta
+PASS pakiet-poprawny
+PASS pakiet-zly-magic
+PASS pakiet-zly-format
+PASS pakiet-uciety
+PASS pakiet-offset-poza
+PASS pakiet-sciezka-absolutna
+PASS pakiet-traversal
+PASS pakiet-kategoria
+PASS kanoniczne-stabilne
+WYNIK zdane=40 zlane=0
+PASS format-host-wszystkie
+PASS wykaz-poprawny
+PASS zly-podpis
+PASS modyfikacja-po-podpisaniu
+PASS uciety-wykaz
+PASS uciety-pakiet
+PASS duplikat-pola
+PASS brak-kanalu-domyslny
+PASS brak-pola-rozmiar
+PASS zla-wersja
+PASS nieobslugiwany-format
+PASS nieobslugiwany-kanal
+PASS sciezka-absolutna
+PASS path-traversal
+PASS wbudowany-nul
+PASS integer-overflow
+PASS zly-rozmiar
+PASS nieznany-klucz
+PASS duplikat-wpisu
+PASS zly-offset
+PASS klucz-test-prywatny-zgodny-z-test-publicznym
+PASS klucz-test-nie-pasuje-do-wydania
+PASS update-podpisany-testowym-zaakceptowany-w-test
+PASS update-podpisany-testowym-odrzucony-w-wydaniu
+PASS podpis-obcym-kluczem-odrzucony-przez-test
+PASS podpis-obcym-kluczem-odrzucony-przez-wydanie
+PASS siec-sukces
+PASS siec-pakiet-sukces
+PASS siec-uciety-wykryty
+PASS siec-retry
+PASS siec-oversize-wykryty
+PASS siec-blad-polaczenia
+PASS siec-tls-rozdzielone-od-podpisu
+WYNIK zdane=33 zlane=0

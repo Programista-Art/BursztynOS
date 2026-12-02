@@ -1,0 +1,70 @@
+[
+  {
+    "name": "host",
+    "command": [
+      "make",
+      "test-tozsamosc-obrazu-host",
+      "test-package-signature-host",
+      "test-launch-policy-host",
+      "test-bur-v2-aslr-host",
+      "test-tarcza-host",
+      "test-tarcza-ui-host",
+      "test-pzb-domeny-host",
+      "test-pzb-operator-host",
+      "test-pzb-zarzadzanie-host",
+      "test-tarcza-zarzadzanie-ui-host",
+      "test-pzb-delegacja-host",
+      "test-tarcza-dziennik-v2-host",
+      "test-stos-wlasnosc-host",
+      "test-stos-shell-host",
+      "test-aktualizacje"
+    ],
+    "exit": 2,
+    "seconds": 88.65108228499957
+  },
+  {
+    "name": "mutacje-pzb_operator",
+    "command": [
+      "python3",
+      "testy/test_pzb_operator_mutacje.py"
+    ],
+    "exit": 0,
+    "seconds": 21.09642058299869
+  },
+  {
+    "name": "mutacje-pzb_domeny",
+    "command": [
+      "python3",
+      "testy/test_pzb_domeny_mutacje.py"
+    ],
+    "exit": 0,
+    "seconds": 17.85992491399884
+  },
+  {
+    "name": "mutacje-tarcza",
+    "command": [
+      "python3",
+      "testy/test_tarcza_mutacje.py"
+    ],
+    "exit": 0,
+    "seconds": 1.9118634519982152
+  },
+  {
+    "name": "mutacje-tarcza_etap4",
+    "command": [
+      "python3",
+      "testy/test_tarcza_etap4_mutacje.py"
+    ],
+    "exit": 0,
+    "seconds": 18.2156656210027
+  },
+  {
+    "name": "mutacje-tozsamosc",
+    "command": [
+      "python3",
+      "testy/test_tozsamosc_mutacje.py"
+    ],
+    "exit": 0,
+    "seconds": 44.48316741600138
+  }
+]

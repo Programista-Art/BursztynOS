@@ -1,0 +1,266 @@
+{
+  "status": "PASS",
+  "head": "85c277f13fd484e234d0b0dd37ecf81a58010526",
+  "branch": "feature/tarcza",
+  "unchanged_baseline_files": 3878,
+  "changed_baseline_files": [],
+  "sections": {
+    ".text": {
+      "stage5as": 1243392,
+      "current": 1243392,
+      "delta": 0
+    },
+    ".rodata": {
+      "stage5as": 516880,
+      "current": 516880,
+      "delta": 0
+    },
+    ".data": {
+      "stage5as": 7770208,
+      "current": 7770208,
+      "delta": 0
+    },
+    ".bss": {
+      "stage5as": 3645168,
+      "current": 3645168,
+      "delta": 0
+    }
+  },
+  "kernel_sha256": "96c9574ded090b8d7cc4affd934028e934965c8d4d74215f24e5c4c1ccde2119",
+  "iso_sha256": "21fcc642464a06e4657f594a5cda8d548084323228f07953dfdc2e2d8df65c4b",
+  "verified_stage5as_apps": [
+    {
+      "path": "tarcza.bin",
+      "sha256": "04d29df812de2dfc7e0bd9eeffec6bf7e831211cf7b87c71c11391ba3fa08f6c",
+      "bytes": 358392,
+      "v2_stack_bytes": 65536
+    },
+    {
+      "path": "menedzer_zadan.bin",
+      "sha256": "e49429e79c3012fdb77b6c649d12dfea2beb3c90950789e67ea0f2eb26eb5980",
+      "bytes": 364160,
+      "v2_stack_bytes": 65536
+    },
+    {
+      "path": "menedzer_okien.bin",
+      "sha256": "b253a1fa99032d0f13f70e30c1db79daa0009a50b82543c96cb9d9a7f62009f9",
+      "bytes": 604816,
+      "v2_stack_bytes": 65536
+    },
+    {
+      "path": "shell.bin",
+      "sha256": "5be8923f23ab2c912269b33a1e5b5db04fb46c6ca89097aafbe33a4e9f91c028",
+      "bytes": 291000,
+      "v2_stack_bytes": 65536
+    },
+    {
+      "path": "przegladarka.bin",
+      "sha256": "05902c9e48f2b0a227a2897df1e4f43aee4fa632df2acc519884cf5436219d56",
+      "bytes": 709144,
+      "v2_stack_bytes": 65536
+    },
+    {
+      "path": "husarz_worker.bin",
+      "sha256": "1196a87e513e72bf65d2572a434b5e5779b2a240b8f466a22bafc806c67c7235",
+      "bytes": 255560,
+      "v2_stack_bytes": 65536
+    }
+  ],
+  "contract_checks": [
+    "32-byte domains",
+    "fixture length/hash/ReleaseId",
+    "44 reference cases",
+    "header/entry/v2 exact coverage"
+  ],
+  "source_inventory": {
+    "Makefile": {
+      "bytes": 195620,
+      "sha256": "2d2bd16c48bdf8b91a358c3916c53f5ced830bb04ac7b9af964259b297f19a2c"
+    },
+    "docs/bursztynowa-tarcza/decyzje-etap5a.md": {
+      "bytes": 3556,
+      "sha256": "908d91236eb4d24865b8ea93f4afc42d6eebfa5b2f08f5e410da874859a403a2"
+    },
+    "docs/bursztynowa-tarcza/polityki-trwale-projekt.md": {
+      "bytes": 73906,
+      "sha256": "1c15e333d14645f9b7cc3503e650b08c860436b816d588a2be20a7d1cbc8ca84"
+    },
+    "docs/bursztynowa-tarcza/raport-etap4.md": {
+      "bytes": 31486,
+      "sha256": "cf426be57ea294257342670d83b6679381add7d8cfc09b0b3e77713765b13128"
+    },
+    "docs/bursztynowa-tarcza/raport-etap5a.md": {
+      "bytes": 19790,
+      "sha256": "d7783cef515c84dd65ab79d046bc6597ee54998968a1adf0a8aec9c47bd935ae"
+    },
+    "docs/bursztynowa-tarcza/raport-etap5a-s.md": {
+      "bytes": 27125,
+      "sha256": "46174d0f2af1b571f92fe80d5df68864fd700902e56f3f1b4bc3e83f67f8872c"
+    },
+    "docs/07_ekosystem_i_formaty.md": {
+      "bytes": 8384,
+      "sha256": "695586218365fb32ed6615cd299f1cc85ed9dcce19215edbc19bdce730fd8b97"
+    },
+    "jadro/fs/loader.h": {
+      "bytes": 8808,
+      "sha256": "21538edbec6ead6a36294f636c7ef49494effe09a79cd35fc9b38349746c0526"
+    },
+    "jadro/fs/loader.cpp": {
+      "bytes": 71327,
+      "sha256": "a2308709fbec30832fb04400217e519b6b2c2d01dc78fc2ab0575330b2e4974a"
+    },
+    "jadro/fs/bur_v2.h": {
+      "bytes": 33979,
+      "sha256": "77a11f8942d20ce973981bb49842b1202293eb46d263b66ca9c40fb2e2b89c13"
+    },
+    "jadro/fs/podpis_paczki.h": {
+      "bytes": 3201,
+      "sha256": "15b3f216dff49643e2b8043980e2e0b5f8969eed9b19e2fa49d2a62fa4ac3668"
+    },
+    "jadro/fs/podpis_paczki.cpp": {
+      "bytes": 7870,
+      "sha256": "844a2b82f110d743a1db49076afb0d50b04b65b5bc3cccdfd9cd44d214415dfe"
+    },
+    "jadro/fs/tozsamosc_obrazu.h": {
+      "bytes": 1904,
+      "sha256": "a56003e5cfe122e30c5e8201b688ceb05fd4d85364f68cf99f11ffc2895f1015"
+    },
+    "jadro/fs/tozsamosc_runtime.h": {
+      "bytes": 892,
+      "sha256": "01de2c97001fe67fbd41c7bfe28dea08a502591e691bf879510d066f8909cea2"
+    },
+    "jadro/fs/tozsamosc_systemowa.h": {
+      "bytes": 2169,
+      "sha256": "fc90f34c341d7f0193e819d310e061b0969a2b978262cdb1b3dff5262a02d73c"
+    },
+    "jadro/fs/skroty_systemowe.generated.h": {
+      "bytes": 2205,
+      "sha256": "6ee1e0ddc1e1acd590d04aeeaf0d3662d7be218d751d5f44f98f3de70f9aa704"
+    },
+    "jadro/bws/bws_api.h": {
+      "bytes": 7166,
+      "sha256": "9576e5fe217e97cd6c368a304c57487223022ebc1d0f2f449da0e56e7e5146e6"
+    },
+    "jadro/bws/syscalls.cpp": {
+      "bytes": 145124,
+      "sha256": "317a0b832efa7c95ae7333f10e7b4154666f502a31be6ccc58956256697df7f9"
+    },
+    "jadro/bws/bws_nowoczesne.cpp": {
+      "bytes": 101857,
+      "sha256": "68625c85dbde3c27cff10fbbebe2bedfe78b2c1ee1fa6b0506ab5f14fc284f32"
+    },
+    "jadro/bws/uruchamianie_polityka.h": {
+      "bytes": 7114,
+      "sha256": "b6d43d6106809317f56a88a7408cef8904e367ab5122a7f7cecb607804154a52"
+    },
+    "jadro/bws/pzb.h": {
+      "bytes": 14195,
+      "sha256": "4ac918fbdbfc3c8d602aa6fcd1f7a4f7dde8b5dc6d4903c10f01f1673fc4da44"
+    },
+    "jadro/bws/pzb_domeny.h": {
+      "bytes": 8010,
+      "sha256": "e55058e5d90710fea85e61b5b9a35ac28b5cd92d43fffc290aab15851efd7df3"
+    },
+    "programy/tarcza/okno.h": {
+      "bytes": 36985,
+      "sha256": "7ec1d7b943ca6fc2fce7597d40fb2f448c26124fe7a2a94f374784118a8e4e47"
+    },
+    "programy/menedzer_zadan/model.h": {
+      "bytes": 29907,
+      "sha256": "a4cd067da04f04a2662da8c7f385a2162b6b749491a88e9fdc8cd24adcb33031"
+    },
+    "jadro/bws/tarcza.h": {
+      "bytes": 7894,
+      "sha256": "f318009d38ca6aa174a8771167514c374f940168a60e9ae857a2e249d7a87331"
+    },
+    "jadro/aktualizacja/aktualizacja.cpp": {
+      "bytes": 77124,
+      "sha256": "abf769c7947ab083d9ed6109eb8c615bb53f45782a380bd81aa0a9f832211acc"
+    },
+    "jadro/aktualizacja/aktualizacja_format.h": {
+      "bytes": 30925,
+      "sha256": "d64ca9f721adacb6ad86ab9d0a480c4a93e3b75d03f5c4f40499f81fd9f69368"
+    },
+    "jadro/aktualizacja/aktualizacja_klucz.h": {
+      "bytes": 2388,
+      "sha256": "d9b1f9794823cdf943271523b21586e7e7e82b5fd4629751e8fd431a23022fa7"
+    },
+    "narzedzia/aktualizacje/podpisz_aktualizacje.py": {
+      "bytes": 11545,
+      "sha256": "467f6387773291ec55755081acbe6f13f533df9814bc21f8631adc515291fc5f"
+    },
+    "narzedzia/aktualizacje/generuj_naglowek_klucza.py": {
+      "bytes": 3943,
+      "sha256": "71e6ce8572bc0bdf3f9cb83d0e87472eef37e2972a1ba045eeec7f1f0375766d"
+    },
+    "biblioteki/mbedtls/bursztyn_mbedtls_config.h": {
+      "bytes": 3532,
+      "sha256": "228268a780915aa682da82c332dc2a164199c8f43c8fde4155badd42ea953112"
+    },
+    "biblioteki/mbedtls/include/mbedtls/version.h": {
+      "bytes": 2766,
+      "sha256": "c3ae3c03e9998182709167d07463e7c7d728698bf4e96629462a66094d6c4501"
+    },
+    "biblioteki/mbedtls/library/rsa.c": {
+      "bytes": 80229,
+      "sha256": "6f158d9f7a6814dbf704da0bca11ebee4345c5ba8b3de67abcde16f8409e08a6"
+    },
+    "biblioteki/mbedtls/library/sha256.c": {
+      "bytes": 16414,
+      "sha256": "d9f4fc60ca752bfeb2f966aa91a0395a2412eb6df68670cb01c78e281248392a"
+    },
+    "narzedzia/analiza_stosu.py": {
+      "bytes": 10330,
+      "sha256": "18d78cd00a0cbcfc1acdcc093cf281715ff8d4e5184acedc389bea1a05bd75e3"
+    },
+    "jadro/arch/linker.ld": {
+      "bytes": 15031,
+      "sha256": "c3f70cc8dab9763544df02e6ec457f6baf945d0cb33c43f8222ebf5e183e31b8"
+    },
+    "narzedzia/verifyreleasemetadata.py": {
+      "bytes": 9577,
+      "sha256": "5a733be9cfeacd3b478fda2ea57fc8d456af0f1904163b41d205542f8f027632"
+    },
+    "narzedzia/verify_dev_iso_audit.py": {
+      "bytes": 9561,
+      "sha256": "4c7dea1c6e294e579602294f9973e7f8d07982dbdd419b2074e3d85923202f64"
+    },
+    "testy/test_tozsamosc_inspekcja.cpp": {
+      "bytes": 5488,
+      "sha256": "c27c1531d17fba8ad864133700a93b60aee196c0fcc68bee6e240f1db66ed687"
+    },
+    "testy/test_podpis_paczki.py": {
+      "bytes": 2385,
+      "sha256": "6def71c67abab27fab52c94a9d6db3ea2d2a3fca87a38727d0a55e47461da7ac"
+    },
+    "testy/test_pzb_operator_mutacje.py": {
+      "bytes": 4265,
+      "sha256": "2ea2a40218284fa7eb7f4665c83046074868ea18fefe8c1889bb42af4c3a7a81"
+    },
+    "testy/test_pzb_domeny_mutacje.py": {
+      "bytes": 3394,
+      "sha256": "e59dca460cc2f5292ffaaf741d11895e008ed87b381a31e249669bdc9a9f2c94"
+    },
+    "testy/test_tarcza_mutacje.py": {
+      "bytes": 2191,
+      "sha256": "0e61aa624c79fd63321074478161075651385b05a1e73049d6b3cbe517b944a2"
+    },
+    "testy/test_tarcza_etap4_mutacje.py": {
+      "bytes": 3557,
+      "sha256": "a7f5f251d1087145172f3268c96a7bbc344490ed2ac412114c64b694f8c9109a"
+    },
+    "testy/test_tozsamosc_mutacje.py": {
+      "bytes": 4923,
+      "sha256": "138d31a6205d669ad80ac681b37b5b1e563122bc02879f098f6cad862b26aa3c"
+    },
+    "testy/test_tozsamosc_gui_qemu.py": {
+      "bytes": 3687,
+      "sha256": "77122f5c057320530ea15b89d61e87cd1ab1aeffb176f34ac5266706e41148c6"
+    },
+    "testy/test_tarcza_husarz_qemu.py": {
+      "bytes": 4739,
+      "sha256": "303c84f9a20532ef2cc0b44bc2cd2aee09c419570371f86dda407612811e4ba8"
+    }
+  },
+  "inventory_missing_paths": []
+}

@@ -1,0 +1,31 @@
+[
+  {
+    "cmd": [
+      "make",
+      "check-tools"
+    ],
+    "exit": 0,
+    "seconds": 0.1726254040004278,
+    "log": "check-tools.txt"
+  },
+  {
+    "cmd": [
+      "make",
+      "-j4",
+      "all"
+    ],
+    "exit": 0,
+    "seconds": 1.4160658680011693,
+    "log": "all.txt"
+  },
+  {
+    "cmd": [
+      "make",
+      "-j4",
+      "iso-dev"
+    ],
+    "exit": 0,
+    "seconds": 8.792372406998766,
+    "log": "iso-dev.txt"
+  }
+]

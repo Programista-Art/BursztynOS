@@ -1,0 +1,44 @@
+{
+  "scope": "HOST-ONLY reference; NOT kernel implementation",
+  "complete_image_byte_changes": 392,
+  "truncations": 768,
+  "single_byte_mutations": 768,
+  "fuzz_inputs": 20000,
+  "seed": "0x5b01",
+  "maximum_document": 2560,
+  "domains": {
+    "signature": "425552535a54594e3a4150502d4944454e544954593a31000000000000000000",
+    "release": "425552535a54594e3a4150502d52454c454153453a3100000000000000000000",
+    "key": "425552535a54594e3a4150502d4b45593a310000000000000000000000000000"
+  },
+  "test_key_id": "a89b028d8752a3c055b38e2f1e59793bba4aaf8489d79aa2955c6e31c8959881",
+  "publisher": "c7293ee345802840689067947a4b8e16cbfbab881c1a35982cda15a5d5f7af62",
+  "product": "3989c931dcf829bbaa3a73591a8a6feb7eb67e84be457565a89ea7dcaa686e11",
+  "real_images": {
+    "przegladarka.bin": {
+      "size": 709144,
+      "sha256": "05902c9e48f2b0a227a2897df1e4f43aee4fa632df2acc519884cf5436219d56"
+    },
+    "husarz_worker.bin": {
+      "size": 255560,
+      "sha256": "1196a87e513e72bf65d2572a434b5e5779b2a240b8f466a22bafc806c67c7235"
+    }
+  },
+  "timing_ns": {
+    "warmup": 100,
+    "samples": 1000,
+    "median": 42039.5,
+    "p95": 47981,
+    "p99": 77627,
+    "maximum": 116084
+  },
+  "not_tested": [
+    "kernel parser",
+    "PID generation lifecycle",
+    "kernel allocation failures",
+    "native authenticated UI",
+    "revocation",
+    "publisher transfer"
+  ]
+}
+PASS: 44 named cases; reference only

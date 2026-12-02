@@ -1,0 +1,71 @@
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tozsamosc_inspekcja.cpp -o .tarcza-test/etap5a/inspekcja
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a/inspekcja
+PASS: actual BWS117 authorization, full range R/W, versions/sizes, zeroed request, PID/generation, lifecycle and read-only state
+python3 testy/test_podpis_paczki.py
+[AKTUALIZACJA BUILD] Klucz aktualizacji TEST (odcisk: fffdeebb5ef23df6...)
+Package signature: valid RSA, altered payload/signature, missing/short signature and 520 path boundaries PASS
+g++-13 -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Ijadro/bws testy/test_uruchamianie_polityka.cpp -o .bsf-test/launchpolicy
+UBSAN_OPTIONS=halt_on_error=1 .bsf-test/launchpolicy
+uruchamianie_polityka: 74 checks, 0 failures
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -DBURSZTYN_LOADER_HOST_TEST -fsanitize=address,undefined jadro/fs/loader.cpp testy/test_bur_v2_aslr_host.cpp -o .aslr-test/test_bur_v2_aslr_host
+jadro/fs/loader.cpp:236:13: warning: ‘bool {anonymous}::takie_same_sciezki(const char*, const char*)’ declared ‘static’ but never defined [-Wunused-function]
+  236 | static bool takie_same_sciezki(const char* a, const char* b);
+      |             ^~~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:302:10: warning: ‘{anonymous}::g_baza_stosu_user’ defined but not used [-Wunused-variable]
+  302 | uint64_t g_baza_stosu_user[PZB_MAKS_PROCESOW] = {};
+      |          ^~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:290:6: warning: ‘bool {anonymous}::loader_wymaga_podpisu_wszystkiego()’ defined but not used [-Wunused-function]
+  290 | bool loader_wymaga_podpisu_wszystkiego() {
+      |      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:245:6: warning: ‘bool {anonymous}::zakres_sciezki_systemowej(const char*)’ defined but not used [-Wunused-function]
+  245 | bool zakres_sciezki_systemowej(const char* sciezka) {
+      |      ^~~~~~~~~~~~~~~~~~~~~~~~~
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .aslr-test/test_bur_v2_aslr_host
+[BUR-V2-ASLR-HOST] okna jadra: 26005 z 1048576 slotow PIE odrzuconych (obraz 22 stron)
+[BUR-V2-ASLR-HOST] PASS: BUR v1 compat, BUR v2 validator, W^X relocator, and 10,000 ASLR layout trials verified!
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_host.cpp -o .tarcza-test/host
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/host
+PASS: autoryzacja, tabela, kategorie, milion odmow, generacje; 268808322 ns / milion; bufor 71736 B
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_ui_host.cpp -o .tarcza-test/ui
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/ui
+PASS: prawa, filtry kategorii i PID/generacji, PID reuse, cykl zycia GUI
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_host.cpp -o .tarcza-test/etap2/domeny-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-host
+PASS: domeny, stare i nowe potomstwo, wielopokoleniowosc, smierc rodzica, PID reuse, stale IPC, przywracanie; tabela 3856 B
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_runtime.cpp jadro/bws/pzb_domeny.cpp -o .tarcza-test/etap2/domeny-runtime
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-runtime
+PASS: scheduling cleanup, membership, termination, authorization, temporary resource barrier, epoch exhaustion
+PASS: rzeczywisty adapter jadra, odroczenie busy, blad cleanup, publikacja masek, stale tozsamosci
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_operator_host.cpp -o .tarcza-test/etap3/operator-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/operator-host
+PASS: nowa interakcja, fokus, potwierdzenia, anulowanie, TTL, PID reuse, obca delegacja i zycie domeny
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_zarzadzanie_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap3/zarzadzanie-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-host
+PASS: rzeczywisty handler BWS 115, autoryzacja, inspekcja bez mutacji, tozsamosc, wersje, zakresy, stale cele, interakcja, busy, cofniecie i przywrocenie
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_zarzadzanie_ui.cpp -o .tarcza-test/etap3/zarzadzanie-ui
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-ui
+PASS: GUI nie stosuje optymistycznej polityki, anulowanie, stale potwierdzenie, busy, pobranie stanu, przywracanie i 20 cykli modalnych
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_delegacja_host.cpp -o .tarcza-test/etap3/delegacja-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/delegacja-host
+PASS: kontekst zlecenia PZB, epoki, TTL, PID reuse, scoping, nested, restore; tabela 1160 B
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_dziennik_v2.cpp -o .tarcza-test/etap4/dziennik-v2
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap4/dziennik-v2
+PASS: v2 aggregation, all identity keys, flood isolation, overwrite occurrences, v1 ABI; logger=71736 snapshot=65584 B
+Package freetype2 was not found in the pkg-config search path.
+Perhaps you should add the directory containing `freetype2.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'freetype2' not found
+Package freetype2 was not found in the pkg-config search path.
+Perhaps you should add the directory containing `freetype2.pc'
+to the PKG_CONFIG_PATH environment variable
+Package 'freetype2' not found
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_stos_virtio_gpt.cpp -Wl,--gc-sections -o .tarcza-test/etap5a-s/virtio-gpt
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/virtio-gpt
+PASS: GPT scratch ownership, zero-init, allocation failure, GPT result, nested independent buffers; allocations=4 peak_bytes=12336 outstanding=0
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -DBURSZTYN_BSF_STACK_TEST -fcheck-new  testy/test_bsf22_font_catalog.cpp bsf/bsf.cpp bsf/runtime.cpp bsf/unicode_props.cpp bsf/bidi.cpp bsf/otl.cpp bsf/shape.cpp bsf/layout.cpp bsf/unicode_layout_static.cpp bsf/bitmap.cpp bsf/terminal.cpp  -Wl,--wrap=_Znam,--wrap=_ZdaPv -o .tarcza-test/etap5a-s/bsf-workspace
+In file included from testy/test_bsf22_font_catalog.cpp:4:
+testy/bsf22_common.h:5:10: fatal error: ft2build.h: No such file or directory
+    5 | #include <ft2build.h>
+      |          ^~~~~~~~~~~~
+compilation terminated.
+make: *** [Makefile:3771: test-stos-wlasnosc-host] Error 1

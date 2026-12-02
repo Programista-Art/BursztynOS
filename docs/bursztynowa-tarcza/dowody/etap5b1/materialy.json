@@ -1,0 +1,270 @@
+{
+  "docs/bursztynowa-tarcza/dowody/etap5b1/all.txt": {
+    "bytes": 7311,
+    "sha256": "8581192c4688794f21aa59b6360d6f37ca18dd7c796194c20de5c6264c350991"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/audyt-strict.json": {
+    "bytes": 1866278,
+    "sha256": "9b516fd0be7cdec88ebe6004e3e047a8ac84bf9912d4e2483c595d0038cd2ab9"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/audyt-strict.txt": {
+    "bytes": 95,
+    "sha256": "41459da26a9220f7f399ff84c48be0af7a3224743527eab7acd2b48287c99b7d"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/baseline.json": {
+    "bytes": 479398,
+    "sha256": "29982543e0f1f88c645a689b403f5e96a0ecbccf5c236345381296d06574a0c2"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/check-tools.txt": {
+    "bytes": 387,
+    "sha256": "900ee66ff8e5210436d1c17060932e638b83173253f535f1aa05fb7c73973a9b"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/host-uzupelnienie.txt": {
+    "bytes": 2831,
+    "sha256": "70a3eaa3c222f2134642c3f9a88cc1e75c26b2300efd8b87c26c74964f47673d"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/host-wlasnosc-lokalne-deps.txt": {
+    "bytes": 1731,
+    "sha256": "d10ae3e7ccfd8e57747b529177b388b1b6876f63bfbc2081b8ee3b759dc8b6d3"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/host.txt": {
+    "bytes": 9699,
+    "sha256": "d9ed23c5184ced37137c65df62eb645e5f9df51ed2cd1177bd494334d3041198"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/iso-dev.txt": {
+    "bytes": 11809,
+    "sha256": "1e63f92ca25c750cb8786f332caceda895491660c59e00708e0a0603b52087c0"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/kontrola-pakietu.txt": {
+    "bytes": 142,
+    "sha256": "690a1e618f16198da09ff4c2d4c483b3f4796d2a938654b21c29051f173c5148"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/mbedtls-oracle.txt": {
+    "bytes": 124,
+    "sha256": "92d995b0fa3d10424825b24558dcb0e862198d46debef27fa349174445b7827b"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/mutacje-pzb_domeny.txt": {
+    "bytes": 532,
+    "sha256": "b1e3d0848b4e3f757922bcea2c2be942337237ad71c643c8c3d6426ba6a0076d"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/mutacje-pzb_operator.txt": {
+    "bytes": 816,
+    "sha256": "02f270797e2766e42b8da708b870d3baf4998787a6fa6531edcc4d2dacaaa587"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/mutacje-tarcza.txt": {
+    "bytes": 240,
+    "sha256": "1ecb6f6d68c852d067f2a6d4edf58d6ae828af900aa377ff6fadc938f5ec793c"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/mutacje-tarcza_etap4.txt": {
+    "bytes": 605,
+    "sha256": "7024d987534a56b5934fe4e1fbc17655f3e9cb231450389453d0935decb82d65"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/mutacje-tozsamosc.txt": {
+    "bytes": 670,
+    "sha256": "f25faf666a2bb6f18be3d172ecd749b3bdb3b9540b9f86e12fab8edcafddbbd9"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/pipeline.json": {
+    "bytes": 430,
+    "sha256": "6e56148908f0e43a8d4663092b8b5a8b49a7d0dd6b74e897536c4bc2ce7cec2b"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/ptload.txt": {
+    "bytes": 722,
+    "sha256": "d9900e26c800e3ba97526d42d00ae14958656172293bdb061bdefef5833cbeab"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-gui/01-tozsamosc-notatnika.png": {
+    "bytes": 372205,
+    "sha256": "2ffe97fa13b874629823084f6ccb8ae2645f0702c294ba1eb8a164d8f4b6f067"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-gui/02-tozsamosc-podpis-produkt.png": {
+    "bytes": 376806,
+    "sha256": "54250e970c506efa5f93bbc58c6c6ba3b88ad107b4725edcacb1dc73fdce93a0"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-gui/03-po-restarcie-procesu.png": {
+    "bytes": 295548,
+    "sha256": "d3aa088872d34f7c4704624842e72d6803e139b8b4369a2e32efdd4235c2bcb7"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-gui/qemu.log": {
+    "bytes": 70,
+    "sha256": "9b0dd5e450edd54dcc85d11219cb807dc4e62e63e0944dfb406ccbd1bd937d49"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-gui/serial.log": {
+    "bytes": 20935,
+    "sha256": "cdee9ba573ccb22951ad8df60efac5316b5cd588a1f9c0942659d57b63ee81a6"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-gui/size-probe.ppm": {
+    "bytes": 2764816,
+    "sha256": "20ddd98051125efdd3bd8b7d9872bc30d8136aa1cdb20474ec5d46b8cd8fe5c4"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-gui/start-closed-probe.ppm": {
+    "bytes": 2764816,
+    "sha256": "e16b139a5db04320af2c457f426a001c7db8f68f60ebbd85de5739dd3e3ed7cd"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-gui/start-open-probe.ppm": {
+    "bytes": 2764816,
+    "sha256": "57db9c4603b1738d86ccfa6155d44795531aa95189eb5724243fdee373d2d740"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-gui/wynik.json": {
+    "bytes": 850,
+    "sha256": "9e180e65add60280fd85821e22b9ef6d262016fa66dad9211eca16266ad32cdb"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-gui.txt": {
+    "bytes": 241,
+    "sha256": "802954017348de9ca2d9e2d01a0c4dc99c0805c202cb219e083a3085d56ab356"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/01-przed.png": {
+    "bytes": 306527,
+    "sha256": "d83ff80f3de19c345d27d4e4706732c282c56a86cac0c313a110d5bacb45f3df"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/02-ograniczenie.png": {
+    "bytes": 360898,
+    "sha256": "438615d859d45ed39ef9acada7159dce5202ddb0c735055f79692cc34e2b1581"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/03-odmowa-bez-cache.png": {
+    "bytes": 303229,
+    "sha256": "35750e30189bea4677e60b4e0ce6b104151578566983ecd7ad4043ce817feba4"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/04-przywrocenie.png": {
+    "bytes": 303067,
+    "sha256": "9d8f6b9aaa5e98f0432801beb4398305994d7cd596aeeda7957565830d54f8b1"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/05-dziennik-v2.png": {
+    "bytes": 355016,
+    "sha256": "54364ff3a2bb7c68e68ac2e65b90102dc3f1c6d84127dcaa46f6eaf076e3aee3"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/benchmark-gui-surowe.json": {
+    "bytes": 674,
+    "sha256": "5053827c97c8b23019a2bafda96a41721557b7b1e70a9482f06c83789acf3e7a"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/benchmark-gui.json": {
+    "bytes": 409,
+    "sha256": "361a0f6dbab5d77ec46e7393fdd937565212a1cc1d03714f6da09fab2991baf7"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/http.json": {
+    "bytes": 103,
+    "sha256": "799e4f37f63ee42e200077a335d452f35dbce722f769a36cd25403ebcc962c41"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/identities.json": {
+    "bytes": 360,
+    "sha256": "7d21ba2a3745f2cab286e906ccc698685876750dc442d05c1ade94f1de20e6bb"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/qemu.log": {
+    "bytes": 70,
+    "sha256": "53c3520a57c31d8c7c03af08558c7d7f8702f3b73be40e98519b61b45aa2ed16"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/serial.log": {
+    "bytes": 24347,
+    "sha256": "8d672a44c6ca3ed3946f346e4d32aa8122a8502034a499e4680ab3dd01932f54"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/size-probe.ppm": {
+    "bytes": 2764816,
+    "sha256": "448341801a8ee748d56fb764972c8b7816dd8cd8b6bec935a6b211fb7c925862"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/start-closed-probe.ppm": {
+    "bytes": 2764816,
+    "sha256": "640b53c9620722e2a62d3cbc9bc0c123d04bdfc1217b1e9816696ec07b94d053"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/start-open-probe.ppm": {
+    "bytes": 2764816,
+    "sha256": "0fb639907cac82daa5bfe36aa4b77b1bd9bf9575dd4f21206e5433a21b04ee80"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/strony/before.html": {
+    "bytes": 66,
+    "sha256": "ac9006ac03912e0a78d2778d7f77bb6636852442f72aab1fec842ea76462d636"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/strony/denied.html": {
+    "bytes": 64,
+    "sha256": "8c360974d806c879c426a2dad4d3a54471a40790c6b9ff33db90ce9555b9628c"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz/strony/restored.html": {
+    "bytes": 67,
+    "sha256": "2bf3dab627bff589444d495822d4237b7b295d7194a4eeda2631c0a1a7b8349d"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/qemu-husarz.txt": {
+    "bytes": 370,
+    "sha256": "d6c602532b7efb1943ab33174462d30cac905a0ce33c09bff8255c750f31f61d"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/referencja.txt": {
+    "bytes": 1407,
+    "sha256": "a4e446719a675572edf47529508c42762438fb41f5cc72f052627d16c8727a43"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/regresje.json": {
+    "bytes": 1471,
+    "sha256": "ae037f6af49c60e625f5ca3bbd8df9f211550b1c374fb41bbf994a453dd6a120"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/sekcje.txt": {
+    "bytes": 624,
+    "sha256": "f42c5ac3e7d592a3af30d890939d064ed655d12be27a2ebf0ac7b8cd2c244abb"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/sprawdz_pakiet.py": {
+    "bytes": 5381,
+    "sha256": "4e1e408c146f78f5b5a15033bb6fcc963e389aa9fb0ec1ac15ec0b7d14ff1e41"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/stos-zastany.txt": {
+    "bytes": 8913,
+    "sha256": "5ff5cce851f85315fc76d9e42f86a683e92337326e84e13223e6181a30228e1a"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/wektory/husarz-current-build.bin": {
+    "bytes": 768,
+    "sha256": "2751152d5cfc0f8c083ad71d3885b44b2e310a2a22ba5471e1f476095bf7fa66"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/wektory/husarz-synthetic.bin": {
+    "bytes": 768,
+    "sha256": "66047aa9c2de568120ceca06da03733e71c0c6a241b4169964144c5ba7d1e0c6"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/wektory/maximum.bin": {
+    "bytes": 2560,
+    "sha256": "878fc2b0602273a64909a86b554fd29cc4841d106b7633153a2274dc168e71d6"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/wektory/modulus.bin": {
+    "bytes": 256,
+    "sha256": "f39fc8697ba0f8e93180a258125eead389f822785d3eb3630cab38208ced97a3"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/wektory/release-2.bin": {
+    "bytes": 768,
+    "sha256": "9d44321184c07aa30cc96d87193fa43aadefa1469b9246aa889cc5cab0a21648"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/wektory/role-declaration.bin": {
+    "bytes": 768,
+    "sha256": "fefcb9fa140f6d29b2a5e81a90c0d828372caa4f4db5f4659467d63379809e9a"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/wektory/signature.bin": {
+    "bytes": 256,
+    "sha256": "ae64570aa8bdf207cc6bb8999c6b896b1b3426cd20580f4e1609c3207db8b346"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/wektory/signed-body.bin": {
+    "bytes": 544,
+    "sha256": "b26e77058e2f7ddcea0f7f57038b19bbc37c6ea7f94989086a7fa8608c508164"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/wektory/wynik.json": {
+    "bytes": 8739,
+    "sha256": "cd90c2d6567bfbb841f8cb481a30a0b15d653546c4e417bbf3615f1614fd0fca"
+  },
+  "docs/bursztynowa-tarcza/dowody/etap5b1/weryfikacja.json": {
+    "bytes": 9229,
+    "sha256": "752c3ef339615c9ff5c0e4b40808a72ee66002a900f04ce0061187afdf037bd3"
+  },
+  "docs/bursztynowa-tarcza/inwentarz-etap5b1.md": {
+    "bytes": 3385,
+    "sha256": "1cf8492dc3ccabcfd2fcb09ee964ab3d963870adb5dd1fa23968d4137f852f22"
+  },
+  "docs/bursztynowa-tarcza/kontrakt-tozsamosci-etap5b1.md": {
+    "bytes": 52230,
+    "sha256": "3b32e44f12f1d9ef5bdbf4839afd08922c690f237ae0589327b276ee133529bd"
+  },
+  "docs/bursztynowa-tarcza/raport-etap5b1.md": {
+    "bytes": 14697,
+    "sha256": "7deefc85f1bee24215aceee7c5e1e38edd71645f07cab5e124d6a115418abb52"
+  },
+  "docs/bursztynowa-tarcza/referencja-etap5b1/README.md": {
+    "bytes": 4422,
+    "sha256": "c2ff104086cdb3ab76517bd88cf62d97a15422c06d667a1f9433ea66658fb94a"
+  },
+  "docs/bursztynowa-tarcza/referencja-etap5b1/kontrakt.py": {
+    "bytes": 16723,
+    "sha256": "9024df51985c6380fd7c0b730eaa625bf85cea3e15b66f8d80e8ffd69ef06342"
+  },
+  "docs/bursztynowa-tarcza/referencja-etap5b1/mbedtls_oracle.cpp": {
+    "bytes": 2256,
+    "sha256": "7a02e887d2c38cc5517f892aec639301e1d68b4465295b0a72c4a4c6ef931946"
+  }
+}

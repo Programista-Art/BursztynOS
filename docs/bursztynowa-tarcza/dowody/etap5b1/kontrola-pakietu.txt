@@ -1,0 +1,1 @@
+PASS: unchanged baseline files = 3878 ; production kernel and six apps identical to accepted 5A-S; contract tables/domains/vectors consistent
