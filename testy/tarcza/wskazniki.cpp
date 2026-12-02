@@ -4,8 +4,10 @@
 #include "jadro/bws/pzb_polityka_api.h"
 #include "jadro/bws/tarcza.h"
 #include "jadro/bws/procesy_migawka.h"
+#include "jadro/fs/tozsamosc_obrazu.h"
 extern "C" __attribute__((noreturn)) void tarcza_start();
 extern "C" {uint64_t proba_bws_autoryzowany=0,proba_103_suma=0,proba_103_min=UINT64_MAX,proba_103_max=0,proba_103_probki=0;uint64_t proba_pomiary[6][128]{},proba_probki=128;}
+extern "C" {TozsamoscObrazu::Inspekcja proba_identity[16]{};uint64_t proba_identity_ns[128]{};}
 static unsigned krok=0;
 static void check(bool ok){++krok;if(!ok){char s[64]="[TARCZA-AUTH] FAIL krok=";unsigned p=0;while(s[p])++p;s[p++]=char('0'+krok/10);s[p++]=char('0'+krok%10);s[p++]='\n';s[p]=0;bws_wywolaj(1,(uint64_t)s,0,0,0);bws_zakoncz_proces();}}
 extern "C" __attribute__((noreturn)) void _start(){
@@ -43,6 +45,24 @@ extern "C" __attribute__((noreturn)) void _start(){
   else r=bws_wywolaj(115,uint64_t(&readonly),sizeof readonly,1,0);
   const auto elapsed=bws_wywolaj(60,0,0,0,0)-t;check(r==1);if(i>=16)proba_pomiary[kind][i-16]=elapsed;
  }
+ using namespace TozsamoscObrazu;
+ static Inspekcja identity;
+ for(auto address:bad)check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,address,sizeof identity,1,0)==TozsamoscObrazu::ZLY_BUFOR);
+ check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,uint64_t(&_start),sizeof identity,1,0)==TozsamoscObrazu::ZLY_BUFOR);
+ check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,heap+4096-8,sizeof identity,1,0)==TozsamoscObrazu::ZLY_BUFOR);
+ check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,uint64_t(&identity),sizeof identity-1,1,0)==TozsamoscObrazu::ZLY_BUFOR);
+ check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,uint64_t(&identity),sizeof identity,99,0)==TozsamoscObrazu::ZLA_WERSJA);
+ for(uint32_t i=0;i<procesy.n.liczba_wpisow;++i){const auto& p=procesy.w[i];if(!p.pid)continue;
+  identity={1,sizeof identity,p.pid,0,p.generacja,{}};
+  check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,uint64_t(&identity),sizeof identity,1,0)==TozsamoscObrazu::OK);
+  check(identity.obraz.stan==USTALONA&&identity.obraz.algorytm==SHA256&&identity.obraz.format_bur==2&&identity.obraz.produkt==0);
+  proba_identity[p.pid]=identity;
+ }
+ for(unsigned i=0;i<144;++i){identity.obraz={};auto start=bws_wywolaj(60,0,0,0,0);
+  check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,uint64_t(&identity),sizeof identity,1,0)==TozsamoscObrazu::OK);
+  auto elapsed=bws_wywolaj(60,0,0,0,0)-start;if(i>=16)proba_identity_ns[i-16]=elapsed;
+ }
+ bws_wywolaj(1,uint64_t("[TARCZA-IDENTITY] BWS117_PASS\n"),0,0,0);
  proba_bws_autoryzowany=1;bws_wywolaj(1,(uint64_t)"[TARCZA-AUTH] WSKAZNIKI_112_113_115_PASS\n",0,0,0);
  tarcza_start();
 }

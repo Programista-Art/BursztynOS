@@ -1,6 +1,7 @@
 #pragma once
 #include "../menedzer_zadan/model.h"
 #include "tarcza.h"
+#include "../../jadro/fs/tozsamosc_obrazu.h"
 #include "pzb_polityka_api.h"
 #include "../../bursztyn_ui/okno_dialogowe.h"
 extern "C" {
@@ -45,6 +46,7 @@ class Dane : public DostawcaDanychTabeli {
 public:
     MenedzerZadan::Model& model;
     int rodzaj;
+    const TozsamoscObrazu::Inspekcja* tozsamosc=nullptr;
     Tarcza::Migawka* zdarzenia = nullptr;
     Tarcza::MigawkaV2* zdarzenia2 = nullptr;
     bool tylko_domena=false;uint32_t wynik=0;
@@ -84,7 +86,7 @@ public:
     size_t liczba_wierszy() override {
         if(rodzaj==0)return model.liczba();
         if(rodzaj==1)return model.wybrany()?sizeof(prawa)/sizeof(prawa[0]):0;
-        if(rodzaj==2)return model.wybrany()?10:0;
+        if(rodzaj==2)return model.wybrany()?20:0;
         size_t n=0;if(zdarzenia2){for(uint32_t i=0;i<zdarzenia2->liczba&&i<Tarcza::POJEMNOSC_V2;++i)if(pasuje(zdarzenia2->wpisy[i]))++n;return n;}if(zdarzenia)for(uint32_t i=0;i<zdarzenia->liczba;++i)if(pasuje(zdarzenia->wpisy[i]))++n;
         return n;
     }
@@ -99,7 +101,7 @@ public:
     }
     int szerokosc_kolumny(size_t k) override {
         if(rodzaj==3&&zdarzenia2)return k==0?190:k==1?220:k==2||k==3?175:k==4?120:260;
-        return rodzaj==1?(k==6?650:k==0?260:180):rodzaj==2?(k==0?220:630):k==0?230:k==5?300:150;
+        return rodzaj==1?(k==6?650:k==0?260:180):rodzaj==2?(k==0?270:710):k==0?230:k==5?300:150;
     }
     const char* pobierz_komorke(size_t r,size_t k,char* b,size_t cap) override {
         if(r>=liczba_wierszy()||k>=liczba_kolumn())return "";
@@ -117,8 +119,31 @@ public:
             return maska&prawa[r].bit?(k==2?"Przyznane":"Ograniczone"):"—";
         }
         else if(rodzaj==2){
-            static const char* kl[]={"Ścieżka obrazu","PID","Generacja","Poziom PZB","Stan","Czas CPU","Pamięć procesu","Rodzic","Polityka skonfigurowana","Prawa domyślne / pułap"};
+            static const char* kl[]={"Ścieżka obrazu","PID","Generacja","Poziom PZB","Stan","Czas CPU","Pamięć procesu","Rodzic","Polityka skonfigurowana","Prawa domyślne / pułap","Tożsamość obrazu","SHA-256","Rozmiar obrazu BUR","Format BUR","Pochodzenie obrazu","Stan weryfikacji podpisu","Tożsamość systemowa loadera","Zweryfikowana rola systemowa","Produkt aplikacji","Wydawca aplikacji"};
             if(k==0)return kl[r];
+            if(r>=10){
+                using namespace TozsamoscObrazu;
+                if(!tozsamosc||tozsamosc->pid!=w->pid||tozsamosc->generacja!=w->generacja)return "Niedostępne — odśwież odczyt tożsamości";
+                const auto& id=tozsamosc->obraz;
+                switch(r){
+                case 10:return id.stan==USTALONA?"Dokładne oryginalne bajty BUR":id.stan==BLAD_SKROTU?"Niedostępna — obliczenie SHA-256 nie powiodło się":"Nieustalona";
+                case 11:if(id.stan!=USTALONA)return "SHA-256 niedostępne";szesnastkowo(id,b,cap);return b;
+                case 12:t.liczba(id.rozmiar);t.dodaj(" B");break;
+                case 13:return id.format_bur==1?"BUR v1":id.format_bur==2?"BUR v2":"Nieznany";
+                case 14:return id.pochodzenie==ZAKRES_SYSTEMOWY?"Zakres systemowy loadera — nie jest to ProductId":id.pochodzenie==POZA_ZAKRESEM_SYSTEMOWYM?"Poza zakresem systemowym loadera":"Nieustalone";
+                case 15:switch(id.podpis){case RELEASE_POPRAWNY:return "Poprawny podpis release tych bajtów BUR";
+                    case PODPIS_BRAK_PLIKU:return "Brak pliku podpisu przy sprawdzeniu";
+                    case PODPIS_BLAD_ODCZYTU:return "Nie udało się odczytać podpisu";
+                    case PODPIS_ZLY_ROZMIAR:return "Podpis miał niepoprawny rozmiar";
+                    case PODPIS_NIEZGODNY:return "Podpis niezgodny z obrazem";
+                    case PODPIS_BRAK_CRYPTO:return "Weryfikacja niedostępna — błąd kryptografii";
+                    default:return "Nie sprawdzano podpisu — brak poświadczenia";}
+                case 16:return id.systemowa==WBUDOWANY_SKROT?"Dokładny SHA-256 z tabeli jądra":id.systemowa==RELEASE_LOADER?"Bieżący loader zaakceptował podpis release":"Nie potwierdzono tożsamości systemowej";
+                case 17:return id.rola==TARCZA_DOKLADNY_OBRAZ?"Tarcza — dokładny obraz przypisany przez jądro":id.rola==KOMPONENT_WBUDOWANY?"Komponent wbudowany — zweryfikowane przypisanie jądra":"Brak odrębnie potwierdzonej roli";
+                case 18:return "Brak uwierzytelnionego ProductId";
+                case 19:return "Brak uwierzytelnionego PublisherId";
+                }return b;
+            }
             switch(r){case 0:return w->sciezka;case 1:t.liczba(w->pid);break;case 2:t.liczba(w->generacja);break;
                 case 3:return poziom(w->poziom);case 4:return MenedzerZadan::nazwa_stanu(w->stan,w->wywolujacy());
                 case 5:MenedzerZadan::format_czasu(w->cpu_ns,b,cap);break;
@@ -234,7 +259,7 @@ public:
         przeglad=&k;
         tekst(k,"Przegląd","Bursztynowa Tarcza — inspekcja PZB\n\nDane procesów i praw pochodzą z jądra. Wybierz proces na karcie Aplikacje.\n\nPoziomy zaufania: 0 — jądro, 1 — sterowniki, 2 — usługi systemowe, 3 — aplikacje zaufane, 4 — aplikacje użytkownika, 5 — piaskownica.\n\nMaska procesu nie jest zgodą na każdy zasób: obowiązują też PZB, własność i ochrona obiektów.\n\nZaufana Tarcza umożliwia lokalnemu operatorowi ograniczenie sieci i praw plikowych domeny oraz przywrócenie jej bazowego dostępu. To nie jest uwierzytelnienie administratora. Ograniczenia nie są trwałe.");
         tabela(k,"Aplikacje",aplikacje);
-        tabele[0]->przy_zmianie_wyboru([](TabelaWirtualna*,size_t r,void* p){auto* o=static_cast<OknoTarczy*>(p);if(!o->synchronizacja){o->model.wybierz_indeks(r);o->brudne=false;if(o->informacja)o->informacja->ustaw_tekst("Zmiana obejmuje całą domenę. Ogólny zapis nadal pozwala na zapis własnych ustawień; czcionki GUI mają wyjątki odczytu.");o->odrysuj();}},this);
+        tabele[0]->przy_zmianie_wyboru([](TabelaWirtualna*,size_t r,void* p){auto* o=static_cast<OknoTarczy*>(p);if(!o->synchronizacja){o->model.wybierz_indeks(r);o->odswiez_tozsamosc();o->brudne=false;if(o->informacja)o->informacja->ustaw_tekst("Zmiana obejmuje całą domenę. Ogólny zapis nadal pozwala na zapis własnych ustawień; czcionki GUI mają wyjątki odczytu.");o->odrysuj();}},this);
         auto* panel=new PanelDokowany();
         auto& opis=panel->dodaj<Etykieta>(Dokowanie::Gora,"Wybierz proces. Zmiana obejmuje całą domenę, także istniejących potomków.");
         wybor=&opis;opis.ustaw_zawijanie(true);opis.ustaw_preferowany_rozmiar({-1,64});
@@ -296,6 +321,7 @@ public:
         if(r!=Tarcza::OK||polityki2.wersja!=2||polityki2.liczba>PzbPolityka::MAKS)polityki2={};
         else {polityki.wersja=1;polityki.liczba=polityki2.liczba;for(uint32_t i=0;i<polityki.liczba;++i)polityki.wpisy[i]=polityki2.wpisy[i].p;}
         uprawnienia.polityki=&polityki;szczegoly.polityki=&polityki;log.polityki=&polityki;
+        if(przeglad&&przeglad->aktywna_karta()==4)odswiez_tozsamosc();
         char info[256];Tekst sum(info,sizeof info);sum.dodaj("Procesy: ");if(procesy_dostepne)sum.liczba(model.liczba());else sum.dodaj("niedostępne");
         uint32_t domen=0,aktywne=0;for(uint32_t i=0;i<polityki.liczba;++i){bool nowa=true;for(uint32_t j=0;j<i;++j)if(polityki.wpisy[j].domena==polityki.wpisy[i].domena)nowa=false;
             if(nowa){++domen;if(polityki.wpisy[i].domenowe)++aktywne;}}
@@ -305,6 +331,17 @@ public:
         odrysuj();
     }
 private:
+    void odswiez_tozsamosc(){
+        tozsamosc={};szczegoly.tozsamosc=nullptr;
+        const auto* w=model.wybrany();if(!w||!w->pid)return;
+        tozsamosc.wersja=TozsamoscObrazu::WERSJA;tozsamosc.rozmiar=sizeof tozsamosc;
+        tozsamosc.pid=w->pid;tozsamosc.generacja=w->generacja;
+        const auto r=bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,reinterpret_cast<uint64_t>(&tozsamosc),sizeof tozsamosc,TozsamoscObrazu::WERSJA);
+        if(r==TozsamoscObrazu::OK&&tozsamosc.wersja==1&&tozsamosc.rozmiar==sizeof tozsamosc&&
+            tozsamosc.pid==w->pid&&tozsamosc.generacja==w->generacja)szczegoly.tozsamosc=&tozsamosc;
+        else tozsamosc={};
+    }
+    TozsamoscObrazu::Inspekcja tozsamosc{};
     MenedzerZadan::Model model;
     Dane aplikacje,uprawnienia,szczegoly,log;
     struct {BwsProcesyNaglowek n;BwsProcesInfoV2 w[BWS_PROCESY_V2_MAKS];} bufor{};

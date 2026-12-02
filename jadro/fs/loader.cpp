@@ -16,6 +16,7 @@
 #include "loader.h"
 #include "podpis_paczki.h"
 #include "tozsamosc_systemowa.h"
+#include "tozsamosc_runtime.h"
 #include "pzb.h"
 #include "uruchamianie_polityka.h"
 #include "pamiec.h"
@@ -582,6 +583,7 @@ static int zarezerwuj_slot_procesu(
         wyzeruj_znane_pola_procesu(proces);
         g_przegladarka_obrazow_zweryfikowana[pid] = false;
         g_tarcza_zweryfikowana[pid]=0;
+        TozsamoscObrazu::tabela.usun(uint32_t(pid));
         fpu_reset_process(pid);
         argument_startowy_procesu[pid][0] = '\0';
         proces.pid = static_cast<uint64_t>(pid);
@@ -624,6 +626,7 @@ static void zwolnij_rezerwacje_procesu(
 
     PzbDomeny::usun(pid);
     g_tarcza_zweryfikowana[pid]=0;
+    TozsamoscObrazu::tabela.usun(uint32_t(pid));
     wyzeruj_znane_pola_procesu(proces);
     argument_startowy_procesu[pid][0] = '\0';
 
@@ -1252,6 +1255,7 @@ static bool uruchom_program_z_pliku_impl(
     const uint64_t rozmiar_pliku = proba.obraz.rozmiar;
     const uint8_t* bufor_pliku = proba.obraz.dane;
     const NaglowekBur& naglowek = proba.obraz.naglowek;
+    WeryfikacjaObrazu weryfikacja{bufor_pliku,rozmiar_pliku};
 
 #ifndef BURSZTYN_LOADER_HOST_TEST
     /*
@@ -1262,18 +1266,17 @@ static bool uruchom_program_z_pliku_impl(
      * sa zrodlem zaufania.
      */
     if (wymagaj_wbudowanego &&
-        !tozsamosc_systemowa_zweryfikuj(bezpieczna_sciezka, bufor_pliku, rozmiar_pliku)) {
+        !tozsamosc_systemowa_weryfikuj_kontekst(bezpieczna_sciezka, weryfikacja)) {
         proba.obraz.blad = "signature-system-identity-mismatch";
         zwolnij_rezerwacje_procesu(pid);
         return false;
     }
     if(wymagaj_wbudowanego && takie_same_sciezki(bezpieczna_sciezka,"/programy/tarcza.cebula/tarcza.bur")) {
-        uint8_t skrot[32]{};
         // Podpis release potwierdza wydawcę bajtów, ale nie rolę produktu Tarcza.
         // Zarządzanie dostaje tylko dokładny obraz przypisany tej roli w bieżącym jądrze.
-        if(podpis_sha256(bufor_pliku,rozmiar_pliku,skrot)&&TozsamoscSystemowa::skrot_wbudowany_zgodny(
-            TozsamoscSystemowa::kWbudowaneSkroty,bezpieczna_sciezka,skrot,rozmiar_pliku))
-            g_tarcza_zweryfikowana[pid]=scheduler_generacja_procesu(pid);
+        if(weryfikacja.skrot()&&TozsamoscSystemowa::skrot_wbudowany_zgodny(
+            TozsamoscSystemowa::kWbudowaneSkroty,bezpieczna_sciezka,weryfikacja.sha256,rozmiar_pliku))
+            {g_tarcza_zweryfikowana[pid]=scheduler_generacja_procesu(pid);weryfikacja.wbudowany=true;}
     }
 #else
     (void)wymagaj_wbudowanego;
@@ -1297,8 +1300,8 @@ static bool uruchom_program_z_pliku_impl(
             zakres_sciezki_systemowej(bezpieczna_sciezka);
 
         if (!sciezka_systemowa || loader_wymaga_podpisu_wszystkiego()) {
-            const PodpisPaczkiWynik podpis = podpis_paczki_weryfikuj(
-                bezpieczna_sciezka, bufor_pliku, rozmiar_pliku);
+            const PodpisPaczkiWynik podpis = podpis_paczki_weryfikuj_kontekst(
+                bezpieczna_sciezka, weryfikacja);
 
             if (podpis != PodpisPaczkiWynik::Ok) {
                 proba.obraz.blad = podpis_paczki_blad(podpis);
@@ -1311,7 +1314,7 @@ static bool uruchom_program_z_pliku_impl(
 #ifndef BURSZTYN_LOADER_HOST_TEST
     if (takie_same_sciezki(bezpieczna_sciezka, "/programy/przegladarka-obrazow.cebula/przegladarka-obrazow.bur")) {
         g_przegladarka_obrazow_zweryfikowana[pid] =
-            tozsamosc_systemowa_zweryfikuj(bezpieczna_sciezka, bufor_pliku, rozmiar_pliku);
+            tozsamosc_systemowa_weryfikuj_kontekst(bezpieczna_sciezka, weryfikacja);
     }
 #endif
 
@@ -1654,6 +1657,27 @@ static bool uruchom_program_z_pliku_impl(
         wypisz_log("[OTA TRACE] Loader mapped segments, entering Ring 3\n");
 #endif
     }
+
+    // Inspekcja bajtow z TEGO SAMEGO prywatnego bufora. To dodatkowa
+    // obserwacja, nie warunek admission: blad opcjonalnego SHA nie zmienia startu.
+    // Istniejace obowiazkowe kontrole podpisu powyzej nadal odrzucaja bledy.
+    TozsamoscObrazu::Obraz ident{};
+    ident.rozmiar=rozmiar_pliku;ident.format_bur=v2?2:1;
+    ident.pochodzenie=zakres_sciezki_systemowej(bezpieczna_sciezka)
+        ?TozsamoscObrazu::ZAKRES_SYSTEMOWY:TozsamoscObrazu::POZA_ZAKRESEM_SYSTEMOWYM;
+    if(weryfikacja.skrot()) {
+        ident.stan=TozsamoscObrazu::USTALONA;ident.algorytm=TozsamoscObrazu::SHA256;
+        for(size_t i=0;i<32;++i)ident.sha256[i]=weryfikacja.sha256[i];
+    } else ident.stan=TozsamoscObrazu::BLAD_SKROTU;
+    ident.podpis=weryfikacja.podpis_sprawdzony
+        ?weryfikacja.wynik_podpisu==PodpisPaczkiWynik::Ok?TozsamoscObrazu::RELEASE_POPRAWNY:
+         uint32_t(weryfikacja.wynik_podpisu)+1U:TozsamoscObrazu::NIE_SPRAWDZANO;
+    ident.systemowa=weryfikacja.wbudowany?TozsamoscObrazu::WBUDOWANY_SKROT:
+        weryfikacja.systemowa_ok?TozsamoscObrazu::RELEASE_LOADER:TozsamoscObrazu::NIE_POTWIERDZONO;
+    if(wymagaj_wbudowanego&&weryfikacja.wbudowany)ident.rola=TozsamoscObrazu::KOMPONENT_WBUDOWANY;
+    if(loader_tarcza_zweryfikowana(uint32_t(pid),scheduler_generacja_procesu(pid)))
+        ident.rola=TozsamoscObrazu::TARCZA_DOKLADNY_OBRAZ;
+    TozsamoscObrazu::tabela.zapisz(uint32_t(pid),scheduler_generacja_procesu(pid),ident);
 
     /*
      * RELEASE gwarantuje, ze scheduler po zobaczeniu PROCES_GOTOWY

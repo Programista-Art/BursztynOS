@@ -3,6 +3,7 @@
 #include "pzb_polityka_api.h"
 #include "pzb_operator.h"
 #include "tarcza.h"
+#include "tozsamosc_runtime.h"
 #include "pcm_jadro_api.h"
 #include "uklad_procesu.h"
 #include "app_identity.h"
@@ -3380,6 +3381,32 @@ static bool tarcza_zarzadza(const proces_t& p){
     return p.poziom_zaufania==PZB_ZAUFANE && pzb_ma_prawa(&p,PRAWO_ZARZADZANIE_POLITYKA) &&
         loader_tarcza_zweryfikowana(uint32_t(p.pid),g) && d && !d->zarzadzalna;
 }
+// Jak pozostale odczyty inspekcji: jeden CPU, brak yield miedzy walidacja
+// generacji a skopiowaniem 96 B. Pelny zakres R/W sprawdzony przed user-copy.
+static uint64_t bws_tozsamosc_obrazu(const proces_t& p,uint64_t ptr,uint64_t bytes,uint64_t version,uint64_t reserved){
+    using namespace TozsamoscObrazu;
+    if(!Tarcza::uprawniony(p.uprawnienia,p.poziom_zaufania))return BRAK_UPRAWNIEN;
+    if(version!=WERSJA)return ZLA_WERSJA;
+    if(reserved)return ZLY_ARGUMENT;
+    if(!ptr||bytes!=sizeof(Inspekcja)||
+       !czy_bezpieczny_zakres_uzytkownika_do_odczytu(reinterpret_cast<const void*>(ptr),sizeof(Inspekcja))||
+       !czy_bezpieczny_zakres_uzytkownika_do_zapisu(reinterpret_cast<void*>(ptr),sizeof(Inspekcja))||
+       !bws_vmm_sprawdz_zakres_uzytkownika(reinterpret_cast<const void*>(ptr),sizeof(Inspekcja),false)||
+       !bws_vmm_sprawdz_zakres_uzytkownika(reinterpret_cast<const void*>(ptr),sizeof(Inspekcja),true))return ZLY_BUFOR;
+    Inspekcja q{};
+    if(!skopiuj_z_przestrzeni_uzytkownika(&q,reinterpret_cast<const void*>(ptr),sizeof q))return ZLY_BUFOR;
+    if(q.wersja!=WERSJA||q.rozmiar!=sizeof q)return ZLA_WERSJA;
+    if(q.rezerwa||!q.pid||q.pid>=PZB_MAKS_PROCESOW||!q.generacja)return ZLY_ARGUMENT;
+    const Obraz zero{};
+    const auto* a=reinterpret_cast<const uint8_t*>(&q.obraz);const auto* b=reinterpret_cast<const uint8_t*>(&zero);
+    for(size_t i=0;i<sizeof zero;++i)if(a[i]!=b[i])return ZLY_ARGUMENT;
+    if(scheduler_generacja_procesu(int(q.pid))!=q.generacja)return NIEAKTUALNE;
+    const auto& cel=tablica_procesow[q.pid];
+    const int stan=__atomic_load_n(&cel.stan,__ATOMIC_ACQUIRE);
+    if(stan==PROCES_PUSTY||stan==PROCES_KONCZACY||stan==PROCES_ZABLOKOWANY)return BRAK_CELU;
+    if(!tabela.pobierz(q.pid,q.generacja,q.obraz))return BRAK_CELU;
+    return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(ptr),&q,sizeof q)?OK:ZLY_BUFOR;
+}
 static uint64_t tarcza_chwila(){return hpet_dostepny()?czas_monotoniczny_ns():scheduler_pobierz_tick();}
 static void tarcza_wejscie(const proces_t& p,const bws_zdarzenie& e){
     // Te typy dostarcza wylacznie kernelowy router sprzetowego wejscia.
@@ -3483,6 +3510,7 @@ static uint64_t obsluga_wywolan_systemowych_impl(
                 ? Tarcza::JAWNE_OGRANICZENIE : !PzbDelegacja::wazny(proces)?Tarcza::DELEGACJA:Tarcza::SIEC);
         return 0;
     }
+    if(nr_funkcji==BWS_TOZSAMOSC_OBRAZU)return bws_tozsamosc_obrazu(proces,arg1,arg2,arg3,arg4);
     if(nr_funkcji==BWS_PZB_ZARZADZANIE)return tarcza_zmien(proces,arg1,arg2,arg3,arg4);
     if (nr_funkcji == BWS_PZB_POLITYKA_MIGAWKA) {
         if(!Tarcza::uprawniony(proces.uprawnienia,proces.poziom_zaufania)){Tarcza::rejestruj(proces,Tarcza::INSPEKCJA);return Tarcza::BRAK_UPRAWNIEN;}

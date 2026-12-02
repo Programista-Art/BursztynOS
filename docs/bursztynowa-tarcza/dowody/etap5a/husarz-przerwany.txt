@@ -1,0 +1,18 @@
+PASS: zwykły Husarz i worker pobrały stronę z lokalnego HTTP
+Traceback (most recent call last):
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_tarcza_husarz_qemu.py", line 23, in <module>
+    g.launch('tarcza');shield=g.observer('tarcza.elf','Bursztynowa Tarcza');g.wait(lambda:bool(shield.pid()),'Tarcza',60);time.sleep(2)
+    ~~~~~~~~^^^^^^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/desktop_qemu_lib.py", line 237, in launch
+    self.type_text(query)
+    ~~~~~~~~~~~~~~^^^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/desktop_qemu_lib.py", line 213, in type_text
+    self.key(*(n if isinstance(n, tuple) else (n,)))
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/desktop_qemu_lib.py", line 202, in key
+    self.wait(lambda: self.ticks() - t >= 48, 'key consumed', 180, .15)
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/desktop_qemu_lib.py", line 119, in wait
+    time.sleep(interval)
+    ~~~~~~~~~~^^^^^^^^^^
+KeyboardInterrupt

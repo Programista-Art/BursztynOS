@@ -5,6 +5,9 @@
 #include "scheduler.h"
 #include "stos_jadra.h"
 #include "podpis_paczki.h"
+#include "tozsamosc_runtime.h"
+#include "pzb_domeny.h"
+#include "mbedtls/sha256.h"
 #include "bur_v2.h"
 #include "uklad_procesu.h"
 #include "vmm_zakres.h"
@@ -28,6 +31,7 @@ static size_t allocation_calls = 0, largest_allocation = 0;
 static bool fail_allocation = false;
 static int frame_budget = -1;
 static int map_budget = -1;
+static void (*during_mapping)()=nullptr;
 void* kmalloc(size_t n) {
     ++allocation_calls;
     if (fail_allocation) return nullptr;
@@ -43,6 +47,9 @@ bool skopiuj_string_z_uzytkownika(char* dst, const char* src, size_t cap) {
     std::memcpy(dst, src, std::strlen(src) + 1); return true;
 }
 proces_t tablica_procesow[MAKS_PROCESOW]{};
+int aktualny_pid=0;
+static uint64_t generations[MAKS_PROCESOW]{};
+extern "C" uint64_t scheduler_generacja_procesu(int pid){return pid>0&&pid<MAKS_PROCESOW?generations[pid]:0;}
 struct Page { uint8_t* bytes; uint64_t flags; };
 static int original_root;
 static void* current_root = &original_root;
@@ -74,6 +81,7 @@ static uint64_t* pml4_z_cr3() { return static_cast<uint64_t*>(current_root); }
 void fpu_reset_process(int) {}
 extern "C" void scheduler_nowy_proces_w_slocie(int pid) {
     CHECK(pid > 0 && pid < MAKS_PROCESOW);
+    ++generations[pid];
 }
 extern "C" bool tozsamosc_systemowa_zweryfikuj(const char*, const uint8_t*, uint64_t) {
     return false;
@@ -111,6 +119,22 @@ extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(const char*, const uint8_t*
     if (check_signature_before_mapping) CHECK(frames.empty() && stacks.empty() && spaces.empty());
     return signature_result;
 }
+static bool fail_identity_hash=false;
+static uint64_t hash_calls=0;
+static const uint8_t* last_hash_buffer=nullptr;
+extern "C" bool podpis_sha256(const uint8_t* data,uint64_t size,uint8_t out[32]) {
+    ++hash_calls;last_hash_buffer=data;
+    if(fail_identity_hash)return false;
+    return data&&out&&size&&size<=BUR_MAKS_ROZMIAR_PLIKU&&mbedtls_sha256_ret(data,size,out,0)==0;
+}
+PodpisPaczkiWynik podpis_paczki_weryfikuj_kontekst(const char* path,WeryfikacjaObrazu& k){
+    const auto r=podpis_paczki_weryfikuj(path,k.dane,k.rozmiar);
+    k.podpis_sprawdzony=true;k.wynik_podpisu=r;
+    if(r==PodpisPaczkiWynik::Ok){CHECK(k.skrot());k.podpis_ok=true;}return r;
+}
+bool tozsamosc_systemowa_weryfikuj_kontekst(const char* path,WeryfikacjaObrazu& k){
+    return tozsamosc_systemowa_zweryfikuj(path,k.dane,k.rozmiar);
+}
 extern "C" const char* podpis_paczki_blad(PodpisPaczkiWynik) {
     return "ok";
 }
@@ -128,6 +152,7 @@ static bool mapuj_strone_wewnetrznie(uint64_t* root, uint64_t address, uint64_t 
      * nie przelaczac CR3). Stub musi to dopuszczac, ale tylko dla PML4,
      * ktory powstal przez UtworzPrzestrzenAdresowaProcesu().
      */
+    if(during_mapping){auto callback=during_mapping;during_mapping=nullptr;callback();}
     CHECK(spaces.count(root) == 1);
     CHECK(root != reinterpret_cast<uint64_t*>(&original_root));
     CHECK(!(address & 4095)); CHECK(frames.count(reinterpret_cast<void*>(pa)));
@@ -274,12 +299,16 @@ static void install_repair_isolation() {
 static void release_process(int pid) {
     auto& p = tablica_procesow[pid];
     ZniszczPrzestrzenAdresowaProcesu(reinterpret_cast<void*>(p.cr3));
-    stos_jadra_zwolnij(pid); p = {};
+    stos_jadra_zwolnij(pid); PzbDomeny::usun(pid);TozsamoscObrazu::tabela.usun(pid);p = {};
 }
 static void clean() {
     CHECK(current_root == &original_root); CHECK(allocations == psf_allocations);
     CHECK(spaces.empty()); CHECK(stacks.empty()); CHECK(frames.empty());
-    for (int i = 1; i < MAKS_PROCESOW; ++i) CHECK(tablica_procesow[i].stan == PROCES_PUSTY);
+    for (int i = 1; i < MAKS_PROCESOW; ++i) {
+        CHECK(tablica_procesow[i].stan == PROCES_PUSTY);
+        TozsamoscObrazu::Obraz stale{};
+        CHECK(!TozsamoscObrazu::tabela.pobierz(i,generations[i],stale));
+    }
     CHECK(!psf_test_lock_held());
 }
 static void failure(const std::vector<uint8_t>& data, const char* reason) {
@@ -369,6 +398,56 @@ static void mapping() {
     CHECK(!std::memcmp(second_pages.at(header.tekst_wirtualny).bytes, pages.at(header.tekst_wirtualny).bytes, 4096));
     release_process(2);
     release_process(1); clean();
+}
+// Production loader + production SHA primitive; no reread of executable path.
+static void identity_scenarios(const std::vector<uint8_t>& bytes,uint32_t format) {
+    using namespace TozsamoscObrazu;
+    const char* copy_path="/programy/notatnik.cebula/identity-copy.bur";
+    CHECK(zapisz_plik_od_nowa(path,reinterpret_cast<const char*>(bytes.data()),bytes.size()));
+    CHECK(zapisz_plik_od_nowa(bad_path,reinterpret_cast<const char*>(bytes.data()),bytes.size()));
+    CHECK(zapisz_plik_od_nowa(copy_path,reinterpret_cast<const char*>(bytes.data()),bytes.size()));
+    psf_allocations=allocations;
+    uint8_t expected[32];CHECK(mbedtls_sha256_ret(bytes.data(),bytes.size(),expected,0)==0);
+    uint64_t before=hash_calls;
+    // Replace the source while the loader is populating its first page.
+    // Both mapped bytes and later identity must still refer to the private snapshot.
+    during_mapping=[](){auto replacement=read_whole(path);replacement[0]^=1;
+        CHECK(zapisz_plik_od_nowa(path,reinterpret_cast<const char*>(replacement.data()),replacement.size()));};
+    CHECK(bws_uruchom_program_z_pliku(path,3,rights,false));
+    CHECK(hash_calls==before+1 && last_hash_buffer!=bytes.data());
+    const auto generation=scheduler_generacja_procesu(1);
+    Obraz first{};CHECK(tabela.pobierz(1,generation,first));
+    CHECK(first.stan==USTALONA&&first.algorytm==SHA256&&first.rozmiar==bytes.size()&&first.format_bur==format);
+    CHECK(!memcmp(first.sha256,expected,32));CHECK(first.produkt==BRAK_UWIERZYTELNIONEGO_PRODUKTU);
+    CHECK(first.rola==BRAK_ROLI&&first.podpis==NIE_SPRAWDZANO);
+    CHECK(tablica_procesow[1].uprawnienia==rights&&tablica_procesow[1].poziom_zaufania==3);
+    // Replacement and deletion after launch cannot change the recorded bytes.
+    auto later=bytes;later[2049]^=0x6a;
+    CHECK(zapisz_plik_od_nowa(path,reinterpret_cast<const char*>(later.data()),later.size()));
+    Obraz after{};CHECK(tabela.pobierz(1,generation,after));CHECK(!memcmp(&first,&after,sizeof first));
+    CHECK(usun_twor(path));CHECK(tabela.pobierz(1,generation,after));CHECK(!memcmp(&first,&after,sizeof first));
+    CHECK(bws_uruchom_program_z_pliku(bad_path,3,rights,false));
+    Obraz copy{};CHECK(tabela.pobierz(2,scheduler_generacja_procesu(2),copy));
+    CHECK(copy.algorytm==first.algorytm&&copy.rozmiar==first.rozmiar&&!memcmp(copy.sha256,first.sha256,32));
+    CHECK(bws_uruchom_program_z_pliku(copy_path,3,rights,false));
+    Obraz moved{};CHECK(tabela.pobierz(3,scheduler_generacja_procesu(3),moved));
+    CHECK(moved.algorytm==first.algorytm&&moved.rozmiar==first.rozmiar&&!memcmp(moved.sha256,first.sha256,32));
+    release_process(3);
+    release_process(2);release_process(1);CHECK(!tabela.pobierz(1,generation,after));clean();
+    // Source header is valid; changing padding must produce a different digest.
+    auto modified=bytes;modified[2048]^=0x5a;
+    CHECK(zapisz_plik_od_nowa(path,reinterpret_cast<const char*>(modified.data()),modified.size()));psf_allocations=allocations;
+    CHECK(bws_uruchom_program_z_pliku(path,3,rights,false));
+    CHECK(!tabela.pobierz(1,generation,after));
+    CHECK(tabela.pobierz(1,scheduler_generacja_procesu(1),after));CHECK(memcmp(first.sha256,after.sha256,32));
+    release_process(1);clean();
+    fail_identity_hash=true;
+    CHECK(bws_uruchom_program_z_pliku(path,3,rights,false));
+    CHECK(tabela.pobierz(1,scheduler_generacja_procesu(1),after));CHECK(after.stan==BLAD_SKROTU&&after.algorytm==BRAK_ALGORYTMU);
+    for(auto byte:after.sha256)CHECK(byte==0);
+    CHECK(tablica_procesow[1].uprawnienia==rights);fail_identity_hash=false;release_process(1);clean();
+    CHECK(zapisz_plik_od_nowa(path,reinterpret_cast<const char*>(bytes.data()),bytes.size()));psf_allocations=allocations;
+    std::printf("PASS: BUR v%u identity from private snapshot, file replacement during mapping, full digest, copy, padding, generation cleanup, optional hash failure without admission change\n",format);
 }
 int main(int argc, char** argv) {
     CHECK(argc == 2 || argc == 3); std::ifstream file(argv[1], std::ios::binary);
@@ -504,6 +583,7 @@ int main(int argc, char** argv) {
     char small[32]; bur_formatuj_blad(small, sizeof(small), "x\n'y", corrupt); CHECK(small[31] == 0);
     char full[640]; bur_formatuj_blad(full, sizeof(full), "x\n'y", corrupt);
     CHECK(std::strstr(full, "mapped=overflow")); CHECK(!std::strchr(full, '\n')); clean();
+    identity_scenarios(executable,1);
     if(argc==3) {
         std::ifstream v2file(argv[2],std::ios::binary);
         std::vector<uint8_t> v2((std::istreambuf_iterator<char>(v2file)),{});
@@ -528,6 +608,7 @@ int main(int argc, char** argv) {
             frame_budget=budget;CHECK(!bws_uruchom_program_z_pliku(bad_path,3,rights,false));frame_budget=-1;clean();
             map_budget=budget;CHECK(!bws_uruchom_program_z_pliku(bad_path,3,rights,false));map_budget=-1;clean();
         }
+        identity_scenarios(v2,2);
         std::printf("BUR v2 production loader rollback: %u frame and mapping failure stages PASS; NX/entropy denial PASS\n",count);
     }
     check_sentinels();   // loader scenarios (bad_path rewrites, mutations) never touched unrelated files

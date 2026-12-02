@@ -1,0 +1,18 @@
+
+Elf file type is EXEC (Executable file)
+Entry point 0x1193e2
+There are 4 program headers, starting at offset 64
+
+Program Headers:
+  Type           Offset   VirtAddr           PhysAddr           FileSiz  MemSiz   Flg Align
+  LOAD           0x001000 0x0000000000100000 0x0000000000100000 0x000050 0x000050 R   0x1000
+  LOAD           0x002000 0x0000000000101000 0x0000000000101000 0x12ef90 0x12ef90 R E 0x1000
+  LOAD           0x131000 0x0000000000230000 0x0000000000230000 0x07e2d0 0x07e2d0 R   0x1000
+  LOAD           0x1b0000 0x00000000002af000 0x00000000002af000 0x768080 0xae29d0 RW  0x1000
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     .boot 
+   01     .text 
+   02     .rodata 
+   03     .data .bss 

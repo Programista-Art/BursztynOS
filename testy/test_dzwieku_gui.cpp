@@ -12,6 +12,13 @@
 #include "bursztyn_ui_host_fixture.h"
 #include "ochrona_sciezek.h"
 #include "ustawienia_aplikacji.h"
+#include "pzb_delegacja.h"
+#include "tarcza.h"
+proces_t tablica_procesow[PZB_MAKS_PROCESOW]{};
+namespace PzbDomeny {Tabela tabela;}
+namespace Tarcza {Dziennik dziennik;void rejestruj(const proces_t& p,uint32_t k){dziennik.dodaj(uint32_t(p.pid),1,p.poziom_zaufania,0,k);}}
+extern "C" uint64_t scheduler_generacja_procesu(int pid){return pid>0?1:0;}
+uint64_t scheduler_pobierz_tick(){return 1;}
 #define BURSZTYN_ROZLICZANIE_IO_HOST
 #include "rozliczanie_io.h"
 #undef BURSZTYN_ROZLICZANIE_IO_HOST

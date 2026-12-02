@@ -62,3 +62,22 @@ extern "C" bool tozsamosc_systemowa_zweryfikuj_tablica(
     const char* sciezka, const uint8_t* dane, uint64_t rozmiar);
 // Wersja z tablica wbudowana w jadro (skroty_systemowe.generated.h).
 extern "C" bool tozsamosc_systemowa_zweryfikuj(const char* sciezka, const uint8_t* dane, uint64_t rozmiar);
+
+// Prywatny kontekst JEDNEGO niezmiennego bufora loadera. Cache nigdy nie
+// pochodzi ze sciezki, mtime lub Ring 3. Tylko udany hash mozna wykorzystac ponownie.
+struct WeryfikacjaObrazu {
+    const uint8_t* dane;
+    uint64_t rozmiar;
+    uint8_t sha256[32]{};
+    bool skrot_ok=false, podpis_ok=false, systemowa_ok=false, wbudowany=false, podpis_sprawdzony=false;
+    PodpisPaczkiWynik wynik_podpisu=PodpisPaczkiWynik::BrakPliku;
+    bool skrot() {
+        if(skrot_ok)return true;
+        uint8_t wynik[32]{};
+        if(!podpis_sha256(dane,rozmiar,wynik))return false;
+        for(size_t i=0;i<32;++i)sha256[i]=wynik[i];
+        skrot_ok=true;return true;
+    }
+};
+PodpisPaczkiWynik podpis_paczki_weryfikuj_kontekst(const char*,WeryfikacjaObrazu&);
+bool tozsamosc_systemowa_weryfikuj_kontekst(const char*,WeryfikacjaObrazu&);

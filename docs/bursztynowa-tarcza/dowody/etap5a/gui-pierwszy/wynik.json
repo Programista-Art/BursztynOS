@@ -1,0 +1,41 @@
+[
+  {
+    "pid": 3,
+    "generation": 4,
+    "size": 434296,
+    "sha256": "d69b7e4fe8159b8af1b9cb709c3463d2b668d4b383f90b982a0cd0652e5c9cd5",
+    "format": 2,
+    "origin": 1,
+    "signature": 0,
+    "system": 0,
+    "role": 0,
+    "product": 0,
+    "host_image": "notatnik.bin"
+  },
+  {
+    "pid": 4,
+    "generation": 5,
+    "size": 358392,
+    "sha256": "fba4f5378cf0dd0e6084a63a436e41fa92b9fa71e9d500038e0b710d9cf571f2",
+    "format": 2,
+    "origin": 1,
+    "signature": 0,
+    "system": 1,
+    "role": 2,
+    "product": 0,
+    "host_image": "tarcza.bin"
+  },
+  {
+    "pid": 3,
+    "generation": 6,
+    "size": 434296,
+    "sha256": "d69b7e4fe8159b8af1b9cb709c3463d2b668d4b383f90b982a0cd0652e5c9cd5",
+    "format": 2,
+    "origin": 1,
+    "signature": 0,
+    "system": 0,
+    "role": 0,
+    "product": 0,
+    "host_image": "notatnik.bin"
+  }
+]

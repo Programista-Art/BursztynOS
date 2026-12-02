@@ -1,0 +1,11 @@
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tozsamosc_inspekcja.cpp -o .tarcza-test/etap5a/inspekcja
+testy/test_tozsamosc_inspekcja.cpp: In function ‘int main()’:
+testy/test_tozsamosc_inspekcja.cpp:36:82: error: unable to deduce ‘std::initializer_list<auto>&&’ from ‘{0, 1, (sizeof (q) - 1), (sizeof (q) + 1), 18446744073709551615}’
+   36 |  for(uint64_t n:{0ULL,1ULL,uint64_t(sizeof(q)-1),uint64_t(sizeof(q)+1),UINT64_MAX})assert(call(n)==ZLY_BUFOR);
+      |                                                                                  ^
+testy/test_tozsamosc_inspekcja.cpp:36:82: note:   deduced conflicting types for parameter ‘auto’ (‘long long unsigned int’ and ‘long unsigned int’)
+testy/test_tozsamosc_inspekcja.cpp:37:90: error: unable to deduce ‘std::initializer_list<auto>&&’ from ‘{0, 1, 1048576, 18446603336221196288, 140737488355328, 18446744073709551615}’
+   37 |  for(uint64_t p:{0ULL,1ULL,0x100000ULL,0xffff800000000000ULL,0x800000000000ULL,UINT64_MAX})assert(bws_tozsamosc_obrazu(caller,p,sizeof q,1,0)==ZLY_BUFOR);
+      |                                                                                          ^
+testy/test_tozsamosc_inspekcja.cpp:37:90: note:   deduced conflicting types for parameter ‘auto’ (‘long long unsigned int’ and ‘long unsigned int’)
+make: *** [Makefile:3751: test-tozsamosc-obrazu-host] Error 1

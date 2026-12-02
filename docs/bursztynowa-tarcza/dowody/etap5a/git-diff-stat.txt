@@ -1,0 +1,25 @@
+ Makefile                                | 18 +++++++
+ docs/bursztynowa-tarcza/architektura.md |  2 +
+ docs/bursztynowa-tarcza/instrukcja.md   | 11 +++++
+ jadro/bws/bws_api.h                     |  3 +-
+ jadro/bws/bws_nowoczesne.cpp            |  2 +
+ jadro/bws/syscalls.cpp                  | 28 +++++++++++
+ jadro/fs/loader.cpp                     | 40 ++++++++++++----
+ jadro/fs/podpis_paczki.cpp              | 38 ++++++++++-----
+ jadro/fs/podpis_paczki.h                | 19 ++++++++
+ narzedzia/desktop_qemu_lib.py           |  2 +-
+ programy/tarcza/okno.h                  | 45 +++++++++++++++--
+ testy/tarcza/proba_runtime.cpp          |  1 +
+ testy/tarcza/wskazniki.cpp              | 20 ++++++++
+ testy/test_dzwieku_gui.cpp              |  7 +++
+ testy/test_dzwieku_hda_bws.cpp          |  4 ++
+ testy/test_dzwieku_loader.cpp           | 85 ++++++++++++++++++++++++++++++++-
+ testy/test_dzwieku_repair.py            | 20 ++++++--
+ testy/test_hda_bws_isolation.cpp        |  2 +-
+ testy/test_menedzer_zadan_host.cpp      |  2 +-
+ testy/test_podpis_paczki_host.cpp       | 30 ++++++++++++
+ testy/test_tarcza_husarz_qemu.py        | 17 ++++++-
+ testy/test_tarcza_runtime_qemu.py       | 16 +++++++
+ testy/test_tarcza_ui_host.cpp           | 15 ++++++
+ testy/test_zasobnik_host.cpp            |  2 +-
+ 24 files changed, 394 insertions(+), 35 deletions(-)

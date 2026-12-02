@@ -1,0 +1,6 @@
+PASS: assertion detected mutation — caller rights
+Traceback (most recent call last):
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_tozsamosc_mutacje.py", line 34, in <module>
+    assert r.returncode!=0 and b'Assertion' in r.stderr,(name,r.returncode,r.stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('complete output range', 0, b'')

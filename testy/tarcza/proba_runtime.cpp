@@ -56,6 +56,7 @@ static void probe(void*){
 }
 extern "C" __attribute__((noreturn)) void _start(){
  PzbPolityka::Zadanie z{};proba_nieuprawniony=bws_wywolaj(115,(uint64_t)&z,sizeof z,1,0)==PzbPolityka::BRAK_UPRAWNIEN;
+ if(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,0,96,1,0)!=2){log("[TARCZA-E2E] FAIL_117_UPRAWNIENIE\n");bws_zakoncz_proces();}
  if(!proba_nieuprawniony){log("[TARCZA-E2E] FAIL_UPRAWNIENIE\n");bws_zakoncz_proces();}
 #if PROBA_ROLA==2
  char argument[64]{};bws_wywolaj(45,(uint64_t)argument,sizeof argument,0,0);

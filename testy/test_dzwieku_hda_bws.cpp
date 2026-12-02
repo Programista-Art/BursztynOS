@@ -10,6 +10,10 @@
 #include <set>
 #include <vector>
 
+proces_t tablica_procesow[PZB_MAKS_PROCESOW]{};
+namespace PzbDomeny {Tabela tabela;}
+extern "C" uint64_t scheduler_generacja_procesu(int pid){return pid>0?1:0;}
+uint64_t scheduler_pobierz_tick(){return 1;}
 static unsigned checks = 0, scenarios = 0, input_copies = 0, starts = 0, stops = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { std::fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); std::abort(); } } while (0)
 struct UserRange { uintptr_t start; size_t size; bool writable; };

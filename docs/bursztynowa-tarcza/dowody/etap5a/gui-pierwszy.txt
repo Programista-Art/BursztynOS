@@ -1,0 +1,3 @@
+PASS: native Tarcza details use authoritative BWS117 result; SHA matches complete host BUR; product absent
+PASS: real deferred process cleanup removes identity sidecar
+PASS: new process retains identical image identity with fresh generation

@@ -1,0 +1,32 @@
+[
+  {
+    "cmd": [
+      "python3",
+      "testy/test_tozsamosc_gui_qemu.py"
+    ],
+    "kod": 0,
+    "czas_s": 57.77916512399952,
+    "log": "gui-final.txt"
+  },
+  {
+    "cmd": [
+      "python3",
+      "testy/test_tarcza_husarz_qemu.py"
+    ],
+    "kod": 0,
+    "czas_s": 95.6680810809994,
+    "log": "husarz-final.txt"
+  },
+  {
+    "cmd": [
+      "python3",
+      "testy/test_tarcza_gui_qemu.py",
+      "BursztynOS-dev.iso",
+      "docs/bursztynowa-tarcza/dowody/etap5a/gui-regresja",
+      "--etap4"
+    ],
+    "kod": 0,
+    "czas_s": 100.72825378800007,
+    "log": "gui-regresja.txt"
+  }
+]

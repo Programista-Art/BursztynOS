@@ -168,7 +168,8 @@ enum BwsNumer : uint64_t {
     BWS_IPC_ODBIERZ_TOZSAMOSC = 114,
     BWS_PZB_ZARZADZANIE = 115,
     BWS_PZB_ZLECENIE_ZAKONCZ = 116,
-    BWS_PIERWSZY_WOLNY = 117
+    BWS_TOZSAMOSC_OBRAZU = 117, // tylko inspekcja: tozsamosc_obrazu.h
+    BWS_PIERWSZY_WOLNY = 118
 };
 
 /* Additive ABI for buffers above 4 GiB. Arguments 1..3 retain BWS29/30

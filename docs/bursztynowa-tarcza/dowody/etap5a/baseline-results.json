@@ -1,0 +1,52 @@
+[
+  {
+    "polecenie": [
+      "make",
+      "check-tools"
+    ],
+    "kod": 0,
+    "czas_s": 0.4110738549998132,
+    "log": "baseline-1.txt"
+  },
+  {
+    "polecenie": [
+      "make",
+      "-j4",
+      "all"
+    ],
+    "kod": 0,
+    "czas_s": 1.6864494780002133,
+    "log": "baseline-2.txt"
+  },
+  {
+    "polecenie": [
+      "make",
+      "-j4",
+      "iso-dev"
+    ],
+    "kod": 0,
+    "czas_s": 15.19428352199975,
+    "log": "baseline-3.txt"
+  },
+  {
+    "polecenie": [
+      "make",
+      "test-tarcza-host",
+      "test-tarcza-ui-host",
+      "test-tarcza-dziennik-v2-host",
+      "test-pzb-domeny-host",
+      "test-pzb-fs-host",
+      "test-pzb-socket-host",
+      "test-pzb-operator-host",
+      "test-pzb-zarzadzanie-host",
+      "test-pzb-delegacja-host",
+      "test-tarcza-zarzadzanie-ui-host",
+      "test-package-signature-host",
+      "test-bur-loader",
+      "test-dzwieku-repair"
+    ],
+    "kod": 2,
+    "czas_s": 95.47879658200009,
+    "log": "baseline-4.txt"
+  }
+]

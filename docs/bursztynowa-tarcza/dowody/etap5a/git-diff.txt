@@ -1,0 +1,911 @@
+diff --git a/Makefile b/Makefile
+index 0e63e6b..3c03f4d 100644
+--- a/Makefile
++++ b/Makefile
+@@ -3743,3 +3743,21 @@ bench-tarcza-etap4-host:
+ 	@mkdir -p .tarcza-test/etap4
+ 	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -Wl,--gc-sections testy/bench_tarcza_etap4.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap4/benchmark
+ 	.tarcza-test/etap4/benchmark > .tarcza-test/etap4/benchmark-host.json
++
++# Etap 5A: wspolna inspekcja obrazu, bez magazynu i mutacji polityk.
++.PHONY: test-tozsamosc-obrazu-host
++test-tozsamosc-obrazu-host:
++	@mkdir -p .tarcza-test/etap5a
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tozsamosc_inspekcja.cpp -o .tarcza-test/etap5a/inspekcja
++	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a/inspekcja
++
++.PHONY: bench-tozsamosc-host
++bench-tozsamosc-host:
++	@mkdir -p .tarcza-test/etap5a
++	@printf '#define MBEDTLS_SHA256_C\n' > .tarcza-test/etap5a/sha-config.h
++	$(HOST_CC) -std=c99 -O2 -g -fstack-usage -ffunction-sections -fdata-sections -Ibiblioteki/mbedtls/include -I.tarcza-test/etap5a -DMBEDTLS_CONFIG_FILE='"sha-config.h"' -c biblioteki/mbedtls/library/sha256.c -o .tarcza-test/etap5a/sha.o
++	$(HOST_CC) -std=c99 -O2 -g -ffunction-sections -fdata-sections -Ibiblioteki/mbedtls/include -I.tarcza-test/etap5a -DMBEDTLS_CONFIG_FILE='"sha-config.h"' -c biblioteki/mbedtls/library/platform_util.c -o .tarcza-test/etap5a/platform.o
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -Ibiblioteki/mbedtls/include -I.tarcza-test/etap5a -DMBEDTLS_CONFIG_FILE='"sha-config.h"' testy/bench_tozsamosc_sha.cpp jadro/fs/podpis_paczki.cpp .tarcza-test/etap5a/sha.o .tarcza-test/etap5a/platform.o -Wl,--gc-sections -o .tarcza-test/etap5a/sha-bench
++	.tarcza-test/etap5a/sha-bench tarcza.bin przegladarka.bin husarz_worker.bin > .tarcza-test/etap5a/hash-host.json
++	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -DBURSZTYN_BENCH_TOZSAMOSC testy/test_tozsamosc_inspekcja.cpp -Wl,--gc-sections -o .tarcza-test/etap5a/inspection-bench
++	.tarcza-test/etap5a/inspection-bench > .tarcza-test/etap5a/inspection-host.json
+diff --git a/jadro/bws/bws_api.h b/jadro/bws/bws_api.h
+index 0b08d2b..279e796 100644
+--- a/jadro/bws/bws_api.h
++++ b/jadro/bws/bws_api.h
+@@ -168,7 +168,8 @@ enum BwsNumer : uint64_t {
+     BWS_IPC_ODBIERZ_TOZSAMOSC = 114,
+     BWS_PZB_ZARZADZANIE = 115,
+     BWS_PZB_ZLECENIE_ZAKONCZ = 116,
+-    BWS_PIERWSZY_WOLNY = 117
++    BWS_TOZSAMOSC_OBRAZU = 117, // tylko inspekcja: tozsamosc_obrazu.h
++    BWS_PIERWSZY_WOLNY = 118
+ };
+ 
+ /* Additive ABI for buffers above 4 GiB. Arguments 1..3 retain BWS29/30
+diff --git a/jadro/bws/bws_nowoczesne.cpp b/jadro/bws/bws_nowoczesne.cpp
+index d08d67c..e3f4357 100644
+--- a/jadro/bws/bws_nowoczesne.cpp
++++ b/jadro/bws/bws_nowoczesne.cpp
+@@ -1,3 +1,4 @@
++#include "tozsamosc_runtime.h"
+ #include "pzb_domeny.h"
+ #include "pzb_delegacja.h"
+ #include "uklad_procesu.h"
+@@ -1706,6 +1707,7 @@ extern "C" void bws_nowoczesne_posprzataj_proces(int pid, bool aktywny_cr3) {
+ 
+     PzbDelegacja::konteksty.usun({uint32_t(pid),scheduler_generacja_procesu(pid)});
+     PzbDomeny::usun(pid);
++    TozsamoscObrazu::tabela.usun(uint32_t(pid));
+     siec_operacja_posprzataj(pid);
+     ekran_posprzataj_proces(pid);
+     instalator_zamknij_proces(pid);
+diff --git a/jadro/bws/syscalls.cpp b/jadro/bws/syscalls.cpp
+index 70836ea..1251049 100644
+--- a/jadro/bws/syscalls.cpp
++++ b/jadro/bws/syscalls.cpp
+@@ -3,6 +3,7 @@
+ #include "pzb_polityka_api.h"
+ #include "pzb_operator.h"
+ #include "tarcza.h"
++#include "tozsamosc_runtime.h"
+ #include "pcm_jadro_api.h"
+ #include "uklad_procesu.h"
+ #include "app_identity.h"
+@@ -3380,6 +3381,32 @@ static bool tarcza_zarzadza(const proces_t& p){
+     return p.poziom_zaufania==PZB_ZAUFANE && pzb_ma_prawa(&p,PRAWO_ZARZADZANIE_POLITYKA) &&
+         loader_tarcza_zweryfikowana(uint32_t(p.pid),g) && d && !d->zarzadzalna;
+ }
++// Jak pozostale odczyty inspekcji: jeden CPU, brak yield miedzy walidacja
++// generacji a skopiowaniem 96 B. Pelny zakres R/W sprawdzony przed user-copy.
++static uint64_t bws_tozsamosc_obrazu(const proces_t& p,uint64_t ptr,uint64_t bytes,uint64_t version,uint64_t reserved){
++    using namespace TozsamoscObrazu;
++    if(!Tarcza::uprawniony(p.uprawnienia,p.poziom_zaufania))return BRAK_UPRAWNIEN;
++    if(version!=WERSJA)return ZLA_WERSJA;
++    if(reserved)return ZLY_ARGUMENT;
++    if(!ptr||bytes!=sizeof(Inspekcja)||
++       !czy_bezpieczny_zakres_uzytkownika_do_odczytu(reinterpret_cast<const void*>(ptr),sizeof(Inspekcja))||
++       !czy_bezpieczny_zakres_uzytkownika_do_zapisu(reinterpret_cast<void*>(ptr),sizeof(Inspekcja))||
++       !bws_vmm_sprawdz_zakres_uzytkownika(reinterpret_cast<const void*>(ptr),sizeof(Inspekcja),false)||
++       !bws_vmm_sprawdz_zakres_uzytkownika(reinterpret_cast<const void*>(ptr),sizeof(Inspekcja),true))return ZLY_BUFOR;
++    Inspekcja q{};
++    if(!skopiuj_z_przestrzeni_uzytkownika(&q,reinterpret_cast<const void*>(ptr),sizeof q))return ZLY_BUFOR;
++    if(q.wersja!=WERSJA||q.rozmiar!=sizeof q)return ZLA_WERSJA;
++    if(q.rezerwa||!q.pid||q.pid>=PZB_MAKS_PROCESOW||!q.generacja)return ZLY_ARGUMENT;
++    const Obraz zero{};
++    const auto* a=reinterpret_cast<const uint8_t*>(&q.obraz);const auto* b=reinterpret_cast<const uint8_t*>(&zero);
++    for(size_t i=0;i<sizeof zero;++i)if(a[i]!=b[i])return ZLY_ARGUMENT;
++    if(scheduler_generacja_procesu(int(q.pid))!=q.generacja)return NIEAKTUALNE;
++    const auto& cel=tablica_procesow[q.pid];
++    const int stan=__atomic_load_n(&cel.stan,__ATOMIC_ACQUIRE);
++    if(stan==PROCES_PUSTY||stan==PROCES_KONCZACY||stan==PROCES_ZABLOKOWANY)return BRAK_CELU;
++    if(!tabela.pobierz(q.pid,q.generacja,q.obraz))return BRAK_CELU;
++    return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(ptr),&q,sizeof q)?OK:ZLY_BUFOR;
++}
+ static uint64_t tarcza_chwila(){return hpet_dostepny()?czas_monotoniczny_ns():scheduler_pobierz_tick();}
+ static void tarcza_wejscie(const proces_t& p,const bws_zdarzenie& e){
+     // Te typy dostarcza wylacznie kernelowy router sprzetowego wejscia.
+@@ -3483,6 +3510,7 @@ static uint64_t obsluga_wywolan_systemowych_impl(
+                 ? Tarcza::JAWNE_OGRANICZENIE : !PzbDelegacja::wazny(proces)?Tarcza::DELEGACJA:Tarcza::SIEC);
+         return 0;
+     }
++    if(nr_funkcji==BWS_TOZSAMOSC_OBRAZU)return bws_tozsamosc_obrazu(proces,arg1,arg2,arg3,arg4);
+     if(nr_funkcji==BWS_PZB_ZARZADZANIE)return tarcza_zmien(proces,arg1,arg2,arg3,arg4);
+     if (nr_funkcji == BWS_PZB_POLITYKA_MIGAWKA) {
+         if(!Tarcza::uprawniony(proces.uprawnienia,proces.poziom_zaufania)){Tarcza::rejestruj(proces,Tarcza::INSPEKCJA);return Tarcza::BRAK_UPRAWNIEN;}
+diff --git a/jadro/fs/loader.cpp b/jadro/fs/loader.cpp
+index 22f0422..17d5bfe 100644
+--- a/jadro/fs/loader.cpp
++++ b/jadro/fs/loader.cpp
+@@ -16,6 +16,7 @@
+ #include "loader.h"
+ #include "podpis_paczki.h"
+ #include "tozsamosc_systemowa.h"
++#include "tozsamosc_runtime.h"
+ #include "pzb.h"
+ #include "uruchamianie_polityka.h"
+ #include "pamiec.h"
+@@ -582,6 +583,7 @@ static int zarezerwuj_slot_procesu(
+         wyzeruj_znane_pola_procesu(proces);
+         g_przegladarka_obrazow_zweryfikowana[pid] = false;
+         g_tarcza_zweryfikowana[pid]=0;
++        TozsamoscObrazu::tabela.usun(uint32_t(pid));
+         fpu_reset_process(pid);
+         argument_startowy_procesu[pid][0] = '\0';
+         proces.pid = static_cast<uint64_t>(pid);
+@@ -624,6 +626,7 @@ static void zwolnij_rezerwacje_procesu(
+ 
+     PzbDomeny::usun(pid);
+     g_tarcza_zweryfikowana[pid]=0;
++    TozsamoscObrazu::tabela.usun(uint32_t(pid));
+     wyzeruj_znane_pola_procesu(proces);
+     argument_startowy_procesu[pid][0] = '\0';
+ 
+@@ -1252,6 +1255,7 @@ static bool uruchom_program_z_pliku_impl(
+     const uint64_t rozmiar_pliku = proba.obraz.rozmiar;
+     const uint8_t* bufor_pliku = proba.obraz.dane;
+     const NaglowekBur& naglowek = proba.obraz.naglowek;
++    WeryfikacjaObrazu weryfikacja{bufor_pliku,rozmiar_pliku};
+ 
+ #ifndef BURSZTYN_LOADER_HOST_TEST
+     /*
+@@ -1262,18 +1266,17 @@ static bool uruchom_program_z_pliku_impl(
+      * sa zrodlem zaufania.
+      */
+     if (wymagaj_wbudowanego &&
+-        !tozsamosc_systemowa_zweryfikuj(bezpieczna_sciezka, bufor_pliku, rozmiar_pliku)) {
++        !tozsamosc_systemowa_weryfikuj_kontekst(bezpieczna_sciezka, weryfikacja)) {
+         proba.obraz.blad = "signature-system-identity-mismatch";
+         zwolnij_rezerwacje_procesu(pid);
+         return false;
+     }
+     if(wymagaj_wbudowanego && takie_same_sciezki(bezpieczna_sciezka,"/programy/tarcza.cebula/tarcza.bur")) {
+-        uint8_t skrot[32]{};
+         // Podpis release potwierdza wydawcę bajtów, ale nie rolę produktu Tarcza.
+         // Zarządzanie dostaje tylko dokładny obraz przypisany tej roli w bieżącym jądrze.
+-        if(podpis_sha256(bufor_pliku,rozmiar_pliku,skrot)&&TozsamoscSystemowa::skrot_wbudowany_zgodny(
+-            TozsamoscSystemowa::kWbudowaneSkroty,bezpieczna_sciezka,skrot,rozmiar_pliku))
+-            g_tarcza_zweryfikowana[pid]=scheduler_generacja_procesu(pid);
++        if(weryfikacja.skrot()&&TozsamoscSystemowa::skrot_wbudowany_zgodny(
++            TozsamoscSystemowa::kWbudowaneSkroty,bezpieczna_sciezka,weryfikacja.sha256,rozmiar_pliku))
++            {g_tarcza_zweryfikowana[pid]=scheduler_generacja_procesu(pid);weryfikacja.wbudowany=true;}
+     }
+ #else
+     (void)wymagaj_wbudowanego;
+@@ -1297,8 +1300,8 @@ static bool uruchom_program_z_pliku_impl(
+             zakres_sciezki_systemowej(bezpieczna_sciezka);
+ 
+         if (!sciezka_systemowa || loader_wymaga_podpisu_wszystkiego()) {
+-            const PodpisPaczkiWynik podpis = podpis_paczki_weryfikuj(
+-                bezpieczna_sciezka, bufor_pliku, rozmiar_pliku);
++            const PodpisPaczkiWynik podpis = podpis_paczki_weryfikuj_kontekst(
++                bezpieczna_sciezka, weryfikacja);
+ 
+             if (podpis != PodpisPaczkiWynik::Ok) {
+                 proba.obraz.blad = podpis_paczki_blad(podpis);
+@@ -1311,7 +1314,7 @@ static bool uruchom_program_z_pliku_impl(
+ #ifndef BURSZTYN_LOADER_HOST_TEST
+     if (takie_same_sciezki(bezpieczna_sciezka, "/programy/przegladarka-obrazow.cebula/przegladarka-obrazow.bur")) {
+         g_przegladarka_obrazow_zweryfikowana[pid] =
+-            tozsamosc_systemowa_zweryfikuj(bezpieczna_sciezka, bufor_pliku, rozmiar_pliku);
++            tozsamosc_systemowa_weryfikuj_kontekst(bezpieczna_sciezka, weryfikacja);
+     }
+ #endif
+ 
+@@ -1655,6 +1658,27 @@ static bool uruchom_program_z_pliku_impl(
+ #endif
+     }
+ 
++    // Inspekcja bajtow z TEGO SAMEGO prywatnego bufora. To dodatkowa
++    // obserwacja, nie warunek admission: blad opcjonalnego SHA nie zmienia startu.
++    // Istniejace obowiazkowe kontrole podpisu powyzej nadal odrzucaja bledy.
++    TozsamoscObrazu::Obraz ident{};
++    ident.rozmiar=rozmiar_pliku;ident.format_bur=v2?2:1;
++    ident.pochodzenie=zakres_sciezki_systemowej(bezpieczna_sciezka)
++        ?TozsamoscObrazu::ZAKRES_SYSTEMOWY:TozsamoscObrazu::POZA_ZAKRESEM_SYSTEMOWYM;
++    if(weryfikacja.skrot()) {
++        ident.stan=TozsamoscObrazu::USTALONA;ident.algorytm=TozsamoscObrazu::SHA256;
++        for(size_t i=0;i<32;++i)ident.sha256[i]=weryfikacja.sha256[i];
++    } else ident.stan=TozsamoscObrazu::BLAD_SKROTU;
++    ident.podpis=weryfikacja.podpis_sprawdzony
++        ?weryfikacja.wynik_podpisu==PodpisPaczkiWynik::Ok?TozsamoscObrazu::RELEASE_POPRAWNY:
++         uint32_t(weryfikacja.wynik_podpisu)+1U:TozsamoscObrazu::NIE_SPRAWDZANO;
++    ident.systemowa=weryfikacja.wbudowany?TozsamoscObrazu::WBUDOWANY_SKROT:
++        weryfikacja.systemowa_ok?TozsamoscObrazu::RELEASE_LOADER:TozsamoscObrazu::NIE_POTWIERDZONO;
++    if(wymagaj_wbudowanego&&weryfikacja.wbudowany)ident.rola=TozsamoscObrazu::KOMPONENT_WBUDOWANY;
++    if(loader_tarcza_zweryfikowana(uint32_t(pid),scheduler_generacja_procesu(pid)))
++        ident.rola=TozsamoscObrazu::TARCZA_DOKLADNY_OBRAZ;
++    TozsamoscObrazu::tabela.zapisz(uint32_t(pid),scheduler_generacja_procesu(pid),ident);
++
+     /*
+      * RELEASE gwarantuje, ze scheduler po zobaczeniu PROCES_GOTOWY
+      * zobaczy rowniez wszystkie wyzej zapisane pola.
+diff --git a/jadro/fs/podpis_paczki.cpp b/jadro/fs/podpis_paczki.cpp
+index e312f0b..0546755 100644
+--- a/jadro/fs/podpis_paczki.cpp
++++ b/jadro/fs/podpis_paczki.cpp
+@@ -98,11 +98,10 @@ extern "C" bool podpis_sha256(const uint8_t* dane, uint64_t rozmiar, uint8_t wyn
+     return mbedtls_sha256_ret(dane, static_cast<size_t>(rozmiar), wynik, 0) == 0;
+ }
+ 
+-extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(
+-    const char* sciezka_programu,
+-    const uint8_t* dane,
+-    uint64_t rozmiar
++static PodpisPaczkiWynik zweryfikuj_kontekst(
++    const char* sciezka_programu, WeryfikacjaObrazu& kontekst
+ ) {
++    const auto* dane=kontekst.dane;const auto rozmiar=kontekst.rozmiar;
+     if (!sciezka_programu) {
+         return PodpisPaczkiWynik::BladOdczytu;
+     }
+@@ -140,9 +139,7 @@ extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(
+         return PodpisPaczkiWynik::ZlyRozmiar;
+     }
+ 
+-    uint8_t skrot[32]{};
+-
+-    if (mbedtls_sha256_ret(dane, static_cast<size_t>(rozmiar), skrot, 0) != 0) {
++    if (!kontekst.skrot()) {
+         return PodpisPaczkiWynik::BrakSrodowiska;
+     }
+ 
+@@ -174,14 +171,11 @@ extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(
+         mbedtls_rsa_set_padding(&rsa, MBEDTLS_RSA_PKCS_V15, MBEDTLS_MD_SHA256);
+         rc = mbedtls_rsa_rsassa_pkcs1_v15_verify(
+             &rsa, nullptr, nullptr, MBEDTLS_RSA_PUBLIC,
+-            MBEDTLS_MD_SHA256, sizeof(skrot), skrot, podpis);
++            MBEDTLS_MD_SHA256, sizeof(kontekst.sha256), kontekst.sha256, podpis);
+     }
+ 
+     mbedtls_rsa_free(&rsa);
+ 
+-    for (size_t i = 0; i < sizeof(skrot); ++i) {
+-        skrot[i] = 0;
+-    }
+     for (size_t i = 0; i < sizeof(podpis); ++i) {
+         podpis[i] = 0;
+     }
+@@ -190,6 +184,7 @@ extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(
+         return PodpisPaczkiWynik::Niezgodnosc;
+     }
+ 
++    kontekst.podpis_ok=true;
+     return PodpisPaczkiWynik::Ok;
+ }
+ 
+@@ -216,3 +211,24 @@ extern "C" bool tozsamosc_systemowa_zweryfikuj(const char* sciezka, const uint8_
+         sizeof(TozsamoscSystemowa::kWbudowaneSkroty) / sizeof(TozsamoscSystemowa::kWbudowaneSkroty[0]),
+         sciezka, dane, rozmiar);
+ }
++
++PodpisPaczkiWynik podpis_paczki_weryfikuj_kontekst(const char* sciezka,WeryfikacjaObrazu& k) {
++    k.podpis_sprawdzony=true;
++    k.wynik_podpisu=zweryfikuj_kontekst(sciezka,k);
++    return k.wynik_podpisu;
++}
++// Stare API zachowuje kontrakt i wykorzystuje ten sam weryfikator.
++extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(
++    const char* sciezka,const uint8_t* dane,uint64_t rozmiar) {
++    WeryfikacjaObrazu k{dane,rozmiar};
++    return podpis_paczki_weryfikuj_kontekst(sciezka,k);
++}
++bool tozsamosc_systemowa_weryfikuj_kontekst(const char* sciezka,WeryfikacjaObrazu& k) {
++    if(!sciezka||!k.dane||!k.rozmiar)return false;
++    if(k.skrot() && TozsamoscSystemowa::skrot_wbudowany_zgodny(
++        TozsamoscSystemowa::kWbudowaneSkroty,sciezka,k.sha256,k.rozmiar)) {
++        k.wbudowany=k.systemowa_ok=true;return true;
++    }
++    const bool ok=podpis_paczki_weryfikuj_kontekst(sciezka,k)==PodpisPaczkiWynik::Ok;
++    k.systemowa_ok|=ok;return ok;
++}
+diff --git a/jadro/fs/podpis_paczki.h b/jadro/fs/podpis_paczki.h
+index f535b66..df64c1c 100644
+--- a/jadro/fs/podpis_paczki.h
++++ b/jadro/fs/podpis_paczki.h
+@@ -62,3 +62,22 @@ extern "C" bool tozsamosc_systemowa_zweryfikuj_tablica(
+     const char* sciezka, const uint8_t* dane, uint64_t rozmiar);
+ // Wersja z tablica wbudowana w jadro (skroty_systemowe.generated.h).
+ extern "C" bool tozsamosc_systemowa_zweryfikuj(const char* sciezka, const uint8_t* dane, uint64_t rozmiar);
++
++// Prywatny kontekst JEDNEGO niezmiennego bufora loadera. Cache nigdy nie
++// pochodzi ze sciezki, mtime lub Ring 3. Tylko udany hash mozna wykorzystac ponownie.
++struct WeryfikacjaObrazu {
++    const uint8_t* dane;
++    uint64_t rozmiar;
++    uint8_t sha256[32]{};
++    bool skrot_ok=false, podpis_ok=false, systemowa_ok=false, wbudowany=false, podpis_sprawdzony=false;
++    PodpisPaczkiWynik wynik_podpisu=PodpisPaczkiWynik::BrakPliku;
++    bool skrot() {
++        if(skrot_ok)return true;
++        uint8_t wynik[32]{};
++        if(!podpis_sha256(dane,rozmiar,wynik))return false;
++        for(size_t i=0;i<32;++i)sha256[i]=wynik[i];
++        skrot_ok=true;return true;
++    }
++};
++PodpisPaczkiWynik podpis_paczki_weryfikuj_kontekst(const char*,WeryfikacjaObrazu&);
++bool tozsamosc_systemowa_weryfikuj_kontekst(const char*,WeryfikacjaObrazu&);
+diff --git a/narzedzia/desktop_qemu_lib.py b/narzedzia/desktop_qemu_lib.py
+index ec4265c..ba4e825 100644
+--- a/narzedzia/desktop_qemu_lib.py
++++ b/narzedzia/desktop_qemu_lib.py
+@@ -93,7 +93,7 @@ class Guest:
+ 
+     # ---- observation -------------------------------------------------
+     def symbol(self, name):
+-        m = re.search(r'^([0-9a-f]+) [bBdDrR] ' + re.escape(name) + r'$', self._symbols, re.M)
++        m = re.search(r'^([0-9a-f]+) [bBdDrRuU] ' + re.escape(name) + r'$', self._symbols, re.M)
+         if not m:
+             raise RuntimeError('Missing kernel symbol ' + name)
+         return int(m[1], 16)
+diff --git a/programy/tarcza/okno.h b/programy/tarcza/okno.h
+index e1a9a0b..e739508 100644
+--- a/programy/tarcza/okno.h
++++ b/programy/tarcza/okno.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ #include "../menedzer_zadan/model.h"
+ #include "tarcza.h"
++#include "../../jadro/fs/tozsamosc_obrazu.h"
+ #include "pzb_polityka_api.h"
+ #include "../../bursztyn_ui/okno_dialogowe.h"
+ extern "C" {
+@@ -45,6 +46,7 @@ class Dane : public DostawcaDanychTabeli {
+ public:
+     MenedzerZadan::Model& model;
+     int rodzaj;
++    const TozsamoscObrazu::Inspekcja* tozsamosc=nullptr;
+     Tarcza::Migawka* zdarzenia = nullptr;
+     Tarcza::MigawkaV2* zdarzenia2 = nullptr;
+     bool tylko_domena=false;uint32_t wynik=0;
+@@ -84,7 +86,7 @@ public:
+     size_t liczba_wierszy() override {
+         if(rodzaj==0)return model.liczba();
+         if(rodzaj==1)return model.wybrany()?sizeof(prawa)/sizeof(prawa[0]):0;
+-        if(rodzaj==2)return model.wybrany()?10:0;
++        if(rodzaj==2)return model.wybrany()?20:0;
+         size_t n=0;if(zdarzenia2){for(uint32_t i=0;i<zdarzenia2->liczba&&i<Tarcza::POJEMNOSC_V2;++i)if(pasuje(zdarzenia2->wpisy[i]))++n;return n;}if(zdarzenia)for(uint32_t i=0;i<zdarzenia->liczba;++i)if(pasuje(zdarzenia->wpisy[i]))++n;
+         return n;
+     }
+@@ -99,7 +101,7 @@ public:
+     }
+     int szerokosc_kolumny(size_t k) override {
+         if(rodzaj==3&&zdarzenia2)return k==0?190:k==1?220:k==2||k==3?175:k==4?120:260;
+-        return rodzaj==1?(k==6?650:k==0?260:180):rodzaj==2?(k==0?220:630):k==0?230:k==5?300:150;
++        return rodzaj==1?(k==6?650:k==0?260:180):rodzaj==2?(k==0?270:710):k==0?230:k==5?300:150;
+     }
+     const char* pobierz_komorke(size_t r,size_t k,char* b,size_t cap) override {
+         if(r>=liczba_wierszy()||k>=liczba_kolumn())return "";
+@@ -117,8 +119,31 @@ public:
+             return maska&prawa[r].bit?(k==2?"Przyznane":"Ograniczone"):"—";
+         }
+         else if(rodzaj==2){
+-            static const char* kl[]={"Ścieżka obrazu","PID","Generacja","Poziom PZB","Stan","Czas CPU","Pamięć procesu","Rodzic","Polityka skonfigurowana","Prawa domyślne / pułap"};
++            static const char* kl[]={"Ścieżka obrazu","PID","Generacja","Poziom PZB","Stan","Czas CPU","Pamięć procesu","Rodzic","Polityka skonfigurowana","Prawa domyślne / pułap","Tożsamość obrazu","SHA-256","Rozmiar obrazu BUR","Format BUR","Pochodzenie obrazu","Stan weryfikacji podpisu","Tożsamość systemowa loadera","Zweryfikowana rola systemowa","Produkt aplikacji","Wydawca aplikacji"};
+             if(k==0)return kl[r];
++            if(r>=10){
++                using namespace TozsamoscObrazu;
++                if(!tozsamosc||tozsamosc->pid!=w->pid||tozsamosc->generacja!=w->generacja)return "Niedostępne — odśwież odczyt tożsamości";
++                const auto& id=tozsamosc->obraz;
++                switch(r){
++                case 10:return id.stan==USTALONA?"Dokładne oryginalne bajty BUR":id.stan==BLAD_SKROTU?"Niedostępna — obliczenie SHA-256 nie powiodło się":"Nieustalona";
++                case 11:if(id.stan!=USTALONA)return "SHA-256 niedostępne";szesnastkowo(id,b,cap);return b;
++                case 12:t.liczba(id.rozmiar);t.dodaj(" B");break;
++                case 13:return id.format_bur==1?"BUR v1":id.format_bur==2?"BUR v2":"Nieznany";
++                case 14:return id.pochodzenie==ZAKRES_SYSTEMOWY?"Zakres systemowy loadera — nie jest to ProductId":id.pochodzenie==POZA_ZAKRESEM_SYSTEMOWYM?"Poza zakresem systemowym loadera":"Nieustalone";
++                case 15:switch(id.podpis){case RELEASE_POPRAWNY:return "Poprawny podpis release tych bajtów BUR";
++                    case PODPIS_BRAK_PLIKU:return "Brak pliku podpisu przy sprawdzeniu";
++                    case PODPIS_BLAD_ODCZYTU:return "Nie udało się odczytać podpisu";
++                    case PODPIS_ZLY_ROZMIAR:return "Podpis miał niepoprawny rozmiar";
++                    case PODPIS_NIEZGODNY:return "Podpis niezgodny z obrazem";
++                    case PODPIS_BRAK_CRYPTO:return "Weryfikacja niedostępna — błąd kryptografii";
++                    default:return "Nie sprawdzano podpisu — brak poświadczenia";}
++                case 16:return id.systemowa==WBUDOWANY_SKROT?"Dokładny SHA-256 z tabeli jądra":id.systemowa==RELEASE_LOADER?"Bieżący loader zaakceptował podpis release":"Nie potwierdzono tożsamości systemowej";
++                case 17:return id.rola==TARCZA_DOKLADNY_OBRAZ?"Tarcza — dokładny obraz przypisany przez jądro":id.rola==KOMPONENT_WBUDOWANY?"Komponent wbudowany — zweryfikowane przypisanie jądra":"Brak odrębnie potwierdzonej roli";
++                case 18:return "Brak uwierzytelnionego ProductId";
++                case 19:return "Brak uwierzytelnionego PublisherId";
++                }return b;
++            }
+             switch(r){case 0:return w->sciezka;case 1:t.liczba(w->pid);break;case 2:t.liczba(w->generacja);break;
+                 case 3:return poziom(w->poziom);case 4:return MenedzerZadan::nazwa_stanu(w->stan,w->wywolujacy());
+                 case 5:MenedzerZadan::format_czasu(w->cpu_ns,b,cap);break;
+@@ -234,7 +259,7 @@ public:
+         przeglad=&k;
+         tekst(k,"Przegląd","Bursztynowa Tarcza — inspekcja PZB\n\nDane procesów i praw pochodzą z jądra. Wybierz proces na karcie Aplikacje.\n\nPoziomy zaufania: 0 — jądro, 1 — sterowniki, 2 — usługi systemowe, 3 — aplikacje zaufane, 4 — aplikacje użytkownika, 5 — piaskownica.\n\nMaska procesu nie jest zgodą na każdy zasób: obowiązują też PZB, własność i ochrona obiektów.\n\nZaufana Tarcza umożliwia lokalnemu operatorowi ograniczenie sieci i praw plikowych domeny oraz przywrócenie jej bazowego dostępu. To nie jest uwierzytelnienie administratora. Ograniczenia nie są trwałe.");
+         tabela(k,"Aplikacje",aplikacje);
+-        tabele[0]->przy_zmianie_wyboru([](TabelaWirtualna*,size_t r,void* p){auto* o=static_cast<OknoTarczy*>(p);if(!o->synchronizacja){o->model.wybierz_indeks(r);o->brudne=false;if(o->informacja)o->informacja->ustaw_tekst("Zmiana obejmuje całą domenę. Ogólny zapis nadal pozwala na zapis własnych ustawień; czcionki GUI mają wyjątki odczytu.");o->odrysuj();}},this);
++        tabele[0]->przy_zmianie_wyboru([](TabelaWirtualna*,size_t r,void* p){auto* o=static_cast<OknoTarczy*>(p);if(!o->synchronizacja){o->model.wybierz_indeks(r);o->odswiez_tozsamosc();o->brudne=false;if(o->informacja)o->informacja->ustaw_tekst("Zmiana obejmuje całą domenę. Ogólny zapis nadal pozwala na zapis własnych ustawień; czcionki GUI mają wyjątki odczytu.");o->odrysuj();}},this);
+         auto* panel=new PanelDokowany();
+         auto& opis=panel->dodaj<Etykieta>(Dokowanie::Gora,"Wybierz proces. Zmiana obejmuje całą domenę, także istniejących potomków.");
+         wybor=&opis;opis.ustaw_zawijanie(true);opis.ustaw_preferowany_rozmiar({-1,64});
+@@ -296,6 +321,7 @@ public:
+         if(r!=Tarcza::OK||polityki2.wersja!=2||polityki2.liczba>PzbPolityka::MAKS)polityki2={};
+         else {polityki.wersja=1;polityki.liczba=polityki2.liczba;for(uint32_t i=0;i<polityki.liczba;++i)polityki.wpisy[i]=polityki2.wpisy[i].p;}
+         uprawnienia.polityki=&polityki;szczegoly.polityki=&polityki;log.polityki=&polityki;
++        if(przeglad&&przeglad->aktywna_karta()==4)odswiez_tozsamosc();
+         char info[256];Tekst sum(info,sizeof info);sum.dodaj("Procesy: ");if(procesy_dostepne)sum.liczba(model.liczba());else sum.dodaj("niedostępne");
+         uint32_t domen=0,aktywne=0;for(uint32_t i=0;i<polityki.liczba;++i){bool nowa=true;for(uint32_t j=0;j<i;++j)if(polityki.wpisy[j].domena==polityki.wpisy[i].domena)nowa=false;
+             if(nowa){++domen;if(polityki.wpisy[i].domenowe)++aktywne;}}
+@@ -305,6 +331,17 @@ public:
+         odrysuj();
+     }
+ private:
++    void odswiez_tozsamosc(){
++        tozsamosc={};szczegoly.tozsamosc=nullptr;
++        const auto* w=model.wybrany();if(!w||!w->pid)return;
++        tozsamosc.wersja=TozsamoscObrazu::WERSJA;tozsamosc.rozmiar=sizeof tozsamosc;
++        tozsamosc.pid=w->pid;tozsamosc.generacja=w->generacja;
++        const auto r=bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,reinterpret_cast<uint64_t>(&tozsamosc),sizeof tozsamosc,TozsamoscObrazu::WERSJA);
++        if(r==TozsamoscObrazu::OK&&tozsamosc.wersja==1&&tozsamosc.rozmiar==sizeof tozsamosc&&
++            tozsamosc.pid==w->pid&&tozsamosc.generacja==w->generacja)szczegoly.tozsamosc=&tozsamosc;
++        else tozsamosc={};
++    }
++    TozsamoscObrazu::Inspekcja tozsamosc{};
+     MenedzerZadan::Model model;
+     Dane aplikacje,uprawnienia,szczegoly,log;
+     struct {BwsProcesyNaglowek n;BwsProcesInfoV2 w[BWS_PROCESY_V2_MAKS];} bufor{};
+diff --git a/testy/tarcza/proba_runtime.cpp b/testy/tarcza/proba_runtime.cpp
+index 55f25de..5669554 100644
+--- a/testy/tarcza/proba_runtime.cpp
++++ b/testy/tarcza/proba_runtime.cpp
+@@ -56,6 +56,7 @@ static void probe(void*){
+ }
+ extern "C" __attribute__((noreturn)) void _start(){
+  PzbPolityka::Zadanie z{};proba_nieuprawniony=bws_wywolaj(115,(uint64_t)&z,sizeof z,1,0)==PzbPolityka::BRAK_UPRAWNIEN;
++ if(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,0,96,1,0)!=2){log("[TARCZA-E2E] FAIL_117_UPRAWNIENIE\n");bws_zakoncz_proces();}
+  if(!proba_nieuprawniony){log("[TARCZA-E2E] FAIL_UPRAWNIENIE\n");bws_zakoncz_proces();}
+ #if PROBA_ROLA==2
+  char argument[64]{};bws_wywolaj(45,(uint64_t)argument,sizeof argument,0,0);
+diff --git a/testy/tarcza/wskazniki.cpp b/testy/tarcza/wskazniki.cpp
+index 4d69cce..02e3911 100644
+--- a/testy/tarcza/wskazniki.cpp
++++ b/testy/tarcza/wskazniki.cpp
+@@ -4,8 +4,10 @@
+ #include "jadro/bws/pzb_polityka_api.h"
+ #include "jadro/bws/tarcza.h"
+ #include "jadro/bws/procesy_migawka.h"
++#include "jadro/fs/tozsamosc_obrazu.h"
+ extern "C" __attribute__((noreturn)) void tarcza_start();
+ extern "C" {uint64_t proba_bws_autoryzowany=0,proba_103_suma=0,proba_103_min=UINT64_MAX,proba_103_max=0,proba_103_probki=0;uint64_t proba_pomiary[6][128]{},proba_probki=128;}
++extern "C" {TozsamoscObrazu::Inspekcja proba_identity[16]{};uint64_t proba_identity_ns[128]{};}
+ static unsigned krok=0;
+ static void check(bool ok){++krok;if(!ok){char s[64]="[TARCZA-AUTH] FAIL krok=";unsigned p=0;while(s[p])++p;s[p++]=char('0'+krok/10);s[p++]=char('0'+krok%10);s[p++]='\n';s[p]=0;bws_wywolaj(1,(uint64_t)s,0,0,0);bws_zakoncz_proces();}}
+ extern "C" __attribute__((noreturn)) void _start(){
+@@ -43,6 +45,24 @@ extern "C" __attribute__((noreturn)) void _start(){
+   else r=bws_wywolaj(115,uint64_t(&readonly),sizeof readonly,1,0);
+   const auto elapsed=bws_wywolaj(60,0,0,0,0)-t;check(r==1);if(i>=16)proba_pomiary[kind][i-16]=elapsed;
+  }
++ using namespace TozsamoscObrazu;
++ static Inspekcja identity;
++ for(auto address:bad)check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,address,sizeof identity,1,0)==TozsamoscObrazu::ZLY_BUFOR);
++ check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,uint64_t(&_start),sizeof identity,1,0)==TozsamoscObrazu::ZLY_BUFOR);
++ check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,heap+4096-8,sizeof identity,1,0)==TozsamoscObrazu::ZLY_BUFOR);
++ check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,uint64_t(&identity),sizeof identity-1,1,0)==TozsamoscObrazu::ZLY_BUFOR);
++ check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,uint64_t(&identity),sizeof identity,99,0)==TozsamoscObrazu::ZLA_WERSJA);
++ for(uint32_t i=0;i<procesy.n.liczba_wpisow;++i){const auto& p=procesy.w[i];if(!p.pid)continue;
++  identity={1,sizeof identity,p.pid,0,p.generacja,{}};
++  check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,uint64_t(&identity),sizeof identity,1,0)==TozsamoscObrazu::OK);
++  check(identity.obraz.stan==USTALONA&&identity.obraz.algorytm==SHA256&&identity.obraz.format_bur==2&&identity.obraz.produkt==0);
++  proba_identity[p.pid]=identity;
++ }
++ for(unsigned i=0;i<144;++i){identity.obraz={};auto start=bws_wywolaj(60,0,0,0,0);
++  check(bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,uint64_t(&identity),sizeof identity,1,0)==TozsamoscObrazu::OK);
++  auto elapsed=bws_wywolaj(60,0,0,0,0)-start;if(i>=16)proba_identity_ns[i-16]=elapsed;
++ }
++ bws_wywolaj(1,uint64_t("[TARCZA-IDENTITY] BWS117_PASS\n"),0,0,0);
+  proba_bws_autoryzowany=1;bws_wywolaj(1,(uint64_t)"[TARCZA-AUTH] WSKAZNIKI_112_113_115_PASS\n",0,0,0);
+  tarcza_start();
+ }
+diff --git a/testy/test_dzwieku_gui.cpp b/testy/test_dzwieku_gui.cpp
+index 532caf1..778db73 100644
+--- a/testy/test_dzwieku_gui.cpp
++++ b/testy/test_dzwieku_gui.cpp
+@@ -12,6 +12,13 @@
+ #include "bursztyn_ui_host_fixture.h"
+ #include "ochrona_sciezek.h"
+ #include "ustawienia_aplikacji.h"
++#include "pzb_delegacja.h"
++#include "tarcza.h"
++proces_t tablica_procesow[PZB_MAKS_PROCESOW]{};
++namespace PzbDomeny {Tabela tabela;}
++namespace Tarcza {Dziennik dziennik;void rejestruj(const proces_t& p,uint32_t k){dziennik.dodaj(uint32_t(p.pid),1,p.poziom_zaufania,0,k);}}
++extern "C" uint64_t scheduler_generacja_procesu(int pid){return pid>0?1:0;}
++uint64_t scheduler_pobierz_tick(){return 1;}
+ #define BURSZTYN_ROZLICZANIE_IO_HOST
+ #include "rozliczanie_io.h"
+ #undef BURSZTYN_ROZLICZANIE_IO_HOST
+diff --git a/testy/test_dzwieku_hda_bws.cpp b/testy/test_dzwieku_hda_bws.cpp
+index c47c909..3d68d5d 100644
+--- a/testy/test_dzwieku_hda_bws.cpp
++++ b/testy/test_dzwieku_hda_bws.cpp
+@@ -10,6 +10,10 @@
+ #include <set>
+ #include <vector>
+ 
++proces_t tablica_procesow[PZB_MAKS_PROCESOW]{};
++namespace PzbDomeny {Tabela tabela;}
++extern "C" uint64_t scheduler_generacja_procesu(int pid){return pid>0?1:0;}
++uint64_t scheduler_pobierz_tick(){return 1;}
+ static unsigned checks = 0, scenarios = 0, input_copies = 0, starts = 0, stops = 0;
+ #define CHECK(x) do { ++checks; if (!(x)) { std::fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); std::abort(); } } while (0)
+ struct UserRange { uintptr_t start; size_t size; bool writable; };
+diff --git a/testy/test_dzwieku_loader.cpp b/testy/test_dzwieku_loader.cpp
+index f5990b4..09b0532 100644
+--- a/testy/test_dzwieku_loader.cpp
++++ b/testy/test_dzwieku_loader.cpp
+@@ -5,6 +5,9 @@
+ #include "scheduler.h"
+ #include "stos_jadra.h"
+ #include "podpis_paczki.h"
++#include "tozsamosc_runtime.h"
++#include "pzb_domeny.h"
++#include "mbedtls/sha256.h"
+ #include "bur_v2.h"
+ #include "uklad_procesu.h"
+ #include "vmm_zakres.h"
+@@ -28,6 +31,7 @@ static size_t allocation_calls = 0, largest_allocation = 0;
+ static bool fail_allocation = false;
+ static int frame_budget = -1;
+ static int map_budget = -1;
++static void (*during_mapping)()=nullptr;
+ void* kmalloc(size_t n) {
+     ++allocation_calls;
+     if (fail_allocation) return nullptr;
+@@ -43,6 +47,9 @@ bool skopiuj_string_z_uzytkownika(char* dst, const char* src, size_t cap) {
+     std::memcpy(dst, src, std::strlen(src) + 1); return true;
+ }
+ proces_t tablica_procesow[MAKS_PROCESOW]{};
++int aktualny_pid=0;
++static uint64_t generations[MAKS_PROCESOW]{};
++extern "C" uint64_t scheduler_generacja_procesu(int pid){return pid>0&&pid<MAKS_PROCESOW?generations[pid]:0;}
+ struct Page { uint8_t* bytes; uint64_t flags; };
+ static int original_root;
+ static void* current_root = &original_root;
+@@ -74,6 +81,7 @@ static uint64_t* pml4_z_cr3() { return static_cast<uint64_t*>(current_root); }
+ void fpu_reset_process(int) {}
+ extern "C" void scheduler_nowy_proces_w_slocie(int pid) {
+     CHECK(pid > 0 && pid < MAKS_PROCESOW);
++    ++generations[pid];
+ }
+ extern "C" bool tozsamosc_systemowa_zweryfikuj(const char*, const uint8_t*, uint64_t) {
+     return false;
+@@ -111,6 +119,22 @@ extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(const char*, const uint8_t*
+     if (check_signature_before_mapping) CHECK(frames.empty() && stacks.empty() && spaces.empty());
+     return signature_result;
+ }
++static bool fail_identity_hash=false;
++static uint64_t hash_calls=0;
++static const uint8_t* last_hash_buffer=nullptr;
++extern "C" bool podpis_sha256(const uint8_t* data,uint64_t size,uint8_t out[32]) {
++    ++hash_calls;last_hash_buffer=data;
++    if(fail_identity_hash)return false;
++    return data&&out&&size&&size<=BUR_MAKS_ROZMIAR_PLIKU&&mbedtls_sha256_ret(data,size,out,0)==0;
++}
++PodpisPaczkiWynik podpis_paczki_weryfikuj_kontekst(const char* path,WeryfikacjaObrazu& k){
++    const auto r=podpis_paczki_weryfikuj(path,k.dane,k.rozmiar);
++    k.podpis_sprawdzony=true;k.wynik_podpisu=r;
++    if(r==PodpisPaczkiWynik::Ok){CHECK(k.skrot());k.podpis_ok=true;}return r;
++}
++bool tozsamosc_systemowa_weryfikuj_kontekst(const char* path,WeryfikacjaObrazu& k){
++    return tozsamosc_systemowa_zweryfikuj(path,k.dane,k.rozmiar);
++}
+ extern "C" const char* podpis_paczki_blad(PodpisPaczkiWynik) {
+     return "ok";
+ }
+@@ -128,6 +152,7 @@ static bool mapuj_strone_wewnetrznie(uint64_t* root, uint64_t address, uint64_t
+      * nie przelaczac CR3). Stub musi to dopuszczac, ale tylko dla PML4,
+      * ktory powstal przez UtworzPrzestrzenAdresowaProcesu().
+      */
++    if(during_mapping){auto callback=during_mapping;during_mapping=nullptr;callback();}
+     CHECK(spaces.count(root) == 1);
+     CHECK(root != reinterpret_cast<uint64_t*>(&original_root));
+     CHECK(!(address & 4095)); CHECK(frames.count(reinterpret_cast<void*>(pa)));
+@@ -274,12 +299,16 @@ static void install_repair_isolation() {
+ static void release_process(int pid) {
+     auto& p = tablica_procesow[pid];
+     ZniszczPrzestrzenAdresowaProcesu(reinterpret_cast<void*>(p.cr3));
+-    stos_jadra_zwolnij(pid); p = {};
++    stos_jadra_zwolnij(pid); PzbDomeny::usun(pid);TozsamoscObrazu::tabela.usun(pid);p = {};
+ }
+ static void clean() {
+     CHECK(current_root == &original_root); CHECK(allocations == psf_allocations);
+     CHECK(spaces.empty()); CHECK(stacks.empty()); CHECK(frames.empty());
+-    for (int i = 1; i < MAKS_PROCESOW; ++i) CHECK(tablica_procesow[i].stan == PROCES_PUSTY);
++    for (int i = 1; i < MAKS_PROCESOW; ++i) {
++        CHECK(tablica_procesow[i].stan == PROCES_PUSTY);
++        TozsamoscObrazu::Obraz stale{};
++        CHECK(!TozsamoscObrazu::tabela.pobierz(i,generations[i],stale));
++    }
+     CHECK(!psf_test_lock_held());
+ }
+ static void failure(const std::vector<uint8_t>& data, const char* reason) {
+@@ -370,6 +399,56 @@ static void mapping() {
+     release_process(2);
+     release_process(1); clean();
+ }
++// Production loader + production SHA primitive; no reread of executable path.
++static void identity_scenarios(const std::vector<uint8_t>& bytes,uint32_t format) {
++    using namespace TozsamoscObrazu;
++    const char* copy_path="/programy/notatnik.cebula/identity-copy.bur";
++    CHECK(zapisz_plik_od_nowa(path,reinterpret_cast<const char*>(bytes.data()),bytes.size()));
++    CHECK(zapisz_plik_od_nowa(bad_path,reinterpret_cast<const char*>(bytes.data()),bytes.size()));
++    CHECK(zapisz_plik_od_nowa(copy_path,reinterpret_cast<const char*>(bytes.data()),bytes.size()));
++    psf_allocations=allocations;
++    uint8_t expected[32];CHECK(mbedtls_sha256_ret(bytes.data(),bytes.size(),expected,0)==0);
++    uint64_t before=hash_calls;
++    // Replace the source while the loader is populating its first page.
++    // Both mapped bytes and later identity must still refer to the private snapshot.
++    during_mapping=[](){auto replacement=read_whole(path);replacement[0]^=1;
++        CHECK(zapisz_plik_od_nowa(path,reinterpret_cast<const char*>(replacement.data()),replacement.size()));};
++    CHECK(bws_uruchom_program_z_pliku(path,3,rights,false));
++    CHECK(hash_calls==before+1 && last_hash_buffer!=bytes.data());
++    const auto generation=scheduler_generacja_procesu(1);
++    Obraz first{};CHECK(tabela.pobierz(1,generation,first));
++    CHECK(first.stan==USTALONA&&first.algorytm==SHA256&&first.rozmiar==bytes.size()&&first.format_bur==format);
++    CHECK(!memcmp(first.sha256,expected,32));CHECK(first.produkt==BRAK_UWIERZYTELNIONEGO_PRODUKTU);
++    CHECK(first.rola==BRAK_ROLI&&first.podpis==NIE_SPRAWDZANO);
++    CHECK(tablica_procesow[1].uprawnienia==rights&&tablica_procesow[1].poziom_zaufania==3);
++    // Replacement and deletion after launch cannot change the recorded bytes.
++    auto later=bytes;later[2049]^=0x6a;
++    CHECK(zapisz_plik_od_nowa(path,reinterpret_cast<const char*>(later.data()),later.size()));
++    Obraz after{};CHECK(tabela.pobierz(1,generation,after));CHECK(!memcmp(&first,&after,sizeof first));
++    CHECK(usun_twor(path));CHECK(tabela.pobierz(1,generation,after));CHECK(!memcmp(&first,&after,sizeof first));
++    CHECK(bws_uruchom_program_z_pliku(bad_path,3,rights,false));
++    Obraz copy{};CHECK(tabela.pobierz(2,scheduler_generacja_procesu(2),copy));
++    CHECK(copy.algorytm==first.algorytm&&copy.rozmiar==first.rozmiar&&!memcmp(copy.sha256,first.sha256,32));
++    CHECK(bws_uruchom_program_z_pliku(copy_path,3,rights,false));
++    Obraz moved{};CHECK(tabela.pobierz(3,scheduler_generacja_procesu(3),moved));
++    CHECK(moved.algorytm==first.algorytm&&moved.rozmiar==first.rozmiar&&!memcmp(moved.sha256,first.sha256,32));
++    release_process(3);
++    release_process(2);release_process(1);CHECK(!tabela.pobierz(1,generation,after));clean();
++    // Source header is valid; changing padding must produce a different digest.
++    auto modified=bytes;modified[2048]^=0x5a;
++    CHECK(zapisz_plik_od_nowa(path,reinterpret_cast<const char*>(modified.data()),modified.size()));psf_allocations=allocations;
++    CHECK(bws_uruchom_program_z_pliku(path,3,rights,false));
++    CHECK(!tabela.pobierz(1,generation,after));
++    CHECK(tabela.pobierz(1,scheduler_generacja_procesu(1),after));CHECK(memcmp(first.sha256,after.sha256,32));
++    release_process(1);clean();
++    fail_identity_hash=true;
++    CHECK(bws_uruchom_program_z_pliku(path,3,rights,false));
++    CHECK(tabela.pobierz(1,scheduler_generacja_procesu(1),after));CHECK(after.stan==BLAD_SKROTU&&after.algorytm==BRAK_ALGORYTMU);
++    for(auto byte:after.sha256)CHECK(byte==0);
++    CHECK(tablica_procesow[1].uprawnienia==rights);fail_identity_hash=false;release_process(1);clean();
++    CHECK(zapisz_plik_od_nowa(path,reinterpret_cast<const char*>(bytes.data()),bytes.size()));psf_allocations=allocations;
++    std::printf("PASS: BUR v%u identity from private snapshot, file replacement during mapping, full digest, copy, padding, generation cleanup, optional hash failure without admission change\n",format);
++}
+ int main(int argc, char** argv) {
+     CHECK(argc == 2 || argc == 3); std::ifstream file(argv[1], std::ios::binary);
+     executable.assign(std::istreambuf_iterator<char>(file), {}); CHECK(executable.size() >= sizeof(header));
+@@ -504,6 +583,7 @@ int main(int argc, char** argv) {
+     char small[32]; bur_formatuj_blad(small, sizeof(small), "x\n'y", corrupt); CHECK(small[31] == 0);
+     char full[640]; bur_formatuj_blad(full, sizeof(full), "x\n'y", corrupt);
+     CHECK(std::strstr(full, "mapped=overflow")); CHECK(!std::strchr(full, '\n')); clean();
++    identity_scenarios(executable,1);
+     if(argc==3) {
+         std::ifstream v2file(argv[2],std::ios::binary);
+         std::vector<uint8_t> v2((std::istreambuf_iterator<char>(v2file)),{});
+@@ -528,6 +608,7 @@ int main(int argc, char** argv) {
+             frame_budget=budget;CHECK(!bws_uruchom_program_z_pliku(bad_path,3,rights,false));frame_budget=-1;clean();
+             map_budget=budget;CHECK(!bws_uruchom_program_z_pliku(bad_path,3,rights,false));map_budget=-1;clean();
+         }
++        identity_scenarios(v2,2);
+         std::printf("BUR v2 production loader rollback: %u frame and mapping failure stages PASS; NX/entropy denial PASS\n",count);
+     }
+     check_sentinels();   // loader scenarios (bad_path rewrites, mutations) never touched unrelated files
+diff --git a/testy/test_dzwieku_repair.py b/testy/test_dzwieku_repair.py
+index bffa938..a01199e 100644
+--- a/testy/test_dzwieku_repair.py
++++ b/testy/test_dzwieku_repair.py
+@@ -99,7 +99,7 @@ def main():
+     finally:
+         negative.unlink()
+     run(["python3", "testy/test_dzwieku_packaging.py"])
+-    flags = ["g++", "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Wpedantic",
++    flags = [os.environ.get("HOST_CXX","g++-13"), "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Wpedantic",
+              "-fno-omit-frame-pointer", "-fno-pie", "-no-pie", "-ffunction-sections", "-fdata-sections",
+              "-fsanitize=address,undefined", "-Wl,--gc-sections",
+              "-I.", "-Ijadro/arch", "-Ijadro/mm", "-Ijadro/fs", "-Ijadro/bws", "-Ijadro/gui",
+@@ -109,19 +109,31 @@ def main():
+              "-Isterowniki"]
+     env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1",
+                UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
++    # Real complete-image SHA from the existing vendored primitive, not a hash mock.
++    sha_config=OUT/"sha-config.h"
++    sha_config.write_text("#define MBEDTLS_SHA256_C\n")
++    sha_flags=['-O1','-g','-fno-pie','-fsanitize=address,undefined',
++               '-Ibiblioteki/mbedtls/include', '-I'+str(OUT),
++               '-DMBEDTLS_CONFIG_FILE="sha-config.h"']
++    sha_objects=[]
++    for module in ['sha256','platform_util']:
++        obj=OUT/(module+'-identity.o');sha_objects.append(obj)
++        run([os.environ.get('HOST_CC','gcc-13'),*sha_flags,'-c',
++             'biblioteki/mbedtls/library/'+module+'.c','-o',obj])
++    flags += ['-Ibiblioteki/mbedtls/include','-I'+str(OUT),'-DMBEDTLS_CONFIG_FILE="sha-config.h"']
+     for trace in (0, 1):
+         binary = OUT / f"loader-{trace}"
+         run(flags + ["-DBURSZTYN_LOADER_RUNTIME_HOST_TEST", "-DBURSZTYN_PSF_HOST_TEST",
+                      f"-DBURSZTYNDIAGTESTDZWIEKU={trace}", "jadro/fs/loader.cpp", "jadro/fs/storage_format.cpp",
+-                     "testy/test_dzwieku_loader.cpp", "-o", binary])
++                     "testy/test_dzwieku_loader.cpp", "jadro/bws/pzb_domeny.cpp", *sha_objects, "-o", binary])
+         current_bin = ROOT / "test_dzwieku.bin"
+         if current_bin.read_bytes()[:4] == b"BUR\x02":
+             run([binary, ROOT / "narzedzia/fixtures/bur_v1_legacy/aktualizacje.bin", current_bin], env)
+         else:
+             run([binary, current_bin], env)
+-    run(flags + ["-DBURSZTYNDIAGTESTDZWIEKU=1", "testy/test_dzwieku_gui.cpp", "jadro/fs/storage_format.cpp", "-o", OUT / "gui"])
++    run(flags + ["-DBURSZTYNDIAGTESTDZWIEKU=1", "testy/test_dzwieku_gui.cpp", "jadro/fs/storage_format.cpp", "jadro/bws/pzb_delegacja.cpp", "-o", OUT / "gui"])
+     run([OUT / "gui", ROOT / "test_dzwieku.bin"], env)
+-    run(flags + ["-DBURSZTYN_HDA_HOST_TEST", "testy/test_dzwieku_hda_bws.cpp", "sterowniki/dzwiek/hda_transport.cpp", "sterowniki/dzwiek/hda_diag.cpp", "-o", OUT / "hda-bws"])
++    run(flags + ["-DBURSZTYN_HDA_HOST_TEST", "testy/test_dzwieku_hda_bws.cpp", "sterowniki/dzwiek/hda_transport.cpp", "sterowniki/dzwiek/hda_diag.cpp", "jadro/bws/pzb_delegacja.cpp", "-o", OUT / "hda-bws"])
+     run([OUT / "hda-bws"], env)
+     print("TEST DŹWIĘKU: ASan + UBSan PASS (production and bounded startup trace)")
+ 
+diff --git a/testy/test_hda_bws_isolation.cpp b/testy/test_hda_bws_isolation.cpp
+index 94d0999..66896dc 100644
+--- a/testy/test_hda_bws_isolation.cpp
++++ b/testy/test_hda_bws_isolation.cpp
+@@ -93,7 +93,7 @@ static void test_brak_surowych_verbow() {
+     CHECK(BWS_PROCES_ZAKONCZ == 104);
+     CHECK(BWS_URZADZENIA_TELEMETRIA == 105);
+     CHECK(BWS_PROCESY_IO == 106);
+-    CHECK(BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PZB_ZARZADZANIE == 115 && BWS_PZB_ZLECENIE_ZAKONCZ == 116 && BWS_PIERWSZY_WOLNY == 117 && BWS_INFORMACJA_MAGAZYNU == 111);
++    CHECK(BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PZB_ZARZADZANIE == 115 && BWS_PZB_ZLECENIE_ZAKONCZ == 116 && BWS_TOZSAMOSC_OBRAZU == 117 && BWS_PIERWSZY_WOLNY == 118 && BWS_INFORMACJA_MAGAZYNU == 111);
+ 
+     /* Istniejace numery nie ulegly zmianie. */
+     CHECK(BWS_DZWIEK_TON == 27);
+diff --git a/testy/test_menedzer_zadan_host.cpp b/testy/test_menedzer_zadan_host.cpp
+index f8e6ae6..b3d32ad 100644
+--- a/testy/test_menedzer_zadan_host.cpp
++++ b/testy/test_menedzer_zadan_host.cpp
+@@ -228,7 +228,7 @@ static void pamiec_procesu() {
+ static void abi_i_polityka() {
+     using namespace ProcesyMigawka;
+     CHECK(BWS_PROCESY_MIGAWKA == 103 && BWS_PROCES_ZAKONCZ == 104 && BWS_URZADZENIA_TELEMETRIA == 105 &&
+-          BWS_PROCESY_IO == 106 && BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PZB_ZARZADZANIE == 115 && BWS_PZB_ZLECENIE_ZAKONCZ == 116 && BWS_PIERWSZY_WOLNY == 117 && BWS_INFORMACJA_MAGAZYNU == 111);
++          BWS_PROCESY_IO == 106 && BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PZB_ZARZADZANIE == 115 && BWS_PZB_ZLECENIE_ZAKONCZ == 116 && BWS_TOZSAMOSC_OBRAZU == 117 && BWS_PIERWSZY_WOLNY == 118 && BWS_INFORMACJA_MAGAZYNU == 111);
+     uint32_t n = 99;
+     CHECK(!pojemnosc_bufora(0, &n));
+     CHECK(!pojemnosc_bufora(sizeof(BwsProcesyNaglowek) - 1, &n));
+diff --git a/testy/test_podpis_paczki_host.cpp b/testy/test_podpis_paczki_host.cpp
+index a8a933f..f49c426 100644
+--- a/testy/test_podpis_paczki_host.cpp
++++ b/testy/test_podpis_paczki_host.cpp
+@@ -1,5 +1,14 @@
+ // Execute the production signature verifier against real RSA/SHA-256.
++#include "mbedtls/sha256.h"
++static unsigned identity_hash_calls=0;
++static bool identity_hash_fail=false;
++static int observed_sha(const unsigned char* input,size_t n,unsigned char out[32],int sha224){
++    ++identity_hash_calls;
++    return identity_hash_fail?-1:mbedtls_sha256_ret(input,n,out,sha224);
++}
++#define mbedtls_sha256_ret observed_sha
+ #include "../jadro/fs/podpis_paczki.cpp"
++#undef mbedtls_sha256_ret
+ #include <cassert>
+ #include <cstdio>
+ #include <cstring>
+@@ -87,5 +96,26 @@ int main(int argc, char** argv) {
+         assert(!ident(&other, 1) && !ident(nullptr, 0)); // tampered + stale signature: refused
+         payload[0] ^= 1;
+     }
++    { // One private, immutable buffer: reuse only successful complete-buffer SHA.
++        WeryfikacjaObrazu context{reinterpret_cast<const uint8_t*>(payload.data()),payload.size()};
++        const auto count=identity_hash_calls;
++        assert(context.skrot());assert(identity_hash_calls==count+1);
++        assert(podpis_paczki_weryfikuj_kontekst("/different-name.bur",context)==PodpisPaczkiWynik::Ok);
++        assert(context.skrot()&&identity_hash_calls==count+1&&context.podpis_ok&&context.podpis_sprawdzony);
++        assert(!context.systemowa_ok&&!context.wbudowany); // generic signature is no role/product
++        uint8_t original[32];memcpy(original,context.sha256,32);
++        std::vector<size_t> offsets{0,3,159,2048,payload.size()/2,payload.size()-1};
++        if(payload.size()>160 && payload[3]==2){uint64_t offset=0;memcpy(&offset,payload.data()+0x70,8);if(offset<payload.size())offsets.push_back(offset);}
++        for(auto offset:offsets){auto changed=payload;changed[offset]^=1;uint8_t digest[32];
++            assert(podpis_sha256(reinterpret_cast<const uint8_t*>(changed.data()),changed.size(),digest));
++            assert(memcmp(original,digest,32));}
++        identity_hash_fail=true;
++        WeryfikacjaObrazu failure{reinterpret_cast<const uint8_t*>(payload.data()),payload.size()};
++        assert(!failure.skrot()&&!failure.skrot_ok);
++        assert(podpis_paczki_weryfikuj_kontekst("/test.bur",failure)==PodpisPaczkiWynik::BrakSrodowiska);
++        assert(!failure.podpis_ok&&!failure.systemowa_ok&&!failure.wbudowany);
++        for(auto byte:failure.sha256)assert(byte==0);
++        identity_hash_fail=false;assert(failure.skrot()); // failures are not cached as valid empty digests
++    }
+     std::puts("Package signature: valid RSA, altered payload/signature, missing/short signature and 520 path boundaries PASS");
+ }
+diff --git a/testy/test_tarcza_husarz_qemu.py b/testy/test_tarcza_husarz_qemu.py
+index 85a465f..caebe0c 100644
+--- a/testy/test_tarcza_husarz_qemu.py
++++ b/testy/test_tarcza_husarz_qemu.py
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env python3
+ """Zwykły Husarz + worker, lokalny HTTP, rzeczywiste GUI Tarczy. Bez dysku danych."""
+ from pathlib import Path
+-import json,statistics,struct,sys,time,math
++import json,statistics,struct,sys,time,math,hashlib
+ ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'narzedzia'))
+ from desktop_qemu_lib import Guest
+ OUT=ROOT/'.tarcza-test/etap4/husarz-siec';OUT.mkdir(parents=True,exist_ok=True)
+@@ -20,6 +20,21 @@ try:
+   return browser.user(p,256).split(b'\0',1)[0].decode('utf-8','replace') if p else ''
+  navigate('before');g.wait(lambda:seen('before'),'HTTP before',90);time.sleep(2);g.screenshot('01-przed')
+  print('PASS: zwykły Husarz i worker pobrały stronę z lokalnego HTTP',flush=True)
++ identities=[]
++ process_bytes=browser.physical(g.symbol('tablica_procesow'),browser.layout['process_size']*16)
++ expected={b'/programy/przegladarka.cebula/przegladarka.bur':'przegladarka.bin',b'/programy/husarz-worker.cebula/husarz-worker.bur':'husarz_worker.bin'}
++ for pid in range(1,16):
++  path=process_bytes[pid*144+72:pid*144+136].split(b'\0',1)[0]
++  if path not in expected:continue
++  raw=browser.physical(g.symbol('TozsamoscObrazu::tabela')+pid*80,80)
++  generation,state,algorithm,size=struct.unpack_from('<QIIQ',raw)
++  data=(ROOT/expected[path]).read_bytes();assert state==1 and algorithm==1 and size==len(data) and raw[24:56]==hashlib.sha256(data).digest()
++  assert struct.unpack_from('<I',raw,76)[0]==0
++  identities.append(dict(pid=pid,generation=generation,image=expected[path],size=size,sha256=raw[24:56].hex()))
++ assert len(identities)==2,'Missing ordinary browser or worker image identity'
++ (OUT/'identities.json').write_text(json.dumps(identities,indent=2)+'\n')
++ print('PASS: zwykły Husarz i worker mają pełne ImageId zgodne z oryginalnymi BUR',flush=True)
++
+  g.launch('tarcza');shield=g.observer('tarcza.elf','Bursztynowa Tarcza');g.wait(lambda:bool(shield.pid()),'Tarcza',60);time.sleep(2)
+  x,y,_,_=shield.window();g.click(x+150,y+100);g.click(x+100,y+138);g.click(x+300,y+138);time.sleep(1)
+  ps=browser.physical(g.symbol('tablica_procesow'),browser.layout['process_size']*16)
+diff --git a/testy/test_tarcza_runtime_qemu.py b/testy/test_tarcza_runtime_qemu.py
+index 123ca79..8e44125 100644
+--- a/testy/test_tarcza_runtime_qemu.py
++++ b/testy/test_tarcza_runtime_qemu.py
+@@ -31,6 +31,22 @@ try:
+   assert '[TARCZA-AUTH] WSKAZNIKI_112_113_115_PASS' in g.serial_path.read_text(errors='replace')
+   assert shield.value('proba_bws_autoryzowany','<Q')==1
+   print('PASS: rzeczywisty autoryzowany BWS 112/113/115, wskazniki i wersje',flush=True)
++  assert '[TARCZA-IDENTITY] BWS117_PASS' in g.serial_path.read_text(errors='replace')
++  raw=shield.user(shield.address('proba_identity'),16*96)
++  identities=[]
++  for i in range(1,16):
++   record=raw[i*96:(i+1)*96]
++   if struct.unpack_from('<I',record)[0]!=1:continue
++   image_size=struct.unpack_from('<Q',record,32)[0];digest=record[40:72].hex()
++   # Every exported entry must equal the loader-owned generation and snapshot.
++   sidecar=shield.physical(g.symbol('TozsamoscObrazu::tabela')+i*80,80)
++   assert struct.unpack_from('<Q',sidecar)[0]==struct.unpack_from('<Q',record,16)[0]
++   assert sidecar[8:]==record[24:]
++   identities.append(dict(pid=i,size=image_size,sha256=digest))
++  (out/'identity-bws117.json').write_text(json.dumps(identities,indent=2)+'\n')
++  samples117=list(struct.unpack('<128Q',shield.user(shield.address('proba_identity_ns'),128*8)))
++  (out/'benchmark-117.json').write_text(json.dumps(dict(stats=stats(samples117),raw=samples117),indent=2)+'\n')
++  print('PASS: rzeczywisty BWS117 — autoryzacja, zakresy, wersje, sidecary i pomiar 128 probek',flush=True)
+   metryki={s:shield.value(s,'<Q') for s in ['proba_103_suma','proba_103_min','proba_103_max','proba_103_probki']}
+   samples=struct.unpack('<768Q',shield.user(shield.address('proba_pomiary'),768*8))
+   names=['103-pelny','103-bez-pamieci','113-v3','112-v1','112-v2','115-anuluj']
+diff --git a/testy/test_tarcza_ui_host.cpp b/testy/test_tarcza_ui_host.cpp
+index f29292d..b147dac 100644
+--- a/testy/test_tarcza_ui_host.cpp
++++ b/testy/test_tarcza_ui_host.cpp
+@@ -12,6 +12,21 @@ int main(){
+     Dane p(m,1);char buf[256];assert(p.liczba_wierszy()==13);assert(TarczaUI::prawa[12].bit==PRAWO_ZARZADZANIE_POLITYKA);
+     assert(!strcmp(p.pobierz_komorke(2,1,buf,sizeof buf),"Przyznane przez jądro"));
+     assert(!strcmp(p.pobierz_komorke(0,1,buf,sizeof buf),"Brak prawa"));
++    Dane details(m,2);TozsamoscObrazu::Inspekcja identity{1,sizeof identity,7,0,100,{}};
++    details.tozsamosc=&identity;auto& image=identity.obraz;image.stan=TozsamoscObrazu::USTALONA;image.algorytm=TozsamoscObrazu::SHA256;
++    image.rozmiar=4097;image.format_bur=2;image.sha256[0]=0xab;image.sha256[31]=0xef;
++    assert(details.liczba_wierszy()==20);
++    assert(strlen(details.pobierz_komorke(11,1,buf,sizeof buf))==64&&buf[0]=='a'&&buf[63]=='f');
++    assert(!strcmp(details.pobierz_komorke(12,1,buf,sizeof buf),"4097 B"));
++    assert(!strcmp(details.pobierz_komorke(13,1,buf,sizeof buf),"BUR v2"));
++    image.podpis=TozsamoscObrazu::RELEASE_POPRAWNY;
++    assert(strstr(details.pobierz_komorke(15,1,buf,sizeof buf),"Poprawny podpis release"));
++    assert(strstr(details.pobierz_komorke(17,1,buf,sizeof buf),"Brak odrębnie"));
++    assert(!strcmp(details.pobierz_komorke(18,1,buf,sizeof buf),"Brak uwierzytelnionego ProductId"));
++    assert(!strcmp(details.pobierz_komorke(19,1,buf,sizeof buf),"Brak uwierzytelnionego PublisherId"));
++    image.stan=TozsamoscObrazu::BLAD_SKROTU;assert(!strcmp(details.pobierz_komorke(11,1,buf,sizeof buf),"SHA-256 niedostępne"));
++    image.stan=TozsamoscObrazu::USTALONA;++identity.generacja;
++    assert(strstr(details.pobierz_komorke(11,1,buf,sizeof buf),"Niedostępne"));--identity.generacja;
+     Tarcza::Migawka z{};z.liczba=3;z.wpisy[0]={1,100,7,4,79,1};z.wpisy[1]={2,101,7,4,112,2};z.wpisy[2]={3,100,8,4,79,1};
+     Dane e(m,3);e.zdarzenia=&z;assert(e.liczba_wierszy()==3);
+     e.tylko_wybrany=true;assert(e.liczba_wierszy()==1&&e.zdarzenie(0)->sekwencja==1);
+diff --git a/testy/test_zasobnik_host.cpp b/testy/test_zasobnik_host.cpp
+index f33b9fc..afebee6 100644
+--- a/testy/test_zasobnik_host.cpp
++++ b/testy/test_zasobnik_host.cpp
+@@ -353,7 +353,7 @@ static void jadro() {
+     CHECK(ZasobnikJadro::wynik_glosnosci(HDA_GLOSNOSC_OK) == BWS_ZAS_OK && ZasobnikJadro::wynik_glosnosci(HDA_GLOSNOSC_ZAJETE) == BWS_ZAS_ZAJETE &&
+           ZasobnikJadro::wynik_glosnosci(HDA_GLOSNOSC_NIEOBSLUGIWANE) == BWS_ZAS_NIEOBSLUGIWANE);
+     // ABI
+-    CHECK(BWS_ZASOBNIK_STAN == 107 && BWS_ZASOBNIK_POLECENIE == 108 && BWS_POWIADOMIENIA == 109 && BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PZB_ZARZADZANIE == 115 && BWS_PZB_ZLECENIE_ZAKONCZ == 116 && BWS_PIERWSZY_WOLNY == 117 && BWS_INFORMACJA_MAGAZYNU == 111);
++    CHECK(BWS_ZASOBNIK_STAN == 107 && BWS_ZASOBNIK_POLECENIE == 108 && BWS_POWIADOMIENIA == 109 && BWS_TARCZA_ZDARZENIA == 112 && BWS_PZB_POLITYKA_MIGAWKA == 113 && BWS_IPC_ODBIERZ_TOZSAMOSC == 114 && BWS_PZB_ZARZADZANIE == 115 && BWS_PZB_ZLECENIE_ZAKONCZ == 116 && BWS_TOZSAMOSC_OBRAZU == 117 && BWS_PIERWSZY_WOLNY == 118 && BWS_INFORMACJA_MAGAZYNU == 111);
+     CHECK(sizeof(BwsZasobnikStanV1) % 8 == 0 && sizeof(BwsPowiadomieniaListaV1) == 24 + BWS_POW_MAKS * sizeof(BwsPowiadomienieV1));
+ }
+ 

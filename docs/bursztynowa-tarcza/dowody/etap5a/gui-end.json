@@ -1,0 +1,5 @@
+{
+  "polecenie": "python3 testy/test_tozsamosc_gui_qemu.py",
+  "kod": 0,
+  "czas_s": 56.3280663759997
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "pid": 3,
+    "generation": 4,
+    "image": "przegladarka.bin",
+    "size": 709144,
+    "sha256": "1e2747b3ba6769ad15b8ce0b5b7835302e0772aca08ae4848e24e32688cfa709"
+  },
+  {
+    "pid": 4,
+    "generation": 5,
+    "image": "husarz_worker.bin",
+    "size": 255560,
+    "sha256": "1196a87e513e72bf65d2572a434b5e5779b2a240b8f466a22bafc806c67c7235"
+  }
+]

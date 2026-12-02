@@ -1,0 +1,23 @@
+{
+  "host": "Linux-7.0.0-43-generic-x86_64-with-glibc2.43",
+  "cpu": "Intel(R) Core(TM) i5-9300H CPU @ 2.40GHz",
+  "gcc": "gcc-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0",
+  "g++": "g++-13 (Ubuntu 13.4.0-10ubuntu1) 13.4.0",
+  "qemu": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.3)",
+  "ovmf_sha256": "7f4fffc5098b51743dd242b7618de0b53ab98305e48eb254f63c7712af73c3e1",
+  "guest": {
+    "accel": "TCG",
+    "machine": "pc,hpet=on,i8042=off",
+    "cpu": "max",
+    "smp": 1,
+    "ram_mib": 2048,
+    "resolution": "1280x720",
+    "boot": "OVMF",
+    "iso": "BursztynOS-dev.iso readonly",
+    "user_data_disks": false
+  },
+  "physical_hardware": "NOT RUN",
+  "hash_host": "production podpis_sha256 plus vendored SHA256, GCC13 -O2 without sanitizers, steady_clock, 32 warmup + 256 samples per original image",
+  "inspection_host": "actual BWS117 handler with scheduler/memory fixture, GCC13 -O2, 32 warmup + 256 samples, batching 128",
+  "inspection_guest": "actual BWS117, BWS60 clock, 16 warmup + 128 samples; includes clock overhead and scheduling"
+}

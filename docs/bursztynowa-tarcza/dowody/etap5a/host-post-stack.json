@@ -1,0 +1,22 @@
+[
+  {
+    "cmd": [
+      "python3",
+      "narzedzia/test_build_system.py",
+      "-v"
+    ],
+    "kod": 0,
+    "czas_s": 1.9455273339999621,
+    "log": "pipeline-final.txt"
+  },
+  {
+    "cmd": [
+      "make",
+      "test-dzwieku-repair",
+      "test-hda-diag"
+    ],
+    "kod": 0,
+    "czas_s": 131.12578227799986,
+    "log": "host-post-stack.txt"
+  }
+]

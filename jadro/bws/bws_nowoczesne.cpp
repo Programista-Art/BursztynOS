@@ -1,3 +1,4 @@
+#include "tozsamosc_runtime.h"
 #include "pzb_domeny.h"
 #include "pzb_delegacja.h"
 #include "uklad_procesu.h"
@@ -1706,6 +1707,7 @@ extern "C" void bws_nowoczesne_posprzataj_proces(int pid, bool aktywny_cr3) {
 
     PzbDelegacja::konteksty.usun({uint32_t(pid),scheduler_generacja_procesu(pid)});
     PzbDomeny::usun(pid);
+    TozsamoscObrazu::tabela.usun(uint32_t(pid));
     siec_operacja_posprzataj(pid);
     ekran_posprzataj_proces(pid);
     instalator_zamknij_proces(pid);

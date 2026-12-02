@@ -98,11 +98,10 @@ extern "C" bool podpis_sha256(const uint8_t* dane, uint64_t rozmiar, uint8_t wyn
     return mbedtls_sha256_ret(dane, static_cast<size_t>(rozmiar), wynik, 0) == 0;
 }
 
-extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(
-    const char* sciezka_programu,
-    const uint8_t* dane,
-    uint64_t rozmiar
+static PodpisPaczkiWynik zweryfikuj_kontekst(
+    const char* sciezka_programu, WeryfikacjaObrazu& kontekst
 ) {
+    const auto* dane=kontekst.dane;const auto rozmiar=kontekst.rozmiar;
     if (!sciezka_programu) {
         return PodpisPaczkiWynik::BladOdczytu;
     }
@@ -140,9 +139,7 @@ extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(
         return PodpisPaczkiWynik::ZlyRozmiar;
     }
 
-    uint8_t skrot[32]{};
-
-    if (mbedtls_sha256_ret(dane, static_cast<size_t>(rozmiar), skrot, 0) != 0) {
+    if (!kontekst.skrot()) {
         return PodpisPaczkiWynik::BrakSrodowiska;
     }
 
@@ -174,14 +171,11 @@ extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(
         mbedtls_rsa_set_padding(&rsa, MBEDTLS_RSA_PKCS_V15, MBEDTLS_MD_SHA256);
         rc = mbedtls_rsa_rsassa_pkcs1_v15_verify(
             &rsa, nullptr, nullptr, MBEDTLS_RSA_PUBLIC,
-            MBEDTLS_MD_SHA256, sizeof(skrot), skrot, podpis);
+            MBEDTLS_MD_SHA256, sizeof(kontekst.sha256), kontekst.sha256, podpis);
     }
 
     mbedtls_rsa_free(&rsa);
 
-    for (size_t i = 0; i < sizeof(skrot); ++i) {
-        skrot[i] = 0;
-    }
     for (size_t i = 0; i < sizeof(podpis); ++i) {
         podpis[i] = 0;
     }
@@ -190,6 +184,7 @@ extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(
         return PodpisPaczkiWynik::Niezgodnosc;
     }
 
+    kontekst.podpis_ok=true;
     return PodpisPaczkiWynik::Ok;
 }
 
@@ -215,4 +210,25 @@ extern "C" bool tozsamosc_systemowa_zweryfikuj(const char* sciezka, const uint8_
         TozsamoscSystemowa::kWbudowaneSkroty,
         sizeof(TozsamoscSystemowa::kWbudowaneSkroty) / sizeof(TozsamoscSystemowa::kWbudowaneSkroty[0]),
         sciezka, dane, rozmiar);
+}
+
+PodpisPaczkiWynik podpis_paczki_weryfikuj_kontekst(const char* sciezka,WeryfikacjaObrazu& k) {
+    k.podpis_sprawdzony=true;
+    k.wynik_podpisu=zweryfikuj_kontekst(sciezka,k);
+    return k.wynik_podpisu;
+}
+// Stare API zachowuje kontrakt i wykorzystuje ten sam weryfikator.
+extern "C" PodpisPaczkiWynik podpis_paczki_weryfikuj(
+    const char* sciezka,const uint8_t* dane,uint64_t rozmiar) {
+    WeryfikacjaObrazu k{dane,rozmiar};
+    return podpis_paczki_weryfikuj_kontekst(sciezka,k);
+}
+bool tozsamosc_systemowa_weryfikuj_kontekst(const char* sciezka,WeryfikacjaObrazu& k) {
+    if(!sciezka||!k.dane||!k.rozmiar)return false;
+    if(k.skrot() && TozsamoscSystemowa::skrot_wbudowany_zgodny(
+        TozsamoscSystemowa::kWbudowaneSkroty,sciezka,k.sha256,k.rozmiar)) {
+        k.wbudowany=k.systemowa_ok=true;return true;
+    }
+    const bool ok=podpis_paczki_weryfikuj_kontekst(sciezka,k)==PodpisPaczkiWynik::Ok;
+    k.systemowa_ok|=ok;return ok;
 }

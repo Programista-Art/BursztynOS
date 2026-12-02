@@ -99,7 +99,7 @@ def main():
     finally:
         negative.unlink()
     run(["python3", "testy/test_dzwieku_packaging.py"])
-    flags = ["g++", "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Wpedantic",
+    flags = [os.environ.get("HOST_CXX","g++-13"), "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Wpedantic",
              "-fno-omit-frame-pointer", "-fno-pie", "-no-pie", "-ffunction-sections", "-fdata-sections",
              "-fsanitize=address,undefined", "-Wl,--gc-sections",
              "-I.", "-Ijadro/arch", "-Ijadro/mm", "-Ijadro/fs", "-Ijadro/bws", "-Ijadro/gui",
@@ -109,19 +109,31 @@ def main():
              "-Isterowniki"]
     env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1",
                UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+    # Real complete-image SHA from the existing vendored primitive, not a hash mock.
+    sha_config=OUT/"sha-config.h"
+    sha_config.write_text("#define MBEDTLS_SHA256_C\n")
+    sha_flags=['-O1','-g','-fno-pie','-fsanitize=address,undefined',
+               '-Ibiblioteki/mbedtls/include', '-I'+str(OUT),
+               '-DMBEDTLS_CONFIG_FILE="sha-config.h"']
+    sha_objects=[]
+    for module in ['sha256','platform_util']:
+        obj=OUT/(module+'-identity.o');sha_objects.append(obj)
+        run([os.environ.get('HOST_CC','gcc-13'),*sha_flags,'-c',
+             'biblioteki/mbedtls/library/'+module+'.c','-o',obj])
+    flags += ['-Ibiblioteki/mbedtls/include','-I'+str(OUT),'-DMBEDTLS_CONFIG_FILE="sha-config.h"']
     for trace in (0, 1):
         binary = OUT / f"loader-{trace}"
         run(flags + ["-DBURSZTYN_LOADER_RUNTIME_HOST_TEST", "-DBURSZTYN_PSF_HOST_TEST",
                      f"-DBURSZTYNDIAGTESTDZWIEKU={trace}", "jadro/fs/loader.cpp", "jadro/fs/storage_format.cpp",
-                     "testy/test_dzwieku_loader.cpp", "-o", binary])
+                     "testy/test_dzwieku_loader.cpp", "jadro/bws/pzb_domeny.cpp", *sha_objects, "-o", binary])
         current_bin = ROOT / "test_dzwieku.bin"
         if current_bin.read_bytes()[:4] == b"BUR\x02":
             run([binary, ROOT / "narzedzia/fixtures/bur_v1_legacy/aktualizacje.bin", current_bin], env)
         else:
             run([binary, current_bin], env)
-    run(flags + ["-DBURSZTYNDIAGTESTDZWIEKU=1", "testy/test_dzwieku_gui.cpp", "jadro/fs/storage_format.cpp", "-o", OUT / "gui"])
+    run(flags + ["-DBURSZTYNDIAGTESTDZWIEKU=1", "testy/test_dzwieku_gui.cpp", "jadro/fs/storage_format.cpp", "jadro/bws/pzb_delegacja.cpp", "-o", OUT / "gui"])
     run([OUT / "gui", ROOT / "test_dzwieku.bin"], env)
-    run(flags + ["-DBURSZTYN_HDA_HOST_TEST", "testy/test_dzwieku_hda_bws.cpp", "sterowniki/dzwiek/hda_transport.cpp", "sterowniki/dzwiek/hda_diag.cpp", "-o", OUT / "hda-bws"])
+    run(flags + ["-DBURSZTYN_HDA_HOST_TEST", "testy/test_dzwieku_hda_bws.cpp", "sterowniki/dzwiek/hda_transport.cpp", "sterowniki/dzwiek/hda_diag.cpp", "jadro/bws/pzb_delegacja.cpp", "-o", OUT / "hda-bws"])
     run([OUT / "hda-bws"], env)
     print("TEST DŹWIĘKU: ASan + UBSan PASS (production and bounded startup trace)")
 

@@ -1,0 +1,34 @@
+ M Makefile
+ M docs/bursztynowa-tarcza/architektura.md
+ M docs/bursztynowa-tarcza/instrukcja.md
+ M jadro/bws/bws_api.h
+ M jadro/bws/bws_nowoczesne.cpp
+ M jadro/bws/syscalls.cpp
+ M jadro/fs/loader.cpp
+ M jadro/fs/podpis_paczki.cpp
+ M jadro/fs/podpis_paczki.h
+ M narzedzia/desktop_qemu_lib.py
+ M programy/tarcza/okno.h
+ M testy/tarcza/proba_runtime.cpp
+ M testy/tarcza/wskazniki.cpp
+ M testy/test_dzwieku_gui.cpp
+ M testy/test_dzwieku_hda_bws.cpp
+ M testy/test_dzwieku_loader.cpp
+ M testy/test_dzwieku_repair.py
+ M testy/test_hda_bws_isolation.cpp
+ M testy/test_menedzer_zadan_host.cpp
+ M testy/test_podpis_paczki_host.cpp
+ M testy/test_tarcza_husarz_qemu.py
+ M testy/test_tarcza_runtime_qemu.py
+ M testy/test_tarcza_ui_host.cpp
+ M testy/test_zasobnik_host.cpp
+?? docs/bursztynowa-tarcza/decyzje-etap5a.md
+?? docs/bursztynowa-tarcza/dowody/etap5a/
+?? docs/bursztynowa-tarcza/raport-etap5a.md
+?? jadro/fs/tozsamosc_obrazu.h
+?? jadro/fs/tozsamosc_runtime.h
+?? testy/bench_tozsamosc_sha.cpp
+?? testy/test_tozsamosc_gui_qemu.py
+?? testy/test_tozsamosc_inspekcja.cpp
+?? testy/test_tozsamosc_mutacje.py
+?? testy/tozsamosc_ui_layout.cpp

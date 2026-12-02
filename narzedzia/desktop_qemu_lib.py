@@ -93,7 +93,7 @@ class Guest:
 
     # ---- observation -------------------------------------------------
     def symbol(self, name):
-        m = re.search(r'^([0-9a-f]+) [bBdDrR] ' + re.escape(name) + r'$', self._symbols, re.M)
+        m = re.search(r'^([0-9a-f]+) [bBdDrRuU] ' + re.escape(name) + r'$', self._symbols, re.M)
         if not m:
             raise RuntimeError('Missing kernel symbol ' + name)
         return int(m[1], 16)

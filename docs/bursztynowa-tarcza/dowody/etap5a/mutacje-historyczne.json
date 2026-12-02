@@ -1,0 +1,22 @@
+[
+  {
+    "test": "test_pzb_operator_mutacje.py",
+    "kod": 0,
+    "czas_s": 21.73375207900017
+  },
+  {
+    "test": "test_pzb_domeny_mutacje.py",
+    "kod": 0,
+    "czas_s": 18.464854639999885
+  },
+  {
+    "test": "test_tarcza_mutacje.py",
+    "kod": 0,
+    "czas_s": 1.9612109159998
+  },
+  {
+    "test": "test_tarcza_etap4_mutacje.py",
+    "kod": 0,
+    "czas_s": 18.801665482000317
+  }
+]

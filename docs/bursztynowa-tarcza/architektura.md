@@ -1,3 +1,5 @@
+> Aktualizacja: [etap 5A — wspólna tożsamość obrazu BUR i odczyt 117](raport-etap5a.md). [Decyzje właściciela](decyzje-etap5a.md) zatwierdzają tylko 5A; trwałe polityki nadal nie są wdrożone. Etap 4 pozostaje PARTIAL dla rezerwacji legacy.
+
 > Uzupełnienie aktualnej architektury: [etap 4](raport-etap4.md), w szczególności epoka fokusu, blokada cleanup, 112 v2 i 113 v3. Poniżej historyczny opis etapu 3. [Projekt trwałych polityk](polityki-trwale-projekt.md) nie jest wdrożeniem.
 
 # Bursztynowa Tarcza — architektura etapu 3

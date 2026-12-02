@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Zwykły Husarz + worker, lokalny HTTP, rzeczywiste GUI Tarczy. Bez dysku danych."""
 from pathlib import Path
-import json,statistics,struct,sys,time,math
+import json,statistics,struct,sys,time,math,hashlib
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'narzedzia'))
 from desktop_qemu_lib import Guest
 OUT=ROOT/'.tarcza-test/etap4/husarz-siec';OUT.mkdir(parents=True,exist_ok=True)
@@ -20,6 +20,21 @@ try:
   return browser.user(p,256).split(b'\0',1)[0].decode('utf-8','replace') if p else ''
  navigate('before');g.wait(lambda:seen('before'),'HTTP before',90);time.sleep(2);g.screenshot('01-przed')
  print('PASS: zwykły Husarz i worker pobrały stronę z lokalnego HTTP',flush=True)
+ identities=[]
+ process_bytes=browser.physical(g.symbol('tablica_procesow'),browser.layout['process_size']*16)
+ expected={b'/programy/przegladarka.cebula/przegladarka.bur':'przegladarka.bin',b'/programy/husarz-worker.cebula/husarz-worker.bur':'husarz_worker.bin'}
+ for pid in range(1,16):
+  path=process_bytes[pid*144+72:pid*144+136].split(b'\0',1)[0]
+  if path not in expected:continue
+  raw=browser.physical(g.symbol('TozsamoscObrazu::tabela')+pid*80,80)
+  generation,state,algorithm,size=struct.unpack_from('<QIIQ',raw)
+  data=(ROOT/expected[path]).read_bytes();assert state==1 and algorithm==1 and size==len(data) and raw[24:56]==hashlib.sha256(data).digest()
+  assert struct.unpack_from('<I',raw,76)[0]==0
+  identities.append(dict(pid=pid,generation=generation,image=expected[path],size=size,sha256=raw[24:56].hex()))
+ assert len(identities)==2,'Missing ordinary browser or worker image identity'
+ (OUT/'identities.json').write_text(json.dumps(identities,indent=2)+'\n')
+ print('PASS: zwykły Husarz i worker mają pełne ImageId zgodne z oryginalnymi BUR',flush=True)
+
  g.launch('tarcza');shield=g.observer('tarcza.elf','Bursztynowa Tarcza');g.wait(lambda:bool(shield.pid()),'Tarcza',60);time.sleep(2)
  x,y,_,_=shield.window();g.click(x+150,y+100);g.click(x+100,y+138);g.click(x+300,y+138);time.sleep(1)
  ps=browser.physical(g.symbol('tablica_procesow'),browser.layout['process_size']*16)

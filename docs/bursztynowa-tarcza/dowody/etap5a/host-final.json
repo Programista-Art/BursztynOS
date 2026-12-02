@@ -1,0 +1,30 @@
+[
+  {
+    "cmd": [
+      "make",
+      "test-tozsamosc-obrazu-host",
+      "test-tarcza-ui-host",
+      "test-tarcza-host",
+      "test-tarcza-dziennik-v2-host",
+      "test-pzb-domeny-host",
+      "test-pzb-fs-host",
+      "test-pzb-socket-host",
+      "test-pzb-operator-host",
+      "test-pzb-zarzadzanie-host",
+      "test-pzb-delegacja-host",
+      "test-tarcza-zarzadzanie-ui-host",
+      "test-package-signature-host",
+      "test-bur-loader",
+      "test-bur-v2-aslr-host",
+      "test-launch-policy-host",
+      "test-system-binary-protection-host",
+      "test-ochrona-sciezek-host",
+      "test-menedzer-zadan-host",
+      "test-zasobnik-host",
+      "test-stos-jadra"
+    ],
+    "kod": 2,
+    "czas_s": 358.0884519279998,
+    "log": "host-final-1.txt"
+  }
+]

@@ -1,5 +1,14 @@
 // Execute the production signature verifier against real RSA/SHA-256.
+#include "mbedtls/sha256.h"
+static unsigned identity_hash_calls=0;
+static bool identity_hash_fail=false;
+static int observed_sha(const unsigned char* input,size_t n,unsigned char out[32],int sha224){
+    ++identity_hash_calls;
+    return identity_hash_fail?-1:mbedtls_sha256_ret(input,n,out,sha224);
+}
+#define mbedtls_sha256_ret observed_sha
 #include "../jadro/fs/podpis_paczki.cpp"
+#undef mbedtls_sha256_ret
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -86,6 +95,27 @@ int main(int argc, char** argv) {
         payload[0] ^= 1;
         assert(!ident(&other, 1) && !ident(nullptr, 0)); // tampered + stale signature: refused
         payload[0] ^= 1;
+    }
+    { // One private, immutable buffer: reuse only successful complete-buffer SHA.
+        WeryfikacjaObrazu context{reinterpret_cast<const uint8_t*>(payload.data()),payload.size()};
+        const auto count=identity_hash_calls;
+        assert(context.skrot());assert(identity_hash_calls==count+1);
+        assert(podpis_paczki_weryfikuj_kontekst("/different-name.bur",context)==PodpisPaczkiWynik::Ok);
+        assert(context.skrot()&&identity_hash_calls==count+1&&context.podpis_ok&&context.podpis_sprawdzony);
+        assert(!context.systemowa_ok&&!context.wbudowany); // generic signature is no role/product
+        uint8_t original[32];memcpy(original,context.sha256,32);
+        std::vector<size_t> offsets{0,3,159,2048,payload.size()/2,payload.size()-1};
+        if(payload.size()>160 && payload[3]==2){uint64_t offset=0;memcpy(&offset,payload.data()+0x70,8);if(offset<payload.size())offsets.push_back(offset);}
+        for(auto offset:offsets){auto changed=payload;changed[offset]^=1;uint8_t digest[32];
+            assert(podpis_sha256(reinterpret_cast<const uint8_t*>(changed.data()),changed.size(),digest));
+            assert(memcmp(original,digest,32));}
+        identity_hash_fail=true;
+        WeryfikacjaObrazu failure{reinterpret_cast<const uint8_t*>(payload.data()),payload.size()};
+        assert(!failure.skrot()&&!failure.skrot_ok);
+        assert(podpis_paczki_weryfikuj_kontekst("/test.bur",failure)==PodpisPaczkiWynik::BrakSrodowiska);
+        assert(!failure.podpis_ok&&!failure.systemowa_ok&&!failure.wbudowany);
+        for(auto byte:failure.sha256)assert(byte==0);
+        identity_hash_fail=false;assert(failure.skrot()); // failures are not cached as valid empty digests
     }
     std::puts("Package signature: valid RSA, altered payload/signature, missing/short signature and 520 path boundaries PASS");
 }

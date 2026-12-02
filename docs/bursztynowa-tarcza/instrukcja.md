@@ -46,3 +46,14 @@ Przegląd pokazuje dane jądra: procesy, domeny, wolne wpisy, ograniczone domeny
 Zdarzenia bezpieczeństwa zawierają ostatnie 64 zarejestrowane decyzje, m.in. odmowy sieci/plików/delegowania, zarządzanie i przywracanie. Filtruj po kategorii lub wybranej parze PID/generacja. Sekwencja oznacza kolejność, nie czas zegarowy. Licznik nadpisanych wpisów wskazuje utraconą historię. Dziennik jest częściowy, ulotny i lokalny; nie wysyła danych na zewnątrz. Nie zawiera treści plików lub pakietów.
 
 Dane odświeżają się co około sekundę i po zmianie. Błąd odczytu nie oznacza braku incydentów. Nie ma wskaźnika gwarantującego całkowite bezpieczeństwo systemu. Testy i ograniczenia tej wersji opisuje [raport](raport.md).
+
+
+## Tożsamość wykonywanego obrazu — etap 5A
+
+Na karcie **Aplikacje** wybierz proces, a następnie otwórz **Szczegóły procesu**. Nowe wiersze pokazują dokładny SHA-256 pełnego oryginalnego BUR, rozmiar i format, stan podpisu oraz dostępne poświadczenie systemowe. Tabela przewija się pionowo i poziomo; kliknięcie wiersza i klawisz End pozwalają przejść do końca listy właściwości.
+
+Digest pochodzi z jądra i dotyczy bajtów rzeczywiście wczytanych dla widocznej pary PID/generacja. Podmiana pliku na dysku nie zmienia tożsamości już działającego procesu. Stan „Niedostępna” nie jest poprawnym pustym SHA i nie oznacza uwierzytelnienia aplikacji. PID 0 nie jest obrazem BUR.
+
+Pochodzenie „zakres systemowy loadera” opisuje klasyfikację lokalizacji, nie uwierzytelniony produkt. „Poprawny podpis release” dotyczy obrazu; sam nie poświadcza konkretnego produktu, wydawcy ani nowej roli. „Brak uwierzytelnionego ProductId/PublisherId” jest aktualnym stanem implementacji. Nazwa i ścieżka pozostają opisem, a rola obrazu nie nadaje dodatkowych praw.
+
+Etap 5A niczego nie zapisuje na przyszłość i nie zmienia zasad uruchamiania. Dotychczasowe kontrolki ograniczeń runtime i ich potwierdzenia pozostają osobne. [Raport, wyniki i ograniczenia](raport-etap5a.md).

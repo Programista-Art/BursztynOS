@@ -3743,3 +3743,21 @@ bench-tarcza-etap4-host:
 	@mkdir -p .tarcza-test/etap4
 	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -Wl,--gc-sections testy/bench_tarcza_etap4.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap4/benchmark
 	.tarcza-test/etap4/benchmark > .tarcza-test/etap4/benchmark-host.json
+
+# Etap 5A: wspolna inspekcja obrazu, bez magazynu i mutacji polityk.
+.PHONY: test-tozsamosc-obrazu-host
+test-tozsamosc-obrazu-host:
+	@mkdir -p .tarcza-test/etap5a
+	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tozsamosc_inspekcja.cpp -o .tarcza-test/etap5a/inspekcja
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a/inspekcja
+
+.PHONY: bench-tozsamosc-host
+bench-tozsamosc-host:
+	@mkdir -p .tarcza-test/etap5a
+	@printf '#define MBEDTLS_SHA256_C\n' > .tarcza-test/etap5a/sha-config.h
+	$(HOST_CC) -std=c99 -O2 -g -fstack-usage -ffunction-sections -fdata-sections -Ibiblioteki/mbedtls/include -I.tarcza-test/etap5a -DMBEDTLS_CONFIG_FILE='"sha-config.h"' -c biblioteki/mbedtls/library/sha256.c -o .tarcza-test/etap5a/sha.o
+	$(HOST_CC) -std=c99 -O2 -g -ffunction-sections -fdata-sections -Ibiblioteki/mbedtls/include -I.tarcza-test/etap5a -DMBEDTLS_CONFIG_FILE='"sha-config.h"' -c biblioteki/mbedtls/library/platform_util.c -o .tarcza-test/etap5a/platform.o
+	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -Ibiblioteki/mbedtls/include -I.tarcza-test/etap5a -DMBEDTLS_CONFIG_FILE='"sha-config.h"' testy/bench_tozsamosc_sha.cpp jadro/fs/podpis_paczki.cpp .tarcza-test/etap5a/sha.o .tarcza-test/etap5a/platform.o -Wl,--gc-sections -o .tarcza-test/etap5a/sha-bench
+	.tarcza-test/etap5a/sha-bench tarcza.bin przegladarka.bin husarz_worker.bin > .tarcza-test/etap5a/hash-host.json
+	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O2 -g -ffunction-sections -fdata-sections -DBURSZTYN_BENCH_TOZSAMOSC testy/test_tozsamosc_inspekcja.cpp -Wl,--gc-sections -o .tarcza-test/etap5a/inspection-bench
+	.tarcza-test/etap5a/inspection-bench > .tarcza-test/etap5a/inspection-host.json

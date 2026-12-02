@@ -1,0 +1,75 @@
+{
+  "czas_UTC": "2026-12-02T06:39:19.784036+00:00",
+  "head": "a51363a8c20a90453f0546ef7ec4917c0e789d87",
+  "galaz": "feature/tarcza",
+  "status_kontroli_zakresu": "PASS",
+  "kontrole": {
+    "galaz_feature_tarcza": true,
+    "HEAD_bez_zmian": true,
+    "brak_usunietych_plikow": true,
+    "zmiany_tylko_w_dozwolonym_zakresie": true,
+    "pozostale_sledzone_pliki_niezmienione": true,
+    "historyczne_dokumenty_i_dowody_niezmienione": true,
+    "Makefile_pierwotny_prefiks_niezmieniony": true,
+    "finalne_zwykle_obrazy_zgodne": true,
+    "jadro_zgodne_z_pomiarami": true,
+    "diff_check": true,
+    "linki_dokumentacji": true
+  },
+  "zmienione_sledzone": [
+    "Makefile",
+    "docs/bursztynowa-tarcza/architektura.md",
+    "docs/bursztynowa-tarcza/instrukcja.md",
+    "jadro/bws/bws_api.h",
+    "jadro/bws/bws_nowoczesne.cpp",
+    "jadro/bws/syscalls.cpp",
+    "jadro/fs/loader.cpp",
+    "jadro/fs/podpis_paczki.cpp",
+    "jadro/fs/podpis_paczki.h",
+    "narzedzia/desktop_qemu_lib.py",
+    "programy/tarcza/okno.h",
+    "testy/tarcza/proba_runtime.cpp",
+    "testy/tarcza/wskazniki.cpp",
+    "testy/test_dzwieku_gui.cpp",
+    "testy/test_dzwieku_hda_bws.cpp",
+    "testy/test_dzwieku_loader.cpp",
+    "testy/test_dzwieku_repair.py",
+    "testy/test_hda_bws_isolation.cpp",
+    "testy/test_menedzer_zadan_host.cpp",
+    "testy/test_podpis_paczki_host.cpp",
+    "testy/test_tarcza_husarz_qemu.py",
+    "testy/test_tarcza_runtime_qemu.py",
+    "testy/test_tarcza_ui_host.cpp",
+    "testy/test_zasobnik_host.cpp"
+  ],
+  "brakujace": [],
+  "nieoczekiwane_zmiany": [],
+  "nieoczekiwane_nowe": [],
+  "historyczne_sprawdzone": 399,
+  "bledne_linki": [],
+  "zwykle_obrazy": {
+    "tarcza.bin": {
+      "sha256": "a1bec01fa8578429f17ebad7791c7f75e8bca1254ef549397af3d08f3759433d",
+      "zgodny": true
+    },
+    "przegladarka.bin": {
+      "sha256": "1e2747b3ba6769ad15b8ce0b5b7835302e0772aca08ae4848e24e32688cfa709",
+      "zgodny": true
+    },
+    "test.bin": {
+      "sha256": "aeee54b5d1dcf8b079b70adfdda60f9403f683e67013f14e6295a14d425d625e",
+      "zgodny": true
+    },
+    "husarz_worker.bin": {
+      "sha256": "1196a87e513e72bf65d2572a434b5e5779b2a240b8f466a22bafc806c67c7235",
+      "zgodny": true
+    },
+    "grajek.bin": {
+      "sha256": "45f7f1e43e67e51a5545f13356bc9fb6f5edef0492a03205fa3338381a27826a",
+      "zgodny": true
+    }
+  },
+  "sha256_jadra": "4451f23c17799c1f88e1c77413fa0ae8df75e7cc4680f3cde9df8067051d6972",
+  "inwentarz_sha256": "50b2d26b18ef15661d9ad20a5b62be1b4f633a87f48605f6bfeaca93eb2a3983",
+  "wynik_testow": "Celowane testy 5A i QEMU PASS wedlug logow; zbiorcza regresja PARTIAL, globalny audyt stosu FAIL. Kontrola zakresu nie jest ponownym wykonaniem testow."
+}

@@ -31,6 +31,22 @@ try:
   assert '[TARCZA-AUTH] WSKAZNIKI_112_113_115_PASS' in g.serial_path.read_text(errors='replace')
   assert shield.value('proba_bws_autoryzowany','<Q')==1
   print('PASS: rzeczywisty autoryzowany BWS 112/113/115, wskazniki i wersje',flush=True)
+  assert '[TARCZA-IDENTITY] BWS117_PASS' in g.serial_path.read_text(errors='replace')
+  raw=shield.user(shield.address('proba_identity'),16*96)
+  identities=[]
+  for i in range(1,16):
+   record=raw[i*96:(i+1)*96]
+   if struct.unpack_from('<I',record)[0]!=1:continue
+   image_size=struct.unpack_from('<Q',record,32)[0];digest=record[40:72].hex()
+   # Every exported entry must equal the loader-owned generation and snapshot.
+   sidecar=shield.physical(g.symbol('TozsamoscObrazu::tabela')+i*80,80)
+   assert struct.unpack_from('<Q',sidecar)[0]==struct.unpack_from('<Q',record,16)[0]
+   assert sidecar[8:]==record[24:]
+   identities.append(dict(pid=i,size=image_size,sha256=digest))
+  (out/'identity-bws117.json').write_text(json.dumps(identities,indent=2)+'\n')
+  samples117=list(struct.unpack('<128Q',shield.user(shield.address('proba_identity_ns'),128*8)))
+  (out/'benchmark-117.json').write_text(json.dumps(dict(stats=stats(samples117),raw=samples117),indent=2)+'\n')
+  print('PASS: rzeczywisty BWS117 — autoryzacja, zakresy, wersje, sidecary i pomiar 128 probek',flush=True)
   metryki={s:shield.value(s,'<Q') for s in ['proba_103_suma','proba_103_min','proba_103_max','proba_103_probki']}
   samples=struct.unpack('<768Q',shield.user(shield.address('proba_pomiary'),768*8))
   names=['103-pelny','103-bez-pamieci','113-v3','112-v1','112-v2','115-anuluj']

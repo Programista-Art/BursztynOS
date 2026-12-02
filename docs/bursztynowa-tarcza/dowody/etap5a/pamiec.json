@@ -1,0 +1,66 @@
+{
+  "baseline_head": "a51363a8c20a90453f0546ef7ec4917c0e789d87",
+  "baseline_kernel_end": "0xd92000",
+  "final_kernel_end": "0xd93000",
+  "linker_assert": "0xF00000",
+  "headroom_assert_KiB": 1460.0,
+  "headroom_E00000_KiB": 436.0,
+  "image_span_delta_B": 4096,
+  "sections": {
+    ".text": {
+      "before": 1240976,
+      "after": 1243312,
+      "delta": 2336
+    },
+    ".rodata": {
+      "before": 516816,
+      "after": 516816,
+      "delta": 0
+    },
+    ".data": {
+      "before": 7766144,
+      "after": 7767456,
+      "delta": 1312
+    },
+    ".bss": {
+      "before": 3643856,
+      "after": 3645168,
+      "delta": 1312
+    }
+  },
+  "ptload_before": "\nElf file type is EXEC (Executable file)\nEntry point 0x1193e2\nThere are 4 program headers, starting at offset 64\n\nProgram Headers:\n  Type           Offset   VirtAddr           PhysAddr           FileSiz  MemSiz   Flg Align\n  LOAD           0x001000 0x0000000000100000 0x0000000000100000 0x000050 0x000050 R   0x1000\n  LOAD           0x002000 0x0000000000101000 0x0000000000101000 0x12ef90 0x12ef90 R E 0x1000\n  LOAD           0x131000 0x0000000000230000 0x0000000000230000 0x07e2d0 0x07e2d0 R   0x1000\n  LOAD           0x1b0000 0x00000000002af000 0x00000000002af000 0x768080 0xae29d0 RW  0x1000\n\n Section to Segment mapping:\n  Segment Sections...\n   00     .boot \n   01     .text \n   02     .rodata \n   03     .data .bss \n",
+  "ptload_after": "\nElf file type is EXEC (Executable file)\nEntry point 0x1193e2\nThere are 4 program headers, starting at offset 64\n\nProgram Headers:\n  Type           Offset   VirtAddr           PhysAddr           FileSiz  MemSiz   Flg Align\n  LOAD           0x001000 0x0000000000100000 0x0000000000100000 0x000050 0x000050 R   0x1000\n  LOAD           0x002000 0x0000000000101000 0x0000000000101000 0x12f8b0 0x12f8b0 R E 0x1000\n  LOAD           0x132000 0x0000000000231000 0x0000000000231000 0x07e2d0 0x07e2d0 R   0x1000\n  LOAD           0x1b1000 0x00000000002b0000 0x00000000002b0000 0x7685a0 0xae2ef0 RW  0x1000\n\n Section to Segment mapping:\n  Segment Sections...\n   00     .boot \n   01     .text \n   02     .rodata \n   03     .data .bss \n",
+  "final_artifact_sha256": "4451f23c17799c1f88e1c77413fa0ae8df75e7cc4680f3cde9df8067051d6972",
+  "identity_sidecar_bytes": 1280,
+  "image_description_bytes": 72,
+  "inspection_response_bytes": 96,
+  "identity_symbol": "0000000000d687c0 0000000000000500 u TozsamoscObrazu::tabela",
+  "sha_working_memory": "Existing vendored SHA context and fixed process-block workspace; no additional full image allocation. See .su and actual loader allocation assertions.",
+  "stack": {
+    "loader_before": {
+      "bytes": 1968,
+      "line": "jadro/fs/loader.cpp:1130:13:bool uruchom_program_z_pliku_impl(const char*, uint8_t, uint64_t, bool, const char*, bool)\t1968\tdynamic,bounded"
+    },
+    "loader_after": {
+      "bytes": 2096,
+      "line": "jadro/fs/loader.cpp:1133:13:bool uruchom_program_z_pliku_impl(const char*, uint8_t, uint64_t, bool, const char*, bool)\t2096\tdynamic,bounded"
+    },
+    "dispatcher_before": {
+      "bytes": 496,
+      "line": "jadro/bws/syscalls.cpp:3449:17:uint64_t obsluga_wywolan_systemowych_impl(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)\t496\tdynamic,bounded"
+    },
+    "dispatcher_after": {
+      "bytes": 592,
+      "line": "jadro/bws/syscalls.cpp:3476:17:uint64_t obsluga_wywolan_systemowych_impl(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)\t592\tdynamic,bounded"
+    },
+    "ui_before": {
+      "bytes": 13136,
+      "line": "/tmp/identity-baseline-ui-ipmevxp5/programy/tarcza/okno.h:275:10:void TarczaUI::OknoTarczy::odswiez()\t13136\tstatic"
+    },
+    "ui_after": {
+      "bytes": 13136,
+      "line": "programy/tarcza/okno.h:300:10:void TarczaUI::OknoTarczy::odswiez()\t13136\tstatic"
+    }
+  },
+  "global_stack_audit": "FAIL at unchanged max-frame=6144: 7 functions; unchanged Tarcza odswiez=13136 B confirmed against baseline source compiled in temporary fixture."
+}
