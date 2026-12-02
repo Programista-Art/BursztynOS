@@ -56,6 +56,11 @@ struct Atrapa {
     uint64_t pa_bez_hhdm = ~0ULL;              // lisc HHDM nieobecny dla tej ramki
     size_t przestrzen_z_duza = ~size_t(0);     // w tej przestrzeni lisc tozsamosci "pozostaje 2 MiB"
     bool pomin_uniewaznienie = false;          // atrapa CPU bez invlpg (kontrola czulosci modelu TLB)
+    // Faza 6 (K14): kontrolowana niespojnosc MIEDZY modyfikacja uprawnien a weryfikacja - przy uniewaznianiu
+    // aliasu tozsamosci ramki niespojnosc_pa "rownolegly zapis" przywraca W w lisciu (przestrzen albo HHDM).
+    uint64_t niespojnosc_pa = 0;
+    size_t niespojnosc_przestrzen = ~size_t(0);
+    bool niespojnosc_hhdm = false;
     std::vector<uint64_t> uniewaznienia;
     size_t rozbicia = 0;
     // TLB: aktywna przestrzen + zbuforowane wpisy lisci (strona 4 KiB -> wpis).
@@ -109,6 +114,17 @@ struct Atrapa {
         return &g.pt[(va >> 12) & 511];
     }
     void uniewaznij(uint64_t va) {
+        if (niespojnosc_pa && va == niespojnosc_pa) {
+            bool d = false;
+            if (niespojnosc_przestrzen != ~size_t(0)) {
+                uint64_t* t = lisc_tozsamosci(niespojnosc_przestrzen, va, &d);
+                if (t) *t |= PTE_W;
+            }
+            if (niespojnosc_hhdm) {
+                uint64_t* h = lisc_hhdm(va);
+                if (h) *h |= PTE_W;
+            }
+        }
         uniewaznienia.push_back(va);
         if (!pomin_uniewaznienie) tlb.erase(va & ~0xFFFULL);
     }
@@ -487,6 +503,61 @@ static void test_wx_jadra_bez_zmian() {
     CHECK(OJ::flagi_hhdm_ramki(u, 0x7000000, OJ::PTE_NX_BIT) == (PTE_P | OJ::PTE_NX_BIT));    // HHDM tekstu jadra: R+NX
 }
 
+// Faza 6, luka K14: niespojnosc wstrzyknieta miedzy modyfikacja uprawnien a weryfikacja. Weryfikacja ponownym
+// spacerem MUSI ja wykryc (WERYFIKACJA), wycofac (wszystkie aliasy RW, stan INICJALIZACJA) i nie dopuscic U+X.
+static void test_k14_niespojnosc_przed_weryfikacja() {
+    for (int wariant = 0; wariant < 3; ++wariant) {
+        Atrapa o(3);
+        auto m = nowe_metadane();
+        const uint64_t pa = 0x03005000ULL + uint64_t(wariant) * 0x1000;
+        CHECK(przygotuj(o, *m, pa));
+        o.niespojnosc_pa = pa;
+        if (wariant == 0) o.niespojnosc_przestrzen = 0;          // baza
+        if (wariant == 1) o.niespojnosc_przestrzen = 2;          // klon
+        if (wariant == 2) o.niespojnosc_hhdm = true;             // HHDM
+        CHECK(pieczetuj(o, *m, pa) == Wynik::WERYFIKACJA);
+        CHECK(stan(*m, pa) == Stan::INICJALIZACJA);
+        CHECK(!mapowanie_dozwolone(stan(*m, pa), true, false, true));
+        CHECK(o.wszedzie_rw(pa));
+        CHECK(m->st.porazki_pieczetowania == 1 && m->st.pieczecie == 0 && m->st.zapieczetowane_teraz == 0);
+        // Po usunieciu niespojnosci ponowna proba konczy sie sukcesem (transakcja nie zostawia stanu posredniego).
+        o.niespojnosc_pa = 0;
+        CHECK(pieczetuj(o, *m, pa) == Wynik::OK && o.nigdzie_w(pa));
+    }
+}
+
+// Faza 6, luka K15: lisc UZYTKOWNIKA pod VA liczbowo rownym PA zapieczetowanej ramki. (a) niezwiazany (inna PA) i
+// (b) wskazujacy TE SAMA ramke (U, z W i bez W) - ani pieczetowanie, ani odpieczetowanie, ani wycofanie nie moga go
+// zmienic (to nie jest alias nadzorcy).
+static void test_k15_lisc_uzytkownika_pod_va_rowne_pa() {
+    const uint64_t warianty[3] = {PTE_P | PTE_U | PTE_W | PTE_NX, PTE_P | PTE_U, PTE_P | PTE_U | PTE_W};
+    for (int w = 0; w < 3; ++w) {
+        for (int ta_sama = 0; ta_sama < 2; ++ta_sama) {
+            Atrapa o(3);
+            auto m = nowe_metadane();
+            const uint64_t pa = 0x04007000ULL;
+            CHECK(przygotuj(o, *m, pa));
+            bool d = false;
+            uint64_t* u = o.lisc_tozsamosci(2, pa, &d);
+            *u = (ta_sama ? pa : 0x0BAD0000ULL) | warianty[w];
+            const uint64_t przed = *u;
+            CHECK(pieczetuj(o, *m, pa) == Wynik::OK);
+            CHECK(*u == przed);
+            CHECK(dodaj_odwolanie(*m, pa) == Wynik::OK);
+            uint8_t z = 0;
+            CHECK(usun_odwolanie(*m, pa, &z) == Wynik::OK && z == 0);
+            CHECK(odpieczetuj(o, *m, pa) == Wynik::OK);
+            CHECK(*u == przed);
+            // Wycofanie (porazka weryfikacji w innej przestrzeni) tez nie dotyka liscia uzytkownika.
+            CHECK(rozpocznij_inicjalizacje(*m, pa) == Wynik::OK);
+            o.niespojnosc_pa = pa;
+            o.niespojnosc_przestrzen = 1;
+            CHECK(pieczetuj(o, *m, pa) == Wynik::WERYFIKACJA);
+            CHECK(*u == przed);
+        }
+    }
+}
+
 int main() {
     test_rozbicie_2m();
     test_przejscia();
@@ -499,6 +570,8 @@ int main() {
     test_ponowne_uzycie();
     test_argumenty();
     test_wx_jadra_bez_zmian();
+    test_k14_niespojnosc_przed_weryfikacja();
+    test_k15_lisc_uzytkownika_pod_va_rowne_pa();
     std::printf("4C-S2 ramki kodu (host): %d PASS, %d FAIL\n", g_ok, g_bledy);
     return g_bledy ? 1 : 0;
 }

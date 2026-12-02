@@ -1,5 +1,6 @@
 #include "program.h"
 
+#include "../wspolne/konfiguracja.h"
 #include "../wspolne/pamiec_podstawowa.h"
 #include "../wspolne/utf8.h"
 #include "../wspolne/wersja.h"
@@ -212,6 +213,143 @@ void log_plan(LogSzeregowy& log, const PlanLadowania& p) {
     }
 }
 
+// Faza 5: konfiguracja BRB.CFG z woluminu BRB. Brak pliku albo jakikolwiek blad -> konfiguracja wbudowana
+// (dotychczasowe zachowanie) z jawnym wpisem w logu i na ekranie. Bufor pliku zwalniany na kazdej sciezce.
+// Statyczna (BSS): KonfiguracjaBrb ~3,5 KiB i zawiera wskazniki do wlasnych pol (nie kopiowac).
+KonfiguracjaBrb g_konfiguracja;
+
+void wczytaj_konfiguracje(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, Konsola& k, LogSzeregowy& log) {
+    BuforJadra b{0, 0, 0};
+    const WynikPliku w = wczytaj_plik_jadra(bs, urzadzenie, reinterpret_cast<const CHAR16*>(SCIEZKA_KONFIGURACJI),
+                                            CFG_MAKS_ROZMIAR, &b, log, 0, SCIEZKA_KONFIGURACJI_ASCII);
+    Tekst linia;
+    if (w.blad == BladPliku::BrakPliku) {
+        konfiguracja_wbudowana(&g_konfiguracja);
+        log.linia("[BRB] konfiguracja: brak \\EFI\\BURSZTYN\\BRB.CFG - konfiguracja wbudowana");
+        (void)wypisz(k, "Konfiguracja: wbudowana (brak BRB.CFG).");
+        return;
+    }
+    if (w.blad != BladPliku::Brak) {
+        konfiguracja_wbudowana(&g_konfiguracja);
+        log.tekst("[BRB] konfiguracja: BLAD odczytu BRB.CFG BRB-E2");
+        log.dziesietnie(uint32_t(w.blad) / 10);
+        log.dziesietnie(uint32_t(w.blad) % 10);
+        log.tekst(" ");
+        log.tekst(opis_bledu_pliku(w.blad));
+        log.linia(" - konfiguracja wbudowana");
+        linia.dodaj("Konfiguracja: błąd odczytu BRB.CFG (").dodaj(opis_bledu_pliku(w.blad)).dodaj(") - wbudowana.");
+        (void)wypisz(k, linia.b);
+        return;
+    }
+    const WynikKonfiguracji wk = parsuj_konfiguracje(b.dane(), b.rozmiar, &g_konfiguracja);
+    zwolnij_bufor_jadra(bs, &b);
+    if (wk.blad != BladKonfiguracji::Brak) {
+        log.tekst("[BRB] konfiguracja: BLAD BRB-E9");
+        log.dziesietnie(uint32_t(wk.blad) / 10);
+        log.dziesietnie(uint32_t(wk.blad) % 10);
+        log.tekst(" wiersz=");
+        log.dziesietnie(wk.wiersz);
+        log.tekst(" ");
+        log.tekst(opis_bledu_konfiguracji(wk.blad));
+        log.linia(" - konfiguracja wbudowana");
+        linia.dodaj("Konfiguracja: błąd BRB.CFG (BRB-E9").dziesietnie(uint32_t(wk.blad) / 10)
+            .dziesietnie(uint32_t(wk.blad) % 10).dodaj(", wiersz ").dziesietnie(wk.wiersz).dodaj(") - wbudowana.");
+        (void)wypisz(k, linia.b);
+        return;
+    }
+    log.tekst("[BRB] konfiguracja: BRB.CFG poprawny wersja=");
+    log.dziesietnie(g_konfiguracja.wersja);
+    log.tekst(" tytul=\"");
+    log.tekst(g_konfiguracja.tytul);
+    log.tekst("\" jadro=");
+    log.tekst(g_konfiguracja.jadro);
+    log.tekst(" moduly=");
+    log.dziesietnie(g_konfiguracja.liczba_modulow);
+    log.tekst(" parametry=");
+    log.dziesietnie(g_konfiguracja.liczba_parametrow);
+    log.znak('\n');
+    for (uint32_t i = 0; i < g_konfiguracja.liczba_modulow; ++i) {
+        log.tekst("[BRB] konfiguracja: modul ");
+        log.tekst(g_konfiguracja.moduly[i].sciezka);
+        log.tekst(" etykieta=");
+        log.tekst(g_konfiguracja.moduly[i].etykieta);
+        log.linia(g_konfiguracja.moduly[i].wymagany ? " wymagany" : " opcjonalny");
+    }
+    log.tekst("[BRB] konfiguracja: linia=\"");
+    log.tekst(g_konfiguracja.linia);
+    log.linia("\"");
+    linia.dodaj("Konfiguracja: BRB.CFG - ").dodaj(g_konfiguracja.tytul).dodaj(".");
+    (void)wypisz(k, linia.b);
+}
+
+EFI_STATUS oproznij_klawiature(EFI_SIMPLE_TEXT_INPUT_PROTOCOL* we);   // definicja nizej
+
+// Faza 6: nosnik nadrzedny (ISO 9660 przez Block I/O) - otwierany tylko dla wpisu ze sciezkami '/'.
+NosnikIso g_nosnik;
+
+// Faza 6: minimalny tekstowy wybor wpisu (pelne menu - Faza 11). Tylko format pelny, >= 2 wpisy, limit_czasu > 0.
+// Cyfra 1..N wybiera wpis, Enter = domyslny, brak klawisza do limitu = domyslny. Ograniczona liczba pobudzen.
+void menu_wpisow(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, KonfiguracjaBrb& cfg, Konsola& k, LogSzeregowy& log) {
+    if (cfg.format != FormatKonfiguracji::Pelny || cfg.liczba_wpisow < 2 || cfg.limit_czasu == 0) {
+        log.tekst("[BRB] wpis: ");
+        log.tekst(cfg.tytul);
+        log.linia(" (bez menu)");
+        return;
+    }
+    (void)wypisz(k, "Wybierz wpis rozruchowy (cyfra), Enter = domyślny:");
+    for (uint32_t i = 0; i < cfg.liczba_wpisow; ++i) {
+        Tekst l;
+        l.dodaj(i == cfg.domyslny ? " *" : "  ").dziesietnie(i + 1).dodaj(". ").dodaj(cfg.wpisy[i].nazwa);
+        (void)wypisz(k, l.b);
+    }
+    log.tekst("[BRB] menu: wpisy=");
+    log.dziesietnie(cfg.liczba_wpisow);
+    log.tekst(" domyslny=");
+    log.dziesietnie(cfg.domyslny + 1);
+    log.tekst(" limit=");
+    log.dziesietnie(cfg.limit_czasu);
+    log.linia(" s - oczekiwanie na wybor");
+    EFI_SIMPLE_TEXT_INPUT_PROTOCOL* we = st->ConIn;
+    uint32_t wybor = cfg.domyslny;
+    const char* przyczyna = "limit czasu";
+    if (we && we->ReadKeyStroke && we->WaitForKey) {
+        (void)oproznij_klawiature(we);
+        EFI_EVENT zegar = nullptr;
+        if (!EFI_ERROR(bs->CreateEvent(EVT_TIMER, TPL_CALLBACK, nullptr, nullptr, &zegar)) && zegar &&
+            !EFI_ERROR(bs->SetTimer(zegar, TimerRelative, UINT64(cfg.limit_czasu) * 10000000ull))) {
+            EFI_EVENT zd[2] = {we->WaitForKey, zegar};
+            for (UINT32 proba = 0; proba < 64; ++proba) {
+                UINTN idx = ~UINTN(0);
+                if (EFI_ERROR(bs->WaitForEvent(2, zd, &idx)) || idx != 0) break;
+                EFI_INPUT_KEY kl{};
+                if (we->ReadKeyStroke(we, &kl) != EFI_SUCCESS) continue;
+                if (kl.UnicodeChar == u'\r') { przyczyna = "Enter"; break; }
+                if (kl.UnicodeChar >= u'1' && kl.UnicodeChar < char16_t(u'1' + cfg.liczba_wpisow)) {
+                    wybor = uint32_t(kl.UnicodeChar - u'1');
+                    przyczyna = "klawisz";
+                    break;
+                }
+            }
+            bs->SetTimer(zegar, TimerCancel, 0);
+        } else {
+            przyczyna = "brak zdarzen (domyslny)";
+        }
+        if (zegar) bs->CloseEvent(zegar);
+    } else {
+        przyczyna = "brak klawiatury (domyslny)";
+    }
+    wybierz_wpis(&cfg, wybor);
+    log.tekst("[BRB] wpis wybrany: ");
+    log.dziesietnie(wybor + 1);
+    log.tekst(" \"");
+    log.tekst(cfg.tytul);
+    log.tekst("\" rodzaj=");
+    log.tekst(nazwa_rodzaju(cfg.rodzaj));
+    log.tekst(" (");
+    log.tekst(przyczyna);
+    log.linia(")");
+}
+
 // Fazy 3 i 4A: odczyt i walidacja jadra, plan ladowania, przydzial stron, ladowanie i weryfikacja obrazu.
 // Zwraca blad KONSOLI (przerywa program); wynik dotyczacy jadra trafia do stan.status_jadra.
 // Wlasnosc bufora pliku: zweryfikowane bajty zyja do konca ladowania i weryfikacji Fazy 4A (plik NIE jest
@@ -219,8 +357,35 @@ void log_plan(LogSzeregowy& log, const PlanLadowania& p) {
 EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_LOADED_IMAGE_PROTOCOL* zaladowany,
                          const DostepFizyczny& pamiec, Konsola& k, LogSzeregowy& log, StanProgramu& stan,
                          EFI_HANDLE obraz, const OperacjePrzejscia* przejscie) {
+    wczytaj_konfiguracje(bs, zaladowany->DeviceHandle, k, log);
+    KonfiguracjaBrb& cfg = g_konfiguracja;
+    menu_wpisow(bs, st, cfg, k, log);
+    if (!wpis_uruchamia_jadro(cfg.rodzaj)) {
+        const bool wylacz = cfg.rodzaj == RodzajWpisu::Wylacz;
+        log.linia(wylacz ? "[BRB] akcja: wylaczenie (ResetSystem Shutdown)" : "[BRB] akcja: ponowne uruchomienie (ResetSystem Cold)");
+        auto* rt = static_cast<EFI_RUNTIME_SERVICES_RESET*>(st->RuntimeServices);
+        if (rt && rt->ResetSystem) rt->ResetSystem(wylacz ? EfiResetShutdown : EfiResetCold, EFI_SUCCESS, 0, nullptr);
+        stan.status_jadra = EFI_UNSUPPORTED;
+        return wypisz(k, "Akcja niedostępna (brak ResetSystem).");
+    }
+    if (cfg.zrodlo_iso) {
+        // Faza 6: jadro i moduly z ISO 9660 urzadzenia nadrzednego. Brak jednoznacznej identyfikacji = odmowa
+        // (bez przeszukiwania innych urzadzen i bez powrotu do konfiguracji wbudowanej).
+        const BladNosnika bn = otworz_nosnik_rodzica(bs, zaladowany->DeviceHandle, log, &g_nosnik);
+        if (bn != BladNosnika::Brak) {
+            stan.status_jadra = EFI_NOT_FOUND;
+            stan.blad_pliku = BladPliku::NosnikIso;
+            Tekst ln;
+            ln.dodaj("Błąd nośnika ISO (BRB-E10").dziesietnie(uint32_t(bn) / 10).dziesietnie(uint32_t(bn) % 10).dodaj("): ")
+                .dodaj(opis_bledu_nosnika(bn)).dodaj(". Jądro nie zostało uruchomione.");
+            return wypisz(k, ln.b);
+        }
+    }
     BuforJadra bufor{0, 0, 0};
-    const WynikPliku wp = wczytaj_plik_jadra(bs, zaladowany->DeviceHandle, SCIEZKA_JADRA, ELF_MAKS_ROZMIAR_PLIKU, &bufor, log);
+    const WynikPliku wp = cfg.zrodlo_iso
+        ? wczytaj_plik_iso(g_nosnik, cfg.jadro, ELF_MAKS_ROZMIAR_PLIKU, &bufor, log)
+        : wczytaj_plik_jadra(bs, zaladowany->DeviceHandle, reinterpret_cast<const CHAR16*>(cfg.jadro16),
+                             ELF_MAKS_ROZMIAR_PLIKU, &bufor, log, 0, cfg.jadro);
     stan.blad_pliku = wp.blad;
     Tekst linia;
     if (wp.blad != BladPliku::Brak) {
@@ -253,7 +418,7 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         stan.bufor_zwolniony = true;
         log.linia("[BRB] plik: bufor tymczasowy zwolniony");
     };
-    linia.dodaj("Jądro: ").dodaj(SCIEZKA_JADRA_ASCII).dodaj(" (").dziesietnie(stan.rozmiar_jadra).dodaj(" B)");
+    linia.dodaj("Jądro: ").dodaj(cfg.jadro).dodaj(" (").dziesietnie(stan.rozmiar_jadra).dodaj(" B)");
     EFI_STATUS s = wypisz(k, linia.b);
     if (EFI_ERROR(s)) { zwolnij_bufor(); return s; }
     Tekst wynik_linia;
@@ -324,8 +489,15 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         KontekstF4b k4b{st, zaladowany->DeviceHandle, MODULY_MINIMALNE, LICZBA_MODULOW_MINIMALNYCH, &r4b};
         log.linia("[BRB] 4B: PROFIL MINIMALNY (wariant diagnostyczny) - tapety.pak opcjonalny");
 #else
-        KontekstF4b k4b{st, zaladowany->DeviceHandle, nullptr, 0, &r4b};   // profil produkcyjny (MODULY_DOMYSLNE)
+        // Faza 5: moduly z BRB.CFG albo konfiguracji wbudowanej (= MODULY_DOMYSLNE).
+        KontekstF4b k4b{st, zaladowany->DeviceHandle, cfg.opisy, cfg.liczba_modulow, &r4b};
 #endif
+        k4b.linia_polecen = cfg.linia;
+        k4b.iso = cfg.zrodlo_iso ? &g_nosnik : nullptr;
+        if (cfg.grafika_szer && cfg.grafika_wys)
+            k4b.grafika = PreferencjeGrafiki{cfg.grafika_szer, cfg.grafika_wys,
+                                             cfg.grafika_szer > 1920 ? cfg.grafika_szer : 1920,
+                                             cfg.grafika_wys > 1080 ? cfg.grafika_wys : 1080};
         k4b.obraz = obraz;
 #if defined(BRB_TRYB_DIAG_4B)
         (void)przejscie;   // wariant diagnostyczny 4B: pakiet weryfikowany, powrot do firmware (bez EBS)

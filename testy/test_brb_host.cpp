@@ -942,6 +942,7 @@ void test_przebieg_klawisz() {
         "Architektura x86-64\r\n"
         "Tryb rozruchu UEFI\r\n"
         "\r\n"
+        "Konfiguracja: wbudowana (brak BRB.CFG).\r\n"   // Faza 5: brak \\EFI\\BURSZTYN\\BRB.CFG -> wbudowana
         "Jądro: \\boot\\system_operacyjny.bin (12416 B)\r\n"
         "Weryfikacja ELF64: poprawna, segmenty: 3, wejście: 0x101010\r\n"
         "Plan ładowania: 0x100000-0x104000 (16 KiB).\r\n"
@@ -976,7 +977,9 @@ void test_przebieg_klawisz() {
     SPRAWDZ(p.fw.ostatni_test_string == u"ąćęłńóśźżĄĆĘŁŃÓŚŹŻ");
     SPRAWDZ(p.fw.ostatni_trigger == 3ull * 10000000ull);
     SPRAWDZ(p.fw.utworzone == 1 && p.fw.anulowane == 1 && p.fw.wait_wywolania == 1 && p.fw.stall_wywolania == 0);
-    SPRAWDZ(p.fw.handle_wywolania == 2);   // LoadedImage + Simple File System (tylko urzadzenie obrazu BRB)
+    // LoadedImage + Simple File System dla BRB.CFG (Faza 5) + Simple File System dla jadra (tylko urzadzenie obrazu BRB)
+    SPRAWDZ(p.fw.handle_wywolania == 3);
+    SPRAWDZ(p.w_logu("[BRB] konfiguracja: brak \\EFI\\BURSZTYN\\BRB.CFG - konfiguracja wbudowana"));
     SPRAWDZ(p.w_logu("[BRB] etap 1: wejscie UEFI\r\n"));
     SPRAWDZ(p.w_logu("[BRB] kontrola firmware: OK rewizja=2.70 tablica=120 uslugi=376 B"));
     SPRAWDZ(p.w_logu(" relokacja=OK"));
@@ -1090,7 +1093,7 @@ void test_przebieg_bledy() {
         Przebieg p;
         p.fw.ostrzezenie_glifu = true;
         p.fw.wyniki_wait = {1};
-        SPRAWDZ(p.uruchom() == EFI_TIMEOUT && p.stan.ostrzezenia_glifow == 13);
+        SPRAWDZ(p.uruchom() == EFI_TIMEOUT && p.stan.ostrzezenia_glifow == 14);   // +1: linia konfiguracji (Faza 5)
     }
     {   // Brak polskich glifow (TestString -> EFI_UNSUPPORTED): transliteracja na ekranie.
         Przebieg p;
@@ -1292,13 +1295,15 @@ void test_jadro_plik() {
         p.fw.korzen.Read = nullptr;
         p.fw.wyniki_wait = {1};
         SPRAWDZ(p.uruchom() == EFI_UNSUPPORTED && p.stan.blad_pliku == brb::BladPliku::ZlyProtokol);
-        SPRAWDZ(p.fw.otwarcia_plikow == 1 && p.fw.zamkniecia_plikow == 0 && p.fw.przydzialy.empty());
+        // Faza 5: OpenVolume dla BRB.CFG i dla jadra; zaden korzen nie jest wywolywany (takze Close).
+        SPRAWDZ(p.fw.otwarcia_plikow == 2 && p.fw.zamkniecia_plikow == 0 && p.fw.przydzialy.empty());
     }
     {   // Niepoprawny protokol otwartego pliku (rewizja 0): korzen zamkniety, plik nie wywolywany.
         Przebieg p;
         p.fw.plik.Revision = 0;
         p.fw.wyniki_wait = {1};
-        SPRAWDZ(p.uruchom() == EFI_UNSUPPORTED && p.fw.otwarcia_plikow == 2 && p.fw.zamkniecia_plikow == 1);
+        // Faza 5: BRB.CFG (OpenVolume, Open->NOT_FOUND, Close korzenia) + jadro (OpenVolume, Open, Close korzenia).
+        SPRAWDZ(p.uruchom() == EFI_UNSUPPORTED && p.fw.otwarcia_plikow == 3 && p.fw.zamkniecia_plikow == 2);
     }
     {   // Limit czasu przy poprawnym jadrze: status Fazy 2 (EFI_TIMEOUT) zachowany.
         Przebieg p;

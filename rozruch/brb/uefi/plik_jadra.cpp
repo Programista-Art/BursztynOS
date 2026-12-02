@@ -82,6 +82,8 @@ const char* opis_bledu_pliku(BladPliku b) {
         case BladPliku::ZaDuzoOdczytow: return "firmware zwraca zbyt male porcje danych";
         case BladPliku::NiespojnyOdczyt: return "firmware zglosil odczyt wiekszy niz bufor";
         case BladPliku::PlikDluzszyNizZgloszono: return "plik dluzszy niz rozmiar w metadanych";
+        case BladPliku::NosnikIso: return "nosnik ISO (urzadzenie nadrzedne) niezidentyfikowany albo niepoprawny";
+        case BladPliku::PlikIso: return "blad struktury ISO 9660";
     }
     return "nieznany blad pliku";
 }
@@ -95,7 +97,7 @@ void zwolnij_bufor_jadra(EFI_BOOT_SERVICES* bs, BuforJadra* b) {
 }
 
 WynikPliku wczytaj_plik_jadra(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, const CHAR16* sciezka, UINT64 maks,
-                              BuforJadra* wy, LogSzeregowy& log, UINT64 maks_adres) {
+                              BuforJadra* wy, LogSzeregowy& log, UINT64 maks_adres, const char* sciezka_ascii) {
     if (!bs || !wy || !sciezka || !bs->AllocatePages || !bs->FreePages)
         return wynik(EFI_INVALID_PARAMETER, BladPliku::ZlyProtokol);
     *wy = BuforJadra{0, 0, 0};
@@ -141,7 +143,7 @@ WynikPliku wczytaj_plik_jadra(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, cons
         if (info.rozmiar == 0) { w = wynik(EFI_LOAD_ERROR, BladPliku::PustyPlik); break; }
         if (info.rozmiar > maks) { w = wynik(EFI_BAD_BUFFER_SIZE, BladPliku::ZaDuzyPlik); break; }
         log.tekst("[BRB] plik: ");
-        log.tekst(SCIEZKA_JADRA_ASCII);
+        log.tekst(sciezka_ascii ? sciezka_ascii : SCIEZKA_JADRA_ASCII);
         log.tekst(" rozmiar=");
         log.dziesietnie(info.rozmiar);
         log.linia(" B (metadane poprawne)");

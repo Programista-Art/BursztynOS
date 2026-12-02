@@ -107,7 +107,15 @@ void zaladuj_moduly(Stan4b& s) {
         if (o.wymagany) maks_adres = 0xFFF;   // TYLKO test: zadanie niemozliwe - prawdziwa odmowa AllocatePages
 #endif
         BuforJadra b{0, 0, 0};
-        const WynikPliku w = wczytaj_plik_jadra(s.bs, s.k->urzadzenie, sciezka, MODUL_MAKS_ROZMIAR, &b, *s.log, maks_adres);
+        // Faza 6: sciezka '/' = ISO 9660 nosnika nadrzednego (tylko gdy nosnik zidentyfikowany); '\' = SFS (Faza 5).
+        WynikPliku w;
+        if (o.sciezka_ascii && o.sciezka_ascii[0] == '/') {
+            w = s.k->iso ? wczytaj_plik_iso(*s.k->iso, o.sciezka_ascii, MODUL_MAKS_ROZMIAR, &b, *s.log, maks_adres)
+                         : WynikPliku{EFI_NOT_READY, BladPliku::NosnikIso, 0};
+        } else {
+            w = wczytaj_plik_jadra(s.bs, s.k->urzadzenie, sciezka, MODUL_MAKS_ROZMIAR, &b, *s.log, maks_adres,
+                                   o.sciezka_ascii);
+        }
         if (w.blad != BladPliku::Brak) {
             s.r->blad_pliku = w.blad;
             if (!o.wymagany && w.blad == BladPliku::BrakPliku) {
@@ -220,7 +228,7 @@ void grafika(Stan4b& s, WynikEnumeracji* en) {
             auto* g = static_cast<EFI_GRAPHICS_OUTPUT_PROTOCOL*>(gp);
             if (!enumeruj(s, g, en)) continue;
             BladGrafiki b = BladGrafiki::Brak;
-            idx = wybierz_tryb(en->tryby, en->liczba, g->Mode->Mode, PREFERENCJE_GRAFIKI, &b);
+            idx = wybierz_tryb(en->tryby, en->liczba, g->Mode->Mode, s.k->grafika, &b);
             if (idx >= 0) wybrany = g;
             else bw = b;
         }
@@ -305,9 +313,10 @@ struct Pakiet {
     PlanPojemnosci plan;
     ModulMb2 moduly[MODULY_MAKS];
     ModulOczekiwany oczekiwane[MODULY_MAKS];
-    ZakresWlasny przejmowane[24];
+    // Faza 6: pojemnosci liczone z MODULY_MAKS (wczesniej stale 24 - przy pelnym zestawie Live przepelnienie).
+    ZakresWlasny przejmowane[F4B_MAKS_ZASOBOW + 2];
     uint32_t liczba_przejmowanych;
-    ZasobKontraktu zasoby[24];
+    ZasobKontraktu zasoby[F4B_MAKS_ZASOBOW];
     uint32_t liczba_zasobow;
     WynikEnumeracji* enumeracja;
 };
@@ -533,7 +542,7 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
             pk->moduly[i] = ModulMb2{r->moduly[i].adres, r->moduly[i].adres + r->moduly[i].rozmiar, r->moduly[i].etykieta};
             pk->oczekiwane[i] = ModulOczekiwany{pk->moduly[i].poczatek, pk->moduly[i].koniec, pk->moduly[i].etykieta};
         }
-        const DaneInformacji di{LINIA_POLECEN_DOMYSLNA, NAZWA_PROGRAMU_ROZRUCHOWEGO, uklad.pa_poczatek, pk->moduly,
+        const DaneInformacji di{s.k->linia_polecen ? s.k->linia_polecen : LINIA_POLECEN_DOMYSLNA, NAZWA_PROGRAMU_ROZRUCHOWEGO, uklad.pa_poczatek, pk->moduly,
                                 r->liczba_modulow, &r->framebuffer, &r->acpi, r->tablica_systemowa, &pk->mapa};
         if (!mbi) {
             s.porazka(BladF4b::Informacje, EFI_LOAD_ERROR);
@@ -631,7 +640,9 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
         r->etap = EtapF4b::Kontrakt;
         uint32_t& n = pk->liczba_zasobow;
         n = 0;
+        bool przepelnienie = false;
         auto zasob = [&](uint64_t pa, uint64_t dl, uint32_t rodz, uint32_t zycie, uint32_t fl) {
+            if (n >= F4B_MAKS_ZASOBOW) { przepelnienie = true; return; }    // fail-closed (nigdy zapis poza tablica)
             pk->zasoby[n++] = ZasobKontraktu{pa, dl, rodz, zycie, fl};
         };
         zasob(rr.pula_pa, R2_RAMKI_PULI * STRONA, KP::RODZAJ_TABLICE_STRON_ROZRUCHU, KP::ZYCIE_DO_PRZELACZENIA_CR3, 0);
@@ -646,6 +657,10 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
                   KP::ZAKRES_DOSTEP_TOZSAMOSCIOWY);
         zasob(r->framebuffer.adres, r->framebuffer.rozmiar_widoczny, KP::RODZAJ_FRAMEBUFFER, KP::ZYCIE_TRWALE,
               KP::ZAKRES_BEZ_DIRECT_MAP);
+        if (przepelnienie) {
+            log.linia("[BRB] 4B kontrakt: za duzo zasobow (F4B_MAKS_ZASOBOW) - odmowa");
+            s.porazka(BladF4b::Kontrakt, EFI_LOAD_ERROR);
+        }
         const DaneKontraktu dk{&uklad, r->cr3, rr.informacje_pa, r->informacje.rozmiar,
                                rr.informacje_pa + r->informacje.przes_mapy, r->informacje.rozmiar_mapy, pk->zasoby, n};
         KP::KontraktV1 k_lok;
@@ -737,7 +752,8 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
         np = 0;
         pk->przejmowane[np++] = ZakresWlasny{uklad.pa_poczatek, ObrazJadra::rozmiar_obrazu(uklad)};
         pk->przejmowane[np++] = ZakresWlasny{rr.informacje_pa, R2_STRONY_INFORMACJI * STRONA};
-        for (uint32_t i = 0; i < pk->liczba_zasobow && np < 24; ++i)
+        static_assert(F4B_MAKS_ZASOBOW + 2 >= 2 + F4B_MAKS_ZASOBOW, "przejmowane: obraz + informacje + zasoby");
+        for (uint32_t i = 0; i < pk->liczba_zasobow; ++i)   // liczba_zasobow <= F4B_MAKS_ZASOBOW: miesci sie zawsze
             if (pk->zasoby[i].rodzaj != KP::RODZAJ_FRAMEBUFFER)
                 pk->przejmowane[np++] = ZakresWlasny{pk->zasoby[i].pa, pk->zasoby[i].dlugosc};
         const uint8_t* rsdp = pam.wskaznik(pam.kontekst, r->acpi.adres, r->acpi.dlugosc);   // ponowny odczyt oryginalu
@@ -746,7 +762,8 @@ EFI_STATUS faza_4b_kontynuacja(void* kontekst, const StanR2& r2) {
 #if defined(BRB_TEST_4B) && BRB_TEST_4B == 5
         fb_rozmiar = r->framebuffer.rozmiar_firmware;
 #endif
-        const OczekiwaniaInformacji oi{bufor_fw, pk->rozmiar_mapy, pk->krok, LINIA_POLECEN_DOMYSLNA, NAZWA_PROGRAMU_ROZRUCHOWEGO,
+        const OczekiwaniaInformacji oi{bufor_fw, pk->rozmiar_mapy, pk->krok,
+                                       s.k->linia_polecen ? s.k->linia_polecen : LINIA_POLECEN_DOMYSLNA, NAZWA_PROGRAMU_ROZRUCHOWEGO,
                                        uklad.pa_poczatek, pk->oczekiwane, r->liczba_modulow,
                                        gm ? gm->FrameBufferBase : 0, fb_rozmiar, gm && gm->Info ? gm->Info->PixelsPerScanLine : 0,
                                        gm && gm->Info ? gm->Info->HorizontalResolution : 0,

@@ -3685,7 +3685,8 @@ BRB_ZRODLA_4B  := rozruch/brb/uefi/faza_4b.cpp rozruch/brb/wspolne/mapa_normaliz
                   rozruch/brb/wspolne/acpi_rsdp.cpp rozruch/brb/wspolne/grafika_tryb.cpp \
                   rozruch/brb/wspolne/moduly_rozruchu.cpp rozruch/brb/wspolne/kontrakt_natywny.cpp \
                   rozruch/brb/wspolne/finalizacja_mapy.cpp rozruch/brb/wspolne/wyjscie_uslug.cpp \
-                  rozruch/brb/wspolne/srodowisko_przejscia.cpp
+                  rozruch/brb/wspolne/srodowisko_przejscia.cpp rozruch/brb/wspolne/konfiguracja.cpp \
+                  rozruch/brb/wspolne/iso9660.cpp rozruch/brb/uefi/blok_iso.cpp
 # Faza R2: metadane natywnego wejscia, elastyczne umieszczenie, rejestr zasobow, weryfikacja tablic przejscia.
 BRB_ZRODLA_R2  := rozruch/brb/uefi/ladowanie_natywne.cpp rozruch/brb/wspolne/metadane_jadra.cpp \
                   rozruch/brb/wspolne/umiejscowienie.cpp rozruch/brb/wspolne/rejestr_zasobow.cpp \
@@ -3771,6 +3772,91 @@ $(BRB_KONFLIKT_EFI): $(BRB_KONFLIKT_OBIEKTY) $(BRB_LDS) Makefile
 	@echo "[BRB] Wariant testowy konfliktu (strona $(BRB_KONFLIKT_STRONA)): $@"
 
 brb-uefi-test-konflikt: $(BRB_KONFLIKT_EFI)
+
+# Faza 5: eksperymentalne ISO UEFI z oryginalnym BRB (BEZ GRUB w lancuchu rozruchu). Odizolowane: zaden cel
+# produkcyjny nie zalezy od iso-brb, a iso-brb nie dotyka $(ISO) ani obrazow produkcyjnych. Wynik wylacznie w
+# .brb-build/5/. Jadro: zaakceptowane jadro 4C-S2 (stripped, SHA-256 75668e08...). Opis: docs/brb/faza-5-eksperymentalne-iso.md
+#   make iso-brb                 -> .brb-build/5/BursztynOS-BRB-eksperymentalny.iso (+ walidacja niezalezna)
+#   make test-brb-konfiguracja   -> testy hosta parsera BRB.CFG (ASan/UBSan) + plik z generatora
+BRB5_DIR    := $(BRB_BUILD)/5
+BRB5_ISO    := $(BRB5_DIR)/BursztynOS-BRB-eksperymentalny.iso
+BRB5_CFG    := $(BRB5_DIR)/BRB.CFG
+BRB5_JADRO  ?= $(BRB_BUILD)/4c-s2/jadro-v1/system_operacyjny.stripped
+BRB5_EPOKA  ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
+BRB5_WIDEO  ?= $(BURSZTYN_VIDEO_MODE)
+BRB5_ODSW   ?= $(BURSZTYN_REFRESH_HZ)
+
+.PHONY: iso-brb test-brb-konfiguracja
+
+BRB_KONF_ZRODLA := rozruch/brb/wspolne/konfiguracja.cpp rozruch/brb/wspolne/iso9660.cpp \
+		rozruch/brb/wspolne/moduly_rozruchu.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp
+$(BRB_HOST_DIR)/test-brb-konfiguracja: testy/test_brb_konfiguracja.cpp $(BRB_KONF_ZRODLA) $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_konfiguracja.cpp $(BRB_KONF_ZRODLA) -o $@
+
+$(BRB5_CFG): narzedzia/brb/generuj_brb_cfg.py Makefile
+	@mkdir -p $(dir $@)
+	$(PYTHON) narzedzia/brb/generuj_brb_cfg.py --wyjscie $@ --wideo $(BRB5_WIDEO) --odswiezanie $(BRB5_ODSW) \
+		--modul '\boot\tapety.pak:tapety.pak:wymagany'
+
+test-brb-konfiguracja: $(BRB_HOST_DIR)/test-brb-konfiguracja $(BRB5_CFG)
+	BRB_FUZZ_CFG=$(BRB_FUZZ_CFG) ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-konfiguracja $(BRB5_CFG)
+
+iso-brb: $(BRB_EFI) $(TAPETY_PAK) $(BRB5_CFG) test-brb-konfiguracja
+	@test -f $(BRB5_JADRO) || { echo "[ISO-BRB] BLAD: brak jadra $(BRB5_JADRO)"; exit 1; }
+	$(PYTHON) narzedzia/brb/zbuduj_iso_brb.py --brb $(BRB_EFI) --jadro $(BRB5_JADRO) --tapety $(TAPETY_PAK) \
+		--cfg $(BRB5_CFG) --katalog $(BRB5_DIR) --iso $(BRB5_ISO) --epoka $(BRB5_EPOKA)
+	$(PYTHON) narzedzia/brb/waliduj_iso_brb.py $(BRB5_ISO) --raport $(BRB5_DIR)/walidacja-iso.json \
+		--oczekiwany '/EFI/BOOT/BOOTX64.EFI=$(BRB_EFI)' --oczekiwany '/EFI/BURSZTYN/BRB.CFG=$(BRB5_CFG)' \
+		--oczekiwany '/boot/system_operacyjny.bin=$(BRB5_JADRO)' --oczekiwany '/boot/tapety.pak=$(TAPETY_PAK)'
+	$(PYTHON) testy/test_waliduj_iso_brb.py $(BRB5_ISO) $(BRB_EFI) $(BRB5_CFG) $(BRB5_JADRO) $(TAPETY_PAK)
+	@echo "[ISO-BRB] Gotowe: $(BRB5_ISO) (BursztynOS.iso nie jest modyfikowany)"
+
+# Faza 6: pelne srodowisko Live z BRB - maly efi.img (BRB + BRB.CFG), jadro i WSZYSTKIE moduly Live w ISO 9660 czytane
+# przez czytnik BRB z urzadzenia nadrzednego. Opis: docs/brb/faza-6-pelne-srodowisko-live.md. Wynik wylacznie w .brb-build/6/.
+#   make iso-brb6           -> .brb-build/6/BursztynOS-BRB-eksperymentalny.iso (+ walidacja niezalezna Fazy 6)
+#   make test-brb-iso9660   -> T-ISO: fikstury xorriso + mutacje + fuzzing (BRB_FUZZ_ISO wykonan, ziarno BRB_FUZZ_ZIARNO)
+BRB6_DIR    := $(BRB_BUILD)/6
+BRB6_ISO    := $(BRB6_DIR)/BursztynOS-BRB-eksperymentalny.iso
+BRB6_JADRO  ?= $(BRB_BUILD)/4c-s2/jadro-v1/system_operacyjny.stripped
+BRB6_INSTALATOR_EFI ?= .installer-build/BOOTX64.EFI
+BRB_FUZZ_ISO ?= 1000000
+BRB_FUZZ_CFG ?= 1000000
+BRB_FUZZ_ZIARNO ?= 0x42524236
+
+.PHONY: iso-brb6 test-brb-iso9660
+
+$(BRB_HOST_DIR)/test-brb-iso9660: testy/test_brb_iso9660.cpp rozruch/brb/wspolne/iso9660.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_iso9660.cpp rozruch/brb/wspolne/iso9660.cpp -o $@
+
+$(BRB6_DIR)/fikstury/manifest.txt: narzedzia/brb/fikstury_iso_brb.py
+	$(PYTHON) narzedzia/brb/fikstury_iso_brb.py $(BRB6_DIR)/fikstury
+
+test-brb-iso9660: $(BRB_HOST_DIR)/test-brb-iso9660 $(BRB6_DIR)/fikstury/manifest.txt
+	sha256sum $(BRB6_DIR)/fikstury/*.iso $(BRB6_DIR)/fikstury/manifest.txt
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-iso9660 $(BRB6_DIR)/fikstury \
+		$(BRB_FUZZ_ISO) $(BRB_FUZZ_ZIARNO)
+
+$(BRB_HOST_DIR)/test-brb-blok-iso: testy/test_brb_blok_iso.cpp rozruch/brb/uefi/blok_iso.cpp rozruch/brb/wspolne/iso9660.cpp \
+		rozruch/brb/wspolne/pamiec_podstawowa.cpp rozruch/brb/wspolne/log_szeregowy.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_blok_iso.cpp rozruch/brb/uefi/blok_iso.cpp \
+		rozruch/brb/wspolne/iso9660.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp rozruch/brb/wspolne/log_szeregowy.cpp -o $@
+
+.PHONY: test-brb-blok-iso
+test-brb-blok-iso: $(BRB_HOST_DIR)/test-brb-blok-iso $(BRB6_DIR)/fikstury/manifest.txt
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-blok-iso $(BRB6_DIR)/fikstury
+
+iso-brb6: $(BRB_EFI) $(TAPETY_PAK)
+	@test -f $(BRB6_JADRO) || { echo "[ISO-BRB6] BLAD: brak jadra $(BRB6_JADRO)"; exit 1; }
+	@test -f $(BRB6_INSTALATOR_EFI) || { echo "[ISO-BRB6] BLAD: brak ladunku instalatora $(BRB6_INSTALATOR_EFI) (make .installer-build/BOOTX64.EFI)"; exit 1; }
+	$(PYTHON) narzedzia/brb/zbuduj_iso_brb6.py --brb $(BRB_EFI) --jadro $(BRB6_JADRO) --tapety $(TAPETY_PAK) \
+		--instalator-efi $(BRB6_INSTALATOR_EFI) --katalog $(BRB6_DIR) --iso $(BRB6_ISO) --epoka $(BRB5_EPOKA) \
+		--wideo $(BRB5_WIDEO) --odswiezanie $(BRB5_ODSW)
+	$(PYTHON) narzedzia/brb/waliduj_iso_brb.py $(BRB6_ISO) --faza6 $(BRB6_DIR)/iso-brb6-manifest.json \
+		--raport $(BRB6_DIR)/walidacja-iso6.json
+	@echo "[ISO-BRB6] Gotowe: $(BRB6_ISO) (BursztynOS.iso i ISO Fazy 5 nie sa modyfikowane)"
 
 # Faza R2: WARIANT DIAGNOSTYCZNY historycznej sciezki adresu stalego (Faza 4A) dla jader BEZ metadanych natywnych
 # (fixture'y syntetyczne, dowody 4A-R). Zwykly brb-x64.efi nigdy nie probuje adresu stalego.

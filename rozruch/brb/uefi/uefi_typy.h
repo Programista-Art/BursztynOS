@@ -82,6 +82,8 @@ typedef struct {
 #define EFI_NOT_READY                EFI_BLAD(6)
 #define EFI_DEVICE_ERROR             EFI_BLAD(7)
 #define EFI_OUT_OF_RESOURCES         EFI_BLAD(9)
+#define EFI_NO_MEDIA                 EFI_BLAD(12)
+#define EFI_MEDIA_CHANGED            EFI_BLAD(13)
 #define EFI_NOT_FOUND                EFI_BLAD(14)
 #define EFI_TIMEOUT                  EFI_BLAD(18)
 #define EFI_ABORTED                  EFI_BLAD(21)
@@ -236,6 +238,64 @@ typedef EFI_STATUS (EFIAPI *EFI_GET_MEMORY_MAP)(UINTN* MemoryMapSize, EFI_MEMORY
  * Po pierwszej probie dozwolone wylacznie GetMemoryMap i ExitBootServices (Faza 4C). */
 typedef EFI_STATUS (EFIAPI *EFI_EXIT_BOOT_SERVICES)(EFI_HANDLE ImageHandle, UINTN MapKey);
 
+/* ---- 10.2 Device Path (Faza 6): naglowek wezla; Length little-endian (bajty). ---- */
+typedef struct {
+    UINT8 Type;
+    UINT8 SubType;
+    UINT8 Length[2];
+} EFI_DEVICE_PATH_PROTOCOL;
+#define EFI_DP_TYP_MEDIA      0x04u
+#define EFI_DP_PODTYP_CDROM   0x02u
+#define EFI_DP_TYP_KONIEC     0x7Fu
+#define EFI_DP_PODTYP_KONIEC  0xFFu
+/* 10.3.5.2 CD-ROM Media Device Path (24 B): wpis rozruchowy El Torito, poczatek (RBA) i rozmiar partycji. */
+typedef struct {
+    EFI_DEVICE_PATH_PROTOCOL Naglowek;
+    UINT32 BootEntry;
+    UINT64 PartitionStart;
+    UINT64 PartitionSize;
+} __attribute__((packed)) EFI_CDROM_DEVICE_PATH;
+/* 7.3 LocateDevicePath: uchwyt z najdluzszym prefiksem sciezki obslugujacy protokol; *DevicePath -> reszta. */
+typedef EFI_STATUS (EFIAPI *EFI_LOCATE_DEVICE_PATH)(const EFI_GUID* Protocol, EFI_DEVICE_PATH_PROTOCOL** DevicePath,
+                                                    EFI_HANDLE* Device);
+
+/* ---- 13.9 Block I/O Protocol (Faza 6): WYLACZNIE ReadBlocks (WriteBlocks/FlushBlocks nigdy nie sa wolane). ---- */
+typedef UINT64 EFI_LBA;
+#define EFI_BLOCK_IO_PROTOCOL_GUID \
+    { 0x964E5B21u, 0x6459u, 0x11D2u, { 0x8E, 0x39, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B } }
+typedef struct {
+    UINT32  MediaId;
+    BOOLEAN RemovableMedia;
+    BOOLEAN MediaPresent;
+    BOOLEAN LogicalPartition;
+    BOOLEAN ReadOnly;
+    BOOLEAN WriteCaching;
+    UINT32  BlockSize;
+    UINT32  IoAlign;
+    EFI_LBA LastBlock;
+} EFI_BLOCK_IO_MEDIA;      /* pola rewizji 1 (kolejne rewizje dopisuja pola za LastBlock) */
+struct EFI_BLOCK_IO_PROTOCOL;
+typedef EFI_STATUS (EFIAPI *EFI_BLOCK_READ)(EFI_BLOCK_IO_PROTOCOL* This, UINT32 MediaId, EFI_LBA Lba, UINTN BufferSize,
+                                            VOID* Buffer);
+struct EFI_BLOCK_IO_PROTOCOL {
+    UINT64              Revision;
+    EFI_BLOCK_IO_MEDIA* Media;
+    EFI_NIEUZYWANE      Reset;
+    EFI_BLOCK_READ      ReadBlocks;
+    EFI_NIEUZYWANE      WriteBlocks;
+    EFI_NIEUZYWANE      FlushBlocks;
+};
+
+/* ---- 8.5.1 ResetSystem (Faza 6: wpisy uruchom_ponownie / wylacz). Tylko pola do ResetSystem wlacznie. ---- */
+typedef enum { EfiResetCold = 0, EfiResetWarm = 1, EfiResetShutdown = 2 } EFI_RESET_TYPE;
+typedef VOID (EFIAPI *EFI_RESET_SYSTEM)(EFI_RESET_TYPE ResetType, EFI_STATUS ResetStatus, UINTN DataSize, VOID* ResetData);
+typedef struct {
+    EFI_TABLE_HEADER Hdr;
+    EFI_NIEUZYWANE   GetTime, SetTime, GetWakeupTime, SetWakeupTime, SetVirtualAddressMap, ConvertPointer,
+                     GetVariable, GetNextVariableName, SetVariable, GetNextHighMonotonicCount;
+    EFI_RESET_SYSTEM ResetSystem;
+} EFI_RUNTIME_SERVICES_RESET;
+
 /* ---- 4.4 EFI Boot Services Table: KOMPLETNY uklad 44 wskaznikow ---- */
 typedef struct {
     EFI_TABLE_HEADER    Hdr;
@@ -263,7 +323,7 @@ typedef struct {
     VOID*               Reserved;
     EFI_NIEUZYWANE      RegisterProtocolNotify;
     EFI_NIEUZYWANE      LocateHandle;
-    EFI_NIEUZYWANE      LocateDevicePath;
+    EFI_LOCATE_DEVICE_PATH LocateDevicePath;    /* Faza 6: urzadzenie nadrzedne nosnika (Block I/O) */
     EFI_NIEUZYWANE      InstallConfigurationTable;
     /* Image Services */
     EFI_NIEUZYWANE      LoadImage;
@@ -498,6 +558,15 @@ static_assert(offsetof(EFI_BOOT_SERVICES, FreePool) == 0x48, "BS.FreePool");
 static_assert(offsetof(EFI_BOOT_SERVICES, LocateHandleBuffer) == 0x138, "BS.LocateHandleBuffer");
 static_assert(sizeof(EFI_LOCATE_SEARCH_TYPE) == 4, "EFI_LOCATE_SEARCH_TYPE = 32 bity");
 static_assert(sizeof(EFI_BOOT_SERVICES) == 24 + 44 * 8, "EFI_BOOT_SERVICES: naglowek + 44 wskazniki");
+static_assert(offsetof(EFI_BOOT_SERVICES, LocateDevicePath) == 0xB8, "BS.LocateDevicePath");
+static_assert(offsetof(EFI_RUNTIME_SERVICES_RESET, ResetSystem) == 0x68, "RT.ResetSystem");
+static_assert(sizeof(EFI_RESET_TYPE) == 4, "EFI_RESET_TYPE = 32 bity");
+static_assert(sizeof(EFI_DEVICE_PATH_PROTOCOL) == 4, "EFI_DEVICE_PATH_PROTOCOL");
+static_assert(sizeof(EFI_CDROM_DEVICE_PATH) == 24, "EFI_CDROM_DEVICE_PATH");
+static_assert(offsetof(EFI_BLOCK_IO_MEDIA, BlockSize) == 12, "BLOCK_IO_MEDIA.BlockSize");
+static_assert(offsetof(EFI_BLOCK_IO_MEDIA, IoAlign) == 16, "BLOCK_IO_MEDIA.IoAlign");
+static_assert(offsetof(EFI_BLOCK_IO_MEDIA, LastBlock) == 24, "BLOCK_IO_MEDIA.LastBlock");
+static_assert(offsetof(EFI_BLOCK_IO_PROTOCOL, ReadBlocks) == 24, "BLOCK_IO.ReadBlocks");
 static_assert(offsetof(EFI_BOOT_SERVICES, RaiseTPL) == 0x18, "BS.RaiseTPL");
 static_assert(offsetof(EFI_BOOT_SERVICES, AllocatePages) == 0x28, "BS.AllocatePages");
 static_assert(offsetof(EFI_BOOT_SERVICES, GetMemoryMap) == 0x38, "BS.GetMemoryMap");

@@ -39,6 +39,8 @@ enum class BladPliku : uint8_t {
     ZaDuzoOdczytow,           // firmware zwraca zbyt male porcje (limit iteracji)
     NiespojnyOdczyt,          // Read zglosil wiecej bajtow niz bufor
     PlikDluzszyNizZgloszono,  // po FileSize bajtach plik nadal ma dane
+    NosnikIso,                // Faza 6: nosnik nadrzedny niezidentyfikowany / Block I/O niepoprawne (szczegol w logu)
+    PlikIso,                  // Faza 6: blad czytnika ISO 9660 (szczegol: BladIso w logu)
 };
 
 struct BuforJadra {
@@ -56,7 +58,8 @@ struct WynikPliku {
 
 // maks_adres != 0: bufor przez AllocateMaxAddress (ostatni dozwolony bajt), inaczej AllocateAnyPages (jadro).
 WynikPliku wczytaj_plik_jadra(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, const CHAR16* sciezka, UINT64 maks_rozmiar,
-                              BuforJadra* wynik, LogSzeregowy& log, UINT64 maks_adres = 0);
+                              BuforJadra* wynik, LogSzeregowy& log, UINT64 maks_adres = 0,
+                              const char* sciezka_ascii = nullptr);   // do logu; nullptr = SCIEZKA_JADRA_ASCII
 void zwolnij_bufor_jadra(EFI_BOOT_SERVICES* bs, BuforJadra* bufor);
 const char* opis_bledu_pliku(BladPliku blad);
 

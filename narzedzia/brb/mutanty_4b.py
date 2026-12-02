@@ -180,7 +180,7 @@ MUTANTY_4CS2 = [
      "    uint64_t flagi = stary & maska_zachowanych & ~PTE_DUZY & ~(1ULL << 63);"),
     ("K13-aktywacja-bez-rozbicia-tozsamosci", RK,
      "    for (size_t i = 0; i < n; ++i)\n        if (!o.rozbij_tozsamosc(i, baza)) return Wynik::ALOKACJA;\n", ""),
-    ("K14-bez-weryfikacji-ROWNOWAZNY", RK,
+    ("K14-bez-weryfikacji", RK,
      "    if (wynik == Wynik::OK) {\n        h = o.lisc_hhdm(pa);", "    if (false) {\n        h = o.lisc_hhdm(pa);"),
     ("K15-pieczec-nadpisuje-uzytkownika", RK,
      "    return (e & PTE_P) && !(e & PTE_U) && (e & MASKA_ADRESU) == pa;", "    return (e & PTE_P) && (e & MASKA_ADRESU) == pa;"),
@@ -202,13 +202,80 @@ MUTANTY_4CS2 = [
      "        if (wykonuj && !VmmZapieczetujRamkeKodu(ramka)) {\n            zwolnij(ramka);\n            return false;\n        }\n", ""),
 ]
 CELE_4CS2 = ["test-4cs2-ramki-kodu-host", "test-4cs-wx-host"]
+
+# Faza 5: parser BRB.CFG (rozruch/brb/wspolne/konfiguracja.cpp); wyrocznia: test-brb-konfiguracja (ASan/UBSan).
+KF = "rozruch/brb/wspolne/konfiguracja.cpp"
+MUTANTY_5 = [
+    ("kontrola", KF, "namespace brb {", "namespace brb {"),
+    ("P1-brak-kontroli-kropkakropka", KF, "        if (dl == 2 && s[i] == '.' && s[i + 1] == '.') return false;\n", ""),
+    ("P2-brak-prefiksu-boot", KF, "if (n == 0 || n > CFG_MAKS_SCIEZKA || !zaczyna(s, n, PREFIKS_SCIEZKI)) return false;",
+     "if (n == 0 || n > CFG_MAKS_SCIEZKA) return false;"),
+    # Faza 6: parser przepisany (podzbior Fazy 5 + pelna gramatyka) - wzorce P3/P4/P8/P11 dla obu sciezek.
+    ("P3-limit-modulow-off-by-one", KF, "if (e.liczba_modulow >= LICZBA_MODULOW_FAZY5)", "if (e.liczba_modulow > LICZBA_MODULOW_FAZY5)"),
+    ("P3b-limit-modulow-pelny-off-by-one", KF, "if (e.liczba_modulow >= MODULY_MAKS)", "if (e.liczba_modulow > MODULY_MAKS)"),
+    ("P4-samotny-CR-dozwolony", KF, "if (c == '\\n' || (c >= 0x20 && c <= 0x7E)) continue;\n        if (c == '\\r' && i + 1 < n && t[i + 1] == '\\n') continue;",
+     "if (c == '\\n' || (c >= 0x20 && c <= 0x7E)) continue;\n        if (c == '\\r') continue;"),
+    ("P4b-samotny-CR-pelny", KF, "c >= 0x80) continue;\n        if (c == '\\r' && i + 1 < n && t[i + 1] == '\\n') continue;",
+     "c >= 0x80) continue;\n        if (c == '\\r') continue;"),
+    ("P5-powtorzony-klucz-jadro", KF, "            if (jest_jadro) return porazka(wy, BladKonfiguracji::PowtorzonyKlucz, wiersz);\n", ""),
+    ("P6-stan-czesciowy-po-bledzie", KF, "    konfiguracja_wbudowana(wy);\n    return WynikKonfiguracji{b, wiersz};",
+     "    return WynikKonfiguracji{b, wiersz};"),
+    ("P7-parametr-bez-prefiksu", KF, "        if (!zaczyna(t, dl, PREFIKS_PARAMETRU)) return BladKonfiguracji::ParametrNiedozwolony;\n", ""),
+    ("P8-limit-rozmiaru-pliku", KF, "if (n > CFG_MAKS_ROZMIAR) return", "if (n > CFG_MAKS_ROZMIAR * 2) return"),
+    ("P8b-limit-rozmiaru-pelny", KF, "if (rozmiar > CFG_PELNY_MAKS_ROZMIAR) return", "if (rozmiar > CFG_PELNY_MAKS_ROZMIAR * 2) return"),
+    ("P9-wersja-nie-pierwsza", KF,
+     "        if (!jest_wersja && !rowne(klucz, nk, \"wersja\")) return porazka(wy, BladKonfiguracji::WersjaNiePierwsza, wiersz);\n", ""),
+    ("P10-powtorzona-etykieta", KF, "                    return porazka(wy, BladKonfiguracji::EtykietaPowtorzona, wiersz);",
+     "                    {}"),
+    ("P11-brak-limitu-wiersza", KF, "if (k - *i > maks) { *za_dlugi = true; return true; }", "if (false) { *za_dlugi = true; return true; }"),
+    ("P12-powtorzony-parametr", KF, "            if (same) return BladKonfiguracji::ParametrPowtorzony;\n", ""),
+]
+CELE_5 = ["test-brb-konfiguracja"]
+
+# Faza 6: czytnik ISO 9660 (I), tozsamosc nosnika / Block I/O (B), pelny parser BRB.CFG i polityka (C).
+IS = "rozruch/brb/wspolne/iso9660.cpp"
+BI = "rozruch/brb/uefi/blok_iso.cpp"
+MUTANTY_6 = [
+    ("kontrola", IS, "namespace brb {", "namespace brb {"),
+    ("I1-bez-pol-dwukierunkowych", IS, "bool dw32(const uint8_t* p, uint32_t* w) { *w = le32(p); return be32(p + 4) == *w; }",
+     "bool dw32(const uint8_t* p, uint32_t* w) { *w = le32(p); return true; }"),
+    ("I2-multi-extent-przyjety", IS, "    if (fl & 0x80) return BladIso::MultiExtent;\n", ""),
+    ("I3-rekord-przez-granice-sektora", IS, "    if (n > dostepne) return BladIso::RekordPrzekraczaSektor;\n", ""),
+    ("I4-extent-poza-woluminem", IS, "    if (koniec > woluminu) { *b = BladIso::ZakresPozaWoluminem; return false; }\n", ""),
+    ("I5-niejednoznacznosc-przyjeta", IS, "                if (++trafienia > 1) return BladIso::NazwaNiejednoznaczna;", "                ++trafienia;"),
+    ("I6-przeplot-przyjety", IS, "    if (r[26] != 0 || r[27] != 0) return BladIso::Przeplot;\n", ""),
+    ("I7-dowolny-rozmiar-bloku", IS, "        if (blok != ISO_SEKTOR) return BladIso::RozmiarBloku;\n", ""),
+    ("I8-wolumin-wiekszy-od-nosnika", IS, " || rozmiar_wol > u.sektory_nosnika) return BladIso::RozmiarWoluminu;", ") return BladIso::RozmiarWoluminu;"),
+    ("I9-bez-limitu-glebokosci-przejscia", IS, "        if (++glebokosc > ISO_MAKS_GLEBOKOSC) return BladIso::ZbytGleboko;\n", ""),
+    ("I10-kropka-wskazuje-inny-katalog", IS, "                if (numer == 0 && (r.lba != kat_lba || r.rozmiar != kat_rozmiar)) return BladIso::BrakKropek;\n", ""),
+    ("I11-ogon-sektora-niezerowany", IS, "    for (uint64_t k = p.rozmiar; k < sektory * ISO_SEKTOR; ++k) bufor[k] = 0;\n", ""),
+    ("I12-porownanie-z-wielkoscia-liter", IS, "        if (wielka(a[i]) != wielka(b[i])) return false;", "        if (a[i] != b[i]) return false;"),
+    ("B1-rodzic-po-prefiksie", BI, "    if (reinterpret_cast<UINT8*>(reszta) != g_sciezka_rodzica + poprzedni || !koniec(reszta))", "    if (false)"),
+    ("B2-bez-kontroli-el-torito", BI, "    if (!el_torito_zgodny(*n, log))", "    if (false)"),
+    ("B3-bez-kontroli-media-id", BI, "    if (!m->MediaPresent || m->MediaId != n->media_id) {", "    if (!m->MediaPresent) {"),
+    ("B4-odczyt-poza-last-block", BI, "    if (blok + bloki < blok || blok + bloki - 1 > n->ostatni_blok) return BladIso::ZakresPozaWoluminem;\n", ""),
+    ("B5-partycja-logiczna-jako-rodzic", BI, "    if (m->LogicalPartition) return porazka(n, BladNosnika::PartycjaLogiczna, log, \"rodzic jest partycja, nie nosnikiem\");\n", ""),
+    ("B6-bez-wymogu-wezla-cdrom", BI, "    if (cd->Type != EFI_DP_TYP_MEDIA || cd->SubType != EFI_DP_PODTYP_CDROM || dlugosc_wezla(cd) != sizeof(EFI_CDROM_DEVICE_PATH))", "    if (false)"),
+    ("C1-bez-listy-dozwolonych", KF, "        if (!parametr_dozwolony(t, r, dl, maska)) return BladKonfiguracji::ParametrNiedozwolony;\n", ""),
+    ("C2-instalator-bez-install", KF, "            if ((e.rodzaj == RodzajWpisu::Instalator) != instalacja)", "            if (false)"),
+    ("C3-dowolny-modul-opcjonalny", KF, "        if (!m.wymagany && !opcjonalny_dozwolony(m.etykieta)) return BladKonfiguracji::ModulPolityka;\n", ""),
+    ("C4-bez-wymaganych-zasobow-live", KF, "    if (!ustawienia || !czcionka) return BladKonfiguracji::ModulPolityka;\n", ""),
+    ("C5-surogaty-utf8", KF, " || (cp >= 0xD800 && cp <= 0xDFFF)) return -1;", ") return -1;"),
+    ("C6-domyslny-akcja", KF, "    if (!wpis_uruchamia_jadro(wy->wpisy[dom].rodzaj)) return porazka(wy, BladKonfiguracji::DomyslnyNiepoprawny, wiersz_domyslny);\n", ""),
+    ("C7-diagnostyczny-w-zwyklym-brb", KF, "                return porazka(wy, BladKonfiguracji::RodzajNieobslugiwany, nr);   // wylacznie wariant diagnostyczny", "                e.rodzaj = RodzajWpisu::Diagnostyczny;"),
+    ("C8-limit-wpisow-off-by-one", KF, "if (wy->liczba_wpisow >= CFG_MAKS_WPISOW)", "if (wy->liczba_wpisow > CFG_MAKS_WPISOW)"),
+    ("C9-hash-w-wartosci", KF, "if (wart[q] == '\"' || wart[q] == '#') return porazka(wy, BladKonfiguracji::CudzyslowNiepoprawny, nr);", "if (wart[q] == '\"') return porazka(wy, BladKonfiguracji::CudzyslowNiepoprawny, nr);"),
+    ("C10-pola-w-akcjach", KF, "        if (!uruchamia && (w_jadro || w_param || e.liczba_modulow))", "        if (false)"),
+]
+CELE_6 = ["test-brb-iso9660", "test-brb-blok-iso", "test-brb-konfiguracja"]
+ZMIENNE_6 = ["BRB_FUZZ_ISO=20000", "BRB_FUZZ_CFG=20000"]
 CELE_4CS_BRB = ["test-brb-4b"]   # S12 (plan TLB w przejsciu BRB) testuje test-brb-4b
 
 
-def polecenia_celu(cel):
+def polecenia_celu(cel, zmienne=()):
     """Polecenia make -n -B celu: (kompilacje, uruchomienia). Wynik kompilacji i jego uruchomienie - WZGLEDNE
     (kopia mutanta w katalogu tymczasowym, nigdy plik drzewa roboczego); pliki danych .brb-build - bezwzgledne."""
-    out = subprocess.run(["make", "-n", "-B", cel], cwd=R, capture_output=True, text=True).stdout.replace("\\\n", " ")
+    out = subprocess.run(["make", "-n", "-B", cel, *zmienne], cwd=R, capture_output=True, text=True).stdout.replace("\\\n", " ")
     linie = [l.strip() for l in out.splitlines() if l.strip()]
     wyjscia = []
     for l in linie:
@@ -234,7 +301,7 @@ def polecenia_celu(cel):
     return komp, uruch
 
 
-def uruchom_mutant_4cs(nazwa, podmiany, cele, limit, praca):
+def uruchom_mutant_4cs(nazwa, podmiany, cele, limit, praca, zmienne=()):
     d = tempfile.mkdtemp(prefix=nazwa + "-", dir=praca)
     log = []
     try:
@@ -242,7 +309,8 @@ def uruchom_mutant_4cs(nazwa, podmiany, cele, limit, praca):
             shutil.copytree(os.path.join(R, kat), os.path.join(d, kat))
         os.makedirs(os.path.join(d, "testy"))
         for p in ("test_4cs_wx_host.cpp", "test_r1a_pamiec_host.cpp", "test_r1b_wejscie_host.cpp", "brb_elf_fixture.h",
-                  "test_4cs2_ramki_kodu_host.cpp",
+                  "test_4cs2_ramki_kodu_host.cpp", "test_brb_konfiguracja.cpp", "test_brb_iso9660.cpp",
+                  "test_brb_blok_iso.cpp",
                   "test_brb_4b.cpp", "test_brb_4b_e2e.inc", "test_brb_4c.inc", "test_brb_4c_e2e.inc"):
             shutil.copy2(os.path.join(R, "testy", p), os.path.join(d, "testy", p))
         for plik, stary, nowy in podmiany:
@@ -255,7 +323,7 @@ def uruchom_mutant_4cs(nazwa, podmiany, cele, limit, praca):
         fail = 0
         san = False
         for c in cele:
-            komp, uruch = polecenia_celu(c)
+            komp, uruch = polecenia_celu(c, zmienne)
             for linia, wyjscie in komp:
                 os.makedirs(os.path.join(d, os.path.dirname(wyjscie) or "."), exist_ok=True)
                 k = subprocess.run(linia, shell=True, cwd=d, capture_output=True, text=True)
@@ -436,7 +504,7 @@ def main():
     ap.add_argument("--tylko", default="")
     ap.add_argument("--limit", type=int, default=600)
     ap.add_argument("--raport", default="")
-    ap.add_argument("--zestaw", choices=("4b", "4cs", "4cs2"), default="4b")
+    ap.add_argument("--zestaw", choices=("4b", "4cs", "4cs2", "5", "6"), default="4b")
     a = ap.parse_args()
     wybrane = [m for m in MUTANTY if m[0] == "kontrola" or not a.tylko or m[0].split("-")[0] in a.tylko.split(",")]
     znacznik = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -449,6 +517,12 @@ def main():
     drzewo = drzewo_sha()
     if a.zestaw == "4cs":
         wybrane = [m for m in MUTANTY_4CS if m[0] == "kontrola" or not a.tylko or m[0].split("-")[0] in a.tylko.split(",")]
+        cmd = args = None
+    elif a.zestaw == "6":
+        wybrane = [m for m in MUTANTY_6 if m[0] == "kontrola" or not a.tylko or m[0].split("-")[0] in a.tylko.split(",")]
+        cmd = args = None
+    elif a.zestaw == "5":
+        wybrane = [m for m in MUTANTY_5 if m[0] == "kontrola" or not a.tylko or m[0].split("-")[0] in a.tylko.split(",")]
         cmd = args = None
     elif a.zestaw == "4cs2":
         wybrane = [m for m in MUTANTY_4CS2 if m[0] == "kontrola" or not a.tylko or m[0].split("-")[0] in a.tylko.split(",")]
@@ -469,6 +543,10 @@ def main():
             klasa, opis = uruchom_mutant_loadera(nazwa, podmiany, a.limit, praca)
         elif a.zestaw == "4cs2":
             klasa, opis = uruchom_mutant_4cs(nazwa, podmiany, CELE_4CS2, a.limit, praca)
+        elif a.zestaw == "5":
+            klasa, opis = uruchom_mutant_4cs(nazwa, podmiany, CELE_5, a.limit, praca, ZMIENNE_6)   # fuzz 1M tylko w regresji, nie per mutant
+        elif a.zestaw == "6":
+            klasa, opis = uruchom_mutant_4cs(nazwa, podmiany, CELE_6, a.limit, praca, ZMIENNE_6)
         else:
             klasa, opis = uruchom_mutant(nazwa, podmiany, cmd, args, a.limit, praca)
         linie.append("%s: %s %s" % (nazwa, klasa, opis))

@@ -22,6 +22,7 @@
 #define BRB_UEFI_FAZA_4B_H
 
 #include "ladowanie_natywne.h"
+#include "blok_iso.h"
 #include "plik_jadra.h"
 #include "../wspolne/acpi_rsdp.h"
 #include "../wspolne/finalizacja_mapy.h"
@@ -39,6 +40,8 @@ namespace brb {
 
 constexpr UINTN F4B_STRONY_IST = 6;        // [straznik, stos IST1 #DF, straznik, stos IST2 NMI, straznik, stos IST3 reszta]
 constexpr uint32_t F4B_MAKS_TRYBOW = 128;  // limit enumeracji trybow GOP
+// Zasoby kontraktu: 7 bazowych (pula, stos, kod, kontrakt, GDT, IDT, IST) + moduly + framebuffer.
+constexpr uint32_t F4B_MAKS_ZASOBOW = 8 + MODULY_MAKS;
 
 enum class EtapF4b : uint8_t {
     Start = 0, Zasoby, Moduly, Grafika, Mapa, Acpi, Informacje, Tablice, Kontrakt, Weryfikacja, Finalizacja, Gotowe,
@@ -165,6 +168,9 @@ struct KontekstF4b {
     RaportF4b* raport;
     EFI_HANDLE obraz = nullptr;                  // ImageHandle (ExitBootServices)
     const OperacjePrzejscia* przejscie = nullptr; // nullptr = diagnostyczne 4B (powrot do firmware)
+    const char* linia_polecen = nullptr;          // Faza 5: z BRB.CFG; nullptr = LINIA_POLECEN_DOMYSLNA
+    NosnikIso* iso = nullptr;                     // Faza 6: sciezki '/' -> ISO 9660 nosnika nadrzednego; nullptr = tylko SFS
+    PreferencjeGrafiki grafika = PREFERENCJE_GRAFIKI;   // Faza 6: klucz 'grafika' z BRB.CFG
 };
 
 // hidden: adres funkcji pobierany w program.cpp - bez GOT (dozwolone tylko relokacje RIP-wzgledne, BRB-OBJ).

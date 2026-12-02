@@ -82,7 +82,7 @@ R2** w przetestowanych konfiguracjach QEMU/OVMF (pc, q35, S3); **Faza 4B — zaa
 **Faza 4C — zrealizowana eksperymentalnie, czeka na przegląd** (`faza-4c-przekazanie-sterowania.md`: natywny
 rozruch przez BRB do pulpitu bez GRUB w QEMU/OVMF; W^X jądra w czasie wykonania — blokada produkcyjna);
 **Faza 4C-S (W^X jądra, aliasy fizyczne) — zrealizowana, czeka na przegląd** (`faza-4c-s-bezpieczenstwo-vmm.md`);
-**Faza 5 — nie rozpoczęta**; Faza 7 (BRBI) bez zmian.
+**Faza 5 — zrealizowana (PASS w zakresie QEMU/OVMF, eksperymentalnie; `faza-5-eksperymentalne-iso.md`), luki domknięte w Fazie 6. **Faza 6 — zrealizowana: PARTIAL** (Live, czytnik ISO 9660, pełny `BRB.CFG`, moduły, menu: PASS w QEMU/OVMF; ukończenie instalacji z ISO BRB BLOCKED przez zamrożenia hosta; `faza-6-pelne-srodowisko-live.md`), oczekuje na akceptację; Faza 7 (BRBI) nierozpoczęta — wymaga zgody.
 Architektura aktywna nie zawiera: automatycznego powrotu do stałego adresu, kopiowania po EBS, przejścia 64→32 ani
 przekazania do `_start` MB2 — celem jest `wejscie_jadra64`. Historyczny konflikt stałego adresu i jego dowody
 (`.brb-build/qemu-diag/`) są zachowane; wariant `brb-x64-diag-4a.efi` pozostaje odizolowany.

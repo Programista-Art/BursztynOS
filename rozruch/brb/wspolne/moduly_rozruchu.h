@@ -19,7 +19,12 @@
 
 namespace brb {
 
-constexpr uint32_t MODULY_MAKS = 8;
+// Faza 6: 8 -> 32 (pelny zestaw Live: 17 modulow, instalator: 19). Uzasadnienie pojemnosci
+// (docs/brb/faza-6-pelne-srodowisko-live.md, "Pojemnosci"): kontrakt jadra KontraktV1 ma MAKS_ZAKRESOW = 64, a zakresy
+// bazowe (obraz, informacje, tablice, kontrakt, stos, kod, GDT/IDT/IST, framebuffer) to <= 12 -> 32 + 12 = 44 <= 64;
+// tag MB2 typu 3 <= 16 + 64 B -> 32 moduly <= 2,5 KiB w 64 KiB MBI; rejestr zasobow BRB i weryfikator tablic podniesione
+// odpowiednio (rejestr_zasobow.h, weryfikacja_tablic.h); suma modulow nadal <= MODULY_MAKS_LACZNIE.
+constexpr uint32_t MODULY_MAKS = 32;
 constexpr uint64_t MODUL_MAKS_ROZMIAR = 64ULL * 1024 * 1024;
 constexpr uint64_t MODULY_MAKS_LACZNIE = 128ULL * 1024 * 1024;
 constexpr uint32_t MODUL_MAKS_ETYKIETA = 63;

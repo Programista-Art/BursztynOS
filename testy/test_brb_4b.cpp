@@ -389,7 +389,16 @@ void test_moduly() {
     SPRAWDZ(waliduj_opisy(dup, 2) == BladModulu::EtykietaPowtorzona);
     const OpisModulu zle[1] = {{u"\\a", "a", "z spacja", true}};
     SPRAWDZ(waliduj_opisy(zle, 1) == BladModulu::EtykietaNiepoprawna);
-    SPRAWDZ(waliduj_opisy(MODULY_DOMYSLNE, 9) == BladModulu::ZaDuzoModulow);
+    {   // Faza 6: MODULY_MAKS = 32 - tablica o rozmiarze MODULY_MAKS + 1 (wczesniej test polegal na limicie 8).
+        static OpisModulu duzo[MODULY_MAKS + 1];
+        static char etykiety[MODULY_MAKS + 1][8];
+        for (uint32_t i = 0; i <= MODULY_MAKS; ++i) {
+            std::snprintf(etykiety[i], sizeof(etykiety[i]), "m%u", i);
+            duzo[i] = OpisModulu{u"\\m", "\\m", etykiety[i], true};
+        }
+        SPRAWDZ(waliduj_opisy(duzo, MODULY_MAKS) == BladModulu::Brak);
+        SPRAWDZ(waliduj_opisy(duzo, MODULY_MAKS + 1) == BladModulu::ZaDuzoModulow);
+    }
     SPRAWDZ(!etykieta_poprawna("") && !etykieta_poprawna(nullptr) && !etykieta_poprawna("\x7F") && etykieta_poprawna("bsf/DejaVuSans.ttf"));
     SPRAWDZ(!etykieta_poprawna(std::string(64, 'a').c_str()) && etykieta_poprawna(std::string(63, 'a').c_str()));
     SPRAWDZ(waliduj_zaladowany(0x3C000000, 1000, 0, 0x100000, 0xC7C000) == BladModulu::Brak);

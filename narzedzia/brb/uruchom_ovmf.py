@@ -27,6 +27,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from blokada_qemu import BladBlokady, WylacznoscQemu  # noqa: E402
+
 KOD = Path('/usr/share/OVMF/OVMF_CODE_4M.fd')
 ZMIENNE = Path('/usr/share/OVMF/OVMF_VARS_4M.fd')
 
@@ -87,10 +90,15 @@ def czekaj_na(log, tekst, limit, krok=0.5):
     return False
 
 
-def main():
+def _main():
     p = argparse.ArgumentParser()
     p.add_argument('--scenariusz', required=True)
     p.add_argument('--wolumin', default='.brb-build/wolumin-testowy')
+    p.add_argument('--iso', default='', help='Faza 5: ISO z .brb-build/5/ jako naped optyczny (ide-cd, tylko odczyt) '
+                   'zamiast woluminu vvfat - rozruch El Torito UEFI')
+    p.add_argument('--iso-kontroler', choices=('ide', 'virtio-scsi'), default='ide',
+                   help='Faza 5: ide = ide-cd (q35: AHCI/SATA, pc: PIIX IDE); virtio-scsi = scsi-cd na virtio-scsi-pci. '
+                        'UWAGA: QEMU 8.2.2 + AHCI ATAPI + OVMF: SIGSEGV emulatora (docs/brb/faza-5-eksperymentalne-iso.md)')
     p.add_argument('--qemu', default='qemu-system-x86_64')
     p.add_argument('--bez-klawisza', action='store_true')
     p.add_argument('--maszyna', default='q35', help='q35 (domyslnie) albo pc,hpet=on (jak cele run* produkcji)')
@@ -131,6 +139,8 @@ def main():
                    help='4C-S: uporzadkowane akcje po znaczniku konca: klik:X,Y | klawisz:QCODE | czekaj:S | zrzut:NAZWA')
     p.add_argument('--klik', action='append', default=[],
                    help='4C: X,Y (piksele ekranu 1280x720) - klikniecie tabletu QMP po znaczniku konca')
+    p.add_argument('--klawisz-przy', action='append', default=[],
+                   help='Faza 6: TEKST=KOD - klawisz QMP (qcode) wyslany, gdy TEKST pojawi sie w COM1 (np. menu BRB)')
     p.add_argument('--klawisz-po', action='append', default=[],
                    help='4C: kod QMP klawisza wysylany po znaczniku konca (potem zrzut ekran-interakcja.png)')
     a = p.parse_args()
@@ -139,12 +149,19 @@ def main():
         return 2
     bez_klawisza = a.bez_klawisza or a.scenariusz == 'limit'
     wolumin = Path(a.wolumin).resolve()
-    if '.brb-build' not in wolumin.parts and 'scratchpad' not in wolumin.parts:
+    iso = Path(a.iso).resolve() if a.iso else None
+    if iso is not None:
+        if not any((Path('.brb-build') / k).resolve() in iso.parents for k in ('5', '6')) or iso.suffix != '.iso' \
+                or not iso.is_file() \
+                or iso.name == 'BursztynOS.iso':
+            print('[OVMF] BLAD: --iso dopuszcza wylacznie istniejacy obraz .iso w .brb-build/5/ lub .brb-build/6/ (i podkatalogach; nie BursztynOS.iso)')
+            return 2
+    elif '.brb-build' not in wolumin.parts and 'scratchpad' not in wolumin.parts:
         print('[OVMF] BLAD: wolumin testowy musi lezec w .brb-build/ (albo w scratchpadzie sesji)')
         return 2
-    pliki = sorted(str(x.relative_to(wolumin)) for x in wolumin.rglob('*') if x.is_file())
+    pliki = [] if iso else sorted(str(x.relative_to(wolumin)) for x in wolumin.rglob('*') if x.is_file())
     dozwolone = {'EFI/BOOT/BOOTX64.EFI', 'boot/system_operacyjny.bin', 'boot/tapety.pak', 'boot/test8k.bmp'}   # 4B: moduly
-    if 'EFI/BOOT/BOOTX64.EFI' not in pliki or not set(pliki) <= dozwolone:
+    if not iso and ('EFI/BOOT/BOOTX64.EFI' not in pliki or not set(pliki) <= dozwolone):
         print(f'[OVMF] BLAD: wolumin moze zawierac wylacznie {sorted(dozwolone)}, jest: {pliki}')
         return 2
     wyniki = Path('.brb-build/qemu') / a.scenariusz
@@ -162,8 +179,11 @@ def main():
         a.qemu, '-machine', a.maszyna, '-m', a.pamiec, '-smp', '1', '-nodefaults', '-no-user-config',
         '-drive', f'if=pflash,format=raw,unit=0,readonly=on,file={KOD}',
         '-drive', f'if=pflash,format=raw,unit=1,file={zmienne}',
-        '-drive', f'if=none,id=wolumin,format=raw,readonly=on,file=fat:{wolumin}',
-        '-device', 'virtio-blk-pci,drive=wolumin',
+        *((['-drive', f'if=none,id=cd0,media=cdrom,readonly=on,format=raw,file={iso}'] +
+           (['-device', 'ide-cd,drive=cd0,bootindex=1'] if a.iso_kontroler == 'ide' else
+            ['-device', 'virtio-scsi-pci,id=scsi0,disable-legacy=on', '-device', 'scsi-cd,bus=scsi0.0,drive=cd0,bootindex=1']))
+          if iso else
+          ['-drive', f'if=none,id=wolumin,format=raw,readonly=on,file=fat:{wolumin}', '-device', 'virtio-blk-pci,drive=wolumin']),
         '-display', 'none',
         '-serial', f'file:{com1}',
         '-qmp', f'unix:{qmp_gniazdo},server=on,wait=off',
@@ -312,6 +332,7 @@ def main():
             oczekujace = [z.split('=', 1) for z in a.zrzut_przy]
             audyty = [z.split('=', 1) for z in a.audyt]
             nmi = a.nmi_przy
+            klawisze_przy = [z.rsplit('=', 1) for z in a.klawisz_przy]
             koniec = time.monotonic() + a.limit_konca
             trafiony = None
             while time.monotonic() < koniec and trafiony is None:
@@ -336,6 +357,10 @@ def main():
                         if a.audyt_nmi:
                             print(f'[OVMF] NMI po audycie {et}:', qmp.polecenie('inject-nmi'))
                         audyty.remove([t, et])
+                for t, kod in list(klawisze_przy):
+                    if t in log:
+                        print(f'[OVMF] klawisz {kod} przy "{t}":', qmp.polecenie('send-key', keys=[{'type': 'qcode', 'data': kod}]))
+                        klawisze_przy.remove([t, kod])
                 if nmi and nmi in log:
                     print('[OVMF] NMI:', qmp.polecenie('inject-nmi'))
                     nmi = ''
@@ -343,6 +368,10 @@ def main():
                     if z in log:
                         trafiony = z
                         break
+                if trafiony is None and proc.poll() is not None:
+                    # Faza 5: proces QEMU zakonczyl sie sam (np. SIGSEGV emulatora) - to NIE jest zawieszenie goscia.
+                    print(f'[OVMF] AWARIA EMULATORA: QEMU zakonczyl sie kodem {proc.returncode} przed znacznikiem konca')
+                    return 3
                 if trafiony is None:
                     time.sleep(0.5)
             if trafiony is None:
@@ -459,6 +488,17 @@ def main():
             proc.wait(timeout=15)
     print(f'[OVMF] QEMU zakonczony kodem {proc.returncode}; log COM1: {com1}')
     return wynik
+
+
+
+def main():
+    # Faza 6: wylacznosc QEMU po stronie runnera (flock + skan obcych procesow qemu-system-*) przez caly przebieg.
+    try:
+        with WylacznoscQemu(int(os.environ.get('BRB_QEMU_CZEKAJ', '900'))):
+            return _main()
+    except BladBlokady as e:
+        print(f'[OVMF] BLAD WYLACZNOSCI QEMU: {e}')
+        return 4
 
 
 if __name__ == '__main__':

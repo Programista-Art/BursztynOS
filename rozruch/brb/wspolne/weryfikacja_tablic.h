@@ -38,7 +38,7 @@ struct ZasobTozsamosciowy {
     uint32_t klasa;
 };
 
-constexpr uint32_t WERYFIKACJA_MAKS_ZASOBOW = 16;
+constexpr uint32_t WERYFIKACJA_MAKS_ZASOBOW = 48;   // Faza 6: 16 -> 48 (moduly mapowane tozsamosciowo + zasoby BRB)
 
 struct OczekiwaniaTablic {
     const PlanLadowania* plan;         // plan PRZESUNIETY (adres_fizyczny = podklad)

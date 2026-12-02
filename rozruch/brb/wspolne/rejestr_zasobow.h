@@ -37,7 +37,7 @@ enum class RodzajZasobu : uint8_t {
     TabliceAcpi,        // ZEWNETRZNY (chroniony, nie wlasny): strona z RSDP firmware - nigdy FreePages
 };
 
-constexpr uint32_t REJESTR_MAKS = 32;
+constexpr uint32_t REJESTR_MAKS = 64;   // Faza 6: 32 -> 64 (do 32 modulow + zasoby BRB; test 4B: 7 + 6 + MODULY_MAKS + 1)
 
 /*
  * Dostep wirtualny zamierzony dla zasobu w tablicach przejscia - niezalezny od wlasnosci fizycznej (czesc 7):
