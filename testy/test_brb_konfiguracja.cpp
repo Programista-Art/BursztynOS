@@ -318,6 +318,17 @@ static void test_pelny() {
         SPRAWDZ(duzy.size() == CFG_PELNY_MAKS_ROZMIAR && parsuj(duzy).blad == BladKonfiguracji::Brak);
         SPRAWDZ(parsuj(duzy + "\n").blad == BladKonfiguracji::ZaDuza);
     }
+    // Faza 6-R (P8b): pelny rozmiar wejscia (uint64_t) sprawdzany PRZED zawezeniem do uint32_t. Rozmiar 2^32 + k
+    // po obcieciu dalby k (krotki, poprawny prefiks) - musi byc odrzucony jako ZaDuza bez czytania danych (bufor ma
+    // tylko k bajtow; poprawna implementacja nie siega poza nie, bo odrzuca przed parsowaniem).
+    for (const std::string& prefiks : {std::string(PELNY), std::string(BAZA)}) {
+        const uint8_t* d = reinterpret_cast<const uint8_t*>(prefiks.data());
+        for (uint64_t gorne : {1ULL << 32, 1ULL << 33, 0xFFFFFFFF00000000ULL}) {
+            const WynikKonfiguracji wy = parsuj_konfiguracje(d, gorne + prefiks.size(), &g_k);
+            SPRAWDZ(wy.blad == BladKonfiguracji::ZaDuza && rowna_wbudowanej(g_k));
+        }
+        SPRAWDZ(parsuj_konfiguracje(d, uint64_t(CFG_PELNY_MAKS_ROZMIAR) + 1, &g_k).blad == BladKonfiguracji::ZaDuza);
+    }
     // Zgodnosc z Faza 5: wygenerowany BRB.CFG Fazy 5 nadal przyjmowany (format Faza5, sciezki SFS).
     SPRAWDZ(parsuj(BAZA).blad == BladKonfiguracji::Brak && g_k.format == FormatKonfiguracji::Faza5 && !g_k.zrodlo_iso);
 

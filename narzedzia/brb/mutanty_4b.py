@@ -223,6 +223,8 @@ MUTANTY_5 = [
     ("P7-parametr-bez-prefiksu", KF, "        if (!zaczyna(t, dl, PREFIKS_PARAMETRU)) return BladKonfiguracji::ParametrNiedozwolony;\n", ""),
     ("P8-limit-rozmiaru-pliku", KF, "if (n > CFG_MAKS_ROZMIAR) return", "if (n > CFG_MAKS_ROZMIAR * 2) return"),
     ("P8b-limit-rozmiaru-pelny", KF, "if (rozmiar > CFG_PELNY_MAKS_ROZMIAR) return", "if (rozmiar > CFG_PELNY_MAKS_ROZMIAR * 2) return"),
+    # Faza 6-R: usuniecie kontroli pelnego rozmiaru (uint64_t) przed zawezeniem do uint32_t - rozmiar 2^32 + k parsowalby k B.
+    ("P8c-bez-limitu-przed-zawezeniem", KF, "if (rozmiar > CFG_PELNY_MAKS_ROZMIAR) return", "if (false) return"),
     ("P9-wersja-nie-pierwsza", KF,
      "        if (!jest_wersja && !rowne(klucz, nk, \"wersja\")) return porazka(wy, BladKonfiguracji::WersjaNiePierwsza, wiersz);\n", ""),
     ("P10-powtorzona-etykieta", KF, "                    return porazka(wy, BladKonfiguracji::EtykietaPowtorzona, wiersz);",

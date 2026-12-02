@@ -151,10 +151,10 @@ def _main():
     wolumin = Path(a.wolumin).resolve()
     iso = Path(a.iso).resolve() if a.iso else None
     if iso is not None:
-        if not any((Path('.brb-build') / k).resolve() in iso.parents for k in ('5', '6')) or iso.suffix != '.iso' \
+        if not any((Path('.brb-build') / k).resolve() in iso.parents for k in ('5', '6', '6r')) or iso.suffix != '.iso' \
                 or not iso.is_file() \
                 or iso.name == 'BursztynOS.iso':
-            print('[OVMF] BLAD: --iso dopuszcza wylacznie istniejacy obraz .iso w .brb-build/5/ lub .brb-build/6/ (i podkatalogach; nie BursztynOS.iso)')
+            print('[OVMF] BLAD: --iso dopuszcza wylacznie istniejacy obraz .iso w .brb-build/5/ , .brb-build/6/ lub .brb-build/6r/ (i podkatalogach; nie BursztynOS.iso)')
             return 2
     elif '.brb-build' not in wolumin.parts and 'scratchpad' not in wolumin.parts:
         print('[OVMF] BLAD: wolumin testowy musi lezec w .brb-build/ (albo w scratchpadzie sesji)')

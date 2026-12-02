@@ -13,7 +13,7 @@ Skala statusów: PASS / PARTIAL / FAIL / BLOCKED / NOT RUN / UNKNOWN.
 |---|---|---|
 | 0 | Linia bazowa, kopie referencyjne, blokada jednego QEMU | PASS |
 | 1 | Luki Fazy 5: K14, K15, K13, przegląd parsera (lista dozwolonych), polityka zasobów | PASS |
-| 2 | Luki Fazy 5: stres cyklu życia na ścieżce optycznej, fikstury awaryjne | PASS; BUR v1 natywnie: NOT RUN |
+| 2 | Luki Fazy 5: stres cyklu życia na ścieżce optycznej, fikstury awaryjne | PASS; BUR v1 natywnie: PASS (Faza 6-R, obraz diagnostyczny) |
 | 3 | Czytnik ISO 9660 + T-ISO + fuzzing 1M | PASS |
 | 4 | Adapter Block I/O i tożsamość urządzenia nadrzędnego (w tym wiele nośników) | PASS |
 | 5 | Pełna gramatyka `BRB.CFG` (T-CFG), menu tekstowe, akcje | PASS |
@@ -214,6 +214,11 @@ dysk kontrolny 64 MiB (SHA) w `.brb-build/6/instalacja/<przebieg>/`; automatyka 
   żadnego zapisu przed potwierdzeniem (asercje automatyki); żaden dysk produkcyjny/hosta nie był podłączony.
 - Limit 5 s w sterowniku VIRTIO-BLK jądra **nie** został zmieniony (zmiana jądra nieuzasadniona wąsko).
   Wymaga powtórzenia na hoście bez zamrożeń (lub sprzęt fizyczny).
+- **Faza 6-R (2026-12-02, `faza-6-r-akceptacja-instalacji.md`):** próby 4–7 używały `ide-cd` (domyślne w
+  `qemu_install.Guest`), nie virtio-scsi. Kontrolowana próba r1 z virtio-scsi zakończyła się tak samo:
+  TIMEOUT `elapsed_ms=5055` 86 ms po zamrożeniu całej VM 5,1 s, zmierzonym na wszystkich 4 vCPU. Samo obciążenie CPU
+  bez QEMU wywołało zamrożenia 9–287 s (soft lockup potwierdzony przez jądro Linux). Środowisko: **NIESTABILNE**;
+  status pozostaje **BLOCKED**.
 
 ## 11. Fikstury awaryjne na ścieżce optycznej (`.brb-build/6/fikstury6.sh`)
 
@@ -243,7 +248,7 @@ budowy diagnostycznego obrazu z aplikacją v1; nie oznaczam PASS. Pokrycie hosta
 
 Diagnostyczne jądro (`0186b6c6…`, wyłącznie w ISO diagnostycznym `luki/stres/diag-stres.iso`), audyty
 zsynchronizowane NMI: **20/20 cykli PASS**; linia bazowa 94 zapieczętowane ramki, 202 999 wolnych, różnica tablic
-312 stała; cykl 12 przejściowo `ZYWE-PO-LIMICIE` — odzyskane; audyty globalne 0 B poza celowymi wstrzyknięciami
+312 stała; cykl 12 przejściowo `ZYWE-PO-LIMICIE` (**naruszenie limitu czasu oczekiwania na zakończenie procesów** — procesy zakończyły się po limicie, zasoby wróciły do linii bazowej; 20/20 oznacza odzysk w każdym cyklu, nie dotrzymanie limitu w każdym cyklu); audyty globalne 0 B poza celowymi wstrzyknięciami
 kontrolnymi (wykryte i wycofane). Pierwsza próba (2 cykle, timeout) unieważniona — moje równoległe obciążenie
 (fuzzing) spowalniało TCG; powtórzona bez obciążenia.
 
@@ -292,7 +297,7 @@ dodane P3b/P4b/P8b dla pełnej gramatyki; P4b przeżył → dopisany test samotn
 | P1, P2, P3, P4, P4b, P5, P6, P8, P9, P10, P11, P12 | WYKRYTY_ASERCJA |
 | P3b (limit 32 modułów, pełny) | **WYKRYTY_SANITIZER** — test 33 modułów istnieje, ale zapis poza tablicą przerywa proces (ASan) przed asercją |
 | P7 (prefiks `bursztyn.`) | PRZEŻYŁ — **równoważny**: lista dozwolonych porównuje pełne nazwy `bursztyn.…` (kontrola prefiksu redundantna) |
-| P8b (limit rozmiaru na wejściu, pełny) | PRZEŻYŁ — **równoważny**: `parsuj_pelny` ponownie sprawdza `n > CFG_PELNY_MAKS_ROZMIAR`; kontrola wejściowa (także chroniąca przed obcięciem `uint32_t`) zostaje jako obrona w głąb |
+| P8b (limit rozmiaru na wejściu, pełny) | PRZEŻYŁ — **równoważny** tylko w tej postaci (`* 2`): pełny `uint64_t` nadal sprawdzany przed zawężeniem do `uint32_t`, a 16–32 KiB odrzuca `parsuj_pelny`. Faza 6-R: usunięcie kontroli (P8c) **nie** jest równoważne (2^32 + k → k B) — dodany test i mutant P8c: WYKRYTY_ASERCJA |
 
 ## 14. ISO Fazy 6 — artefakty, odtwarzalność, inwentarz GRUB
 
@@ -304,8 +309,9 @@ dodane P3b/P4b/P8b dla pełnej gramatyki; P4b przeżył → dopisany test samotn
 | ISO Fazy 5 (niezmienione, r/o) + kopia | 23 445 504 B | `5f9c72014edabcbc8c5d1697dbefaac3565572e545195a754458b34fe5d13021` |
 | BRB Fazy 5 (kopia r/o) | 147 968 B | `a80c5632e9c28cc79848b8edee67c504a387e622023213da6152996891f1e3ce` |
 
-- **Odtwarzalność: PASS** — ponowna budowa (`make -n iso-brb6` z innym katalogiem) daje identyczne
-  `0079343185b4…`, identyczny `BRB.CFG`; kopia usunięta.
+- **Odtwarzalność: PASS.** `make -n iso-brb6` posłużył tu tylko do wydobycia polecenia buildera. Faza 6-R wykonała
+  rzeczywistą drugą budowę pełnym builderem z epoką `1796157241` (`.brb-build/6r/odtwarzalnosc/ponowna.iso`): wynik
+  `0079343185b4…`, identyczny bajt w bajt (`cmp`).
 - Walidacja Fazy 6 (`waliduj_iso_brb.py --faza6`): PASS — mały `efi.img` (1 MiB FAT12: BRB + `BRB.CFG`), wszystkie
   ścieżki konfiguracji rozwiązane w ISO 9660 z SHA, brak niejednoznacznych/zdublowanych kopii.
 - **Inwentarz GRUB (ISO zawiera bajty GRUB):** `/BOOT/INSTALLER/BOOTX64.EFI` 3 809 280 B (`30d596b7…`, sygnatura GNU
@@ -329,7 +335,8 @@ dodane P3b/P4b/P8b dla pełnej gramatyki; P4b przeżył → dopisany test samotn
 
 ## 16. Ograniczenia, miejsce na dysku, stan Git, warunki Fazy 7
 
-- Ograniczenia: instalacja nieukończona (§10, BLOCKED — host); BUR v1 natywnie NOT RUN; AHCI/ATAPI zależne od defektu
+- Ograniczenia: instalacja nieukończona (§10, BLOCKED — host; potwierdzone w Fazie 6-R); BUR v1 natywnie: PASS w
+  Fazie 6-R; luka K15 w obronie w głąb (Faza 6-R §10, propozycja osobnej poprawki); AHCI/ATAPI zależne od defektu
   QEMU #3216 (bez aktualizacji QEMU); sprzęt fizyczny niezweryfikowany; menu tekstowe minimalne (pełne — Faza 11);
   `muzyka.pak` nieobecna (produkcja `MUZYKA_W_ISO=0`; wariant z muzyką NOT RUN).
 - Dysk: `.brb-build/6` ≈ 311 MB (dyski instalacyjne rzadkie), `.brb-build/qemu` ≈ 206 MB; wolne ≈ 10,6 GB (≥ 2 GiB
