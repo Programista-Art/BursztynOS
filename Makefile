@@ -1540,6 +1540,7 @@ instalator_blob.o: instalator_tmp.o bursztyn_gui.o programy/instalator/instalato
 define BUILD_AND_VERIFY_ISO_COMMON
 	$(GRUB_MKRESCUE) -o $@ $(ISO_DIR) --xorriso=$(XORRISO)
 	$(PYTHON) narzedzia/verify_bsf_iso.py $@
+	$(PYTHON) narzedzia/sprawdz_zaufanie_tozsamosci.py --kernel $(KERNEL) --iso $@
 	@cmp -s $(TAPETY_PAK) $(ISO_DIR)/boot/tapety.pak || { echo "[TAPETY BUILD] BLAD: staging ISO nie jest identyczny z $(TAPETY_PAK)"; exit 1; }
 	@rm -f $(TAPETY_ISO_CHECK)
 	@$(XORRISO) -osirrox on -indev $@ -extract /boot/tapety.pak $(TAPETY_ISO_CHECK) >/dev/null 2>&1
@@ -3778,10 +3779,16 @@ test-stos-shell-host:
 	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) -DBURSZTYN_SHELL_STACK_TEST -fcheck-new -ffunction-sections -fdata-sections testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp -Wl,--gc-sections,--wrap=_Znam -o .tarcza-test/etap5a-s/shell
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/shell
 
-# Etap 5B.2: samodzielny kontrakt, bez wywolan w loaderze/BWS/UI.
+# Etap 5B.2/5B.3: kontrakt tozsamosci produktu, loader, sidecar i BWS 117 v2.
 tozsamosc_produktu.o: jadro/fs/tozsamosc_produktu.cpp jadro/fs/tozsamosc_produktu.h jadro/fs/krypto_weryfikacja.h jadro/aktualizacja/aktualizacja_klucz.h
 	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
+loader.o: jadro/fs/tozsamosc_loader.h jadro/fs/tozsamosc_zaufanie.h jadro/fs/tozsamosc_runtime.h jadro/fs/tozsamosc_obrazu.h jadro/fs/tozsamosc_produktu.h
+syscalls.o bws_nowoczesne.o: jadro/fs/tozsamosc_runtime.h jadro/fs/tozsamosc_obrazu.h
 podpis_paczki.o aktualizacja.o: jadro/fs/krypto_weryfikacja.h
-.PHONY: test-tozsamosc-produktu-host
+.PHONY: test-tozsamosc-produktu-host test-ota-s1-host test-tozsamosc-5b3-host
 test-tozsamosc-produktu-host:
 	$(PYTHON) testy/test_tozsamosc_produktu.py
+test-ota-s1-host:
+	$(PYTHON) testy/test_ota_s1_mutacje.py --host-only
+test-tozsamosc-5b3-host:
+	$(PYTHON) testy/test_tozsamosc_5b3.py

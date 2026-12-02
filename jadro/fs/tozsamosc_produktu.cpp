@@ -134,12 +134,26 @@ Stan dopasuj(const Widok& v,const Obraz& image,Wpis& out){
     return Stan::NiezgodnyObraz;
 }
 namespace {
-Stan jeden(Bufor b,const Zaufanie& t,const Obraz& image,Tozsamosc& out,uint32_t& rsa){
-    out={};Widok v;auto s=parsuj(b,v);if(s!=Stan::Ok)return s;
-    const KluczZaufany* key=nullptr;s=autoryzuj(v,t,key);if(s!=Stan::Ok)return s;
-    ++rsa;s=weryfikuj(v,*key);if(s!=Stan::Ok)return s;
+Stan jeden(Bufor b,const Zaufanie& t,const Obraz& image,Tozsamosc& out,uint32_t& rsa,
+           EtapAutoryzacji& auth_out,EtapPodpisu& sig_out){
+    out={};auth_out=EtapAutoryzacji::Brak;sig_out=EtapPodpisu::NieSprawdzono;
+    Widok v;auto s=parsuj(b,v);if(s!=Stan::Ok)return s;
+    const KluczZaufany* key=nullptr;s=autoryzuj(v,t,key);
+    if(s!=Stan::Ok){
+        if(s==Stan::NieznanyKlucz)auth_out=EtapAutoryzacji::NieznanyKlucz;
+        else if(s==Stan::BrakZakresu)auth_out=EtapAutoryzacji::BrakZakresu;
+        return s;
+    }
+    auth_out=EtapAutoryzacji::Upowazniony;
+    ++rsa;s=weryfikuj(v,*key);
+    if(s!=Stan::Ok){
+        sig_out=(s==Stan::NiezgodnyPodpis)?EtapPodpisu::Niezgodny:EtapPodpisu::BladCrypto;
+        return s;
+    }
+    sig_out=EtapPodpisu::Poprawny;
     Wpis e;s=dopasuj(v,image,e);if(s!=Stan::Ok)return s;
-    uint8_t release[32]{};s=skrot_dokumentu(v,true,release);if(s!=Stan::Ok)return s;
+    uint8_t release[32]{};s=skrot_dokumentu(v,true,release);
+    if(s!=Stan::Ok){sig_out=EtapPodpisu::BladCrypto;return s;}
     Naglowek h;v.naglowek(h);
     kopiuj(out.wydawca,h.wydawca,32);kopiuj(out.produkt,h.produkt,32);kopiuj(out.klucz,h.klucz,32);kopiuj(out.komponent,e.komponent,16);kopiuj(out.wydanie,release,32);
     out.epoka=h.epoka;out.sekwencja=h.sekwencja;out.kanal=h.kanal;out.rola_deklarowana=e.rola_deklarowana;out.rewizja_zaufania=rewizja(t);
@@ -156,15 +170,17 @@ Wynik rozstrzygnij(const Bufor* candidates,size_t n,const Zaufanie& trust,const 
     if(n&&!zakres(candidates,n*sizeof(Bufor))){r.stan=Stan::ZlyArgument;return r;}
     if(!trust.poprawne()){r.stan=Stan::ZlaKonfiguracja;return r;}
     if(!dostepny_obraz(image)){r.stan=Stan::BrakObrazu;return r;}
-    Stan worst=Stan::BrakDokumentu;bool uncertain=false;unsigned valid=0;
+    Stan worst=Stan::BrakDokumentu;EtapAutoryzacji worst_auth=EtapAutoryzacji::Brak;EtapPodpisu worst_sig=EtapPodpisu::NieSprawdzono;
+    bool uncertain=false;unsigned valid=0;
     for(size_t i=0;i<n;++i){const auto& b=candidates[i];bool duplicate=false;
         // Nie dereferencjuj nieprawidlowych rozmiarow przy deduplikacji.
         if(b.rozmiar>=640&&b.rozmiar<=MAKS_DOKUMENT&&zakres(b.dane,b.rozmiar))
             for(size_t j=0;j<i;++j)if(candidates[j].rozmiar==b.rozmiar&&zakres(candidates[j].dane,b.rozmiar)&&rowne(candidates[j].dane,b.dane,b.rozmiar))duplicate=true;
         if(duplicate)continue;
-        ++r.unikalne;Tozsamosc identity{};const auto s=jeden(b,trust,image,identity,r.rsa);
+        ++r.unikalne;Tozsamosc identity{};EtapAutoryzacji ca=EtapAutoryzacji::Brak;EtapPodpisu cs=EtapPodpisu::NieSprawdzono;
+        const auto s=jeden(b,trust,image,identity,r.rsa,ca,cs);
         r.diagnostyka|=uint64_t(1)<<uint32_t(s);uncertain|=niepewny(s);
-        if(priorytet(s)>priorytet(worst))worst=s;
+        if(priorytet(s)>priorytet(worst)){worst=s;worst_auth=ca;worst_sig=cs;}
         if(s==Stan::Uwierzytelniona){++valid;if(valid==1)r.tozsamosc=identity;}
     }
     if(uncertain)r.stan=worst;
@@ -172,6 +188,10 @@ Wynik rozstrzygnij(const Bufor* candidates,size_t n,const Zaufanie& trust,const 
     else if(valid==1)r.stan=Stan::Uwierzytelniona;
     else r.stan=worst;
     if(r.stan!=Stan::Uwierzytelniona)r.tozsamosc={};
+    if(uncertain){r.stan_autoryzacji=EtapAutoryzacji::Brak;
+        r.stan_podpisu=(worst==Stan::ZlaKonfiguracja)?EtapPodpisu::NieSprawdzono:EtapPodpisu::BladCrypto;}
+    else if(valid>=1){r.stan_autoryzacji=EtapAutoryzacji::Upowazniony;r.stan_podpisu=EtapPodpisu::Poprawny;}
+    else {r.stan_autoryzacji=worst_auth;r.stan_podpisu=worst_sig;}
     return r;
 }
 }

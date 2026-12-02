@@ -17,6 +17,10 @@
 #include "podpis_paczki.h"
 #include "tozsamosc_systemowa.h"
 #include "tozsamosc_runtime.h"
+#ifndef BURSZTYN_LOADER_HOST_TEST
+#include "tozsamosc_loader.h"
+#include "tozsamosc_zaufanie.h"
+#endif
 #include "pzb.h"
 #include "uruchamianie_polityka.h"
 #include "pamiec.h"
@@ -613,6 +617,57 @@ static int zarezerwuj_slot_procesu(
     przywroc_przerwania(stan);
     return pid;
 }
+
+#ifndef BURSZTYN_LOADER_HOST_TEST
+static TozsamoscLoader::OdczytWynik loader_wczytaj_sidecar_tozsamosci(
+    const char* sciezka, uint8_t* bufor, size_t pojemnosc, size_t* odczytano
+) {
+    if (odczytano) *odczytano = 0;
+    if (!sciezka || !bufor || pojemnosc < TozsamoscLoader::ROZMIAR_BUFORA_ODCZYTU) {
+        return TozsamoscLoader::OdczytWynik::BladIO;
+    }
+    psf_metadane meta{};
+    if (!pobierz_metadane_tworu(sciezka, &meta)) {
+        return TozsamoscLoader::OdczytWynik::BrakPliku;
+    }
+    if (meta.typ != TYP_PLIK) {
+        return TozsamoscLoader::OdczytWynik::NiePlik;
+    }
+    if (meta.rozmiar > TozsamoscProduktu::MAKS_DOKUMENT) {
+        return TozsamoscLoader::OdczytWynik::ZaDuzy;
+    }
+    uint32_t got = 0;
+    if (!czytaj_fragment_pliku(sciezka, 0, reinterpret_cast<char*>(bufor),
+                               static_cast<uint32_t>(pojemnosc), &got)) {
+        return TozsamoscLoader::OdczytWynik::BladIO;
+    }
+    if (got > TozsamoscProduktu::MAKS_DOKUMENT) {
+        return TozsamoscLoader::OdczytWynik::ZaDuzy;
+    }
+    if (static_cast<uint64_t>(got) != meta.rozmiar) {
+        return TozsamoscLoader::OdczytWynik::CzesciowyOdczyt;
+    }
+    if (odczytano) *odczytano = static_cast<size_t>(got);
+    return TozsamoscLoader::OdczytWynik::Ok;
+}
+
+__attribute__((noinline))
+static TozsamoscObrazu::ProduktV2 loader_zweryfikuj_tozsamosc_produktu(
+    const char* bezpieczna_sciezka,
+    const TozsamoscObrazu::Obraz& ident,
+    uint16_t actual_arch,
+    uint16_t actual_abi
+) {
+    const TozsamoscLoader::ZrodloOdlaczone io{
+        kmalloc,
+        kfree,
+        loader_wczytaj_sidecar_tozsamosci
+    };
+    return TozsamoscLoader::zweryfikuj_odlaczony(
+        bezpieczna_sciezka, ident, actual_arch, actual_abi,
+        TozsamoscZaufanie::domyslna(), io);
+}
+#endif
 
 static void zwolnij_rezerwacje_procesu(
     int pid
@@ -1303,7 +1358,11 @@ static bool uruchom_program_z_pliku_impl(
             const PodpisPaczkiWynik podpis = podpis_paczki_weryfikuj_kontekst(
                 bezpieczna_sciezka, weryfikacja);
 
+#ifndef BURSZTYN_LOADER_HOST_TEST
+            if (!TozsamoscLoader::wymaga_legacy_podpisu_ok(true, podpis == PodpisPaczkiWynik::Ok)) {
+#else
             if (podpis != PodpisPaczkiWynik::Ok) {
+#endif
                 proba.obraz.blad = podpis_paczki_blad(podpis);
                 zwolnij_rezerwacje_procesu(pid);
                 return false;
@@ -1397,6 +1456,42 @@ static bool uruchom_program_z_pliku_impl(
         liczba_stron_stosu = n2.domyślne_strony_stosu;
         rozmiar_stosu = liczba_stron_stosu * 4096;
     }
+    // Inspekcja bajtow z TEGO SAMEGO prywatnego bufora oraz opcjonalna weryfikacja
+    // odlaczonego dokumentu <bur>.tozsamosc (B07) przed alokacja zasobow Ring 3.
+    // Blad opcjonalnej tozsamosci produktu nie zmienia istniejacych regul admission.
+    const uint64_t gen_przed_weryfikacja = scheduler_generacja_procesu(pid);
+    TozsamoscObrazu::Obraz ident{};
+    ident.rozmiar=rozmiar_pliku;ident.format_bur=v2?2:1;
+    ident.pochodzenie=zakres_sciezki_systemowej(bezpieczna_sciezka)
+        ?TozsamoscObrazu::ZAKRES_SYSTEMOWY:TozsamoscObrazu::POZA_ZAKRESEM_SYSTEMOWYM;
+    if(weryfikacja.skrot()) {
+        ident.stan=TozsamoscObrazu::USTALONA;ident.algorytm=TozsamoscObrazu::SHA256;
+        for(size_t i=0;i<32;++i)ident.sha256[i]=weryfikacja.sha256[i];
+    } else ident.stan=TozsamoscObrazu::BLAD_SKROTU;
+    ident.podpis=weryfikacja.podpis_sprawdzony
+        ?weryfikacja.wynik_podpisu==PodpisPaczkiWynik::Ok?TozsamoscObrazu::RELEASE_POPRAWNY:
+         uint32_t(weryfikacja.wynik_podpisu)+1U:TozsamoscObrazu::NIE_SPRAWDZANO;
+    ident.systemowa=weryfikacja.wbudowany?TozsamoscObrazu::WBUDOWANY_SKROT:
+        weryfikacja.systemowa_ok?TozsamoscObrazu::RELEASE_LOADER:TozsamoscObrazu::NIE_POTWIERDZONO;
+    if(wymagaj_wbudowanego&&weryfikacja.wbudowany)ident.rola=TozsamoscObrazu::KOMPONENT_WBUDOWANY;
+    if(loader_tarcza_zweryfikowana(uint32_t(pid),gen_przed_weryfikacja))
+        ident.rola=TozsamoscObrazu::TARCZA_DOKLADNY_OBRAZ;
+    TozsamoscObrazu::ProduktV2 produkt_ident{};
+#ifndef BURSZTYN_LOADER_HOST_TEST
+    {
+        const uint16_t actual_arch = v2 ? n2.architektura : BUR_V2_ARCH_X86_64;
+        const uint16_t actual_abi  = v2 ? n2.wersja_abi   : BUR_V2_ABI_BIEZACE;
+        produkt_ident = loader_zweryfikuj_tozsamosc_produktu(
+            bezpieczna_sciezka, ident, actual_arch, actual_abi);
+        // Po potencjalnym BURSZTYN_CRYPTO_YIELD ponownie sprawdz wlasciciela slotu.
+        const uint64_t gen_po = scheduler_generacja_procesu(pid);
+        const int stan_slotu = __atomic_load_n(&tablica_procesow[pid].stan, __ATOMIC_ACQUIRE);
+        if (!TozsamoscLoader::slot_nadal_wlascicielem(gen_przed_weryfikacja, gen_po, stan_slotu, PROCES_ZABLOKOWANY)) {
+            proba.obraz.blad = "launch-slot-changed-during-identity-verify";
+            return false;
+        }
+    }
+#endif
     const uint64_t entry = v2 ? layout.punkt_wejscia_va : naglowek.punkt_wejscia;
     const uint64_t stack_base = v2 ? layout.stos_dol : baza_stosu;
     g_baza_stosu_user[pid] = stack_base;
@@ -1658,26 +1753,20 @@ static bool uruchom_program_z_pliku_impl(
 #endif
     }
 
-    // Inspekcja bajtow z TEGO SAMEGO prywatnego bufora. To dodatkowa
-    // obserwacja, nie warunek admission: blad opcjonalnego SHA nie zmienia startu.
-    // Istniejace obowiazkowe kontrole podpisu powyzej nadal odrzucaja bledy.
-    TozsamoscObrazu::Obraz ident{};
-    ident.rozmiar=rozmiar_pliku;ident.format_bur=v2?2:1;
-    ident.pochodzenie=zakres_sciezki_systemowej(bezpieczna_sciezka)
-        ?TozsamoscObrazu::ZAKRES_SYSTEMOWY:TozsamoscObrazu::POZA_ZAKRESEM_SYSTEMOWYM;
-    if(weryfikacja.skrot()) {
-        ident.stan=TozsamoscObrazu::USTALONA;ident.algorytm=TozsamoscObrazu::SHA256;
-        for(size_t i=0;i<32;++i)ident.sha256[i]=weryfikacja.sha256[i];
-    } else ident.stan=TozsamoscObrazu::BLAD_SKROTU;
-    ident.podpis=weryfikacja.podpis_sprawdzony
-        ?weryfikacja.wynik_podpisu==PodpisPaczkiWynik::Ok?TozsamoscObrazu::RELEASE_POPRAWNY:
-         uint32_t(weryfikacja.wynik_podpisu)+1U:TozsamoscObrazu::NIE_SPRAWDZANO;
-    ident.systemowa=weryfikacja.wbudowany?TozsamoscObrazu::WBUDOWANY_SKROT:
-        weryfikacja.systemowa_ok?TozsamoscObrazu::RELEASE_LOADER:TozsamoscObrazu::NIE_POTWIERDZONO;
-    if(wymagaj_wbudowanego&&weryfikacja.wbudowany)ident.rola=TozsamoscObrazu::KOMPONENT_WBUDOWANY;
-    if(loader_tarcza_zweryfikowana(uint32_t(pid),scheduler_generacja_procesu(pid)))
-        ident.rola=TozsamoscObrazu::TARCZA_DOKLADNY_OBRAZ;
-    TozsamoscObrazu::tabela.zapisz(uint32_t(pid),scheduler_generacja_procesu(pid),ident);
+    // Ponowna kontrola generacji i stanu przed publikacja sidecara i PROCES_GOTOWY.
+    {
+        const uint64_t gen_pub = scheduler_generacja_procesu(pid);
+        const int stan_pub = __atomic_load_n(&proces.stan, __ATOMIC_ACQUIRE);
+#ifndef BURSZTYN_LOADER_HOST_TEST
+        if (!TozsamoscLoader::slot_nadal_wlascicielem(gen_przed_weryfikacja, gen_pub, stan_pub, PROCES_ZABLOKOWANY)) {
+#else
+        if (gen_pub == 0 || gen_pub != gen_przed_weryfikacja || stan_pub != PROCES_ZABLOKOWANY) {
+#endif
+            proba.obraz.blad = "launch-slot-changed-before-publish";
+            return false;
+        }
+        TozsamoscObrazu::tabela.zapisz_v2(uint32_t(pid), gen_pub, ident, produkt_ident);
+    }
 
     /*
      * RELEASE gwarantuje, ze scheduler po zobaczeniu PROCES_GOTOWY

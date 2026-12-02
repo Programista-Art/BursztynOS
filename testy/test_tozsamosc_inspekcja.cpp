@@ -33,7 +33,7 @@ int main(){
  reset();const auto pristine=q;const auto before=reads+walks;
  caller.uprawnienia=0;assert(call()==BRAK_UPRAWNIEN&&reads+walks==before);caller.uprawnienia=PRAWO_INSPEKCJA_BEZPIECZENSTWA;
  caller.poziom_zaufania=4;assert(call()==BRAK_UPRAWNIEN);caller.poziom_zaufania=3;
- assert(call(sizeof q,2)==ZLA_WERSJA);assert(call(sizeof q,1,1)==ZLY_ARGUMENT);
+ assert(call(sizeof q,3)==ZLA_WERSJA);assert(call(sizeof q,2)==ZLY_BUFOR);assert(call(sizeof q,1,1)==ZLY_ARGUMENT);
  for(uint64_t n:std::initializer_list<uint64_t>{0ULL,1ULL,uint64_t(sizeof(q)-1),uint64_t(sizeof(q)+1),UINT64_MAX})assert(call(n)==ZLY_BUFOR);
  for(uint64_t p:std::initializer_list<uint64_t>{0ULL,1ULL,0x100000ULL,0xffff800000000000ULL,0x800000000000ULL,UINT64_MAX})assert(bws_tozsamosc_obrazu(caller,p,sizeof q,1,0)==ZLY_BUFOR);
  memory_end--;assert(call()==ZLY_BUFOR);memory_end++;

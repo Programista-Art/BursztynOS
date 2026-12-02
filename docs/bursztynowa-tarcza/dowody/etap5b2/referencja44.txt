@@ -27,10 +27,10 @@
   "timing_ns": {
     "warmup": 100,
     "samples": 1000,
-    "median": 41578.5,
-    "p95": 54410,
-    "p99": 81369,
-    "maximum": 94620
+    "median": 43607.5,
+    "p95": 47635,
+    "p99": 53295,
+    "maximum": 83469
   },
   "not_tested": [
     "kernel parser",

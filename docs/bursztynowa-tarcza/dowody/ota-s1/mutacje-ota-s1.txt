@@ -1,0 +1,9 @@
+PASS assertion killed: esp sha return unchecked
+PASS assertion killed: esp digest mismatch ignored
+PASS assertion killed: fallback kmalloc unchecked
+PASS assertion killed: fallback read unchecked
+PASS assertion killed: fallback sha return unchecked
+PASS assertion killed: rozruch zero/invalid record accepted
+PASS assertion killed: rozruch post-validation skipped
+PASS assertion killed: rozruch null digest accepted
+PASS assertion killed: selftest sha unchecked

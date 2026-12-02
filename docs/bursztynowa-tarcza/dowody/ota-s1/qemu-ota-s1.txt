@@ -1,0 +1,15 @@
+=== Bursztyn OS: Test akceptacyjny QEMU A/B i Rollback ===
+Katalog roboczy: /home/programista-art/Pulpit/Bursztyn/BursztynOS/.installertest/qemu-ab-uczn2oo4
+
+[KROK 1] Instalacja Bursztyn OS...
+Traceback (most recent call last):
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/aktualizacje/qemu_aktualizacja_test.py", line 566, in <module>
+    main()
+    ~~~~^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/aktualizacje/qemu_aktualizacja_test.py", line 206, in main
+    qemu_install.install(g_inst, target, sentinel, target_hash_init, sentinel_hash_init)
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/narzedzia/instalator/qemu_install.py", line 268, in install
+    assert all(a<=b<=100 for a,b in zip(observed,observed[1:])),observed
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: [0, 0, 10, 12, 12, 20, 30, 30, 30, 40, 45, 45, 50, 60, 70, 75, 75, 80, 90, 75, 92, 92, 100, 100]

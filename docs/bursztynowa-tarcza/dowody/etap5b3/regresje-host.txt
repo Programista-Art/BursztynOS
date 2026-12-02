@@ -1,0 +1,206 @@
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tozsamosc_inspekcja.cpp -o .tarcza-test/etap5a/inspekcja
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a/inspekcja
+PASS: actual BWS117 authorization, full range R/W, versions/sizes, zeroed request, PID/generation, lifecycle and read-only state
+python3 testy/test_podpis_paczki.py
+[AKTUALIZACJA BUILD] Klucz aktualizacji TEST (odcisk: fffdeebb5ef23df6...)
+Package signature: valid RSA, altered payload/signature, missing/short signature and 520 path boundaries PASS
+g++-13 -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Ijadro/bws testy/test_uruchamianie_polityka.cpp -o .bsf-test/launchpolicy
+UBSAN_OPTIONS=halt_on_error=1 .bsf-test/launchpolicy
+uruchamianie_polityka: 74 checks, 0 failures
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -DBURSZTYN_LOADER_HOST_TEST -fsanitize=address,undefined jadro/fs/loader.cpp testy/test_bur_v2_aslr_host.cpp -o .aslr-test/test_bur_v2_aslr_host
+jadro/fs/loader.cpp:240:13: warning: ‘bool {anonymous}::takie_same_sciezki(const char*, const char*)’ declared ‘static’ but never defined [-Wunused-function]
+  240 | static bool takie_same_sciezki(const char* a, const char* b);
+      |             ^~~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:306:10: warning: ‘{anonymous}::g_baza_stosu_user’ defined but not used [-Wunused-variable]
+  306 | uint64_t g_baza_stosu_user[PZB_MAKS_PROCESOW] = {};
+      |          ^~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:294:6: warning: ‘bool {anonymous}::loader_wymaga_podpisu_wszystkiego()’ defined but not used [-Wunused-function]
+  294 | bool loader_wymaga_podpisu_wszystkiego() {
+      |      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+jadro/fs/loader.cpp:249:6: warning: ‘bool {anonymous}::zakres_sciezki_systemowej(const char*)’ defined but not used [-Wunused-function]
+  249 | bool zakres_sciezki_systemowej(const char* sciezka) {
+      |      ^~~~~~~~~~~~~~~~~~~~~~~~~
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .aslr-test/test_bur_v2_aslr_host
+[BUR-V2-ASLR-HOST] okna jadra: 26005 z 1048576 slotow PIE odrzuconych (obraz 22 stron)
+[BUR-V2-ASLR-HOST] PASS: BUR v1 compat, BUR v2 validator, W^X relocator, and 10,000 ASLR layout trials verified!
+python3 testy/test_bur_loader.py
+==================================================
+  Bursztyn OS - Weryfikacja Loadera i Aktualizacji
+==================================================
+--- 1. Uruchamianie testow jednostkowych C++ ---
+PASS harness-kompilacja
+=== TESTY LOADERA BURSZTYN OS (.bur) ===
+  PASS [1.1 small-existing-app-32k]
+  PASS [2.1 aktualizacje-systemu-192k]
+  PASS [3.1 exactly-at-text-maximum-64m]
+  PASS [4.1 64m-plus-1-byte-rejected]
+  PASS [4.2 unaligned-text-size-rejected]
+  PASS [4.3 unaligned-text-offset-rejected]
+  PASS [4.4 unaligned-text-va-rejected]
+  PASS [4.5 unaligned-data-size-rejected]
+  PASS [4.6 unaligned-data-offset-rejected]
+  PASS [4.7 unaligned-data-va-rejected]
+  PASS [5.1 truncated-text-rejected]
+  PASS [6.1 oversized-text-rejected]
+  PASS [7.1 text-file-offset-overflow-rejected]
+  PASS [7.2 text-va-overflow-rejected]
+  PASS [8.1 total-size-exceeds-128m-rejected]
+  PASS [8.2 text-plus-data-arithmetic-overflow-rejected]
+  PASS [9.1 data-va-overlap-rejected]
+  PASS [9.2 data-file-overlap-rejected]
+  PASS [10.1 text-stack-overlap-rejected]
+  PASS [10.2 text-stack-guard-overlap-rejected]
+  PASS [10.3 data-stack-overlap-rejected]
+  PASS [11.1 entry-below-text-rejected]
+  PASS [11.2 entry-at-text-end-rejected]
+  PASS [11.3 entry-in-data-rejected]
+  PASS [11.4 entry-in-stack-rejected]
+  PASS [12.1 file-size-less-than-header-rejected]
+  PASS [12.2 file-size-zero-rejected]
+  PASS [12.3 corrupted-magic-rejected]
+  PASS [12.4 null-magic-rejected]
+  PASS [12.5 elf-magic-rejected]
+  PASS [12.6 zero-text-size-rejected]
+  PASS [12.7 text-offset-less-than-header-rejected]
+  PASS [13.1 canonical-bur0-accepted]
+  PASS [13.2 unknown-version-bur1-rejected]
+  PASS [13.3 unknown-version-bur2-rejected]
+========================================
+WYNIKI TESTOW: zdane=35, zlane=0
+PASS harness-wszystkie-testy-wykonane
+--- 2. Weryfikacja binarnego pliku aktualizacje.bin ---
+PASS aktualizacje-bin-rozmiar-naglowka
+PASS aktualizacje-bin-magia-BUR0
+PASS aktualizacje-bin-text-przesuniecie-4k
+PASS aktualizacje-bin-text-rozmiar-4k
+PASS aktualizacje-bin-text-va-4k
+PASS aktualizacje-bin-data-przesuniecie-4k
+PASS aktualizacje-bin-data-rozmiar-4k
+PASS aktualizacje-bin-data-va-4k
+PASS aktualizacje-bin-entry-point-w-tekscie
+PASS aktualizacje-bin-tekst-miesci-sie-w-pliku
+PASS aktualizacje-bin-text-pod-limitem-64m
+PASS aktualizacje-bin-data-pod-limitem-64m
+PASS aktualizacje-bin-calkowity-pod-limitem-128m
+PASS aktualizacje-bin-brak-kolizji-ze-sterta
+PASS aktualizacje-bin-brak-kolizji-ze-stosem
+==================================================
+PODSUMOWANIE: zdane=17, zlane=0
+LOADER BUR: WSZYSTKIE TESTY ZDANE.
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_host.cpp -o .tarcza-test/host
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/host
+PASS: autoryzacja, tabela, kategorie, milion odmow, generacje; 280583322 ns / milion; bufor 71736 B
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_ui_host.cpp -o .tarcza-test/ui
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/ui
+PASS: prawa, filtry kategorii i PID/generacji, PID reuse, cykl zycia GUI
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_dziennik_v2.cpp -o .tarcza-test/etap4/dziennik-v2
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap4/dziennik-v2
+PASS: v2 aggregation, all identity keys, flood isolation, overwrite occurrences, v1 ABI; logger=71736 snapshot=65584 B
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_host.cpp -o .tarcza-test/etap2/domeny-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-host
+PASS: domeny, stare i nowe potomstwo, wielopokoleniowosc, smierc rodzica, PID reuse, stale IPC, przywracanie; tabela 3856 B
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_runtime.cpp jadro/bws/pzb_domeny.cpp -o .tarcza-test/etap2/domeny-runtime
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-runtime
+PASS: scheduling cleanup, membership, termination, authorization, temporary resource barrier, epoch exhaustion
+PASS: rzeczywisty adapter jadra, odroczenie busy, blad cleanup, publikacja masek, stale tozsamosci
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_operator_host.cpp -o .tarcza-test/etap3/operator-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/operator-host
+PASS: nowa interakcja, fokus, potwierdzenia, anulowanie, TTL, PID reuse, obca delegacja i zycie domeny
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_zarzadzanie_host.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap3/zarzadzanie-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-host
+PASS: rzeczywisty handler BWS 115, autoryzacja, inspekcja bez mutacji, tozsamosc, wersje, zakresy, stale cele, interakcja, busy, cofniecie i przywrocenie
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_delegacja_host.cpp -o .tarcza-test/etap3/delegacja-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/delegacja-host
+PASS: kontekst zlecenia PZB, epoki, TTL, PID reuse, scoping, nested, restore; tabela 1160 B
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_zarzadzanie_ui.cpp -o .tarcza-test/etap3/zarzadzanie-ui
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-ui
+PASS: GUI nie stosuje optymistycznej polityki, anulowanie, stale potwierdzenie, busy, pobranie stanu, przywracanie i 20 cykli modalnych
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_stos_virtio_gpt.cpp -Wl,--gc-sections -o .tarcza-test/etap5a-s/virtio-gpt
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/virtio-gpt
+PASS: GPT scratch ownership, zero-init, allocation failure, GPT result, nested independent buffers; allocations=4 peak_bytes=12336 outstanding=0
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -DBURSZTYN_BSF_STACK_TEST -fcheck-new -I.bsf-test/deps/usr/include/freetype2 testy/test_bsf22_font_catalog.cpp bsf/bsf.cpp bsf/runtime.cpp bsf/unicode_props.cpp bsf/bidi.cpp bsf/otl.cpp bsf/shape.cpp bsf/layout.cpp bsf/unicode_layout_static.cpp bsf/bitmap.cpp bsf/terminal.cpp -l:libfreetype.so.6 -Wl,--wrap=_Znam,--wrap=_ZdaPv -o .tarcza-test/etap5a-s/bsf-workspace
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/bsf-workspace
+BSF directory workspaces: 28 allocs, 1 injected failures, zero outstanding
+BSF 2.2 font catalog/Settings/Terminal: 792 checks PASS
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -DBURSZTYN_SHELL_STACK_TEST -fcheck-new -ffunction-sections -fdata-sections testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp -Wl,--gc-sections,--wrap=_Znam -o .tarcza-test/etap5a-s/shell
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/shell
+PASS: real shell entry terminates after injected input allocation failure
+Shell host: 2003/2003 PASS
+Host checks passed: editor, popup, clipboard, sponsors and version (100%, 125%); not OS runtime validation.
+python3 narzedzia/aktualizacje/test_aktualizacje.py
+== Bursztyn OS: testy aktualizacji ==
+PASS wykaz-poprawny
+PASS wykaz-pusty
+PASS wykaz-duplikat
+PASS wykaz-brak-pol
+PASS wykaz-zly-format
+PASS wykaz-zla-wersja
+PASS wykaz-zly-kanal
+PASS wykaz-przepelnienie-rozmiaru
+PASS wykaz-zly-hash
+PASS wykaz-bez-lf
+PASS wykaz-nieznane-pole
+PASS wykaz-nul
+PASS wykaz-bom
+PASS wykaz-sciezka-absolutna
+PASS wykaz-traversal
+PASS wykaz-rozmiar-zero
+PASS wykaz-minimalna-wyzsza-niz-systemu
+PASS wykaz-zla-minimalna-wersja
+PASS wykaz-krotki-podpis
+PASS wykaz-za-dlugi-podpis
+PASS wykaz-non-hex-podpis
+PASS wykaz-uppercase-hex-podpis
+PASS wykaz-uciety-input
+PASS wykaz-oversized-input
+PASS wersja-dozwolona
+PASS wersja-ta-sama
+PASS wersja-downgrade
+PASS wersja-numeryczna-9<10
+PASS wersja-zla
+PASS wersja-zla2
+PASS wersja-pusta
+PASS pakiet-poprawny
+PASS pakiet-zly-magic
+PASS pakiet-zly-format
+PASS pakiet-uciety
+PASS pakiet-offset-poza
+PASS pakiet-sciezka-absolutna
+PASS pakiet-traversal
+PASS pakiet-kategoria
+PASS kanoniczne-stabilne
+WYNIK zdane=40 zlane=0
+PASS format-host-wszystkie
+PASS wykaz-poprawny
+PASS zly-podpis
+PASS modyfikacja-po-podpisaniu
+PASS uciety-wykaz
+PASS uciety-pakiet
+PASS duplikat-pola
+PASS brak-kanalu-domyslny
+PASS brak-pola-rozmiar
+PASS zla-wersja
+PASS nieobslugiwany-format
+PASS nieobslugiwany-kanal
+PASS sciezka-absolutna
+PASS path-traversal
+PASS wbudowany-nul
+PASS integer-overflow
+PASS zly-rozmiar
+PASS nieznany-klucz
+PASS duplikat-wpisu
+PASS zly-offset
+PASS klucz-test-prywatny-zgodny-z-test-publicznym
+PASS klucz-test-nie-pasuje-do-wydania
+PASS update-podpisany-testowym-zaakceptowany-w-test
+PASS update-podpisany-testowym-odrzucony-w-wydaniu
+PASS podpis-obcym-kluczem-odrzucony-przez-test
+PASS podpis-obcym-kluczem-odrzucony-przez-wydanie
+PASS siec-sukces
+PASS siec-pakiet-sukces
+PASS siec-uciety-wykryty
+PASS siec-retry
+PASS siec-oversize-wykryty
+PASS siec-blad-polaczenia
+PASS siec-tls-rozdzielone-od-podpisu
+WYNIK zdane=33 zlane=0

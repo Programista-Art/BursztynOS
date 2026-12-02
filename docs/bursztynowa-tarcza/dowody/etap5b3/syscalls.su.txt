@@ -1,0 +1,62 @@
+jadro/bws/syscalls.cpp:4380:42:obsluga_wywolan_systemowych_impl(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)::<lambda(const char*)>	8	static
+jadro/bws/syscalls.cpp:4381:43:obsluga_wywolan_systemowych_impl(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)::<lambda(int64_t)>	64	static
+jadro/bws/syscalls.cpp:583:11:proces_t* {anonymous}::pobierz_proces_wywolujacy()	8	static
+jadro/bws/syscalls.cpp:3377:13:bool tarcza_zarzadza(const proces_t&)	32	static
+jadro/bws/syscalls.cpp:631:6:bool {anonymous}::proces_ma_prawo(const proces_t&, uint64_t)	32	static
+jadro/bws/syscalls.cpp:2505:6:0(uint64_t, size_t)	1056	static
+jadro/bws/syscalls.cpp:1781:36:uint64_t {anonymous}::bws_czas_lokalny(uint64_t)	144	static
+jadro/bws/syscalls.cpp:3496:24:static constexpr bool tarcza_zmien(proces_t&, uint64_t, uint64_t, uint64_t, uint64_t)::<lambda(void*)>::_FUN(void*)	16	static
+jadro/bws/syscalls.cpp:2060:36:uint64_t {anonymous}::bws_ostatni_blad_uruchomienia(proces_t&)	8	static
+jadro/bws/syscalls.cpp:840:6:bool {anonymous}::pobierz_rodzica_sciezki(const char*, char*, size_t)	8	static
+jadro/bws/syscalls.cpp:862:9:uint8_t {anonymous}::efektywny_pzb_dla_nowego(const proces_t&, const char*)	576	static
+jadro/bws/syscalls.cpp:2801:36:uint64_t {anonymous}::bws_alokuj_sterte(proces_t&, uint64_t)	96	static
+jadro/bws/syscalls.cpp:1797:36:uint64_t {anonymous}::bws_rtc(uint64_t, uint64_t)	96	static
+jadro/bws/syscalls.cpp:3147:36:uint64_t {anonymous}::bws_pobierz_argument(uint64_t, uint64_t)	560	static
+jadro/bws/syscalls.cpp:3442:13:void tarcza_wejscie(const proces_t&, const bws_zdarzenie&)	48	static
+jadro/bws/syscalls.cpp:2568:6:bool {anonymous}::operacja_systemowa_dozwolona(const proces_t&)	16	static
+jadro/bws/syscalls.cpp:1039:36:uint64_t {anonymous}::bws_wypisz(uint64_t)	32	static
+jadro/bws/syscalls.cpp:2120:36:uint64_t {anonymous}::bws_dns(proces_t&, uint64_t, uint64_t)	336	static
+jadro/bws/syscalls.cpp:1473:36:uint64_t {anonymous}::bws_pobierz_metadane(proces_t&, uint64_t, uint64_t)	624	static
+jadro/bws/syscalls.cpp:1733:36:uint64_t {anonymous}::bws_wyczysc_schowek_plikow(proces_t&, uint64_t, uint64_t)	32	static
+jadro/bws/syscalls.cpp:1564:36:uint64_t {anonymous}::bws_rejestruj_cele_drop(proces_t&, uint64_t, uint64_t)	80	static
+jadro/bws/syscalls.cpp:3085:36:uint64_t {anonymous}::bws_snapshot_okien(proces_t&, uint64_t, uint64_t, uint64_t, uint64_t)	2192	static
+jadro/bws/tarcza.h:63:10:void Tarcza::Dziennik::dodaj(Tarcza::ZdarzenieV2)	224	static
+jadro/bws/pcm_jadro_api.h:31:16:int64_t bws_pcm_obsluz(Pcm::Owner, uint64_t, uint64_t, uint64_t, uint64_t, Pcm::CopyFromUser, bool (*)(void*, const void*, size_t))	256	static
+jadro/gui/tapety_format.h:33:13:bool tapety_rowne(const char*, const char*, size_t)	8	static
+jadro/bws/ustawienia_aplikacji.h:75:15:UstawieniaAplikacji::Strefa UstawieniaAplikacji::klasyfikuj(const char*, char*, size_t)	16	static
+jadro/bws/../siec/http_origin.h:14:13:bool http_origin_poprawny(const char*)	8	static
+jadro/bws/syscalls.cpp:2208:36:uint64_t {anonymous}::bws_http_common(proces_t&, bool, uint64_t, uint64_t, uint64_t, uint64_t, bool)	2720	static
+./bsf/asset_path.h:15:13:bool BSF::font_filename(const char*, size_t, const char*)	32	static
+jadro/bws/syscalls.cpp:108:17:void zablokuj_ekran()	8	static
+jadro/bws/syscalls.cpp:3026:6:void {anonymous}::bws_zakoncz_biezacy_proces()	96	static
+jadro/bws/syscalls.cpp:126:17:void odblokuj_ekran()	8	static
+jadro/bws/syscalls.cpp:3280:19:void syscalls_zakoncz_proces_po_wyjatku()	16	static
+jadro/bws/syscalls.cpp:3288:17:void inicjalizuj_syscalls()	8	static
+jadro/bws/syscalls.cpp:3357:6:void Tarcza::rejestruj_polityke(const proces_t&, uint32_t, uint32_t, uint32_t, uint64_t, uint32_t)	352	dynamic,bounded
+jadro/bws/syscalls.cpp:3454:17:tarcza_zmien(proces_t&, uint64_t, uint64_t, uint64_t, uint64_t)::<lambda(uint64_t)>	16	static
+jadro/bws/syscalls.cpp:3368:6:void Tarcza::rejestruj(const proces_t&, uint32_t)	32	static
+jadro/bws/syscalls.cpp:787:6:bool {anonymous}::proces_moze_modyfikowac_sciezke(const proces_t&, const char*)	160	static
+jadro/bws/syscalls.cpp:1398:14:WynikPlikowy {anonymous}::autoryzacja_drzewa(const char*, const psf_metadane&, const psf_metadane&, void*)	96	static
+jadro/bws/syscalls.cpp:2394:36:uint64_t {anonymous}::bws_legacy_http_do_pliku(proces_t&, uint64_t, uint64_t, uint64_t, uint64_t)	2960	static
+jadro/bws/syscalls.cpp:827:6:bool {anonymous}::poziom_pliku_pozwala_modyfikowac(const proces_t&, const char*)	64	static
+jadro/bws/syscalls.cpp:935:6:bool {anonymous}::proces_moze_modyfikowac_obiekt(const proces_t&, const char*)	576	static
+jadro/bws/syscalls.cpp:3194:36:uint64_t {anonymous}::bws_zapisz_fragment_pliku(proces_t&, uint64_t, uint64_t, uint64_t, uint64_t)	656	static
+jadro/bws/syscalls.cpp:1115:36:uint64_t {anonymous}::bws_zapisz_plik(proces_t&, uint64_t, uint64_t, uint64_t)	656	static
+jadro/bws/syscalls.cpp:1412:36:uint64_t {anonymous}::bws_usun_twor(proces_t&, uint64_t, uint64_t)	624	static
+jadro/bws/syscalls.cpp:1440:36:uint64_t {anonymous}::bws_zmien_nazwe(proces_t&, uint64_t, uint64_t)	672	static
+jadro/bws/syscalls.cpp:874:6:bool {anonymous}::proces_moze_utworzyc_w_sciezce(const proces_t&, const char*)	560	static
+jadro/bws/syscalls.cpp:1080:36:uint64_t {anonymous}::bws_utworz_plik(proces_t&, uint64_t, uint64_t)	656	static
+jadro/bws/syscalls.cpp:3166:36:uint64_t {anonymous}::bws_utworz_katalog(proces_t&, uint64_t, uint64_t)	656	static
+jadro/bws/syscalls.cpp:1499:36:uint64_t {anonymous}::bws_przenies(proces_t&, uint64_t, uint64_t)	1136	static
+jadro/bws/syscalls.cpp:1622:36:uint64_t {anonymous}::bws_aktualizuj_drag(proces_t&, uint64_t, uint64_t, uint64_t)	688	static
+jadro/bws/syscalls.cpp:1751:36:uint64_t {anonymous}::bws_kopiuj_twor(proces_t&, uint64_t, uint64_t)	1168	static
+jadro/bws/syscalls.cpp:1207:36:uint64_t {anonymous}::bws_czytaj_plik(proces_t&, uint64_t, uint64_t, uint64_t)	608	static
+jadro/bws/syscalls.cpp:1315:36:uint64_t {anonymous}::bws_wylistuj_katalog(proces_t&, uint64_t, uint64_t, uint64_t)	608	static
+jadro/bws/syscalls.cpp:1862:36:uint64_t {anonymous}::bws_uruchom_impl(proces_t&, uint64_t, uint64_t, uint8_t&)	976	static
+jadro/bws/syscalls.cpp:2047:36:uint64_t {anonymous}::bws_uruchom(proces_t&, uint64_t, uint64_t)	48	static
+jadro/bws/syscalls.cpp:3134:36:uint64_t {anonymous}::bws_rozmiar_pliku(proces_t&, uint64_t)	608	static
+jadro/bws/syscalls.cpp:1672:36:uint64_t {anonymous}::bws_ustaw_schowek_plikow(proces_t&, uint64_t, uint64_t, uint64_t)	144	static
+jadro/bws/syscalls.cpp:1706:36:uint64_t {anonymous}::bws_pobierz_schowek_plikow(proces_t&, uint64_t, uint64_t, uint64_t, uint64_t)	1056	static
+jadro/bws/syscalls.cpp:3224:36:uint64_t {anonymous}::bws_czytaj_fragment_pliku(proces_t&, uint64_t, uint64_t, uint64_t, uint64_t)	624	static
+jadro/bws/syscalls.cpp:3507:17:uint64_t obsluga_wywolan_systemowych_impl(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)	816	dynamic,bounded
+jadro/bws/syscalls.cpp:4575:21:uint64_t obsluga_wywolan_systemowych(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t)	80	static

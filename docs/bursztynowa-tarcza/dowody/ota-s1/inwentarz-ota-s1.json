@@ -1,0 +1,22 @@
+{
+  "branch": "feature/tarcza",
+  "head": "ab90da36141414f281c96e3cbf7aebdb4e7c27cd",
+  "files": {
+    "jadro/aktualizacja/aktualizacja.cpp": {
+      "bytes": 78531,
+      "sha256": "b34a108a8f6dc74221d0f524747e189e29c6c5c443789f09330a5768519f3a0d"
+    },
+    "jadro/aktualizacja/aktualizacja_rozruch.h": {
+      "bytes": 15267,
+      "sha256": "815f68992a86795f706e23008bbcbe2ba1ccf543dc7f833bcadf0207e6046a64"
+    },
+    "testy/test_ota_s1_host.cpp": {
+      "bytes": 19587,
+      "sha256": "f28f2cb67cc4d65a8b467ec0956fe1a21305da2d13c143f4ba43302d9e4fe1fe"
+    },
+    "testy/test_ota_s1_mutacje.py": {
+      "bytes": 7707,
+      "sha256": "dcd08b35a68103bde2533e902824f4c17c60f493d5f6b38944805dbd8dd92ed2"
+    }
+  }
+}

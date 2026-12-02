@@ -177,6 +177,7 @@ static const char* akt_nazwa_kanalu(uint8_t kanal) {
 /* ---- SHA-256 ---- */
 bool aktualizacja_sha256(const uint8_t* dane, size_t len, uint8_t wynik[32]) {
     if (!wynik) return false;
+    for (int i = 0; i < 32; ++i) wynik[i] = 0;
     if (!dane && len != 0) return false;
     mbedtls_sha256_context ctx;
     mbedtls_sha256_init(&ctx);
@@ -805,6 +806,7 @@ bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
     const char* pref_slotu = (cel_slot == 1) ? "/sloty/b" : "/sloty/a";
     uint8_t sha_jadra[32]{};
     bool jadro_zapisane_esp = false;
+    bool sha_jadra_ok = false;
 
     for (uint32_t e = 0; e < liczba; ++e) {
         size_t baza = (size_t)AKT_NAGLOWEK_ROZMIAR + (size_t)e * (size_t)AKT_WPIS_ROZMIAR;
@@ -823,30 +825,53 @@ bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
         if (jest_boot || (jest_jadro && (akt_tekst_zawiera((const char*)sc, "system_operacyjny") ||
                                          akt_tekst_zawiera((const char*)sc, "jadro") ||
                                          akt_tekst_zawiera((const char*)sc, "kernel")))) {
+            if (roz == 0 || roz > 16ULL * 1024ULL * 1024ULL) {
+                akt_log("[AKTUALIZACJA] BLAD rozmiaru jadra dla ESP.");
+                return false;
+            }
             if (!Storage::esp_zapisz_jadro_slotu(esp, cel_slot, dane + (size_t)off, (uint32_t)roz)) {
                 akt_log("[AKTUALIZACJA] BLAD zapisu jadra na ESP.");
                 return false;
             }
             uint8_t* check_esp = (uint8_t*)kmalloc((size_t)roz);
-            if (!check_esp) return false;
+            if (!check_esp) {
+                akt_log("[AKTUALIZACJA] BLAD alokacji weryfikacji jadra na ESP.");
+                return false;
+            }
             uint32_t esp_got = 0;
             if (!Storage::esp_odczytaj_jadro_slotu(esp, cel_slot, check_esp, (uint32_t)roz, &esp_got) || esp_got != roz) {
                 kfree(check_esp);
                 akt_log("[AKTUALIZACJA] BLAD weryfikacji jadra na ESP.");
                 return false;
             }
-            uint8_t h_esp[32];
-            aktualizacja_sha256(check_esp, (size_t)roz, h_esp);
+            uint8_t h_esp[32]{};
+            bool hok = aktualizacja_sha256(check_esp, (size_t)roz, h_esp);
             kfree(check_esp);
+            if (!hok) {
+                for (int i = 0; i < 32; ++i) { h_esp[i] = 0; sha_jadra[i] = 0; }
+                sha_jadra_ok = false;
+                akt_log("[AKTUALIZACJA] BLAD obliczania SHA-256 jadra na ESP.");
+                return false;
+            }
             const uint8_t* oczekiwany = wpis + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL + 8 + 8;
+            uint8_t diff = 0;
+            uint8_t any = 0;
             for (int i = 0; i < 32; ++i) {
-                if (h_esp[i] != oczekiwany[i]) {
-                    akt_log("[AKTUALIZACJA] BLAD sumy SHA-256 jadra na ESP.");
-                    return false;
-                }
+                diff |= (uint8_t)(h_esp[i] ^ oczekiwany[i]);
+                any |= h_esp[i];
+            }
+            if (diff != 0 || any == 0) {
+                for (int i = 0; i < 32; ++i) { h_esp[i] = 0; sha_jadra[i] = 0; }
+                sha_jadra_ok = false;
+                akt_log("[AKTUALIZACJA] BLAD sumy SHA-256 jadra na ESP.");
+                return false;
+            }
+            for (int i = 0; i < 32; ++i) {
                 sha_jadra[i] = h_esp[i];
+                h_esp[i] = 0;
             }
             jadro_zapisane_esp = true;
+            sha_jadra_ok = true;
         }
 
         char cel[160] = {0};
@@ -927,20 +952,49 @@ bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
 
     if (!jadro_zapisane_esp) {
         Storage::EspLayout lay{};
-        if (!Storage::esp_odczytaj_uklad(esp, &lay)) return false;
+        if (!Storage::esp_odczytaj_uklad(esp, &lay)) {
+            akt_log("[AKTUALIZACJA] BLAD odczytu ukladu ESP dla docelowego slotu.");
+            return false;
+        }
         uint32_t target_ksize = (cel_slot == 0) ? lay.jadro_a_size : lay.jadro_b_size;
         if (target_ksize == 0 || target_ksize > 16 * 1024 * 1024) {
             akt_log("[AKTUALIZACJA] BLAD: Brak poprawnego jadra w docelowym slocie ESP.");
             return false;
         }
         uint8_t* cur_k = (uint8_t*)kmalloc(target_ksize);
-        if (cur_k) {
-            uint32_t g = 0;
-            if (Storage::esp_odczytaj_jadro_slotu(esp, cel_slot, cur_k, target_ksize, &g) && g == target_ksize) {
-                aktualizacja_sha256(cur_k, target_ksize, sha_jadra);
-            }
-            kfree(cur_k);
+        if (!cur_k) {
+            akt_log("[AKTUALIZACJA] BLAD alokacji odczytu jadra w docelowym slocie ESP.");
+            return false;
         }
+        uint32_t g = 0;
+        if (!Storage::esp_odczytaj_jadro_slotu(esp, cel_slot, cur_k, target_ksize, &g) || g != target_ksize) {
+            kfree(cur_k);
+            akt_log("[AKTUALIZACJA] BLAD odczytu jadra z docelowego slotu ESP.");
+            return false;
+        }
+        uint8_t h_cur[32]{};
+        bool hok = aktualizacja_sha256(cur_k, target_ksize, h_cur);
+        kfree(cur_k);
+        uint8_t any = 0;
+        if (hok) {
+            for (int i = 0; i < 32; ++i) any |= h_cur[i];
+        }
+        if (!hok || any == 0) {
+            for (int i = 0; i < 32; ++i) { h_cur[i] = 0; sha_jadra[i] = 0; }
+            sha_jadra_ok = false;
+            akt_log("[AKTUALIZACJA] BLAD obliczania SHA-256 istniejacego jadra na ESP.");
+            return false;
+        }
+        for (int i = 0; i < 32; ++i) {
+            sha_jadra[i] = h_cur[i];
+            h_cur[i] = 0;
+        }
+        sha_jadra_ok = true;
+    }
+
+    if (!sha_jadra_ok) {
+        akt_log("[AKTUALIZACJA] BLAD: Brak wiarygodnego skrotu SHA-256 jadra docelowego.");
+        return false;
     }
 
     {
@@ -1188,15 +1242,24 @@ void aktualizacja_samotest_automatyczny(void) {
         for (int i = 0; i < 8; ++i) wpis[32 + 128 + i] = (uint8_t)((off >> (8 * i)) & 0xFF);
         uint64_t roz = 4;
         for (int i = 0; i < 8; ++i) wpis[32 + 128 + 8 + i] = (uint8_t)((roz >> (8 * i)) & 0xFF);
-        uint8_t h[32];
-        aktualizacja_sha256(tresc, 4, h);
-        for (int i = 0; i < 32; ++i) wpis[32 + 128 + 8 + 8 + i] = h[i];
-        pakiet[16 + 256 + 0] = 't'; pakiet[16 + 256 + 1] = 'e';
-        pakiet[16 + 256 + 2] = 's'; pakiet[16 + 256 + 3] = 't';
-        raport("pakiet-struktura", akt_sprawdz_pakiet(pakiet, sizeof(pakiet), nullptr) == AKT_OK, true);
-        pakiet[0] = 'X';
-        raport("pakiet-magic", akt_sprawdz_pakiet(pakiet, sizeof(pakiet), nullptr) == AKT_OK, false);
-        pakiet[0] = 'B';
+        uint8_t h[32]{};
+        bool hok = aktualizacja_sha256(tresc, 4, h);
+        raport("pakiet-sha256", hok, true);
+        if (hok) {
+            for (int i = 0; i < 32; ++i) {
+                wpis[32 + 128 + 8 + 8 + i] = h[i];
+                h[i] = 0;
+            }
+            pakiet[16 + 256 + 0] = 't'; pakiet[16 + 256 + 1] = 'e';
+            pakiet[16 + 256 + 2] = 's'; pakiet[16 + 256 + 3] = 't';
+            raport("pakiet-struktura", akt_sprawdz_pakiet(pakiet, sizeof(pakiet), nullptr) == AKT_OK, true);
+            pakiet[0] = 'X';
+            raport("pakiet-magic", akt_sprawdz_pakiet(pakiet, sizeof(pakiet), nullptr) == AKT_OK, false);
+            pakiet[0] = 'B';
+        } else {
+            for (int i = 0; i < 32; ++i) h[i] = 0;
+            raport("pakiet-struktura", false, true);
+        }
     }
     if (zlane == 0) {
         akt_log("[AKTUALIZACJA] Samotest: wszystkie kontrole przeszly.");

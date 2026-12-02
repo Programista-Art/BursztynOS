@@ -1,0 +1,65 @@
+[
+  {
+    "name": "esp sha return unchecked",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/test_ota_s1_host.cpp:365: int main(): Assertion `has_log(\"BLAD obliczania SHA-256 jadra na ESP.\") && !has_log(\"BLAD sumy SHA-256 jadra na ESP.\")' failed.\n"
+  },
+  {
+    "name": "esp digest mismatch ignored",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/test_ota_s1_host.cpp:358: int main(): Assertion `!aktualizacja_zainstaluj_zweryfikowany(pkt_k.data(), pkt_k.size(), &wykaz_k)' failed.\n"
+  },
+  {
+    "name": "fallback kmalloc unchecked",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/test_ota_s1_host.cpp:401: int main(): Assertion `!aktualizacja_zainstaluj_zweryfikowany(pkt_nok.data(), pkt_nok.size(), &wykaz_nok)' failed.\n"
+  },
+  {
+    "name": "fallback read unchecked",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/test_ota_s1_host.cpp:378: int main(): Assertion `std::memcmp(g_fx.boot_state.sha256_jadro_b, expected_cur_b, 32) == 0' failed.\n"
+  },
+  {
+    "name": "fallback sha return unchecked",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/test_ota_s1_host.cpp:403: int main(): Assertion `g_fx.files.find(\"/sloty/b/system/wersja\") == g_fx.files.end()' failed.\n"
+  },
+  {
+    "name": "rozruch zero/invalid record accepted",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/test_ota_s1_host.cpp:308: int main(): Assertion `!rozruch_ustaw_oczekujacy(&st, BURSZTYN_SLOT_B, 0, 2, 0, zeros)' failed.\n"
+  },
+  {
+    "name": "rozruch post-validation skipped",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/test_ota_s1_host.cpp:310: int main(): Assertion `!rozruch_ustaw_oczekujacy(&st, BURSZTYN_SLOT_B, 0, 1, 0, valid_sha)' failed.\n"
+  },
+  {
+    "name": "rozruch null digest accepted",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/test_ota_s1_host.cpp:306: int main(): Assertion `!rozruch_ustaw_oczekujacy(&st, BURSZTYN_SLOT_B, 0, 2, 0, nullptr)' failed.\n"
+  },
+  {
+    "name": "selftest sha unchecked",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/test_ota_s1_host.cpp:448: int main(): Assertion `!saw_pass && saw_fail' failed.\n"
+  }
+]

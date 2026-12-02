@@ -47,6 +47,7 @@ public:
     MenedzerZadan::Model& model;
     int rodzaj;
     const TozsamoscObrazu::Inspekcja* tozsamosc=nullptr;
+    const TozsamoscObrazu::InspekcjaV2* tozsamosc2=nullptr;
     Tarcza::Migawka* zdarzenia = nullptr;
     Tarcza::MigawkaV2* zdarzenia2 = nullptr;
     bool tylko_domena=false;uint32_t wynik=0;
@@ -86,7 +87,7 @@ public:
     size_t liczba_wierszy() override {
         if(rodzaj==0)return model.liczba();
         if(rodzaj==1)return model.wybrany()?sizeof(prawa)/sizeof(prawa[0]):0;
-        if(rodzaj==2)return model.wybrany()?20:0;
+        if(rodzaj==2)return model.wybrany()?(tozsamosc2?26:20):0;
         size_t n=0;if(zdarzenia2){for(uint32_t i=0;i<zdarzenia2->liczba&&i<Tarcza::POJEMNOSC_V2;++i)if(pasuje(zdarzenia2->wpisy[i]))++n;return n;}if(zdarzenia)for(uint32_t i=0;i<zdarzenia->liczba;++i)if(pasuje(zdarzenia->wpisy[i]))++n;
         return n;
     }
@@ -119,16 +120,19 @@ public:
             return maska&prawa[r].bit?(k==2?"Przyznane":"Ograniczone"):"—";
         }
         else if(rodzaj==2){
-            static const char* kl[]={"Ścieżka obrazu","PID","Generacja","Poziom PZB","Stan","Czas CPU","Pamięć procesu","Rodzic","Polityka skonfigurowana","Prawa domyślne / pułap","Tożsamość obrazu","SHA-256","Rozmiar obrazu BUR","Format BUR","Pochodzenie obrazu","Stan weryfikacji podpisu","Tożsamość systemowa loadera","Zweryfikowana rola systemowa","Produkt aplikacji","Wydawca aplikacji"};
-            if(k==0)return kl[r];
+            static const char* kl_v1[]={"Ścieżka obrazu","PID","Generacja","Poziom PZB","Stan","Czas CPU","Pamięć procesu","Rodzic","Polityka skonfigurowana","Prawa domyślne / pułap","Tożsamość obrazu","SHA-256","Rozmiar obrazu BUR","Format BUR","Pochodzenie obrazu","Stan weryfikacji podpisu","Tożsamość systemowa loadera","Zweryfikowana rola systemowa","Produkt aplikacji","Wydawca aplikacji"};
+            static const char* kl_v2[]={"Ścieżka obrazu","PID","Generacja","Poziom PZB","Stan","Czas CPU","Pamięć procesu","Rodzic","Polityka skonfigurowana","Prawa domyślne / pułap","Tożsamość obrazu","SHA-256","Rozmiar obrazu BUR","Format BUR","Pochodzenie obrazu","Stan weryfikacji podpisu","Tożsamość systemowa loadera","Zweryfikowana rola systemowa","Tożsamość produktu","Tożsamość wydawcy","Identyfikator komponentu","Uwierzytelnione wydanie","Skrót wydania (ReleaseId)","Klucz podpisujący","Stan weryfikacji","Deklaracja roli (RoleHint)"};
+            if(k==0)return tozsamosc2?kl_v2[r]:kl_v1[r];
             if(r>=10){
                 using namespace TozsamoscObrazu;
-                if(!tozsamosc||tozsamosc->pid!=w->pid||tozsamosc->generacja!=w->generacja)return "Niedostępne — odśwież odczyt tożsamości";
-                const auto& id=tozsamosc->obraz;
+                const bool ok_v2=tozsamosc2&&tozsamosc2->pid==w->pid&&tozsamosc2->generacja==w->generacja;
+                const bool ok_v1=tozsamosc&&tozsamosc->pid==w->pid&&tozsamosc->generacja==w->generacja;
+                if(!ok_v2&&!ok_v1)return "Niedostępne — odśwież odczyt tożsamości";
+                const auto& id=ok_v2?tozsamosc2->obraz:tozsamosc->obraz;
                 switch(r){
                 case 10:return id.stan==USTALONA?"Dokładne oryginalne bajty BUR":id.stan==BLAD_SKROTU?"Niedostępna — obliczenie SHA-256 nie powiodło się":"Nieustalona";
                 case 11:if(id.stan!=USTALONA)return "SHA-256 niedostępne";szesnastkowo(id,b,cap);return b;
-                case 12:t.liczba(id.rozmiar);t.dodaj(" B");break;
+                case 12:t.liczba(id.rozmiar);t.dodaj(" B");return b;
                 case 13:return id.format_bur==1?"BUR v1":id.format_bur==2?"BUR v2":"Nieznany";
                 case 14:return id.pochodzenie==ZAKRES_SYSTEMOWY?"Zakres systemowy loadera — nie jest to ProductId":id.pochodzenie==POZA_ZAKRESEM_SYSTEMOWYM?"Poza zakresem systemowym loadera":"Nieustalone";
                 case 15:switch(id.podpis){case RELEASE_POPRAWNY:return "Poprawny podpis release tych bajtów BUR";
@@ -140,8 +144,56 @@ public:
                     default:return "Nie sprawdzano podpisu — brak poświadczenia";}
                 case 16:return id.systemowa==WBUDOWANY_SKROT?"Dokładny SHA-256 z tabeli jądra":id.systemowa==RELEASE_LOADER?"Bieżący loader zaakceptował podpis release":"Nie potwierdzono tożsamości systemowej";
                 case 17:return id.rola==TARCZA_DOKLADNY_OBRAZ?"Tarcza — dokładny obraz przypisany przez jądro":id.rola==KOMPONENT_WBUDOWANY?"Komponent wbudowany — zweryfikowane przypisanie jądra":"Brak odrębnie potwierdzonej roli";
-                case 18:return "Brak uwierzytelnionego ProductId";
-                case 19:return "Brak uwierzytelnionego PublisherId";
+                default:break;
+                }
+                if(!ok_v2){
+                    return r==18?"Brak uwierzytelnionego ProductId":"Brak uwierzytelnionego PublisherId";
+                }
+                const auto& pr=tozsamosc2->produkt;
+                const bool auth=pr.identity_status==ID_UWIERZYTELNIONA;
+                switch(r){
+                case 18:
+                    if(!auth)return "Brak uwierzytelnionego ProductId";
+                    szesnastkowo_bajty(pr.product_local_id,32,b,cap);return b;
+                case 19:
+                    if(!auth)return "Brak uwierzytelnionego PublisherId";
+                    szesnastkowo_bajty(pr.publisher_id,32,b,cap);return b;
+                case 20:
+                    if(!auth)return "Brak uwierzytelnionego komponentu";
+                    szesnastkowo_bajty(pr.component_id,16,b,cap);return b;
+                case 21:{
+                    if(!auth)return "Brak uwierzytelnionego wydania";
+                    const char* kan=pr.channel==0?"stabilny":pr.channel==1?"testowy":pr.channel==2?"rozwojowy":"nieznany";
+                    t.dodaj("epoka ");t.liczba(pr.epoch);t.dodaj(", sekwencja ");t.liczba(pr.sequence);
+                    t.dodaj(", kanał ");t.dodaj(kan);break;}
+                case 22:
+                    if(!auth)return "Brak uwierzytelnionego ReleaseId";
+                    szesnastkowo_bajty(pr.release_id,32,b,cap);return b;
+                case 23:
+                    if(!auth)return "Brak uwierzytelnionego klucza";
+                    szesnastkowo_bajty(pr.signing_key_id,32,b,cap);return b;
+                case 24:
+                    switch(pr.identity_status){
+                    case ID_UWIERZYTELNIONA:
+                        t.dodaj("Uwierzytelniona (rewizja zaufania ");t.liczba(pr.trust_build_revision);t.dodaj(")");break;
+                    case ID_BRAK_DOKUMENTU:return "Brak uwierzytelnionej tożsamości — brak dokumentu";
+                    case ID_ZLY_FORMAT:return "Niepoprawne metadane tożsamości";
+                    case ID_NIEOBSLUGIWANE:return "Nieobsługiwane metadane (wersja lub profil)";
+                    case ID_NIEZGODNY_OBRAZ:return "Niezgodność obrazu (inny obraz, format lub ABI)";
+                    case ID_NIEZNANY_KLUCZ:return "Nieznany wydawca / klucz nieupoważniony (podpis niesprawdzony)";
+                    case ID_BRAK_UPOWAZNIENIA:return "Klucz znany — brak upoważnienia zakresu (podpis niesprawdzony)";
+                    case ID_NIEZGODNOSC_PODPISU:return "Niezgodność podpisu";
+                    case ID_BLAD_CRYPTO:return "Weryfikacja niedostępna — błąd kryptografii lub konfiguracji";
+                    case ID_NIEJEDNOZNACZNA:return "Tożsamość niejednoznaczna";
+                    case ID_LIMIT_OOM_IO:return "Weryfikacja niedostępna — limit, pamięć lub odczyt";
+                    case ID_NIEDOSTEPNY_IMAGE_ID:return "Weryfikacja niedostępna — brak ImageId";
+                    default:return "Weryfikacja niedostępna";
+                    }break;
+                case 25:
+                    if(!auth)return "Brak deklaracji — nie nadaje uprawnień ani roli";
+                    return pr.role_hint==1
+                        ?"Deklarowana rola zarządzania (RoleHint=1) — nie nadaje uprawnień ani bitu 12"
+                        :"Brak deklaracji roli (RoleHint=0) — nie nadaje uprawnień";
                 }return b;
             }
             switch(r){case 0:return w->sciezka;case 1:t.liczba(w->pid);break;case 2:t.liczba(w->generacja);break;
@@ -332,8 +384,19 @@ public:
     }
 private:
     void odswiez_tozsamosc(){
-        tozsamosc={};szczegoly.tozsamosc=nullptr;
+        tozsamosc={};tozsamosc2={};szczegoly.tozsamosc=nullptr;szczegoly.tozsamosc2=nullptr;
         const auto* w=model.wybrany();if(!w||!w->pid)return;
+        tozsamosc2.wersja=TozsamoscObrazu::WERSJA_V2;tozsamosc2.rozmiar=sizeof tozsamosc2;
+        tozsamosc2.pid=w->pid;tozsamosc2.generacja=w->generacja;
+        const auto r2=bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,reinterpret_cast<uint64_t>(&tozsamosc2),sizeof tozsamosc2,TozsamoscObrazu::WERSJA_V2);
+        if(r2==TozsamoscObrazu::OK&&tozsamosc2.wersja==TozsamoscObrazu::WERSJA_V2&&
+            tozsamosc2.rozmiar==sizeof tozsamosc2&&tozsamosc2.pid==w->pid&&tozsamosc2.generacja==w->generacja){
+            tozsamosc.wersja=TozsamoscObrazu::WERSJA;tozsamosc.rozmiar=sizeof tozsamosc;
+            tozsamosc.pid=tozsamosc2.pid;tozsamosc.generacja=tozsamosc2.generacja;tozsamosc.obraz=tozsamosc2.obraz;
+            szczegoly.tozsamosc=&tozsamosc;szczegoly.tozsamosc2=&tozsamosc2;
+            return;
+        }
+        tozsamosc2={};
         tozsamosc.wersja=TozsamoscObrazu::WERSJA;tozsamosc.rozmiar=sizeof tozsamosc;
         tozsamosc.pid=w->pid;tozsamosc.generacja=w->generacja;
         const auto r=bws_wywolaj(BWS_TOZSAMOSC_OBRAZU,reinterpret_cast<uint64_t>(&tozsamosc),sizeof tozsamosc,TozsamoscObrazu::WERSJA);
@@ -342,6 +405,7 @@ private:
         else tozsamosc={};
     }
     TozsamoscObrazu::Inspekcja tozsamosc{};
+    TozsamoscObrazu::InspekcjaV2 tozsamosc2{};
     MenedzerZadan::Model model;
     Dane aplikacje,uprawnienia,szczegoly,log;
     struct {BwsProcesyNaglowek n;BwsProcesInfoV2 w[BWS_PROCESY_V2_MAKS];} bufor{};

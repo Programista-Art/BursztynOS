@@ -1,0 +1,12 @@
+PASS assertion killed: incorrect buffer ownership (leak private 2561 B buffer)
+PASS assertion killed: incorrect metadata size handling (silently truncate 2561 B to 2560 B)
+PASS assertion killed: stale identity reuse (skip generation check in pobierz_v2)
+PASS assertion killed: premature publication / blocked process state exposed in v2
+PASS assertion killed: unauthorized BWS 117 v2 inspection
+PASS assertion killed: uncleared authoritative output after failure
+PASS assertion killed: incorrect authority status mapping (unknown key -> authorized)
+PASS assertion killed: incorrect signature status mapping (OOM/crypto -> signature mismatch)
+PASS assertion killed: forged RoleHint elevates system role in sidecar
+PASS assertion killed: missing generation revalidation after crypto-yield
+PASS assertion killed: mandatory legacy signature bypass
+PASS assertion killed: accidental test trust inclusion (guard modulus check skipped)

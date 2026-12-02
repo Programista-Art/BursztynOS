@@ -1,0 +1,169 @@
+python3 narzedzia/aktualizacje/test_aktualizacje.py
+== Bursztyn OS: testy aktualizacji ==
+PASS wykaz-poprawny
+PASS wykaz-pusty
+PASS wykaz-duplikat
+PASS wykaz-brak-pol
+PASS wykaz-zly-format
+PASS wykaz-zla-wersja
+PASS wykaz-zly-kanal
+PASS wykaz-przepelnienie-rozmiaru
+PASS wykaz-zly-hash
+PASS wykaz-bez-lf
+PASS wykaz-nieznane-pole
+PASS wykaz-nul
+PASS wykaz-bom
+PASS wykaz-sciezka-absolutna
+PASS wykaz-traversal
+PASS wykaz-rozmiar-zero
+PASS wykaz-minimalna-wyzsza-niz-systemu
+PASS wykaz-zla-minimalna-wersja
+PASS wykaz-krotki-podpis
+PASS wykaz-za-dlugi-podpis
+PASS wykaz-non-hex-podpis
+PASS wykaz-uppercase-hex-podpis
+PASS wykaz-uciety-input
+PASS wykaz-oversized-input
+PASS wersja-dozwolona
+PASS wersja-ta-sama
+PASS wersja-downgrade
+PASS wersja-numeryczna-9<10
+PASS wersja-zla
+PASS wersja-zla2
+PASS wersja-pusta
+PASS pakiet-poprawny
+PASS pakiet-zly-magic
+PASS pakiet-zly-format
+PASS pakiet-uciety
+PASS pakiet-offset-poza
+PASS pakiet-sciezka-absolutna
+PASS pakiet-traversal
+PASS pakiet-kategoria
+PASS kanoniczne-stabilne
+WYNIK zdane=40 zlane=0
+PASS format-host-wszystkie
+PASS wykaz-poprawny
+PASS zly-podpis
+PASS modyfikacja-po-podpisaniu
+PASS uciety-wykaz
+PASS uciety-pakiet
+PASS duplikat-pola
+PASS brak-kanalu-domyslny
+PASS brak-pola-rozmiar
+PASS zla-wersja
+PASS nieobslugiwany-format
+PASS nieobslugiwany-kanal
+PASS sciezka-absolutna
+PASS path-traversal
+PASS wbudowany-nul
+PASS integer-overflow
+PASS zly-rozmiar
+PASS nieznany-klucz
+PASS duplikat-wpisu
+PASS zly-offset
+PASS klucz-test-prywatny-zgodny-z-test-publicznym
+PASS klucz-test-nie-pasuje-do-wydania
+PASS update-podpisany-testowym-zaakceptowany-w-test
+PASS update-podpisany-testowym-odrzucony-w-wydaniu
+PASS podpis-obcym-kluczem-odrzucony-przez-test
+PASS podpis-obcym-kluczem-odrzucony-przez-wydanie
+PASS siec-sukces
+PASS siec-pakiet-sukces
+PASS siec-uciety-wykryty
+PASS siec-retry
+PASS siec-oversize-wykryty
+PASS siec-blad-polaczenia
+PASS siec-tls-rozdzielone-od-podpisu
+WYNIK zdane=33 zlane=0
+python3 narzedzia/aktualizacje/test_rozruch.py
+=== Bursztyn OS: Testy rozruchu A/B i automatu stanu ===
+[PASS] 1. fresh installation
+[PASS] 2. A confirmed and B inactive
+[PASS] 3. successful A to B update
+[PASS] 4. B confirmed after successful boot
+[PASS] 5. second update from B to A
+[PASS] 6. automatic rollback from failed B to A
+[PASS] 7. automatic rollback from failed A to B
+[PASS] 8. corrupted boot state
+[PASS] 9. one corrupted boot-state copy
+[PASS] 10. both boot-state copies corrupted
+[PASS] 11. pending slot missing kernel
+[PASS] 12. pending slot corrupted
+[PASS] 13. pending slot version mismatch
+[PASS] 14. power loss before marking pending
+[PASS] 15. power loss while marking pending
+[PASS] 16. power loss after pending is written
+[PASS] 17. power loss before boot confirmation
+[PASS] 18. power loss while writing confirmation
+[PASS] 19. attempt counter exhaustion
+[PASS] 20. normal downgrade rejected
+[PASS] 21. automatic rollback to previous confirmed version allowed
+[PASS] 22. update trying to write active slot rejected
+[PASS] 23. malformed .akt rejected
+[PASS] 24. wrong signature rejected
+[PASS] 25. test-key package rejected by RELEASE build
+[PASS] 26. sentinel disk unchanged
+[PASS] 27. LBA update succeeds but grubenv write fails
+[PASS] 28. grubenv update succeeds but LBA write fails
+[PASS] 29. LBA 2046 updated but power is lost before LBA 2047
+[PASS] 30. LBA 2047 updated but LBA 2046 remains old
+[PASS] 31. one boot-state sector is corrupted
+[PASS] 32. both sectors contain valid but different generations
+[PASS] 33. both sectors contain valid but conflicting slot values (same generation)
+[PASS] 34. counter wrap
+[PASS] 35. grubenv is missing
+[PASS] 36. grubenv is truncated
+[PASS] 37. grubenv is corrupted
+[PASS] 38. grubenv contains stale state
+[PASS] 39. valid CRC over semantically invalid slot value
+[PASS] 40. valid CRC over invalid attempt counter
+[PASS] 41. valid CRC over impossible state: slot_oczekujacy == slot_potwierdzony
+[PASS] 42. valid CRC over impossible state: slot_oczekujacy == NIEZNANY with state == OCZEKUJACY
+[PASS] 43. valid CRC over impossible state: slot_oczekujacy != NIEZNANY with state == NIEAKTYWNY
+[PASS] 44. valid CRC over impossible state: state == POTWIERDZONY with slot_oczekujacy != NIEZNANY
+[PASS] 45. valid CRC over impossible state: generation == 0
+[PASS] 46. valid CRC over impossible state: target version <= confirmed version
+[PASS] 47. power loss during pending-slot activation
+[PASS] 48. power loss while incrementing boot attempt count
+[PASS] 49. power loss while confirming the new slot
+[PASS] 50. power loss during rollback
+[PASS] 51. user data untouched
+[PASS] 52. sentinel disk unchanged
+
+Podsumowanie testow rozruchu: 52 PASS, 0 FAIL
+python3 narzedzia/aktualizacje/test_gui_aktualizacje.py
+== Bursztyn OS: test GUI/ABI Aktualizacje (host) ==
+PASS bws_ota_status_84
+PASS bws_ota_polecenie_85
+PASS ota_abi_wersja_1
+PASS ota_status_rozmiar_384
+PASS ota_cmd_bws_ota_cmd_sprawdz
+PASS ota_cmd_bws_ota_cmd_pobierz
+PASS ota_cmd_bws_ota_cmd_instaluj
+PASS ota_cmd_bws_ota_cmd_reboot
+PASS ota_cmd_bws_ota_cmd_potwierdz_rozruch
+PASS ota_cmd_bws_ota_cmd_resetuj_stan
+PASS ota_blad_bws_ota_blad_brak_uprawnien
+PASS ota_blad_bws_ota_blad_podpisu
+PASS ota_blad_bws_ota_blad_sha256
+PASS ota_blad_bws_ota_blad_wersji
+PASS ota_blad_bws_ota_blad_sieci
+FAIL aktualizacje_include_bws_ota
+PASS aktualizacje_pobierz_status
+PASS aktualizacje_wykonaj_polecenie
+PASS aktualizacje_uzywa_bws_ota_cmd_sprawdz
+PASS aktualizacje_uzywa_bws_ota_cmd_pobierz
+PASS aktualizacje_uzywa_bws_ota_cmd_instaluj
+PASS aktualizacje_uzywa_bws_ota_cmd_reboot
+PASS manifest_nazwa
+PASS manifest_start_bur
+PASS manifest_prawo_okna
+PASS manifest_prawo_pliki_czytaj
+PASS manifest_prawo_pliki_zapisz
+PASS manifest_prawo_system_config
+PASS manifest_prawo_siec
+PASS manifest_poziom_zaufania_ograniczony
+PASS desktop_wpis_aktualizacje
+PASS desktop_typ_ikony
+PASS aktualizacje_linker_ld
+PODSUMOWANIE: zdane=32, zlane=1

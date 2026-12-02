@@ -3381,13 +3381,15 @@ static bool tarcza_zarzadza(const proces_t& p){
     return p.poziom_zaufania==PZB_ZAUFANE && pzb_ma_prawa(&p,PRAWO_ZARZADZANIE_POLITYKA) &&
         loader_tarcza_zweryfikowana(uint32_t(p.pid),g) && d && !d->zarzadzalna;
 }
+static uint64_t bws_tozsamosc_obrazu_v2(const proces_t& p,uint64_t ptr,uint64_t bytes);
 // Jak pozostale odczyty inspekcji: jeden CPU, brak yield miedzy walidacja
 // generacji a skopiowaniem 96 B. Pelny zakres R/W sprawdzony przed user-copy.
 static uint64_t bws_tozsamosc_obrazu(const proces_t& p,uint64_t ptr,uint64_t bytes,uint64_t version,uint64_t reserved){
     using namespace TozsamoscObrazu;
     if(!Tarcza::uprawniony(p.uprawnienia,p.poziom_zaufania))return BRAK_UPRAWNIEN;
-    if(version!=WERSJA)return ZLA_WERSJA;
     if(reserved)return ZLY_ARGUMENT;
+    if(version==WERSJA_V2)return bws_tozsamosc_obrazu_v2(p,ptr,bytes);
+    if(version!=WERSJA)return ZLA_WERSJA;
     if(!ptr||bytes!=sizeof(Inspekcja)||
        !czy_bezpieczny_zakres_uzytkownika_do_odczytu(reinterpret_cast<const void*>(ptr),sizeof(Inspekcja))||
        !czy_bezpieczny_zakres_uzytkownika_do_zapisu(reinterpret_cast<void*>(ptr),sizeof(Inspekcja))||
@@ -3405,6 +3407,35 @@ static uint64_t bws_tozsamosc_obrazu(const proces_t& p,uint64_t ptr,uint64_t byt
     const int stan=__atomic_load_n(&cel.stan,__ATOMIC_ACQUIRE);
     if(stan==PROCES_PUSTY||stan==PROCES_KONCZACY||stan==PROCES_ZABLOKOWANY)return BRAK_CELU;
     if(!tabela.pobierz(q.pid,q.generacja,q.obraz))return BRAK_CELU;
+    return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(ptr),&q,sizeof q)?OK:ZLY_BUFOR;
+}
+// BWS 117 v2 (320 B): pelna inspekcja obrazu i uwierzytelnionej tozsamosci produktu.
+static uint64_t bws_tozsamosc_obrazu_v2(const proces_t&,uint64_t ptr,uint64_t bytes){
+    using namespace TozsamoscObrazu;
+    if(!ptr||bytes!=sizeof(InspekcjaV2)||
+       !czy_bezpieczny_zakres_uzytkownika_do_odczytu(reinterpret_cast<const void*>(ptr),sizeof(InspekcjaV2))||
+       !czy_bezpieczny_zakres_uzytkownika_do_zapisu(reinterpret_cast<void*>(ptr),sizeof(InspekcjaV2))||
+       !bws_vmm_sprawdz_zakres_uzytkownika(reinterpret_cast<const void*>(ptr),sizeof(InspekcjaV2),false)||
+       !bws_vmm_sprawdz_zakres_uzytkownika(reinterpret_cast<const void*>(ptr),sizeof(InspekcjaV2),true))return ZLY_BUFOR;
+    InspekcjaV2 q{};
+    if(!skopiuj_z_przestrzeni_uzytkownika(&q,reinterpret_cast<const void*>(ptr),sizeof q))return ZLY_BUFOR;
+    if(q.wersja!=WERSJA_V2||q.rozmiar!=sizeof q)return ZLA_WERSJA;
+    if(q.rezerwa||!q.pid||q.pid>=PZB_MAKS_PROCESOW||!q.generacja)return ZLY_ARGUMENT;
+    const auto* tail=reinterpret_cast<const uint8_t*>(&q.obraz);
+    for(size_t i=0;i<sizeof(Obraz)+sizeof(ProduktV2);++i)if(tail[i]!=0)return ZLY_ARGUMENT;
+    if(scheduler_generacja_procesu(int(q.pid))!=q.generacja)return NIEAKTUALNE;
+    const auto& cel=tablica_procesow[q.pid];
+    const int stan=__atomic_load_n(&cel.stan,__ATOMIC_ACQUIRE);
+    if(stan==PROCES_PUSTY||stan==PROCES_KONCZACY||stan==PROCES_ZABLOKOWANY)return BRAK_CELU;
+    if(!tabela.pobierz_v2(q.pid,q.generacja,q.obraz,q.produkt))return BRAK_CELU;
+    q.obraz.produkt=BRAK_UWIERZYTELNIONEGO_PRODUKTU;
+    if(q.produkt.identity_status!=ID_UWIERZYTELNIONA){
+        wyzeruj_autorytatywne(q.produkt);
+        q.produkt.document_bytes=0;
+    }else{
+        q.produkt.rezerwa2=0;
+        for(size_t i=0;i<24;++i)q.produkt.rezerwa3[i]=0;
+    }
     return skopiuj_do_przestrzeni_uzytkownika(reinterpret_cast<void*>(ptr),&q,sizeof q)?OK:ZLY_BUFOR;
 }
 static uint64_t tarcza_chwila(){return hpet_dostepny()?czas_monotoniczny_ns():scheduler_pobierz_tick();}

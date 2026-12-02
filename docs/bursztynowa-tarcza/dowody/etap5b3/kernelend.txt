@@ -1,0 +1,6 @@
+0000000000d98cf0 B __bss_end
+0000000000a1e000 B __bss_start
+0000000000a1d560 D __data_end
+0000000000d99000 B __kernel_end
+00000000002b3810 R __rodata_end
+0000000000234810 T __text_end

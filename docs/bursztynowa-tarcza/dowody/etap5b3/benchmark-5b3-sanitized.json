@@ -1,0 +1,6 @@
+{"environment":"host GCC13 -O1 ASan/UBSan/LSan, not guest or hardware","warmup":100,"samples":1000,"operations":{
+"bws117_v1":{"median_ns":566,"p95_ns":1966,"p99_ns":3594,"max_ns":24671,"crypto_peak_heap_bytes":0,"crypto_allocations":0},
+"bws117_v2_authenticated":{"median_ns":1000,"p95_ns":2420,"p99_ns":3806,"max_ns":22552,"crypto_peak_heap_bytes":0,"crypto_allocations":0},
+"loader_detached_missing":{"median_ns":8311.5,"p95_ns":13181,"p99_ns":28496,"max_ns":68560,"crypto_peak_heap_bytes":0,"crypto_allocations":0},
+"loader_detached_authenticated":{"median_ns":373279,"p95_ns":391051,"p99_ns":404880,"max_ns":521480,"crypto_peak_heap_bytes":3160,"crypto_allocations":20}
+}}

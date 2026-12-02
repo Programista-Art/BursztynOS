@@ -1,0 +1,3 @@
+PASS Stage 5B.3 host integration: checks=8923 live_crypto=0 live_bufs=0
+PASS Stage 5B.3 native Tarcza UI (v2 authenticated, all 11 error/unknown states, v1 fallback)
+PASS Stage 5B.3 host integration: checks=8923 live_crypto=0 live_bufs=0

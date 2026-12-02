@@ -1,0 +1,32 @@
+jadro/fs/loader.cpp:486:13:bool {anonymous}::kopiuj_argument_startowy(char*, const char*)	8	static
+jadro/fs/loader.cpp:1920:13:bool manifest_tekst_rowny(const char*, const char*)	8	static
+jadro/fs/loader.cpp:622:37:TozsamoscLoader::OdczytWynik {anonymous}::loader_wczytaj_sidecar_tozsamosci(const char*, uint8_t*, size_t, size_t*)	96	static
+jadro/fs/loader.cpp:704:24:const char* bur_blad_naglowka(const NaglowekBur&, uint64_t)	64	static
+jadro/fs/loader.cpp:249:6:bool {anonymous}::zakres_sciezki_systemowej(const char*)	8	static
+jadro/fs/loader.cpp:977:13:bool {anonymous}::mapuj_segment_z_pliku(void*, uint64_t, uint64_t, const uint8_t*, uint64_t, uint32_t)	112	static
+jadro/fs/loader.cpp:672:13:void {anonymous}::zwolnij_rezerwacje_procesu(int)	32	static
+jadro/fs/tozsamosc_runtime.h:21:10:void TozsamoscObrazu::Tabela::zapisz_v2(uint32_t, uint64_t, const TozsamoscObrazu::Obraz&, const TozsamoscObrazu::ProduktV2&)	448	static
+jadro/fs/tozsamosc_loader.h:108:35:TozsamoscObrazu::ProduktV2 TozsamoscLoader::zweryfikuj_odlaczony(const char*, const TozsamoscObrazu::Obraz&, uint16_t, uint16_t, const TozsamoscProduktu::Konfiguracja&, const ZrodloOdlaczone&)	704	static
+jadro/fs/loader.cpp:655:35:TozsamoscObrazu::ProduktV2 {anonymous}::loader_zweryfikuj_tozsamosc_produktu(const char*, const TozsamoscObrazu::Obraz&, uint16_t, uint16_t)	128	dynamic,bounded
+jadro/bws/uruchamianie_polityka.h:122:19:constexpr uint8_t uruchamianie::klasyfikuj_blad_loadera(const char*)	8	static
+jadro/fs/bur_v2.h:312:22:BurV2KodBledu bur_v2_waliduj_naglowek_kod(const NaglowekBurV2&, uint64_t)	24	static
+jadro/fs/bur_v2.h:571:22:BurV2KodBledu bur_v2_oblicz_wartosc_relokacji(const NaglowekBurV2&, const BurV2Relokacja&, uint64_t, uint64_t*, size_t*)	48	static
+jadro/fs/loader.cpp:1157:13:bool mapuj_segment_v2(void*, uint64_t, uint64_t, const uint8_t*, uint64_t, uint64_t, const NaglowekBurV2&, const BurV2Relokacja*, uint64_t, bool)	192	static
+jadro/fs/loader.cpp:81:6:void KopiujPamiec(void*, const void*, uint64_t)	8	static
+jadro/fs/loader.cpp:91:6:bool PorownajPamiec(const void*, const void*, uint64_t)	8	static
+jadro/fs/loader.cpp:150:17:void {anonymous}::loader_perf_pierwsza_klatka(int)	8	static
+jadro/fs/loader.cpp:298:17:void {anonymous}::loader_ustaw_podpis_wymagany(bool)	8	static
+jadro/fs/loader.cpp:524:17:bool {anonymous}::loader_tarcza_zweryfikowana(uint32_t, uint64_t)	8	static
+jadro/fs/loader.cpp:528:17:bool {anonymous}::loader_przegladarka_obrazow_zweryfikowana(uint64_t)	8	static
+jadro/fs/loader.cpp:538:16:int {anonymous}::loader_ostatni_pid_uruchomiony()	8	static
+jadro/fs/loader.cpp:915:17:bool bur_waliduj_naglowek(const NaglowekBur&, uint64_t)	16	static
+jadro/fs/loader.cpp:919:17:void bur_formatuj_blad(char*, size_t, const char*, const BurObrazPliku&)	112	static
+jadro/fs/loader.cpp:1188:13:bool uruchom_program_z_pliku_impl(const char*, uint8_t, uint64_t, bool, const char*, bool)	2208	dynamic,bounded
+jadro/fs/loader.cpp:1811:20:uint8_t loader_ostatni_blad()	8	static
+jadro/fs/loader.cpp:1813:17:bool bws_uruchom_program_z_pliku(const char*, uint8_t, uint64_t, bool)	8	static
+jadro/fs/loader.cpp:1823:17:bool bws_uruchom_program_wbudowany(const char*, uint8_t, uint64_t, bool, const char*)	8	static
+jadro/fs/loader.cpp:1836:17:bool bws_uruchom_program_z_pliku_z_argumentem(const char*, uint8_t, uint64_t, bool, const char*)	8	static
+jadro/fs/loader.cpp:1849:17:bool loader_pobierz_argument_startowy(int, char*, size_t)	8	static
+jadro/fs/loader.cpp:1868:16:int loader_przekaz_argument_uruchomionemu(const char*, const char*)	1040	static
+jadro/fs/loader.cpp:1927:17:bool pakiet_parsuj_manifest_tekst(const char*, size_t, PakietManifest*)	192	static
+jadro/fs/loader.cpp:2087:17:bool pakiet_wczytaj_manifest(const char*, PakietManifest*)	2256	static

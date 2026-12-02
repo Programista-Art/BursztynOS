@@ -1,11 +1,11 @@
 {"environment":"host GCC13 -O2 (non-sanitized), not guest or hardware","warmup":100,"samples":1000,"operations":{
-"parse":{"median_ns":1196,"p95_ns":1227,"p99_ns":2057,"max_ns":7237,"peak_heap_bytes":0,"allocations":0},
-"metadata_sha256":{"median_ns":9566,"p95_ns":16812,"p99_ns":18846,"max_ns":20799,"peak_heap_bytes":0,"allocations":0},
-"lookup_scope":{"median_ns":1706,"p95_ns":1729,"p99_ns":1733,"max_ns":7738,"peak_heap_bytes":0,"allocations":0},
-"rsa_verify_cleanup":{"median_ns":68553,"p95_ns":73765,"p99_ns":105672,"max_ns":130087,"peak_heap_bytes":3160,"allocations":18},
-"image_match":{"median_ns":58,"p95_ns":59,"p99_ns":60,"max_ns":68,"peak_heap_bytes":0,"allocations":0},
-"single_resolve":{"median_ns":69772,"p95_ns":72487,"p99_ns":110401,"max_ns":141229,"peak_heap_bytes":3160,"allocations":18},
-"max_resolve":{"median_ns":281465,"p95_ns":305841,"p99_ns":335560,"max_ns":371531,"peak_heap_bytes":3160,"allocations":72},
-"invalid_signature_cleanup":{"median_ns":65932,"p95_ns":67634,"p99_ns":69009,"max_ns":136861,"peak_heap_bytes":3160,"allocations":18},
-"oom_cleanup":{"median_ns":2983,"p95_ns":3018,"p99_ns":3089,"max_ns":21662,"peak_heap_bytes":264,"allocations":3}
+"parse":{"median_ns":1172,"p95_ns":1215,"p99_ns":16799,"max_ns":22587,"peak_heap_bytes":0,"allocations":0},
+"metadata_sha256":{"median_ns":9515,"p95_ns":9790,"p99_ns":25376,"max_ns":35456,"peak_heap_bytes":0,"allocations":0},
+"lookup_scope":{"median_ns":1679.5,"p95_ns":1687,"p99_ns":1727,"max_ns":23072,"peak_heap_bytes":0,"allocations":0},
+"rsa_verify_cleanup":{"median_ns":69930,"p95_ns":72319,"p99_ns":84763,"max_ns":90249,"peak_heap_bytes":3160,"allocations":18},
+"image_match":{"median_ns":58,"p95_ns":59,"p99_ns":60,"max_ns":65,"peak_heap_bytes":0,"allocations":0},
+"single_resolve":{"median_ns":73166.5,"p95_ns":75425,"p99_ns":78221,"max_ns":96112,"peak_heap_bytes":3160,"allocations":18},
+"max_resolve":{"median_ns":297970,"p95_ns":310056,"p99_ns":346686,"max_ns":364484,"peak_heap_bytes":3160,"allocations":72},
+"invalid_signature_cleanup":{"median_ns":68462,"p95_ns":70594,"p99_ns":72162,"max_ns":111335,"peak_heap_bytes":3160,"allocations":18},
+"oom_cleanup":{"median_ns":3056,"p95_ns":3086,"p99_ns":3101,"max_ns":5682,"peak_heap_bytes":264,"allocations":3}
 }}

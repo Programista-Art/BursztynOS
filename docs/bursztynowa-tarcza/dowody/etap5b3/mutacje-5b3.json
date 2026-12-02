@@ -1,0 +1,86 @@
+[
+  {
+    "name": "incorrect buffer ownership (leak private 2561 B buffer)",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: /tmp/bsta5b3-mut-pb560z2i/host_5b3.cpp:224: int main(int, char**): Assertion `g_yield_ran && T::live == 0 && g_io.buf_live == 0' failed.\n"
+  },
+  {
+    "name": "incorrect metadata size handling (silently truncate 2561 B to 2560 B)",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: /tmp/bsta5b3-mut-nwujyq5f/host_5b3.cpp:281: int main(int, char**): Assertion `p.identity_status == ID_ZLY_FORMAT && p.signature_status == SIG_NIE_SPRAWDZONO && p.authority_status == AUTH_BRAK && p.discovery_status == DISC_DETACHED && auth_fields_zero(p)' failed.\n"
+  },
+  {
+    "name": "stale identity reuse (skip generation check in pobierz_v2)",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: /tmp/bsta5b3-mut-9a9vpda9/host_5b3.cpp:386: int main(int, char**): Assertion `!tabela.pobierz_v2(2, gen_before, dummy_o, dummy_p)' failed.\n"
+  },
+  {
+    "name": "premature publication / blocked process state exposed in v2",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: /tmp/bsta5b3-mut-jdloym3y/host_5b3.cpp:456: int main(int, char**): Assertion `call2() == BRAK_CELU' failed.\n"
+  },
+  {
+    "name": "unauthorized BWS 117 v2 inspection",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: /tmp/bsta5b3-mut-t7f6l7f6/host_5b3.cpp:429: int main(int, char**): Assertion `call2() == BRAK_UPRAWNIEN && g_reads + g_walks == before_rw' failed.\n"
+  },
+  {
+    "name": "uncleared authoritative output after failure",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: /tmp/bsta5b3-mut-l2k47434/host_5b3.cpp:467: int main(int, char**): Assertion `auth_fields_zero(q2.produkt)' failed.\n"
+  },
+  {
+    "name": "incorrect authority status mapping (unknown key -> authorized)",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: /tmp/bsta5b3-mut-lfdtykvn/host_5b3.cpp:314: int main(int, char**): Assertion `p.identity_status == ID_NIEZNANY_KLUCZ && p.authority_status == AUTH_NIEZNANY_KLUCZ && p.signature_status == SIG_NIE_SPRAWDZONO && auth_fields_zero(p)' failed.\n"
+  },
+  {
+    "name": "incorrect signature status mapping (OOM/crypto -> signature mismatch)",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: /tmp/bsta5b3-mut-hw6r5xd8/host_5b3.cpp:344: int main(int, char**): Assertion `p.identity_status == ID_LIMIT_OOM_IO && p.signature_status == SIG_BLAD_CRYPTO && p.authority_status == AUTH_BRAK && auth_fields_zero(p) && T::live == 0 && g_io.buf_live == 0' failed.\n"
+  },
+  {
+    "name": "forged RoleHint elevates system role in sidecar",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: /tmp/bsta5b3-mut-j3t7le5x/host_5b3.cpp:412: int main(int, char**): Assertion `q2.obraz.rola == BRAK_ROLI' failed.\n"
+  },
+  {
+    "name": "missing generation revalidation after crypto-yield",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: /tmp/bsta5b3-mut-klk6d2f1/host_5b3.cpp:379: int main(int, char**): Assertion `!TozsamoscLoader::slot_nadal_wlascicielem(gen_before, gen_after, tablica_procesow[2].stan, 2)' failed.\n"
+  },
+  {
+    "name": "mandatory legacy signature bypass",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: /tmp/bsta5b3-mut-45qgra60/host_5b3.cpp:382: int main(int, char**): Assertion `!TozsamoscLoader::wymaga_legacy_podpisu_ok(true, false)' failed.\n"
+  },
+  {
+    "name": "accidental test trust inclusion (guard modulus check skipped)",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": 0,
+    "stderr": "Mutated guard failed to reject historical test RSA modulus N"
+  }
+]

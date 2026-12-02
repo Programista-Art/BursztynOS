@@ -306,24 +306,28 @@ static inline bool rozruch_ustaw_oczekujacy(struct bursztyn_rozruch_stan* s,
                                             bursztyn_slot_t docelowy_slot,
                                             uint32_t major, uint32_t minor, uint32_t patch,
                                             const uint8_t sha_jadra[32]) {
-    if (!s || !rozruch_waliduj_rekord(s)) return false;
+    if (!s || !sha_jadra || !rozruch_waliduj_rekord(s)) return false;
     if (docelowy_slot != BURSZTYN_SLOT_A && docelowy_slot != BURSZTYN_SLOT_B) return false;
     if (docelowy_slot == s->slot_potwierdzony) return false; /* Zakaz pisania po potwierdzonym */
+    uint8_t non_zero = 0;
+    for (int i = 0; i < 32; ++i) non_zero |= sha_jadra[i];
+    if (non_zero == 0) return false;
 
-    s->generacja += 1;
-    s->slot_oczekujacy = (uint8_t)docelowy_slot;
-    s->stan_oczekujacego = BURSZTYN_STAN_OCZEKUJACY;
-    s->licznik_prob = 0;
-    s->oczekujaca_major = major;
-    s->oczekujaca_minor = minor;
-    s->oczekujaca_patch = patch;
+    struct bursztyn_rozruch_stan nowy = *s;
+    nowy.generacja += 1;
+    nowy.slot_oczekujacy = (uint8_t)docelowy_slot;
+    nowy.stan_oczekujacego = BURSZTYN_STAN_OCZEKUJACY;
+    nowy.licznik_prob = 0;
+    nowy.oczekujaca_major = major;
+    nowy.oczekujaca_minor = minor;
+    nowy.oczekujaca_patch = patch;
 
-    if (sha_jadra) {
-        uint8_t* dst = (docelowy_slot == BURSZTYN_SLOT_A) ? s->sha256_jadro_a : s->sha256_jadro_b;
-        for (int i = 0; i < 32; ++i) dst[i] = sha_jadra[i];
-    }
+    uint8_t* dst = (docelowy_slot == BURSZTYN_SLOT_A) ? nowy.sha256_jadro_a : nowy.sha256_jadro_b;
+    for (int i = 0; i < 32; ++i) dst[i] = sha_jadra[i];
 
-    rozruch_podpisz_rekord(s);
+    rozruch_podpisz_rekord(&nowy);
+    if (!rozruch_waliduj_rekord(&nowy)) return false;
+    *s = nowy;
     return true;
 }
 

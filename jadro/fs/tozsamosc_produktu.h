@@ -61,7 +61,10 @@ Stan dopasuj(const Widok&,const Obraz&,Wpis&);
 struct Tozsamosc {uint8_t wydawca[32]{},produkt[32]{},komponent[16]{},klucz[32]{},wydanie[32]{};
     uint64_t epoka=0,sekwencja=0,rewizja_zaufania=0;uint32_t kanal=0,rola_deklarowana=0;};
 static_assert(sizeof(Tozsamosc)==176,"Ograniczony wynik bez pointerow i praw");
-struct Wynik {Stan stan=Stan::BrakDokumentu;uint64_t diagnostyka=0;uint32_t unikalne=0,rsa=0;Tozsamosc tozsamosc{};};
+enum class EtapPodpisu : uint32_t { NieSprawdzono=0, Poprawny=1, Niezgodny=2, BladCrypto=3 };
+enum class EtapAutoryzacji : uint32_t { Brak=0, Upowazniony=1, NieznanyKlucz=2, BrakZakresu=3 };
+struct Wynik {Stan stan=Stan::BrakDokumentu;EtapPodpisu stan_podpisu=EtapPodpisu::NieSprawdzono;
+    EtapAutoryzacji stan_autoryzacji=EtapAutoryzacji::Brak;uint64_t diagnostyka=0;uint32_t unikalne=0,rsa=0;Tozsamosc tozsamosc{};};
 // Diagnostyka to niezalezna od kolejnosci bitmapa Stan; nie jest nadaniem praw.
 Wynik rozstrzygnij(const Bufor*,size_t,const Zaufanie&,const Obraz&);
 }
