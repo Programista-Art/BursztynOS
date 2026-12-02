@@ -1,0 +1,121 @@
+[
+  {
+    "name": "candidate bounds",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:121: int main(int, char**): Assertion `no.stan==Stan::Limit' failed.\n"
+  },
+  {
+    "name": "parser bounds",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:56: int main(int, char**): Assertion `parsuj(buf(x),v)!=Stan::Ok' failed.\n"
+  },
+  {
+    "name": "signature check",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:52: int main(int, char**): Assertion `z.stan!=Stan::Uwierzytelniona' failed.\n"
+  },
+  {
+    "name": "domain separation",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:33: int main(int, char**): Assertion `r.stan==Stan::Uwierzytelniona' failed.\n"
+  },
+  {
+    "name": "all component scopes",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:93: int main(int, char**): Assertion `no.stan==Stan::BrakZakresu&&no.rsa==0' failed.\n"
+  },
+  {
+    "name": "product scope",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:94: int main(int, char**): Assertion `rozstrzygnij(&wp,1,trust,actual).stan==Stan::BrakZakresu' failed.\n"
+  },
+  {
+    "name": "actual ABI",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:80: int main(int, char**): Assertion `no.stan==Stan::NiezgodnyObraz' failed.\n"
+  },
+  {
+    "name": "release key separation",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:103: main(int, char**)::<lambda(TozsamoscProduktu::Konfiguracja)>: Assertion `waliduj(c,invalid)!=Stan::Ok' failed.\n"
+  },
+  {
+    "name": "conflict detection",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:98: int main(int, char**): Assertion `no.stan==Stan::Niejednoznaczna' failed.\n"
+  },
+  {
+    "name": "indeterminate suppresses valid",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:148: int main(int, char**): Assertion `no.stan==Stan::BrakPamieci' failed.\n"
+  },
+  {
+    "name": "zero failed output",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:22: void invariant(const TozsamoscProduktu::Wynik&): Assertion `r.stan==Stan::Uwierzytelniona||zero(r.tozsamosc)' failed.\n"
+  },
+  {
+    "name": "channel preservation",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:84: int main(int, char**): Assertion `z.tozsamosc.kanal==(doc==&channel?2U:0U)' failed.\n"
+  },
+  {
+    "name": "crypto cleanup",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:22: void invariant(const TozsamoscProduktu::Wynik&): Assertion `T::live==0' failed.\n"
+  },
+  {
+    "name": "checked SHA error",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:144: int main(int, char**): Assertion `no.stan==Stan::CryptoBlad||no.stan==Stan::CryptoNiedostepne' failed.\n"
+  },
+  {
+    "name": "component order",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:44: int main(int, char**): Assertion `koduj(header,two.data(),2,{view.podpis(),256},malformed.data(),malformed.size())!=Stan::Ok' failed.\n"
+  },
+  {
+    "name": "duplicate image",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:60: int main(int, char**): Assertion `parsuj(buf(x),v)==Stan::ZlyFormat' failed.\n"
+  },
+  {
+    "name": "header reserved zero",
+    "compiled": true,
+    "killed_by_assertion": true,
+    "returncode": -6,
+    "stderr": "host: testy/tozsamosc_produktu/host.cpp:64: int main(int, char**): Assertion `parsuj(buf(x),v)==Stan::ZlyFormat' failed.\n"
+  }
+]

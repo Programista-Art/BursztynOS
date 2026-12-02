@@ -551,6 +551,7 @@ OBJS := entropia.o instalator.o instalator_blob.o storage_format.o blokowy.o ekr
 	kalkulator_blob.o \
 	loader.o \
 	podpis_paczki.o \
+	tozsamosc_produktu.o \
 	czcionka_systemowa.o \
 	kernel.o \
 	shell_blob.o \
@@ -3776,3 +3777,11 @@ test-stos-shell-host:
 	@mkdir -p .tarcza-test/etap5a-s
 	$(HOST_CXX) $(HOST_INCLUDES) $(BSF22_SAN) -DBURSZTYN_SHELL_STACK_TEST -fcheck-new -ffunction-sections -fdata-sections testy/test_shell_terminal.cpp bsf/bsf.cpp bsf/terminal.cpp -Wl,--gc-sections,--wrap=_Znam -o .tarcza-test/etap5a-s/shell
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap5a-s/shell
+
+# Etap 5B.2: samodzielny kontrakt, bez wywolan w loaderze/BWS/UI.
+tozsamosc_produktu.o: jadro/fs/tozsamosc_produktu.cpp jadro/fs/tozsamosc_produktu.h jadro/fs/krypto_weryfikacja.h jadro/aktualizacja/aktualizacja_klucz.h
+	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
+podpis_paczki.o aktualizacja.o: jadro/fs/krypto_weryfikacja.h
+.PHONY: test-tozsamosc-produktu-host
+test-tozsamosc-produktu-host:
+	$(PYTHON) testy/test_tozsamosc_produktu.py

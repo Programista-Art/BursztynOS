@@ -1,0 +1,3 @@
+PASS actual C++ identity: checks=5221 allocation/crypto faults=43 validation_allocations=2 resolve_allocations=18 peak_heap=3160 zero_outstanding=0
+PASS actual C++ identity: checks=5221 allocation/crypto faults=43 validation_allocations=2 resolve_allocations=18 peak_heap=3160 zero_outstanding=0
+PASS: independent full-result oracle, channel/ABI/revision + every authoritative field

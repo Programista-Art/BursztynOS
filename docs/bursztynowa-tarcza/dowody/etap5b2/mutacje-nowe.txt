@@ -1,0 +1,17 @@
+PASS assertion killed: candidate bounds
+PASS assertion killed: parser bounds
+PASS assertion killed: signature check
+PASS assertion killed: domain separation
+PASS assertion killed: all component scopes
+PASS assertion killed: product scope
+PASS assertion killed: actual ABI
+PASS assertion killed: release key separation
+PASS assertion killed: conflict detection
+PASS assertion killed: indeterminate suppresses valid
+PASS assertion killed: zero failed output
+PASS assertion killed: channel preservation
+PASS assertion killed: crypto cleanup
+PASS assertion killed: checked SHA error
+PASS assertion killed: component order
+PASS assertion killed: duplicate image
+PASS assertion killed: header reserved zero

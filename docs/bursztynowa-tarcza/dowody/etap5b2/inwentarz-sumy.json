@@ -1,0 +1,148 @@
+{
+  "branch": "feature/tarcza",
+  "head": "2a88128e2c54ea7d1e1741bdebe60d85a208bf25",
+  "files": {
+    "Makefile": {
+      "bytes": 196077,
+      "sha256": "c899ea4419de1708402deac851d3bd9ea9f342942f57fe421ae809767d330d95"
+    },
+    "jadro/fs/krypto_weryfikacja.h": {
+      "bytes": 3872,
+      "sha256": "5f2383d9c58afcc6ff8c6c94b02cfc06c1fd70630d327fd2116861b974a26a6f"
+    },
+    "jadro/fs/tozsamosc_produktu.h": {
+      "bytes": 4032,
+      "sha256": "1db1938c9c019659be10101905815eefd2a4c2ca27094ab030941444308bdae0"
+    },
+    "jadro/fs/tozsamosc_produktu.cpp": {
+      "bytes": 12526,
+      "sha256": "822095f587a4c8539006ee6fbd2ddc03c4ad92d113aff889dd938da9b16243d4"
+    },
+    "jadro/fs/podpis_paczki.h": {
+      "bytes": 3201,
+      "sha256": "15b3f216dff49643e2b8043980e2e0b5f8969eed9b19e2fa49d2a62fa4ac3668"
+    },
+    "jadro/fs/podpis_paczki.cpp": {
+      "bytes": 7106,
+      "sha256": "575178c7da20e3713c34820d148abefae46ec708f7ebfa77ba77c50987d3121f"
+    },
+    "jadro/aktualizacja/aktualizacja.cpp": {
+      "bytes": 76171,
+      "sha256": "f260e409bf286b8244634a147a52ea4052f055c8bb59ba1a58e5c6a5345ce3fa"
+    },
+    "jadro/aktualizacja/aktualizacja_klucz.h": {
+      "bytes": 2388,
+      "sha256": "d9b1f9794823cdf943271523b21586e7e7e82b5fd4629751e8fd431a23022fa7"
+    },
+    "testy/test_tozsamosc_produktu.py": {
+      "bytes": 6835,
+      "sha256": "9b2cc7813c7c74429e6dc8868cd5c997af4cc7c2aa5af75621044648571118e9"
+    },
+    "testy/test_tozsamosc_produktu_fuzz.py": {
+      "bytes": 738,
+      "sha256": "d66988f92b7c70b84e7cd770b1d0d5a362daaa4e3672188da5beb39629f3ebd4"
+    },
+    "testy/test_tozsamosc_produktu_mutacje.py": {
+      "bytes": 3892,
+      "sha256": "573850cf85967e17245f7d805f9ff596eba1801d1874166c8ff0032ed621bf5c"
+    },
+    "testy/tozsamosc_produktu/host.cpp": {
+      "bytes": 20269,
+      "sha256": "f0b6779a8459db150d4d66bc0c07e2cc52e82b5136691306f41225ddf1cdca17"
+    },
+    "testy/tozsamosc_produktu/hooks.h": {
+      "bytes": 212,
+      "sha256": "da4c7e1ad496065cd37be0b190f44127e0e55ec595c98015d6e4b161a3214dc4"
+    },
+    "testy/tozsamosc_produktu/hooks.cpp": {
+      "bytes": 4236,
+      "sha256": "125c4810a692492484505b7f123c8091fe9655b44c2b3f8ad1b63f84f4966bca"
+    },
+    "testy/tozsamosc_produktu/host_config.h": {
+      "bytes": 492,
+      "sha256": "6b12ee150aaf31ed30eead201c80d7a03f4151adea321a7fa372c917380f7be5"
+    },
+    "testy/tozsamosc_produktu/fuzz.cpp": {
+      "bytes": 4404,
+      "sha256": "47cdd591924643584f01a4b141919c05ce74d6eb841433b7b4c3d9804f4f67ef"
+    },
+    "testy/tozsamosc_produktu/coverage.cpp": {
+      "bytes": 461,
+      "sha256": "aaece17a05c8a04d9abb0594511ae324d0bda0dc515546663f6400b2d55fe92f"
+    },
+    "testy/tozsamosc_produktu/oracle.py": {
+      "bytes": 1292,
+      "sha256": "db4355e9a27d6cafb7b5388d94e42c8f83dd4796784c7efe20ed13ceee3adf7f"
+    },
+    "docs/bursztynowa-tarcza/kontrakt-tozsamosci-etap5b1.md": {
+      "bytes": 52230,
+      "sha256": "3b32e44f12f1d9ef5bdbf4839afd08922c690f237ae0589327b276ee133529bd"
+    },
+    "docs/bursztynowa-tarcza/referencja-etap5b1/kontrakt.py": {
+      "bytes": 16723,
+      "sha256": "9024df51985c6380fd7c0b730eaa625bf85cea3e15b66f8d80e8ffd69ef06342"
+    },
+    "docs/bursztynowa-tarcza/referencja-etap5b1/mbedtls_oracle.cpp": {
+      "bytes": 2256,
+      "sha256": "7a02e887d2c38cc5517f892aec639301e1d68b4465295b0a72c4a4c6ef931946"
+    },
+    "system_operacyjny.bin": {
+      "bytes": 14764328,
+      "sha256": "90f69cde20fb6a3abd5d21738998df415a5c224aeae37b28a405f707ccda9db7"
+    },
+    "BursztynOS-dev.iso": {
+      "bytes": 54319104,
+      "sha256": "c2499544464b7da912edf4dd2c1a00c68ca5edb3c42327a182625ae21cedc5b3"
+    },
+    "tarcza.bin": {
+      "bytes": 358392,
+      "sha256": "04d29df812de2dfc7e0bd9eeffec6bf7e831211cf7b87c71c11391ba3fa08f6c"
+    },
+    "notatnik.bin": {
+      "bytes": 434296,
+      "sha256": "08aa849264a60ed0572a8b8e2e275bc3192a773ddc8290e57b78f35cc0cf9863"
+    },
+    "przegladarka.bin": {
+      "bytes": 709144,
+      "sha256": "05902c9e48f2b0a227a2897df1e4f43aee4fa632df2acc519884cf5436219d56"
+    },
+    "husarz_worker.bin": {
+      "bytes": 255560,
+      "sha256": "1196a87e513e72bf65d2572a434b5e5779b2a240b8f466a22bafc806c67c7235"
+    }
+  },
+  "vectors_5b1": {
+    "husarz-current-build.bin": {
+      "bytes": 768,
+      "sha256": "2751152d5cfc0f8c083ad71d3885b44b2e310a2a22ba5471e1f476095bf7fa66"
+    },
+    "husarz-synthetic.bin": {
+      "bytes": 768,
+      "sha256": "66047aa9c2de568120ceca06da03733e71c0c6a241b4169964144c5ba7d1e0c6"
+    },
+    "maximum.bin": {
+      "bytes": 2560,
+      "sha256": "878fc2b0602273a64909a86b554fd29cc4841d106b7633153a2274dc168e71d6"
+    },
+    "modulus.bin": {
+      "bytes": 256,
+      "sha256": "f39fc8697ba0f8e93180a258125eead389f822785d3eb3630cab38208ced97a3"
+    },
+    "release-2.bin": {
+      "bytes": 768,
+      "sha256": "9d44321184c07aa30cc96d87193fa43aadefa1469b9246aa889cc5cab0a21648"
+    },
+    "role-declaration.bin": {
+      "bytes": 768,
+      "sha256": "fefcb9fa140f6d29b2a5e81a90c0d828372caa4f4db5f4659467d63379809e9a"
+    },
+    "signature.bin": {
+      "bytes": 256,
+      "sha256": "ae64570aa8bdf207cc6bb8999c6b896b1b3426cd20580f4e1609c3207db8b346"
+    },
+    "signed-body.bin": {
+      "bytes": 544,
+      "sha256": "b26e77058e2f7ddcea0f7f57038b19bbc37c6ea7f94989086a7fa8608c508164"
+    }
+  }
+}

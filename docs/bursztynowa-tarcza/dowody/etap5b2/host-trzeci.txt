@@ -1,0 +1,12 @@
+host: testy/tozsamosc_produktu/host.cpp:101: int main(int, char**): Assertion `invoked&&T::yields>0&&r.stan==Stan::Uwierzytelniona&&valid==before' failed.
+Traceback (most recent call last):
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_tozsamosc_produktu.py", line 45, in <module>
+    if not args.build_only:run([OUT/'host',OUT])
+                           ~~~^^^^^^^^^^^^^^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_tozsamosc_produktu.py", line 10, in run
+    return subprocess.run([str(x) for x in cmd],cwd=ROOT,check=True,env=dict(os.environ,ASAN_OPTIONS='detect_leaks=1:halt_on_error=1',UBSAN_OPTIONS='halt_on_error=1'),**kwargs)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2/host', '/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2']' died with <Signals.SIGABRT: 6>.

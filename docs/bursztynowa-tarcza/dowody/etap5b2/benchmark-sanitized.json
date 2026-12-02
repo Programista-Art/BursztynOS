@@ -1,0 +1,11 @@
+{"environment":"host GCC13 -O1 ASan/UBSan/LSan, not guest or hardware","warmup":100,"samples":1000,"operations":{
+"parse":{"median_ns":17723,"p95_ns":17755,"p99_ns":20239,"max_ns":60543,"peak_heap_bytes":0,"allocations":0},
+"metadata_sha256":{"median_ns":61109,"p95_ns":63853,"p99_ns":87787,"max_ns":152827,"peak_heap_bytes":0,"allocations":0},
+"lookup_scope":{"median_ns":86080,"p95_ns":88952,"p99_ns":139029,"max_ns":239425,"peak_heap_bytes":0,"allocations":0},
+"rsa_verify_cleanup":{"median_ns":299872,"p95_ns":378125,"p99_ns":569001,"max_ns":656396,"peak_heap_bytes":3160,"allocations":18},
+"image_match":{"median_ns":500,"p95_ns":527,"p99_ns":595,"max_ns":839,"peak_heap_bytes":0,"allocations":0},
+"single_resolve":{"median_ns":322115,"p95_ns":381710,"p99_ns":422538,"max_ns":470234,"peak_heap_bytes":3160,"allocations":18},
+"max_resolve":{"median_ns":1.30098e+06,"p95_ns":1394597,"p99_ns":1454912,"max_ns":1511503,"peak_heap_bytes":3160,"allocations":72},
+"invalid_signature_cleanup":{"median_ns":300759,"p95_ns":340117,"p99_ns":387826,"max_ns":458335,"peak_heap_bytes":3160,"allocations":18},
+"oom_cleanup":{"median_ns":20816.5,"p95_ns":24186,"p99_ns":39981,"max_ns":60581,"peak_heap_bytes":264,"allocations":3}
+}}

@@ -1,0 +1,19 @@
+system_operacyjny.bin  :
+section               size       addr
+.boot                   80    1048576
+.text              1253200    1052672
+.rodata             517552    2306048
+.data              7770208    2826240
+.bss               3645168   10600448
+.debug_info        2115727          0
+.debug_abbrev       134546          0
+.debug_loclists    1195673          0
+.debug_aranges        5968          0
+.debug_line         990892          0
+.debug_str          233092          0
+.debug_line_str       6097          0
+.debug_frame        106000          0
+.debug_rnglists     165910          0
+Total             18140113
+
+

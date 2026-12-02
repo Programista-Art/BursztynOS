@@ -1,0 +1,27 @@
+testy/tozsamosc_produktu/hooks.cpp: In function ‘int __wrap_mbedtls_rsa_import_raw(mbedtls_rsa_context*, const unsigned char*, size_t, const unsigned char*, size_t, const unsigned char*, size_t, const unsigned char*, size_t, const unsigned char*, size_t)’:
+testy/tozsamosc_produktu/hooks.cpp:31:253: error: ‘MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED’ was not declared in this scope
+   31 | int __wrap_mbedtls_rsa_import_raw(mbedtls_rsa_context* c,const unsigned char* n,size_t nb,const unsigned char* p,size_t pb,const unsigned char* q,size_t qb,const unsigned char* d,size_t db,const unsigned char* e,size_t eb){return TestIdentity::fail(4)?MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED:__real_mbedtls_rsa_import_raw(c,n,nb,p,pb,q,qb,d,db,e,eb);}
+      |                                                                                                                                                                                                                                                             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+testy/tozsamosc_produktu/hooks.cpp: In function ‘int __wrap_mbedtls_rsa_complete(mbedtls_rsa_context*)’:
+testy/tozsamosc_produktu/hooks.cpp:33:86: error: ‘MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED’ was not declared in this scope
+   33 | int __wrap_mbedtls_rsa_complete(mbedtls_rsa_context* c){return TestIdentity::fail(5)?MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED:__real_mbedtls_rsa_complete(c);}
+      |                                                                                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+testy/tozsamosc_produktu/hooks.cpp: In function ‘int __wrap_mbedtls_rsa_check_pubkey(const mbedtls_rsa_context*)’:
+testy/tozsamosc_produktu/hooks.cpp:35:96: error: ‘MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED’ was not declared in this scope
+   35 | int __wrap_mbedtls_rsa_check_pubkey(const mbedtls_rsa_context* c){return TestIdentity::fail(6)?MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED:__real_mbedtls_rsa_check_pubkey(c);}
+      |                                                                                                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+testy/tozsamosc_produktu/hooks.cpp: In function ‘int __wrap_mbedtls_rsa_rsassa_pkcs1_v15_verify(mbedtls_rsa_context*, int (*)(void*, unsigned char*, size_t), void*, int, mbedtls_md_type_t, unsigned int, const unsigned char*, const unsigned char*)’:
+testy/tozsamosc_produktu/hooks.cpp:37:246: error: ‘MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED’ was not declared in this scope
+   37 | int __wrap_mbedtls_rsa_rsassa_pkcs1_v15_verify(mbedtls_rsa_context* c,int (*rng)(void*,unsigned char*,size_t),void* ctx,int mode,mbedtls_md_type_t md,unsigned int len,const unsigned char* h,const unsigned char* sig){return TestIdentity::fail(7)?MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED:__real_mbedtls_rsa_rsassa_pkcs1_v15_verify(c,rng,ctx,mode,md,len,h,sig);}
+      |                                                                                                                                                                                                                                                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Traceback (most recent call last):
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_tozsamosc_produktu.py", line 43, in <module>
+    run(cmd)
+    ~~~^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_tozsamosc_produktu.py", line 10, in run
+    return subprocess.run([str(x) for x in cmd],cwd=ROOT,check=True,env=dict(os.environ,ASAN_OPTIONS='detect_leaks=1:halt_on_error=1',UBSAN_OPTIONS='halt_on_error=1'),**kwargs)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['g++-13', '-std=c++17', '-O1', '-g', '-fno-pie', '-fno-omit-frame-pointer', '-fsanitize=address,undefined', '-ffunction-sections', '-fdata-sections', '-I.', '-Ijadro/fs', '-Ijadro/bws', '-I/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2', '-Itesty/tozsamosc_produktu', '-Ibiblioteki/mbedtls/include', '-DMBEDTLS_CONFIG_FILE="host_config.h"', '-no-pie', 'testy/tozsamosc_produktu/host.cpp', 'testy/tozsamosc_produktu/hooks.cpp', 'jadro/fs/tozsamosc_produktu.cpp', '/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2/rsa.o', '/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2/rsa_internal.o', '/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2/bignum.o', '/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2/sha256.o', '/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2/md.o', '/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2/oid.o', '/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2/platform_util.o', '/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2/constant_time.o', '-Wl,--wrap=mbedtls_sha256_starts_ret', '-Wl,--wrap=mbedtls_sha256_update_ret', '-Wl,--wrap=mbedtls_sha256_finish_ret', '-Wl,--wrap=mbedtls_rsa_import_raw', '-Wl,--wrap=mbedtls_rsa_complete', '-Wl,--wrap=mbedtls_rsa_check_pubkey', '-Wl,--wrap=mbedtls_rsa_rsassa_pkcs1_v15_verify', '-Wl,--gc-sections', '-o', '/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2/host']' returned non-zero exit status 1.

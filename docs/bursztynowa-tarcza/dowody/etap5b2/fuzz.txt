@@ -1,0 +1,1 @@
+{"seed":"0x5b025b02","mechanism":"GCC13 trace-pc edge-bitmap feedback, ASan/UBSan/LSan","raw_structured_iterations":100000,"parser_accepted":5438,"new_corpus_entries":8,"parser_bitmap_slots":227,"final_bitmap_slots":415,"crypto_iterations":5000,"max_rsa_calls":4,"peak_heap_bytes":3160,"outstanding":0,"crashes":0}

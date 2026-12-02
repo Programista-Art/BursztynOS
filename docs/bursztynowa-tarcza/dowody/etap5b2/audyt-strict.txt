@@ -1,0 +1,2 @@
+Release audit: 662 files, 6 findings; docs/bursztynowa-tarcza/dowody/etap5b2/audyt-strict.json
+strict_exit=1

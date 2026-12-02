@@ -15,7 +15,7 @@
 #include "instalator.h"
 #include "scheduler.h"
 #include "mbedtls/sha256.h"
-#include "mbedtls/rsa.h"
+#include "krypto_weryfikacja.h"
 #include "mbedtls/md.h"
 #include <stdint.h>
 #include <stddef.h>
@@ -206,28 +206,10 @@ bool aktualizacja_weryfikuj_podpis(const uint8_t* dane, size_t len,
     if (len == 0 || len > AKT_WYKAZ_MAKS_ROZMIAR) return false;
     uint8_t hash[32];
     if (!aktualizacja_sha256(dane, len, hash)) return false;
-    mbedtls_rsa_context rsa;
-    mbedtls_rsa_init(&rsa, MBEDTLS_RSA_PKCS_V15, 0);
-    int rc = mbedtls_rsa_import_raw(&rsa, AKTUALIZACJA_KLUCZ_N, sizeof(AKTUALIZACJA_KLUCZ_N),
-                                    nullptr, 0, nullptr, 0, nullptr, 0,
-                                    nullptr, 0);
-    if (rc != 0) { mbedtls_rsa_free(&rsa); return false; }
-    /* Wykladnik e=65537. */
-    {
-        static const unsigned char ebe[3] = {0x01, 0x00, 0x01};
-        rc = mbedtls_rsa_import_raw(&rsa, nullptr, 0, nullptr, 0, nullptr, 0,
-                                    nullptr, 0, ebe, sizeof(ebe));
-        if (rc != 0) { mbedtls_rsa_free(&rsa); return false; }
-    }
-    rc = mbedtls_rsa_complete(&rsa);
-    if (rc != 0) { mbedtls_rsa_free(&rsa); return false; }
-    if (mbedtls_rsa_check_pubkey(&rsa) != 0) { mbedtls_rsa_free(&rsa); return false; }
-    mbedtls_rsa_set_padding(&rsa, MBEDTLS_RSA_PKCS_V15, MBEDTLS_MD_SHA256);
-    rc = mbedtls_rsa_rsassa_pkcs1_v15_verify(&rsa, nullptr, nullptr, MBEDTLS_RSA_PUBLIC,
-                                             MBEDTLS_MD_SHA256, 32, hash, podpis);
-    mbedtls_rsa_free(&rsa);
-    for (int i = 0; i < 32; ++i) hash[i] = 0;
-    return rc == 0;
+    static constexpr uint8_t exponent[3]={1,0,1};
+    const auto wynik=KryptoWeryfikacja::rsa_sha256(AKTUALIZACJA_KLUCZ_N,256,exponent,3,hash,podpis);
+    for(int i=0;i<32;++i)hash[i]=0;
+    return wynik==KryptoWeryfikacja::Stan::Ok;
 }
 
 /* ---- wykaz ---- */

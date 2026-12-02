@@ -1,0 +1,15 @@
+jadro/fs/tozsamosc_produktu.cpp:117:6:0(const Widok&, bool, uint8_t*)	256	static
+jadro/fs/krypto_weryfikacja.h:49:13:KryptoWeryfikacja::Stan KryptoWeryfikacja::rsa_sha256(const uint8_t*, size_t, const uint8_t*, size_t, const uint8_t*, const uint8_t*)	464	dynamic,bounded
+jadro/fs/tozsamosc_produktu.cpp:18:6:TozsamoscProduktu::Stan TozsamoscProduktu::parsuj(Bufor, Widok&)	64	static
+jadro/fs/tozsamosc_produktu.cpp:44:6:bool TozsamoscProduktu::Widok::naglowek(TozsamoscProduktu::Naglowek&) const	8	static
+jadro/fs/tozsamosc_produktu.cpp:49:6:bool TozsamoscProduktu::Widok::wpis(size_t, TozsamoscProduktu::Wpis&) const	96	static
+jadro/fs/tozsamosc_produktu.cpp:104:6:constprop(const Widok&, const Zaufanie&, const KluczZaufany*&)	288	static
+jadro/fs/tozsamosc_produktu.cpp:54:6:TozsamoscProduktu::Stan TozsamoscProduktu::koduj(const Naglowek&, const Wpis*, size_t, Bufor, uint8_t*, size_t)	112	static
+jadro/fs/tozsamosc_produktu.cpp:70:6:TozsamoscProduktu::Stan TozsamoscProduktu::identyfikator_klucza(const Klucz&, uint8_t*)	288	static
+jadro/fs/tozsamosc_produktu.cpp:78:6:TozsamoscProduktu::Stan TozsamoscProduktu::waliduj(const Konfiguracja&, Zaufanie&)	528	dynamic,bounded
+jadro/fs/tozsamosc_produktu.cpp:103:10:uint64_t TozsamoscProduktu::rewizja(const Zaufanie&)	8	static
+jadro/fs/tozsamosc_produktu.cpp:104:6:TozsamoscProduktu::Stan TozsamoscProduktu::autoryzuj(const Widok&, const Zaufanie&, const KluczZaufany*&)	8	static
+jadro/fs/tozsamosc_produktu.cpp:117:6:TozsamoscProduktu::Stan TozsamoscProduktu::skrot_dokumentu(const Widok&, bool, uint8_t*)	8	static
+jadro/fs/tozsamosc_produktu.cpp:124:6:TozsamoscProduktu::Stan TozsamoscProduktu::weryfikuj(const Widok&, const KluczZaufany&)	80	static
+jadro/fs/tozsamosc_produktu.cpp:129:6:TozsamoscProduktu::Stan TozsamoscProduktu::dopasuj(const Widok&, const Obraz&, Wpis&)	176	static
+jadro/fs/tozsamosc_produktu.cpp:153:7:TozsamoscProduktu::Wynik TozsamoscProduktu::rozstrzygnij(const Bufor*, size_t, const Zaufanie&, const Obraz&)	560	static

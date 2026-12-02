@@ -23,7 +23,7 @@
 #include <stddef.h>
 
 #include "mbedtls/sha256.h"
-#include "mbedtls/rsa.h"
+#include "krypto_weryfikacja.h"
 
 #include "psf.h"
 #include "aktualizacja_klucz.h"
@@ -143,44 +143,14 @@ static PodpisPaczkiWynik zweryfikuj_kontekst(
         return PodpisPaczkiWynik::BrakSrodowiska;
     }
 
-    mbedtls_rsa_context rsa;
-    mbedtls_rsa_init(&rsa, MBEDTLS_RSA_PKCS_V15, 0);
-
-    int rc = mbedtls_rsa_import_raw(
-        &rsa,
-        AKTUALIZACJA_KLUCZ_N, sizeof(AKTUALIZACJA_KLUCZ_N),
-        nullptr, 0, nullptr, 0, nullptr, 0,
-        nullptr, 0);
-
-    if (rc == 0) {
-        static const unsigned char WYKLADNIK[3] = {0x01, 0x00, 0x01};
-        rc = mbedtls_rsa_import_raw(
-            &rsa, nullptr, 0, nullptr, 0, nullptr, 0, nullptr, 0,
-            WYKLADNIK, sizeof(WYKLADNIK));
-    }
-
-    if (rc == 0) {
-        rc = mbedtls_rsa_complete(&rsa);
-    }
-
-    if (rc == 0) {
-        rc = mbedtls_rsa_check_pubkey(&rsa);
-    }
-
-    if (rc == 0) {
-        mbedtls_rsa_set_padding(&rsa, MBEDTLS_RSA_PKCS_V15, MBEDTLS_MD_SHA256);
-        rc = mbedtls_rsa_rsassa_pkcs1_v15_verify(
-            &rsa, nullptr, nullptr, MBEDTLS_RSA_PUBLIC,
-            MBEDTLS_MD_SHA256, sizeof(kontekst.sha256), kontekst.sha256, podpis);
-    }
-
-    mbedtls_rsa_free(&rsa);
+    static constexpr uint8_t exponent[3]={1,0,1};
+    const auto wynik=KryptoWeryfikacja::rsa_sha256(AKTUALIZACJA_KLUCZ_N,256,exponent,3,kontekst.sha256,podpis);
 
     for (size_t i = 0; i < sizeof(podpis); ++i) {
         podpis[i] = 0;
     }
 
-    if (rc != 0) {
+    if (wynik != KryptoWeryfikacja::Stan::Ok) {
         return PodpisPaczkiWynik::Niezgodnosc;
     }
 

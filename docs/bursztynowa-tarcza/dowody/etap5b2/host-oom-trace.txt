@@ -1,0 +1,15 @@
+biblioteki/mbedtls/library/bignum.c:1955:31: runtime error: load of null pointer of type 'mbedtls_mpi_uint'
+    #0 0x0000004543fb in mbedtls_mpi_montmul biblioteki/mbedtls/library/bignum.c:1955
+    #1 0x00000045514b in mbedtls_mpi_exp_mod biblioteki/mbedtls/library/bignum.c:2183
+    #2 0x000000446c34 in mbedtls_rsa_public biblioteki/mbedtls/library/rsa.c:725
+    #3 0x00000044889c in mbedtls_rsa_rsassa_pkcs1_v15_verify biblioteki/mbedtls/library/rsa.c:2288
+    #4 0x000000439fd4 in __wrap_mbedtls_rsa_rsassa_pkcs1_v15_verify testy/tozsamosc_produktu/hooks.cpp:38
+    #5 0x00000043ae2b in KryptoWeryfikacja::rsa_sha256(unsigned char const*, unsigned long, unsigned char const*, unsigned long, unsigned char const*, unsigned char const*) jadro/fs/krypto_weryfikacja.h:56
+    #6 0x000000441d37 in TozsamoscProduktu::weryfikuj(TozsamoscProduktu::Widok const&, TozsamoscProduktu::KluczZaufany const&) jadro/fs/tozsamosc_produktu.cpp:123
+    #7 0x000000444010 in jeden jadro/fs/tozsamosc_produktu.cpp:136
+    #8 0x000000444010 in TozsamoscProduktu::rozstrzygnij(TozsamoscProduktu::Bufor const*, unsigned long, TozsamoscProduktu::Zaufanie const&, TozsamoscProduktu::Obraz const&) jadro/fs/tozsamosc_produktu.cpp:161
+    #9 0x00000043538f in main testy/tozsamosc_produktu/host.cpp:93
+    #10 0x7d092862a600 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:59
+    #11 0x7d092862a717 in __libc_start_main_impl ../csu/libc-start.c:360
+    #12 0x000000403a74 in _start (/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap5b2/host+0x403a74) (BuildId: c6d4e111e4fe2dcf1fc5db9bcc8101b01d73bd40)
+
