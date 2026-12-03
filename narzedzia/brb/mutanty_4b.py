@@ -172,8 +172,10 @@ MUTANTY_4CS2 = [
      "    }\n    uint64_t* h = o.lisc_hhdm(pa);\n    const bool ok"),
     ("K9-nieaktualny-stan-po-ponownym-uzyciu", RK,
      "    *b = bajt(Stan::ZWYKLA, 0);\n    ++m.st.odpieczetowania;", "    *b = bajt(Stan::ZWYKLA, 1);\n    ++m.st.odpieczetowania;"),
+    # K10: wzorzec dostosowany do warunku po K15 (2026-12-03) - ta sama mutacja (wycofanie aliasow pominiete).
     ("K10-niepelne-wycofanie", RK,
-     "        if (!przywroc_aliasy_rw(o, pa) && wynik != Wynik::HHDM) {", "        if (!true && wynik != Wynik::HHDM) {"),
+     "        if ((!przywroc_aliasy_rw(o, pa) && wynik != Wynik::HHDM) || wynik == Wynik::ALIAS_OBCY) {",
+     "        if ((!true && wynik != Wynik::HHDM) || wynik == Wynik::ALIAS_OBCY) {"),
     ("K11-rozbicie-bez-PAT", "jadro/mm/vmm_zakres.h", "    if (stary & PAT_LISCIA_2M) flagi |= PAT_LISCIA_4K;\n", ""),
     ("K12-rozbicie-bez-NX", "jadro/mm/vmm_zakres.h",
      "    uint64_t flagi = stary & maska_zachowanych & ~PTE_DUZY;",
@@ -184,6 +186,29 @@ MUTANTY_4CS2 = [
      "    if (wynik == Wynik::OK) {\n        h = o.lisc_hhdm(pa);", "    if (false) {\n        h = o.lisc_hhdm(pa);"),
     ("K15-pieczec-nadpisuje-uzytkownika", RK,
      "    return (e & PTE_P) && !(e & PTE_U) && (e & MASKA_ADRESU) == pa;", "    return (e & PTE_P) && (e & MASKA_ADRESU) == pa;"),
+    # Faza 4C-S2-K15 (2026-12-03): odmowa i kwarantanna przy obcym lisciu U tej ramki pod VA == PA. Historyczny K15
+    # (wyzej, bez zmian) nadal jest uruchamiany; ponizsze mutanty celuja w nowe niezmienniki.
+    ("K15a-bez-kontroli-wlasnosci-przed-zmiana", RK,
+     "    // K15: kontrola wlasnosci PRZED jakakolwiek zmiana uprawnien - obcy lisc ramki = odmowa i kwarantanna.\n"
+     "    if (jest_obcy_lisc(o, pa)) {", "    if (false) {"),
+    ("K15b-obcy-alias-bez-kwarantanny", RK,
+     "        *b = bajt(Stan::KWARANTANNA, 0);\n        ++m.st.kwarantanna;\n        ++m.st.porazki_pieczetowania;\n"
+     "        return Wynik::ALIAS_OBCY;",
+     "        *b = bajt(Stan::INICJALIZACJA, 0);\n        ++m.st.kwarantanna;\n        ++m.st.porazki_pieczetowania;\n"
+     "        return Wynik::ALIAS_OBCY;"),
+    ("K15c-weryfikacja-bez-obcego-aliasu", RK,
+     "            else if (t && obcy_lisc_ramki(*t, pa)) wynik = Wynik::ALIAS_OBCY;   // K15: pojawil sie w trakcie\n", ""),
+    ("K15d-wycofanie-obcego-do-inicjalizacji", RK, " || wynik == Wynik::ALIAS_OBCY) {", ") {"),
+    ("K15e-odpieczetowanie-bez-kontroli-wlasnosci", RK,
+     "    if (jest_obcy_lisc(o, pa)) {\n        *b = bajt(Stan::KWARANTANNA, 0);\n        ++m.st.kwarantanna;\n"
+     "        if (m.st.zapieczetowane_teraz)",
+     "    if (false) {\n        *b = bajt(Stan::KWARANTANNA, 0);\n        ++m.st.kwarantanna;\n"
+     "        if (m.st.zapieczetowane_teraz)"),
+    ("K15f-obcy-lisc-bez-porownania-adresu", RK,
+     "    return (e & PTE_P) && (e & PTE_U) && (e & MASKA_ADRESU) == pa;", "    return (e & PTE_P) && (e & PTE_U);"),
+    ("K15g-obcy-tylko-gdy-zapisywalny", RK,
+     "    return (e & PTE_P) && (e & PTE_U) && (e & MASKA_ADRESU) == pa;",
+     "    return (e & PTE_P) && (e & PTE_U) && (e & PTE_W) && (e & MASKA_ADRESU) == pa;"),
     # Integracja loadera: test hosta loadera (prawdziwy loader.cpp, atrapa strefy z produkcyjna polityka).
     ("L0-kontrola-loadera", LD, "static bool mapuj_segment_v2(", "static bool mapuj_segment_v2("),
     ("L1-loader-mapowanie-przed-pieczecia", LD,

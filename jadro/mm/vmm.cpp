@@ -3748,6 +3748,41 @@ extern "C" void vmm_test_4cs2_sondy() {
         w4(trafiona(0x11, hhdm(f)), "N12 ponowne uzycie: wykonanie przez HHDM = NX");
         ZwolnijRamke(f);
     }
+    // N13 (Faza 4C-S2-K15): kontrolowana niespojnosc - obcy lisc U+W+NX TEJ SAMEJ ramki pod VA == PA w zywej
+    // przestrzeni C (surowy wpis pod BlokadaVMM, wylacznie jadro diagnostyczne). Oczekiwane: pieczetowanie odrzucone
+    // PRZED modyfikacja aliasow (HHDM nadal RW+NX), KWARANTANNA, zwolnienie odrzucone (ramka nie wraca do PMM).
+    {
+        uint64_t* C = static_cast<uint64_t*>(UtworzPrzestrzenAdresowaProcesu());
+        void* g = C ? VmmZaalokujRamkeKodu() : nullptr;
+        const uint64_t pg = reinterpret_cast<uint64_t>(g);
+        uint64_t oryg = 0;
+        bool wstrzyk = false;
+        if (C && g) {
+            BlokadaVMM blokada;
+            uint64_t* l = wskaznik_liscia_4k(C, pg, nullptr);
+            if (l && (*l & PTE_PRESENT) && !(*l & PTE_USER) && (*l & MASKA_ADRESU_4K) == pg) {
+                oryg = *l;
+                *l = pg | PTE_PRESENT | PTE_USER | PTE_WRITE | PTE_NX;
+                wstrzyk = true;
+            }
+        }
+        w4(wstrzyk, "N13 obcy lisc U+W ramki pod VA == PA w zywej przestrzeni C (wstrzykniety)");
+        if (wstrzyk) {
+            w4(!VmmZapieczetujRamkeKodu(g) && VmmDiagStanRamkiKodu(g) == 5, "N13 pieczetowanie odrzucone: KWARANTANNA");
+            const uint64_t eg = VmmDiagWpisLiscia(baza, hhdm(g));
+            w4((eg & PTE_PRESENT) && (eg & PTE_WRITE) && (eg & PTE_NX), "N13 odmowa przed modyfikacja: HHDM nadal RW+NX");
+            w4(VmmDiagWpisLiscia(C, pg) == (pg | PTE_PRESENT | PTE_USER | PTE_WRITE | PTE_NX),
+               "N13 obcy lisc nietkniety przez transakcje");
+            const uint64_t wolne = pmm_pobierz_wolne_ramki();
+            w4(!VmmZwolnijRamkeKodu(g) && pmm_pobierz_wolne_ramki() == wolne && VmmDiagStanRamkiKodu(g) == 5,
+               "N13 zwolnienie odrzucone: ramka zatrzymana (nie wraca do PMM)");
+            BlokadaVMM blokada;
+            uint64_t* l = wskaznik_liscia_4k(C, pg, nullptr);
+            if (l) { *l = oryg; uniewaznij_tlb(pg); }
+        }
+        if (C) ZniszczPrzestrzenAdresowaProcesu(C);
+        if (wstrzyk) w4(VmmDiagStanRamkiKodu(g) == 5, "N13 po zniszczeniu C ramka nadal w kwarantannie");
+    }
     if (zwykla) ZwolnijRamke(zwykla);
     log_stat("stan koncowy");
     char b[96] = "[SONDA-4CS2] KONIEC ok=";

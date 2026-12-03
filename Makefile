@@ -2688,7 +2688,7 @@ test-grajek-ui-host: $(GRAJEK_ZASOBY_DIR)/.gotowe
 IMPORTER_TEST_DIR := .importer-test
 $(IMPORTER_TEST_DIR)/psf_obraz_host: narzedzia/bursztynowy_importer/psf_obraz_host.cpp jadro/fs/psf.cpp jadro/fs/psf.h jadro/fs/storage_format.cpp jadro/fs/storage_format.h jadro/fs/psf_bootstrap.h
 	@mkdir -p $(IMPORTER_TEST_DIR)
-	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined $< jadro/fs/storage_format.cpp jadro/fs/psf.cpp -lcrypto -o $@
+	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined $< jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o $@
 
 $(IMPORTER_TEST_DIR)/grajek_e2e: testy/test_importer_grajek_host.cpp jadro/fs/psf.cpp jadro/fs/storage_format.cpp programy/grajek/dekoder_mp3.cpp $(wildcard programy/grajek/*.h) testy/grajek_fixtures.h
 	@mkdir -p $(IMPORTER_TEST_DIR)
@@ -2725,6 +2725,14 @@ test-instalacja-host:
 	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_instalacja_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -lcrypto -o .installertest/test-instalacja
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .installertest/test-instalacja .installertest/manifest/manifest.tsv $(ISO_DIR)/boot/zdjecia.pak .installertest
 	rm -rf .installertest/manifest
+
+# Faza 6-R-P: wiersze '[INSTALL] progress=' instalatora niemalejace (zrodlo + pomocniki postepu; bez ISO i QEMU).
+.PHONY: test-instalator-postep-host
+test-instalator-postep-host:
+	@mkdir -p .installertest
+	$(PYTHON) testy/test_instalator_postep_logu.py
+	g++ -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_instalator_postep_host.cpp -o .installertest/test-instalator-postep
+	UBSAN_OPTIONS=halt_on_error=1 .installertest/test-instalator-postep
 
 .PHONY: test-ikony-alfa-host
 # Ikony PNG z alfa (ASan/UBSan): wspolne skalowanie IkonaPNG/ObrazIkony bez obwodek z koloru spod A=0, kompozycja
@@ -3932,6 +3940,42 @@ $(BRB_DIAG4B_EFI): $(BRB_DIAG4B_OBIEKTY) $(BRB_LDS) Makefile
 	@echo "[BRB] Wariant diagnostyczny 4B (bez EBS): $@"
 .PHONY: brb-uefi-diag-4b
 brb-uefi-diag-4b: $(BRB_DIAG4B_EFI)
+
+# EKSPERYMENTALNA Faza 8-R0: wariant BRB rozruchu ZAINSTALOWANEGO systemu z osobnego nosnika (wpis
+# rodzaj = zainstalowany, BRB_ZAINSTALOWANY_8R0). Osobny katalog i plik - nigdy brb-x64.efi, nigdy BOOTX64.EFI
+# instalacji. Opis: docs/brb/faza-8-r0-rozruch-zainstalowanego.md.
+#   make brb-uefi-8r0      -> .brb-build/8r0/uefi/brb-x64-8r0.efi
+#   make test-brb-8r0-host -> testy hosta 8-R0 (ASan/UBSan): konfiguracja, GPT, stan, sciezki, SHA-256, cel UEFI (atrapa)
+BRB_8R0_DIR      := $(BRB_BUILD)/8r0/uefi
+BRB_8R0_EFI      := $(BRB_8R0_DIR)/brb-x64-8r0.efi
+BRB_8R0_ZRODLA   := $(BRB_ZRODLA) rozruch/brb/uefi/cel_zainstalowany.cpp rozruch/brb/wspolne/zainstalowany.cpp \
+                    rozruch/brb/wspolne/sha256.cpp
+BRB_8R0_OBIEKTY  := $(patsubst rozruch/brb/%.cpp,$(BRB_8R0_DIR)/obj/%.o,$(BRB_8R0_ZRODLA))
+$(BRB_8R0_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) jadro/aktualizacja/aktualizacja_rozruch.h Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_ZAINSTALOWANY_8R0 -c $< -o $@
+$(BRB_8R0_EFI): $(BRB_8R0_OBIEKTY) $(BRB_LDS) narzedzia/brb/sprawdz_obiekty_brb.py Makefile
+	$(PYTHON) narzedzia/brb/sprawdz_obiekty_brb.py --readelf $(READELF) --objdump $(BRB_OBJDUMP) \
+		--wynik $(BRB_8R0_DIR)/relokacje_elf.txt $(BRB_8R0_OBIEKTY)
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_8R0_OBIEKTY)
+	$(BRB_OBJDUMP) -h -p $@ > $(BRB_8R0_DIR)/brb-x64-8r0.objdump.txt
+	@echo "[BRB] Wariant eksperymentalny 8-R0 (system zainstalowany): $@"
+.PHONY: brb-uefi-8r0 test-brb-8r0-host
+brb-uefi-8r0: $(BRB_8R0_EFI)
+BRB_8R0_HOST_ZRODLA := rozruch/brb/wspolne/konfiguracja.cpp rozruch/brb/wspolne/iso9660.cpp \
+                    rozruch/brb/wspolne/moduly_rozruchu.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp \
+                    rozruch/brb/wspolne/zainstalowany.cpp rozruch/brb/wspolne/sha256.cpp \
+                    rozruch/brb/uefi/cel_zainstalowany.cpp rozruch/brb/wspolne/log_szeregowy.cpp
+BRB_FUZZ_8R0 ?= 200000
+BRB_8R0_PLIK_SKROTU ?=
+BRB_8R0_CFG ?=
+$(BRB_HOST_DIR)/test-brb-8r0: testy/test_brb_8r0_host.cpp $(BRB_8R0_HOST_ZRODLA) $(BRB_NAGLOWKI) \
+		jadro/aktualizacja/aktualizacja_rozruch.h Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -DBRB_ZAINSTALOWANY_8R0 -I. testy/test_brb_8r0_host.cpp \
+		$(BRB_8R0_HOST_ZRODLA) -o $@
+test-brb-8r0-host: $(BRB_HOST_DIR)/test-brb-8r0
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-8r0 $(BRB_FUZZ_8R0) "$(BRB_8R0_PLIK_SKROTU)" "$(BRB_8R0_CFG)"
 
 # Faza 4C: WARIANTY TESTOWE (nigdy w brb-x64.efi). BRB_4C_TEST (faza_4b.cpp, przejscie_4c.cpp):
 #  1 zatrzymanie po udanym EBS (bez przejscia), 2 prawdziwie nieaktualny MapKey przed 1. EBS + zatrzymanie po EBS,

@@ -243,7 +243,9 @@ void perform(){
         if(done)wallpapers_finished=true;
         // Przykladowe zdjecia (zdjecia.pak): best effort, kazdy blad konczy tylko ten etap (instalacja trwa).
         if(done&&galeria_phase==0){
-            klog_serial("[INSTALL] progress=75 stage=GALLERY");
+            // Faza 6-R-P: wiersz diagnostyczny, NIE wiersz postepu (stan postepu publikuje wylacznie set_progress;
+            // dawny staly "progress=75" pojawial sie po opublikowanych juz 80/90 i lamal monotonicznosc logu).
+            klog_serial("[INSTALL] galeria: start");
             galeria_phase=galeria_instaluj_start(mbi_saved,&galeria_total)?1:2;
         }else if(done&&galeria_phase==1){
             bool g_gotowe=false;

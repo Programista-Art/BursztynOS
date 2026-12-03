@@ -61,6 +61,10 @@ struct Atrapa {
     uint64_t niespojnosc_pa = 0;
     size_t niespojnosc_przestrzen = ~size_t(0);
     bool niespojnosc_hhdm = false;
+    // Faza 4C-S2-K15: przy uniewaznianiu VA == obcy_pa w przestrzeni obcy_przestrzen pojawia sie lisc U+W tej ramki
+    // (symulacja niespojnosci wlasnosci powstalej w trakcie transakcji - po pierwszej kontroli, przed weryfikacja).
+    uint64_t obcy_pa = 0;
+    size_t obcy_przestrzen = ~size_t(0);
     std::vector<uint64_t> uniewaznienia;
     size_t rozbicia = 0;
     // TLB: aktywna przestrzen + zbuforowane wpisy lisci (strona 4 KiB -> wpis).
@@ -124,6 +128,12 @@ struct Atrapa {
                 uint64_t* h = lisc_hhdm(va);
                 if (h) *h |= PTE_W;
             }
+        }
+        if (obcy_pa && va == obcy_pa && obcy_przestrzen != ~size_t(0)) {
+            bool d = false;
+            uint64_t* t = lisc_tozsamosci(obcy_przestrzen, va, &d);
+            if (t) *t = obcy_pa | PTE_P | PTE_U | PTE_W | PTE_NX;
+            obcy_pa = 0;
         }
         uniewaznienia.push_back(va);
         if (!pomin_uniewaznienie) tlb.erase(va & ~0xFFFULL);
@@ -529,32 +539,171 @@ static void test_k14_niespojnosc_przed_weryfikacja() {
 // Faza 6, luka K15: lisc UZYTKOWNIKA pod VA liczbowo rownym PA zapieczetowanej ramki. (a) niezwiazany (inna PA) i
 // (b) wskazujacy TE SAMA ramke (U, z W i bez W) - ani pieczetowanie, ani odpieczetowanie, ani wycofanie nie moga go
 // zmienic (to nie jest alias nadzorcy).
+/*
+ * K15 (Faza 4C-S2-K15, zmiana oczekiwan): lisc U pod VA == PA zapieczetowywanej ramki.
+ *  - ta_sama=0 (lisc wskazuje INNA ramke): niezwiazany - pieczetowanie, odpieczetowanie i wycofanie go nie dotykaja;
+ *  - ta_sama=1 (lisc wskazuje TE SAMA ramke, U+W+NX / U / U+W): DAWNIEJ oczekiwano OK (niebezpieczny sukces: ramka
+ *    publikowana jako wykonywalna przy zachowanym aliasie uzytkownika). TERAZ: ALIAS_OBCY, KWARANTANNA, zadna zmiana
+ *    tablic (odmowa przed modyfikacja), brak zwrotu do PMM, lisc nietkniety.
+ * Kazda przestrzen (baza, klony) jest sprawdzana osobno.
+ */
 static void test_k15_lisc_uzytkownika_pod_va_rowne_pa() {
     const uint64_t warianty[3] = {PTE_P | PTE_U | PTE_W | PTE_NX, PTE_P | PTE_U, PTE_P | PTE_U | PTE_W};
-    for (int w = 0; w < 3; ++w) {
-        for (int ta_sama = 0; ta_sama < 2; ++ta_sama) {
-            Atrapa o(3);
-            auto m = nowe_metadane();
-            const uint64_t pa = 0x04007000ULL;
-            CHECK(przygotuj(o, *m, pa));
-            bool d = false;
-            uint64_t* u = o.lisc_tozsamosci(2, pa, &d);
-            *u = (ta_sama ? pa : 0x0BAD0000ULL) | warianty[w];
-            const uint64_t przed = *u;
-            CHECK(pieczetuj(o, *m, pa) == Wynik::OK);
-            CHECK(*u == przed);
-            CHECK(dodaj_odwolanie(*m, pa) == Wynik::OK);
-            uint8_t z = 0;
-            CHECK(usun_odwolanie(*m, pa, &z) == Wynik::OK && z == 0);
-            CHECK(odpieczetuj(o, *m, pa) == Wynik::OK);
-            CHECK(*u == przed);
-            // Wycofanie (porazka weryfikacji w innej przestrzeni) tez nie dotyka liscia uzytkownika.
-            CHECK(rozpocznij_inicjalizacje(*m, pa) == Wynik::OK);
-            o.niespojnosc_pa = pa;
-            o.niespojnosc_przestrzen = 1;
-            CHECK(pieczetuj(o, *m, pa) == Wynik::WERYFIKACJA);
-            CHECK(*u == przed);
+    for (size_t gdzie = 0; gdzie < 3; ++gdzie) {
+        for (int w = 0; w < 3; ++w) {
+            for (int ta_sama = 0; ta_sama < 2; ++ta_sama) {
+                Atrapa o(3);
+                auto m = nowe_metadane();
+                const uint64_t pa = 0x04007000ULL;
+                CHECK(przygotuj(o, *m, pa));
+                bool d = false;
+                uint64_t* u = o.lisc_tozsamosci(gdzie, pa, &d);
+                *u = (ta_sama ? pa : 0x0BAD0000ULL) | warianty[w];
+                const uint64_t przed = *u;
+                if (ta_sama) {
+                    const size_t uniew = o.uniewaznienia.size();
+                    CHECK(pieczetuj(o, *m, pa) == Wynik::ALIAS_OBCY);
+                    CHECK(stan(*m, pa) == Stan::KWARANTANNA);
+                    CHECK(*u == przed);
+                    CHECK(o.wszedzie_rw(pa));                         // odmowa PRZED modyfikacja aliasow nadzorcy
+                    CHECK(o.uniewaznienia.size() == uniew);
+                    CHECK(!zwolnienie_do_pmm_dozwolone(*m, pa));
+                    CHECK(porzuc_inicjalizacje(*m, pa) == Wynik::STAN);
+                    CHECK(rozpocznij_inicjalizacje(*m, pa) == Wynik::STAN);
+                    CHECK(dodaj_odwolanie(*m, pa) == Wynik::STAN);
+                    CHECK(!mapowanie_dozwolone(stan(*m, pa), true, false, true));
+                    CHECK(m->st.kwarantanna == 1 && m->st.porazki_pieczetowania == 1 && m->st.pieczecie == 0);
+                    continue;
+                }
+                CHECK(pieczetuj(o, *m, pa) == Wynik::OK);
+                CHECK(*u == przed);
+                CHECK(dodaj_odwolanie(*m, pa) == Wynik::OK);
+                uint8_t z = 0;
+                CHECK(usun_odwolanie(*m, pa, &z) == Wynik::OK && z == 0);
+                CHECK(odpieczetuj(o, *m, pa) == Wynik::OK);
+                CHECK(*u == przed);
+                // Wycofanie (porazka weryfikacji w innej przestrzeni) tez nie dotyka niezwiazanego liscia.
+                CHECK(rozpocznij_inicjalizacje(*m, pa) == Wynik::OK);
+                o.niespojnosc_pa = pa;
+                o.niespojnosc_przestrzen = (gdzie + 1) % 3;
+                CHECK(pieczetuj(o, *m, pa) == Wynik::WERYFIKACJA);
+                CHECK(*u == przed);
+                CHECK(stan(*m, pa) == Stan::INICJALIZACJA);
+            }
         }
+    }
+}
+
+/* Uprawnienia efektywne x86-64: U i W tylko gdy ustawione na KAZDYM poziomie (tu: PDE atrapy + lisc). */
+static bool efektywnie(uint64_t pde, uint64_t lisc, uint64_t bit) { return (pde & bit) && (lisc & bit); }
+
+/* K15: klasyfikacja nie zalezy od uprawnien rodzicow - kazdy lisc U tej ramki jest odrzucany, kanoniczny alias
+ * nadzorcy (U=0 w lisciu) jest zabezpieczany niezaleznie od U rodzica. */
+static void test_k15_uprawnienia_efektywne() {
+    const uint64_t pa = 0x04009000ULL;
+    const uint64_t rodzice[3] = {PTE_P | PTE_W | PTE_U, PTE_P | PTE_W, PTE_P | PTE_U};   // U+W, bez U, bez W
+    for (int r = 0; r < 3; ++r) {
+        // (a) lisc U+W tej ramki: efektywnie uzytkownik zapisywalny / nadzorca zapisywalny / uzytkownik tylko odczyt.
+        {
+            Atrapa o(2);
+            auto m = nowe_metadane();
+            CHECK(przygotuj(o, *m, pa));
+            Region& g = o.przestrzenie[1]->region(pa);
+            g.pde = rodzice[r];
+            uint64_t* u = &g.pt[(pa >> 12) & 511];
+            *u = pa | PTE_P | PTE_U | PTE_W | PTE_NX;
+            const bool ef_w = efektywnie(g.pde, *u, PTE_W), ef_u = efektywnie(g.pde, *u, PTE_U);
+            CHECK(ef_w == (r != 2) && ef_u == (r != 1));
+            CHECK(pieczetuj(o, *m, pa) == Wynik::ALIAS_OBCY);
+            CHECK(stan(*m, pa) == Stan::KWARANTANNA && !zwolnienie_do_pmm_dozwolone(*m, pa));
+            CHECK(*u == (pa | PTE_P | PTE_U | PTE_W | PTE_NX));
+        }
+        // (b) kanoniczny alias nadzorcy (U=0, W=1) pod rodzicem z U albo bez: W zdjete, OK, efektywnie bez W.
+        {
+            Atrapa o(2);
+            auto m = nowe_metadane();
+            CHECK(przygotuj(o, *m, pa));
+            Region& g = o.przestrzenie[1]->region(pa);
+            g.pde = rodzice[r];
+            uint64_t* t = &g.pt[(pa >> 12) & 511];
+            CHECK((*t & PTE_U) == 0 && (*t & PTE_W) && (*t & MASKA_ADRESU) == pa);
+            CHECK(pieczetuj(o, *m, pa) == Wynik::OK);
+            CHECK(!efektywnie(g.pde, *t, PTE_W) && !efektywnie(g.pde, *t, PTE_U));
+            CHECK(o.nigdzie_w(pa));
+        }
+    }
+}
+
+/* K15: wlasciwe pieczetowanie (pozytywne), alias pojawiajacy sie w trakcie transakcji (porazka po modyfikacji:
+ * wycofanie aliasow nadzorcy + KWARANTANNA), aliasy pod innym VA / w innej przestrzeni (zapobiegane polityka przy
+ * tworzeniu - transakcja ich nie skanuje), zwolnienie i ponowne uzycie ramki. */
+static void test_k15_scenariusze() {
+    const uint64_t pa = 0x0400B000ULL;
+    // 1. Pozytywne: wszystkie przestrzenie maja kanoniczny alias - OK, nigdzie W, polityka dopuszcza tylko U+X bez W.
+    {
+        Atrapa o(4);
+        auto m = nowe_metadane();
+        CHECK(przygotuj(o, *m, pa));
+        CHECK(pieczetuj(o, *m, pa) == Wynik::OK && stan(*m, pa) == Stan::ZAPIECZETOWANA);
+        CHECK(o.nigdzie_w(pa));
+        CHECK(mapowanie_dozwolone(Stan::ZAPIECZETOWANA, true, false, true));
+        CHECK(!mapowanie_dozwolone(Stan::ZAPIECZETOWANA, true, true, true));
+        CHECK(!mapowanie_dozwolone(Stan::ZAPIECZETOWANA, true, true, false));
+        CHECK(!mapowanie_dozwolone(Stan::ZAPIECZETOWANA, false, true, false));
+    }
+    // 2. Obcy lisc pojawia sie miedzy modyfikacja a weryfikacja (w przestrzeni 2): ALIAS_OBCY, aliasy nadzorcy
+    //    przywrocone (RW), KWARANTANNA, brak publikacji X i zwrotu do PMM.
+    {
+        Atrapa o(3);
+        auto m = nowe_metadane();
+        CHECK(przygotuj(o, *m, pa));
+        o.obcy_pa = pa;
+        o.obcy_przestrzen = 2;
+        CHECK(pieczetuj(o, *m, pa) == Wynik::ALIAS_OBCY);
+        CHECK(stan(*m, pa) == Stan::KWARANTANNA);
+        CHECK(o.wszedzie_rw(pa));
+        CHECK(!zwolnienie_do_pmm_dozwolone(*m, pa));
+        CHECK(!mapowanie_dozwolone(stan(*m, pa), true, false, true));
+        CHECK(odpieczetuj(o, *m, pa) == Wynik::STAN && stan(*m, pa) == Stan::KWARANTANNA);
+    }
+    // 3. Alias pod INNYM VA (ta sama przestrzen) i w INNEJ przestrzeni: w stanach INICJALIZACJA, PIECZETOWANIE,
+    //    ZAPIECZETOWANA, ODPIECZETOWYWANIE, KWARANTANNA polityka mapowan (wywolywana dla kazdego mapowania niezaleznie
+    //    od VA i przestrzeni) odrzuca kazde zapisywalne mapowanie oraz kazde mapowanie nadzorcy i U bez X.
+    {
+        const Stan stany[5] = {Stan::INICJALIZACJA, Stan::PIECZETOWANIE, Stan::ZAPIECZETOWANA, Stan::ODPIECZETOWYWANIE,
+                               Stan::KWARANTANNA};
+        for (Stan st : stany)
+            for (int user = 0; user < 2; ++user)
+                for (int wyk = 0; wyk < 2; ++wyk) {
+                    CHECK(!mapowanie_dozwolone(st, user != 0, true, wyk != 0));
+                    if (st != Stan::ZAPIECZETOWANA) CHECK(!mapowanie_dozwolone(st, user != 0, false, wyk != 0));
+                }
+        CHECK(mapowanie_dozwolone(Stan::ZWYKLA, true, true, false));   // zwykla ramka danych - dozwolone (bez X)
+    }
+    // 4. Zwolnienie i ponowne uzycie: pelny cykl dwukrotnie; potem odpieczetowanie przy nieliczonym lisciu U tej
+    //    ramki pod VA == PA (licznik 0) -> KWARANTANNA, aliasy bez zmian (W=0), brak zwrotu do PMM.
+    {
+        Atrapa o(3);
+        auto m = nowe_metadane();
+        for (int cykl = 0; cykl < 2; ++cykl) {
+            CHECK(przygotuj(o, *m, pa) || rozpocznij_inicjalizacje(*m, pa) == Wynik::OK);
+            CHECK(stan(*m, pa) == Stan::INICJALIZACJA);
+            CHECK(pieczetuj(o, *m, pa) == Wynik::OK);
+            CHECK(dodaj_odwolanie(*m, pa) == Wynik::OK);
+            uint8_t z = 9;
+            CHECK(usun_odwolanie(*m, pa, &z) == Wynik::OK && z == 0);
+            CHECK(odpieczetuj(o, *m, pa) == Wynik::OK && stan(*m, pa) == Stan::ZWYKLA);
+            CHECK(zwolnienie_do_pmm_dozwolone(*m, pa) && o.wszedzie_rw(pa));
+        }
+        CHECK(rozpocznij_inicjalizacje(*m, pa) == Wynik::OK && pieczetuj(o, *m, pa) == Wynik::OK);
+        bool d = false;
+        uint64_t* u = o.lisc_tozsamosci(1, pa, &d);
+        *u = pa | PTE_P | PTE_U;          // U+X bez W, ale NIELICZONE (licznik 0)
+        CHECK(odpieczetuj(o, *m, pa) == Wynik::ALIAS_OBCY);
+        CHECK(stan(*m, pa) == Stan::KWARANTANNA && !zwolnienie_do_pmm_dozwolone(*m, pa));
+        CHECK(*u == (pa | PTE_P | PTE_U));
+        CHECK(*o.lisc_hhdm(pa) & PTE_W ? false : true);   // aliasy nadzorcy pozostaja bez W
+        CHECK(m->st.zapieczetowane_teraz == 0);
     }
 }
 
@@ -572,6 +721,8 @@ int main() {
     test_wx_jadra_bez_zmian();
     test_k14_niespojnosc_przed_weryfikacja();
     test_k15_lisc_uzytkownika_pod_va_rowne_pa();
+    test_k15_uprawnienia_efektywne();
+    test_k15_scenariusze();
     std::printf("4C-S2 ramki kodu (host): %d PASS, %d FAIL\n", g_ok, g_bledy);
     return g_bledy ? 1 : 0;
 }

@@ -72,6 +72,7 @@ enum class Wynik : uint8_t {
     DUZA_STRONA,       // lisc 2 MiB tam, gdzie musi byc 4 KiB (strefa nieaktywowana w ktorejs przestrzeni)
     WERYFIKACJA,       // po zmianie wciaz istnieje zapisywalny alias
     PRZESTRZENIE,      // za duzo przestrzeni na bufor wycofania
+    ALIAS_OBCY,        // K15: lisc U wskazujacy te ramke pod VA == PA (niespojna wlasnosc) - KWARANTANNA
 };
 
 inline const char* opis(Wynik w) {
@@ -87,6 +88,7 @@ inline const char* opis(Wynik w) {
     case Wynik::DUZA_STRONA: return "lisc-2mib-w-strefie";
     case Wynik::WERYFIKACJA: return "zapisywalny-alias-po-pieczetowaniu";
     case Wynik::PRZESTRZENIE: return "za-duzo-przestrzeni";
+    case Wynik::ALIAS_OBCY: return "obcy-alias-uzytkownika-ramki";
     }
     return "?";
 }
@@ -235,6 +237,31 @@ inline bool alias_tozsamosci(uint64_t e, uint64_t pa) {
     return (e & PTE_P) && !(e & PTE_U) && (e & MASKA_ADRESU) == pa;
 }
 
+/*
+ * K15 (Faza 4C-S2-K15): lisc w pozycji tozsamosci VA == PA wskazujacy TE SAMA ramke z U=1 w lisciu. Ramka w stanie
+ * INICJALIZACJA / ZAPIECZETOWANA z licznikiem 0 nie moze miec zadnego takiego mapowania: polityka odrzuca kazde nowe
+ * mapowanie poza ZWYKLA, a wolna ramka PMM nie ma zywych mapowan. Taki lisc jest wiec niespojnoscia wlasnosci, a nie
+ * aliasem, za ktory odpowiada transakcja. Uprawnienia efektywne nie zmieniaja klasyfikacji: przy rodzicu z U=1 to
+ * mapowanie uzytkownika (W z liscia i rodzicow), przy rodzicu bez U - efektywnie mapowanie NADZORCY, ktorego W nie
+ * zdejmujemy (lisc nie jest kanonicznym aliasem U=0). Obie postacie: odmowa i KWARANTANNA - nigdy publikacja X ani
+ * zwrot do PMM. Lisc pod VA == PA wskazujacy INNA ramke jest niezwiazany i nie jest dotykany.
+ */
+inline bool obcy_lisc_ramki(uint64_t e, uint64_t pa) {
+    return (e & PTE_P) && (e & PTE_U) && (e & MASKA_ADRESU) == pa;
+}
+
+/* Czy w ktorejkolwiek przestrzeni pod VA == PA istnieje obcy lisc ramki pa (tylko odczyt). */
+template <class Ops>
+inline bool jest_obcy_lisc(Ops& o, uint64_t pa) {
+    const size_t n = o.liczba_przestrzeni();
+    for (size_t i = 0; i < n; ++i) {
+        bool duza = false;
+        const uint64_t* t = o.lisc_tozsamosci(i, pa, &duza);
+        if (t && !duza && obcy_lisc_ramki(*t, pa)) return true;
+    }
+    return false;
+}
+
 /* Przywrocenie W=1 wszystkim aliasom nadzorcy ramki pa (HHDM + tozsamosc w kazdej przestrzeni). Poprawne, bo alias
  * ramki RAM wydanej przez PMM jest bazowo RW+NX (ramki obrazu jadra nigdy nie trafiaja do strefy). Bez bufora wycofania
  * (stos jadra: limit ramki 6144 B). Zwraca false, gdy brak spojnego liscia HHDM. */
@@ -268,6 +295,14 @@ inline Wynik pieczetuj(Ops& o, Metadane& m, uint64_t pa) {
     const size_t n = o.liczba_przestrzeni();
     *b = bajt(Stan::PIECZETOWANIE, 0);
 
+    // K15: kontrola wlasnosci PRZED jakakolwiek zmiana uprawnien - obcy lisc ramki = odmowa i kwarantanna.
+    if (jest_obcy_lisc(o, pa)) {
+        *b = bajt(Stan::KWARANTANNA, 0);
+        ++m.st.kwarantanna;
+        ++m.st.porazki_pieczetowania;
+        return Wynik::ALIAS_OBCY;
+    }
+
     Wynik wynik = Wynik::OK;
     uint64_t* h = o.lisc_hhdm(pa);
     if (!h || !(*h & PTE_P) || (*h & PTE_U) || (*h & MASKA_ADRESU) != pa) {
@@ -291,10 +326,11 @@ inline Wynik pieczetuj(Ops& o, Metadane& m, uint64_t pa) {
             bool duza = false;
             const uint64_t* t = o.lisc_tozsamosci(i, pa, &duza);
             if (duza || (t && alias_tozsamosci(*t, pa) && (*t & PTE_W))) wynik = Wynik::WERYFIKACJA;
+            else if (t && obcy_lisc_ramki(*t, pa)) wynik = Wynik::ALIAS_OBCY;   // K15: pojawil sie w trakcie
         }
     }
     if (wynik != Wynik::OK) {
-        if (!przywroc_aliasy_rw(o, pa) && wynik != Wynik::HHDM) {
+        if ((!przywroc_aliasy_rw(o, pa) && wynik != Wynik::HHDM) || wynik == Wynik::ALIAS_OBCY) {
             *b = bajt(Stan::KWARANTANNA, 0);
             ++m.st.kwarantanna;
             ++m.st.porazki_pieczetowania;
@@ -322,6 +358,14 @@ inline Wynik odpieczetuj(Ops& o, Metadane& m, uint64_t pa) {
     if (stan_z_bajtu(*b) != Stan::ZAPIECZETOWANA) return Wynik::STAN;
     if (odwolania_z_bajtu(*b) != 0) return Wynik::ODWOLANIA;
     *b = bajt(Stan::ODPIECZETOWYWANIE, 0);
+    // K15: licznik 0, a lisc U tej ramki pod VA == PA nadal istnieje (mapowanie nieliczone) - ramka nie moze wrocic
+    // do PMM ani dostac W=1 aliasow nadzorcy. Kwarantanna bez zmian w tablicach.
+    if (jest_obcy_lisc(o, pa)) {
+        *b = bajt(Stan::KWARANTANNA, 0);
+        ++m.st.kwarantanna;
+        if (m.st.zapieczetowane_teraz) --m.st.zapieczetowane_teraz;
+        return Wynik::ALIAS_OBCY;
+    }
     uint64_t* h = o.lisc_hhdm(pa);
     if (!h || !(*h & PTE_P) || (*h & PTE_U) || (*h & MASKA_ADRESU) != pa) {
         *b = bajt(Stan::KWARANTANNA, 0);

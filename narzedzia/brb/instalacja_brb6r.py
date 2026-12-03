@@ -183,7 +183,9 @@ def czekaj_wynik(g, sukces, porazki, limit):
 
 def przygotuj_symbole(d, iso, iso_sha, jadro, instalator):
     """Tryb bez kompilacji: prywatny katalog dowiazan zamiast plikow w korzeniu repozytorium (Q.ROOT)."""
-    manifest = json.loads((R / '.brb-build/6/iso-brb6-manifest.json').read_text())
+    # Manifest z katalogu ISO (dla zaakceptowanego ISO: .brb-build/6/iso-brb6-manifest.json - bez zmian;
+    # Faza 6-R-P: ISO kandydata w podkatalogu .brb-build/6/ ma wlasny manifest obok).
+    manifest = json.loads((iso.parent / 'iso-brb6-manifest.json').read_text())
     if iso_sha != manifest['sha256_iso']:
         raise SystemExit(f'instalacja_brb6r: SHA ISO {iso_sha} != manifest {manifest["sha256_iso"]}')
     oczekiwane = manifest['pliki_iso_modulow']['/BOOT/SYSTEM_OPERACYJNY.BIN']['sha256']

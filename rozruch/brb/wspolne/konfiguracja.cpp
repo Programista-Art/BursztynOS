@@ -3,6 +3,9 @@
 #include "informacje_mb2.h"
 #include "iso9660.h"
 #include "pamiec_podstawowa.h"
+#if defined(BRB_ZAINSTALOWANY_8R0)
+#include "zainstalowany.h"
+#endif
 
 namespace brb {
 
@@ -77,6 +80,12 @@ void na_ucs2(const char* s, char16_t* cel) {
 // Jadro dopasowuje parametry PODLANCUCHEM (zadano_automatyczne_testy/akt_tekst_zawiera) - dlatego dozwolone sa
 // wylacznie dokladne nazwy i wartosci (np. "bursztyn.abursztyn.installed=1" jest odrzucany).
 constexpr uint8_t R_SYSTEM = 1, R_INSTALATOR = 2, R_DIAG = 4;
+#if defined(BRB_ZAINSTALOWANY_8R0)
+constexpr uint8_t R_ZAINST = 8;   // 8-R0: wpis rodzaj = zainstalowany
+const char* const W_SLOT[] = {"A", "B"};
+#else
+constexpr uint8_t R_ZAINST = 0;
+#endif
 const char* const W_ODSW[] = {"60", "120", "144", "165", "240"};   // kernel.cpp odczytaj_odswiezanie_klatek
 const char* const W_WIDEO[] = {"800x600",   "1024x768",  "1280x720",  "1280x800",  "1366x768",   // startup_modes
                                "1600x900",  "1920x1080", "2560x1440", "3440x1440", "3840x2160"};
@@ -91,12 +100,16 @@ struct Dozwolony {
     uint8_t rodzaje;
 };
 const Dozwolony DOZWOLONE[] = {
-    {"bursztyn.refresh", W_ODSW, 5, R_SYSTEM | R_INSTALATOR | R_DIAG},
-    {"bursztyn.video", W_WIDEO, 10, R_SYSTEM | R_INSTALATOR | R_DIAG},
+    {"bursztyn.refresh", W_ODSW, 5, R_SYSTEM | R_INSTALATOR | R_DIAG | R_ZAINST},
+    {"bursztyn.video", W_WIDEO, 10, R_SYSTEM | R_INSTALATOR | R_DIAG | R_ZAINST},
     {"bursztyn.install", W_JEDEN, 1, R_INSTALATOR},
     {"bursztyn.test", W_TEST, 1, R_DIAG},          // wylacznie wariant diagnostyczny BRB
     {"bursztyn.display", W_EKRAN, 2, R_DIAG},
     {"bursztyn.splash", W_ZERO, 1, R_DIAG},
+#if defined(BRB_ZAINSTALOWANY_8R0)
+    {"bursztyn.installed", W_JEDEN, 1, R_ZAINST},   // wymagany w zainstalowany, niedozwolony gdzie indziej
+    {"bursztyn.slot", W_SLOT, 2, R_ZAINST},         // opcjonalny; musi byc zgodny ze stanem LBA 2046/2047
+#endif
 };
 
 uint8_t maska_rodzaju(RodzajWpisu r) {
@@ -104,6 +117,9 @@ uint8_t maska_rodzaju(RodzajWpisu r) {
         case RodzajWpisu::System: return R_SYSTEM;
         case RodzajWpisu::Instalator: return R_INSTALATOR;
         case RodzajWpisu::Diagnostyczny: return R_DIAG;
+#if defined(BRB_ZAINSTALOWANY_8R0)
+        case RodzajWpisu::Zainstalowany: return R_ZAINST;
+#endif
         default: return 0;
     }
 }
@@ -157,6 +173,22 @@ BladKonfiguracji waliduj_linie(const char* s, uint32_t n, uint32_t maks_b, uint8
     }
     return BladKonfiguracji::Brak;
 }
+
+#if defined(BRB_ZAINSTALOWANY_8R0)
+// Czy linia (tokeny rozdzielone pojedyncza spacja) zawiera dokladnie token t.
+bool token_jest(const char* s, const char* t) {
+    const uint32_t n = dlugosc(s, CFG_MAKS_PARAMETRY_B + 1), nt = dlugosc(t, 64);
+    uint32_t i = 0;
+    while (i < n) {
+        uint32_t j = i;
+        while (j < n && s[j] != ' ') ++j;
+        if (rowne(s + i, j - i, t)) return true;
+        i = j + 1;
+    }
+    (void)nt;
+    return false;
+}
+#endif
 
 // Etykieta modulu (specyfikacja-techniczna.md 7): [a-z0-9._/-]{1,63}; po "bsf/" dodatkowo wielkie litery
 // (nazwy plikow czcionek). Plus reguly tagu MB2 (etykieta_poprawna).
@@ -457,6 +489,9 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
     char domyslny[CFG_MAKS_NAZWA_B + 1] = {0};
     uint32_t dl_domyslny = 0, wiersz_domyslny = 0;
     bool w_nazwa = false, w_rodzaj = false, w_jadro = false, w_param = false;
+#if defined(BRB_ZAINSTALOWANY_8R0)
+    bool w_dysk = false, w_esp = false, w_bsp = false, w_sha[2] = {false, false};
+#endif
     uint32_t i = 0;
     Wiersz w{0, 0, 0};
     bool za_dlugi;
@@ -464,10 +499,35 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
         WpisKonfiguracji& e = wy->wpisy[wy->liczba_wpisow - 1];
         if (!w_nazwa || !w_rodzaj) return WynikKonfiguracji{BladKonfiguracji::BrakWymaganegoPola, nr};
         const bool uruchamia = wpis_uruchamia_jadro(e.rodzaj);
+#if defined(BRB_ZAINSTALOWANY_8R0)
+        const bool zainst = e.rodzaj == RodzajWpisu::Zainstalowany;
+        if (!zainst && (w_dysk || w_esp || w_bsp || w_sha[0] || w_sha[1]))
+            return WynikKonfiguracji{BladKonfiguracji::PoleZakazane, nr};
+        if (zainst) {
+            // Sciezki jader stale (\boot\jadro_a.bin / jadro_b.bin), zadnych modulow (system zainstalowany nie
+            // potrzebuje zasobow Live), wymagane identyfikatory celu i co najmniej jeden przypiety skrot.
+            if (w_jadro || e.liczba_modulow) return WynikKonfiguracji{BladKonfiguracji::PoleZakazane, nr};
+            if (!w_dysk || !w_esp || !w_bsp || (!w_sha[0] && !w_sha[1]) || !w_param)
+                return WynikKonfiguracji{BladKonfiguracji::BrakWymaganegoPola, nr};
+            if (!brb_memcmp(e.cel_dysk, e.cel_esp, 16) || !brb_memcmp(e.cel_dysk, e.cel_bsp, 16) ||
+                !brb_memcmp(e.cel_esp, e.cel_bsp, 16))
+                return WynikKonfiguracji{BladKonfiguracji::GuidNiepoprawny, nr};
+            uint32_t lp = 0;
+            const BladKonfiguracji bl = waliduj_linie(e.linia, dlugosc(e.linia, CFG_MAKS_PARAMETRY_B + 1),
+                                                      CFG_MAKS_PARAMETRY_B, R_ZAINST, &lp, nullptr);
+            if (bl != BladKonfiguracji::Brak) return WynikKonfiguracji{bl, nr};
+            if (!token_jest(e.linia, "bursztyn.installed=1"))
+                return WynikKonfiguracji{BladKonfiguracji::ParametrNiedozwolony, nr};
+            e.liczba_parametrow = lp;
+        }
+        if (uruchamia && !zainst && !w_jadro) return WynikKonfiguracji{BladKonfiguracji::BrakJadra, nr};
+#else
+        constexpr bool zainst = false;
         if (uruchamia && !w_jadro) return WynikKonfiguracji{BladKonfiguracji::BrakJadra, nr};
+#endif
         if (!uruchamia && (w_jadro || w_param || e.liczba_modulow))
             return WynikKonfiguracji{BladKonfiguracji::PoleZakazane, nr};
-        if (uruchamia) {
+        if (uruchamia && !zainst) {
             bool instalacja = false;
             uint32_t lp = 0;
             const BladKonfiguracji bl = waliduj_linie(e.linia, dlugosc(e.linia, CFG_MAKS_PARAMETRY_B + 1),
@@ -505,6 +565,9 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
                 ++wy->liczba_wpisow;
                 sekcja = Sekcja::Wpis;
                 w_nazwa = w_rodzaj = w_jadro = w_param = false;
+#if defined(BRB_ZAINSTALOWANY_8R0)
+                w_dysk = w_esp = w_bsp = w_sha[0] = w_sha[1] = false;
+#endif
             } else {
                 return porazka(wy, BladKonfiguracji::SekcjaNiepoprawna, nr);
             }
@@ -606,6 +669,9 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
             else if (rowne(wart, nw, "instalator")) e.rodzaj = RodzajWpisu::Instalator;
             else if (rowne(wart, nw, "uruchom_ponownie")) e.rodzaj = RodzajWpisu::UruchomPonownie;
             else if (rowne(wart, nw, "wylacz")) e.rodzaj = RodzajWpisu::Wylacz;
+#if defined(BRB_ZAINSTALOWANY_8R0)
+            else if (rowne(wart, nw, "zainstalowany")) e.rodzaj = RodzajWpisu::Zainstalowany;
+#endif
             else if (rowne(wart, nw, "diagnostyczny")) {
 #if defined(BRB_KONFIGURACJA_DIAGNOSTYCZNA)
                 e.rodzaj = RodzajWpisu::Diagnostyczny;
@@ -640,6 +706,22 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
                     return porazka(wy, BladKonfiguracji::EtykietaPowtorzona, nr);
             }
             ++e.liczba_modulow;
+#if defined(BRB_ZAINSTALOWANY_8R0)
+        } else if (rowne(klucz, nk, "dysk_guid") || rowne(klucz, nk, "esp_guid") || rowne(klucz, nk, "bsp_guid")) {
+            const int ktory = rowne(klucz, nk, "dysk_guid") ? 0 : rowne(klucz, nk, "esp_guid") ? 1 : 2;
+            bool& jest = ktory == 0 ? w_dysk : ktory == 1 ? w_esp : w_bsp;
+            if (jest) return porazka(wy, BladKonfiguracji::PowtorzonyKlucz, nr);
+            Guid g;
+            if (!guid_z_tekstu(wart, nw, &g)) return porazka(wy, BladKonfiguracji::GuidNiepoprawny, nr);
+            brb_memcpy(ktory == 0 ? e.cel_dysk : ktory == 1 ? e.cel_esp : e.cel_bsp, g.b, 16);
+            jest = true;
+        } else if (rowne(klucz, nk, "skrot_a") || rowne(klucz, nk, "skrot_b")) {
+            const int s = rowne(klucz, nk, "skrot_a") ? 0 : 1;
+            if (w_sha[s]) return porazka(wy, BladKonfiguracji::PowtorzonyKlucz, nr);
+            if (!skrot_z_tekstu(wart, nw, e.sha256_slotu[s])) return porazka(wy, BladKonfiguracji::SkrotNiepoprawny, nr);
+            e.sha256_jest[s] = true;
+            w_sha[s] = true;
+#endif
         } else if (rowne(klucz, nk, "slot")) {
             return porazka(wy, BladKonfiguracji::RodzajNieobslugiwany, nr);       // system zainstalowany: Faza 8
         } else {
@@ -685,8 +767,20 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
 }  // namespace
 
 bool wpis_uruchamia_jadro(RodzajWpisu r) {
+#if defined(BRB_ZAINSTALOWANY_8R0)
+    if (r == RodzajWpisu::Zainstalowany) return true;
+#endif
     return r == RodzajWpisu::System || r == RodzajWpisu::Instalator || r == RodzajWpisu::Diagnostyczny;
 }
+
+#if defined(BRB_ZAINSTALOWANY_8R0)
+int slot_w_linii(const char* linia) {
+    if (!linia) return -1;
+    if (token_jest(linia, "bursztyn.slot=A")) return 0;
+    if (token_jest(linia, "bursztyn.slot=B")) return 1;
+    return -1;
+}
+#endif
 
 void uzupelnij_opisy(KonfiguracjaBrb* k) {
     for (uint32_t i = 0; i < MODULY_MAKS; ++i) {
@@ -778,6 +872,9 @@ const char* nazwa_rodzaju(RodzajWpisu r) {
         case RodzajWpisu::Diagnostyczny: return "diagnostyczny";
         case RodzajWpisu::UruchomPonownie: return "uruchom_ponownie";
         case RodzajWpisu::Wylacz: return "wylacz";
+#if defined(BRB_ZAINSTALOWANY_8R0)
+        case RodzajWpisu::Zainstalowany: return "zainstalowany";
+#endif
     }
     return "?";
 }
@@ -822,6 +919,10 @@ const char* opis_bledu_konfiguracji(BladKonfiguracji b) {
         case BladKonfiguracji::NazwaNiepoprawna: return "niepoprawna nazwa wpisu";
         case BladKonfiguracji::NazwaPowtorzona: return "powtorzona nazwa wpisu";
         case BladKonfiguracji::ModulPolityka: return "polityka modulow: brak wymaganego zasobu albo niedozwolony modul opcjonalny";
+#if defined(BRB_ZAINSTALOWANY_8R0)
+        case BladKonfiguracji::GuidNiepoprawny: return "niepoprawny albo powtorzony GUID celu (8-R0)";
+        case BladKonfiguracji::SkrotNiepoprawny: return "niepoprawny skrot SHA-256 (8-R0)";
+#endif
     }
     return "nieznany blad konfiguracji";
 }
