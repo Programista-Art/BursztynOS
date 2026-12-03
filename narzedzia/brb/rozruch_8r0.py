@@ -50,8 +50,21 @@ SHA_SENTINEL = '88d4b8a9509984d2347ce7a5bfb94dcebe0f256243e1bb876c23cca6754dbc7e
 NOSNIK = R / '.brb-build/8r0/nosnik/nosnik-8r0.img'
 SHA_NOSNIK = 'a3057ec0dfaaff88725c319dcf01ba2c72d2cc0baf8c4ac4abbb3c0829e01289'
 JADRO_ELF = R / '.brb-build/4c-s2/jadro-v1/system_operacyjny.bin'   # symbole jadra 75668e08 (strip)
+SHA_JADRO_ELF = None
 DYSKI, SESJE = R / '.brb-build/8r0/dyski', R / '.brb-build/8r0/sesje'
 ESP_LBA, BSP_LBA, BSP_LICZBA = 2048, 1050624, 5244927 - 1050624 + 1
+# Faza 8-R0-K15: opcjonalny profil (zmienna BRB_8R0_PROFIL = plik JSON) - inny zainstalowany dysk, nosnik i SYMBOLE
+# jadra faktycznie uruchamianego (nigdy symbole historyczne z innym jadrem). Bez zmiennej: zachowanie 8-R0 bez zmian.
+if os.environ.get('BRB_8R0_PROFIL'):
+    _p = json.loads(Path(os.environ['BRB_8R0_PROFIL']).read_text())
+    ORYG_TARGET, ORYG_SENTINEL = R / _p['target'], R / _p['sentinel']
+    SHA_TARGET, SHA_SENTINEL = _p['sha_target'], _p['sha_sentinel']
+    NOSNIK, SHA_NOSNIK = R / _p['nosnik'], _p['sha_nosnik']
+    JADRO_ELF, SHA_JADRO_ELF = R / _p['jadro_elf'], _p['sha_jadro_elf']
+    DYSKI, SESJE = R / _p['katalog'] / 'dyski', R / _p['katalog'] / 'sesje'
+    ESP_LBA, BSP_LBA, BSP_LICZBA = _p['esp_lba'], _p['bsp_lba'], _p['bsp_liczba']
+    if hashlib.sha256(JADRO_ELF.read_bytes()).hexdigest() != SHA_JADRO_ELF:
+        raise SystemExit('profil 8-R0: ELF symboli jadra ma inny SHA-256 niz w profilu - STOP')
 ODMOWY = ['[BRB] 8R0: ODMOWA', '[BRB] blad pliku', '[BRB] klawiatura: oczekiwanie', '[BRB] zakonczenie', '[BRB-WYJATEK]',
           FIRMWARE_PO_BRB := 'BdsDxe: (firmware po wejsciu BRB)']
 PORAZKI_JADRA = ['OBRAZ_NA_ACPI_NVS', 'KRYTYCZNY BLAD', '[KERNEL-PANIC]', '[PF]', '[WEJSCIE64] KRYTYCZNY']
