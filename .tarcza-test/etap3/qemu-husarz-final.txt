@@ -1,0 +1,26 @@
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py:742: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  for r, g, b in im.crop((875, 105, 893, 123)).getdata()) > 100
+Screenshot: browser-open
+Navigate: js-storage.html
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py:376: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  enabled=sum(1 for r,g,b in area.getdata() if min(r,g,b)>200)
+Navigate: js-storage.html
+Navigate: js-session.html
+Navigate: js-session.html
+Navigate: js-storage.html
+Navigate: js-session.html
+Navigate: js-storage.html
+Navigate: js-storage.html
+Traceback (most recent call last):
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py", line 1831, in <module>
+    main()
+    ~~~~^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py", line 1461, in main
+    storage_acceptance()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py", line 1432, in storage_acceptance
+    wait(browser_ready,'browser restart after localStorage write '+str(restart))
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py", line 265, in wait
+    raise TimeoutError(label)
+TimeoutError: browser restart after localStorage write 0

@@ -1,0 +1,24 @@
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_pzb_fs_host.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .tarcza-test/etap2/fs-host
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/fs-host
+AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==31601==ERROR: AddressSanitizer: SEGV on unknown address (pc 0x635e80680e4a bp 0x7ffdc1df0330 sp 0x7ffdc1df0300 T0)
+==31601==The signal is caused by a READ memory access.
+==31601==Hint: this fault was caused by a dereference of a high value address (see register values below).  Disassemble the provided pc to learn which register was used.
+    #0 0x635e80680e4a in rozliczanie_io_dodaj(long, unsigned long, RozliczanieIo::Rodzaj, unsigned long) testy/../jadro/bws/rozliczanie_io.h:102
+    #1 0x635e80680ef8 in rozliczanie_io_pliku(int, RozliczanieIo::Rodzaj, unsigned long) testy/../jadro/bws/rozliczanie_io.h:110
+    #2 0x635e80684e17 in bws_czytaj_plik testy/../jadro/bws/syscalls.cpp:1308
+    #3 0x635e8068a422 in main testy/test_pzb_fs_host.cpp:13
+    #4 0x71b14dc2a600 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:59
+    #5 0x71b14dc2a717 in __libc_start_main_impl ../csu/libc-start.c:360
+    #6 0x635e80679964 in _start (/home/programista-art/Pulpit/Bursztyn/BursztynOS/.tarcza-test/etap2/fs-host+0x8a964) (BuildId: 85e853d783c3a29bc8b90bf84104e4fccb8d99fb)
+
+==31601==Register values:
+rax = 0x0000000000000206  rbx = 0x0000000000000000  rcx = 0x0000000000000003  rdx = 0x0000000000000000  
+rdi = 0x0000000000000002  rsi = 0x0000000000000001  rbp = 0x00007ffdc1df0330  rsp = 0x00007ffdc1df0300  
+ r8 = 0x0000000000000000   r9 = 0x00000dbaa99f4000  r10 = 0x00006db14c0f0aa2  r11 = 0x0000000000000002  
+r12 = 0x00000db6297de700  r13 = 0x00006db14bef3800  r14 = 0x0000000000000003  r15 = 0x00007ffdc1df03a0  
+AddressSanitizer can not provide additional info.
+SUMMARY: AddressSanitizer: SEGV testy/../jadro/bws/rozliczanie_io.h:102 in rozliczanie_io_dodaj(long, unsigned long, RozliczanieIo::Rodzaj, unsigned long)
+==31601==ABORTING
+make: *** [Makefile:3608: test-pzb-fs-host] Error 1

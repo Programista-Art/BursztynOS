@@ -1,0 +1,18 @@
+test_audit_crash_cannot_reuse_stale_report (__main__.DevIsoAuditWrapperTests.test_audit_crash_cannot_reuse_stale_report) ... ok
+test_completed_audit_with_findings_retains_dev_iso_and_warns_in_polish (__main__.DevIsoAuditWrapperTests.test_completed_audit_with_findings_retains_dev_iso_and_warns_in_polish) ... ok
+test_corrupted_iso_is_fatal (__main__.DevIsoAuditWrapperTests.test_corrupted_iso_is_fatal) ... ok
+test_efi_extraction_failure_remains_fatal (__main__.DevIsoAuditWrapperTests.test_efi_extraction_failure_remains_fatal) ... ok
+test_malformed_json_report_is_fatal (__main__.DevIsoAuditWrapperTests.test_malformed_json_report_is_fatal) ... ok
+test_mismatched_sha256_report_is_fatal (__main__.DevIsoAuditWrapperTests.test_mismatched_sha256_report_is_fatal) ... ok
+test_missing_audit_script_is_fatal (__main__.DevIsoAuditWrapperTests.test_missing_audit_script_is_fatal) ... ok
+test_dev_targets_do_not_depend_on_production_iso (__main__.MakefileSeparationTests.test_dev_targets_do_not_depend_on_production_iso) ... ok
+test_detects_stale_gcc15_object_and_updates_stamp (__main__.ToolchainTests.test_detects_stale_gcc15_object_and_updates_stamp) ... ok
+test_explicit_gcc13_override_succeeds (__main__.ToolchainTests.test_explicit_gcc13_override_succeeds) ... ok
+test_makefile_defaults_to_gcc13_even_with_env_cc (__main__.ToolchainTests.test_makefile_defaults_to_gcc13_even_with_env_cc) ... ok
+test_missing_compiler_is_rejected_without_fallback (__main__.ToolchainTests.test_missing_compiler_is_rejected_without_fallback) ... ok
+test_unsupported_gcc15_is_rejected_without_fallback (__main__.ToolchainTests.test_unsupported_gcc15_is_rejected_without_fallback) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 2.221s
+
+OK

@@ -1,0 +1,29 @@
+Traceback (most recent call last):
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py", line 741, in main
+    return sum(r > 150 and g < 130 and b < 130
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py", line 262, in wait
+    if predicate():
+       ~~~~~~~~~^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py", line 738, in browser_ready
+    im = screenshot('browser-opening')
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py", line 344, in screenshot
+    q.call('cont')
+    ~~~~~~^^^^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_hda_regression_qemu.py", line 43, in call
+    reply = json.loads(self.reader.readline())
+                       ~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/socket.py", line 725, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+KeyboardInterrupt
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py", line 1829, in <module>
+    bridge(int(sys.argv[2]))
+    ^^^^^^
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py", line 1778, in main
+    dump.append(hmp('x /24gx $rsp'))
+                                   ^
+TypeError: sequence item 0: expected str instance, dict found

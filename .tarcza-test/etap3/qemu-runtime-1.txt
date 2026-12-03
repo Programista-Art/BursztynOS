@@ -1,0 +1,9 @@
+PASS: rzeczywiste aktywne TCP przed zmiana
+GEOMETRIA (100, 60, 1000, 620)
+PASS: anulowanie pozostawilo aktywne TCP
+PASS: ograniczenie przez GUI, odmowa aktywnego TCP; obserwacja s 1.1335411029976967
+PASS: niezalezna domena odzyskala globalne TCP
+PASS: potomek nie odzyskal sieci z manifestu
+PASS: zamkniecie Tarczy nie usunelo ograniczenia
+PASS: przywrocenie przez GUI, nowe TCP dziala, stary uchwyt nie odzyl
+PASS: proba bezposredniej nieuprawnionej mutacji odrzucona

@@ -12,11 +12,20 @@ Rozszerza (bez zmiany) instalacja_brb6.py i narzedzia/instalator/qemu_install.py
     OBRAZ_NA_ACPI_NVS (historyczny konflikt GRUB UEFI, osobny bloker), (b) bezpieczna konfiguracja T-R1A-UEFI
     (PIIX4_PM.disable_s3=1: obraz na pamieci typu 1, weryfikowany przez PMM) - konfiguracja testowa, nie obejscie,
     (c) drugi rozruch (b).
-Uzycie: instalacja_brb6r.py ISO --przebieg NAZWA [--cd virtio-scsi|ide] [--bez-rozruchu-dysku]
+  - opcjonalny backend KVM (--akcel kvm, osobna konfiguracja akceptacyjna; domyslnie TCG = konfiguracja
+    referencyjna bez zmian): podmiana WYLACZNIE '-accel tcg,thread=multi' na '-accel kvm' (-cpu max, maszyna, RAM
+    i urzadzenia bez zmian); po starcie jawna kontrola query-kvm (enabled+present) - brak cichego powrotu do TCG;
+    zapis udostepnionych cech CPU (query-cpu-model-expansion) i stanu CR0/CR4/EFER goscia;
+  - opcjonalny tryb bez kompilacji (--jadro-elf + --instalator-elf): zamiast 'make bsf-installer-observer'
+    istniejacy .bsf-test/installer-observer.json, a symbole z podanych ELF (jadro weryfikowane: strip == SHA jadra
+    z manifestu ISO Fazy 6) przez prywatny katalog dowiazan <przebieg>/korzen-symboli.
+Uzycie: instalacja_brb6r.py ISO --przebieg NAZWA [--cd virtio-scsi|ide] [--bez-rozruchu-dysku] [--akcel tcg|kvm]
+        [--jadro-elf ELF --instalator-elf ELF]
 """
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -32,13 +41,15 @@ from instalacja_brb6 import czekaj_na, delta_r2, przelicz_symbole  # noqa: E402
 
 IDE_CD = ['-device', 'ide-cd,drive=media,bus=ide.0,bootindex=1']
 SCSI_CD = ['-device', 'virtio-scsi-pci,id=scsi0,disable-legacy=on', '-device', 'scsi-cd,drive=media,bus=scsi0.0,bootindex=1']
+AKCEL_TCG = ['-accel', 'tcg,thread=multi']
+AKCEL_KVM = ['-accel', 'kvm']
 
 
 class Konfiguracja:
     """Podmiana argumentow QEMU tylko na czas tworzenia jednego Guest (Popen globalny przywracany)."""
 
-    def __init__(self, katalog, cd='virtio-scsi', s3=True):
-        self.katalog, self.cd, self.s3 = katalog, cd, s3
+    def __init__(self, katalog, cd='virtio-scsi', s3=True, akcel='tcg'):
+        self.katalog, self.cd, self.s3, self.akcel = katalog, cd, s3, akcel
 
     def __enter__(self):
         self.orig = subprocess.Popen
@@ -54,6 +65,13 @@ class Konfiguracja:
                             break
                 if not k.s3:
                     args += ['-global', 'PIIX4_PM.disable_s3=1']
+                if k.akcel == 'kvm':
+                    for i in range(len(args) - 1):
+                        if args[i:i + 2] == AKCEL_TCG:
+                            args[i:i + 2] = AKCEL_KVM
+                            break
+                    else:
+                        raise RuntimeError('instalacja_brb6r: brak "-accel tcg,thread=multi" w linii QEMU - odmowa')
                 (k.katalog / 'qemu-args.json').write_text(json.dumps(args, indent=1) + '\n')
             return k.orig(args, *a, **kw)
         subprocess.Popen = popen
@@ -91,11 +109,49 @@ class ZnacznikiCzasu(threading.Thread):
                     w.write(f'{t:.3f} {l.decode(errors="replace").rstrip(chr(13))}\n')
 
 
-def gosc(katalog, target, sentinel, iso=None, cd='virtio-scsi', s3=True):
+def weryfikuj_kvm(g, katalog):
+    """KVM musi byc faktycznie aktywne (bez cichego powrotu do TCG). Zapis cech CPU udostepnionych gosciowi."""
+    kvm = g.q.call('query-kvm')
+    cpu = g.q.call('query-cpu-model-expansion', {'type': 'full', 'model': {'name': 'max'}})
+    wlasciwosci = cpu.get('model', {}).get('props', {})
+    (katalog / 'kvm-cpu.json').write_text(json.dumps({'query-kvm': kvm, 'cpu_max_full': cpu}, indent=1) + '\n')
+    if not (kvm.get('enabled') and kvm.get('present')):
+        raise RuntimeError(f'instalacja_brb6r: KVM nieaktywne ({kvm}) - odmowa, bez powrotu do TCG')
+    return {'query-kvm': kvm, 'cechy': {c: wlasciwosci.get(c) for c in CECHY_CPU}}
+
+
+CECHY_CPU = ('lm', 'nx', 'pae', 'pge', 'pat', 'rdrand', 'rdseed', 'smep', 'smap', 'umip', 'pcid', 'invpcid',
+             'fsgsbase', 'xsave', 'osxsave', 'sse4.2', 'avx', 'avx2', 'x2apic', 'tsc-deadline', 'invtsc', 'pdpe1gb',
+             'la57', 'pku', 'hypervisor', 'kvmclock')
+
+
+def stan_cpu(g):
+    """CR0/CR4/EFER z 'info registers' (CPU 0): rzeczywiscie wlaczone mechanizmy ochrony pamieci goscia."""
+    try:
+        r = g.q.hmp('info registers')
+    except Exception as e:  # noqa: BLE001
+        return {'blad': str(e)}
+    pole = lambda n: int(m[1], 16) if (m := re.search(n + r'=([0-9a-fA-F]+)', r)) else None  # noqa: E731
+    cr0, cr4, efer = pole('CR0'), pole('CR4'), pole('EFER')
+    if cr0 is None or cr4 is None or efer is None:
+        return {'surowe': r[-600:]}
+    return {'CR0': hex(cr0), 'CR4': hex(cr4), 'EFER': hex(efer), 'WP': bool(cr0 >> 16 & 1),
+            'PCIDE': bool(cr4 >> 17 & 1), 'SMEP': bool(cr4 >> 20 & 1), 'SMAP': bool(cr4 >> 21 & 1),
+            'UMIP': bool(cr4 >> 11 & 1), 'NXE': bool(efer >> 11 & 1)}
+
+
+def gosc(katalog, target, sentinel, iso=None, cd='virtio-scsi', s3=True, akcel='tcg'):
     katalog.parent.mkdir(parents=True, exist_ok=True)
-    with Konfiguracja(katalog.parent, cd, s3):
+    with Konfiguracja(katalog.parent, cd, s3, akcel):
         g = Q.Guest(katalog, target, sentinel, str(iso) if iso else None)
     (katalog.parent / 'qemu-args.json').rename(katalog / 'qemu-args.json')
+    g.kvm = None
+    if akcel == 'kvm':
+        try:
+            g.kvm = weryfikuj_kvm(g, katalog)
+        except Exception:
+            g.close()
+            raise
     z = ZnacznikiCzasu(g.log, katalog / 'serial-czas.log')
     z.start()
     g._znaczniki = z
@@ -125,13 +181,46 @@ def czekaj_wynik(g, sukces, porazki, limit):
     return 'TIMEOUT', g.log.read_text(errors='replace') if g.log.exists() else ''
 
 
+def przygotuj_symbole(d, iso, iso_sha, jadro, instalator):
+    """Tryb bez kompilacji: prywatny katalog dowiazan zamiast plikow w korzeniu repozytorium (Q.ROOT)."""
+    manifest = json.loads((R / '.brb-build/6/iso-brb6-manifest.json').read_text())
+    if iso_sha != manifest['sha256_iso']:
+        raise SystemExit(f'instalacja_brb6r: SHA ISO {iso_sha} != manifest {manifest["sha256_iso"]}')
+    oczekiwane = manifest['pliki_iso_modulow']['/BOOT/SYSTEM_OPERACYJNY.BIN']['sha256']
+    okrojone = d / 'jadro-elf.stripped'
+    subprocess.run(['objcopy', '--strip-all', str(jadro), str(okrojone)], check=True)
+    zmierzone = Q.sha(okrojone)
+    okrojone.unlink()
+    if zmierzone != oczekiwane:
+        raise SystemExit(f'instalacja_brb6r: --jadro-elf po strip {zmierzone} != jadro ISO {oczekiwane}')
+    uklad = R / '.bsf-test' / 'installer-observer.json'
+    if not uklad.is_file():
+        raise SystemExit('instalacja_brb6r: brak .bsf-test/installer-observer.json (tryb bez kompilacji)')
+    k = d / 'korzen-symboli'
+    k.mkdir()
+    (k / 'narzedzia').symlink_to(R / 'narzedzia')
+    (k / '.bsf-test').symlink_to(R / '.bsf-test')
+    (k / 'system_operacyjny.bin').symlink_to(jadro.resolve())
+    (k / 'instalator.elf').symlink_to(instalator.resolve())
+    Q.ROOT = k
+    return {'jadro_elf': str(jadro.resolve()), 'jadro_elf_sha256': Q.sha(jadro),
+            'jadro_strip_sha256': zmierzone, 'instalator_elf': str(instalator.resolve()),
+            'instalator_elf_sha256': Q.sha(instalator), 'uklad_obserwatora_sha256': Q.sha(uklad),
+            'uklad_obserwatora': uklad.read_text().strip()}
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument('iso')
     a.add_argument('--przebieg', required=True)
     a.add_argument('--cd', choices=['virtio-scsi', 'ide'], default='virtio-scsi')
     a.add_argument('--bez-rozruchu-dysku', action='store_true')
+    a.add_argument('--akcel', choices=['tcg', 'kvm'], default='tcg')
+    a.add_argument('--jadro-elf')
+    a.add_argument('--instalator-elf')
     o = a.parse_args()
+    if bool(o.jadro_elf) != bool(o.instalator_elf):
+        raise SystemExit('instalacja_brb6r: --jadro-elf i --instalator-elf podaje sie razem')
     iso = Path(o.iso).resolve()
     if (R / '.brb-build' / '6').resolve() not in iso.parents or iso.name == 'BursztynOS.iso':
         raise SystemExit('instalacja_brb6r: ISO musi lezec w .brb-build/6/')
@@ -148,8 +237,12 @@ def main():
             f.write(hashlib.sha256(str(off).encode()).digest() * 16)
     sentinel_hash, target_hash = Q.sha(sentinel), Q.target_fingerprint(target)
     wynik = {'iso': str(iso.relative_to(R)), 'iso_sha256': Q.sha(iso), 'sentinel_sha256': sentinel_hash,
-             'cd': o.cd, 'dysk_docelowy': 'virtio-blk-pci disable-legacy=on (rzadki 4 GiB, nowy)', 'etapy': {}}
-    subprocess.run(['make', 'bsf-installer-observer'], cwd=R, stdout=subprocess.DEVNULL, check=True)
+             'cd': o.cd, 'dysk_docelowy': 'virtio-blk-pci disable-legacy=on (rzadki 4 GiB, nowy)', 'etapy': {},
+             'akcel': o.akcel}
+    if o.jadro_elf:
+        wynik['symbole'] = przygotuj_symbole(d, iso, wynik['iso_sha256'], Path(o.jadro_elf), Path(o.instalator_elf))
+    else:
+        subprocess.run(['make', 'bsf-installer-observer'], cwd=R, stdout=subprocess.DEVNULL, check=True)
     migawki = []
     pierwotne_no_writes = Q.no_writes
 
@@ -166,7 +259,8 @@ def main():
     zapisz = lambda: (d / 'wynik.json').write_text(json.dumps(wynik, indent=2, ensure_ascii=False) + '\n')
     try:
         with WylacznoscQemu(900):
-            g = gosc(d / 'instalator', target, sentinel, iso, o.cd)
+            g = gosc(d / 'instalator', target, sentinel, iso, o.cd, akcel=o.akcel)
+            wynik['kvm'] = g.kvm
             try:
                 czekaj_na(g, '[BRB] menu:', 180)
                 g.q.hmp('sendkey 2')
@@ -190,6 +284,7 @@ def main():
                     wynik['linie_complete'] = [l.strip() for l in log.splitlines()
                                                if 'stage=COMPLETE' in l or 'COMPLETE verified' in l]
                     wynik['timeouty_virtio'] = [l.strip() for l in log.splitlines() if '[VIRTIO-BLK] TIMEOUT' in l]
+                    wynik['stan_cpu_instalator'] = stan_cpu(g)
                     wynik['etapy_instalacji'] = sorted({l.split('stage=')[1].split()[0] for l in log.splitlines()
                                                         if '[INSTALL] progress=' in l and 'stage=' in l})
                     try:
@@ -208,13 +303,14 @@ def main():
             if o.bez_rozruchu_dysku:
                 return 0
             # (a) S3 wlaczone: oczekiwana jawna odmowa (konflikt GRUB UEFI z ACPI NVS) albo sukces - zapis faktu.
-            g = gosc(d / 'dysk-s3', target, sentinel, None)
+            g = gosc(d / 'dysk-s3', target, sentinel, None, akcel=o.akcel)
             try:
                 stan, log = czekaj_wynik(g, 'System operacyjny gotowy!',
                                          ['OBRAZ_NA_ACPI_NVS', 'KRYTYCZNY BLAD', '[KERNEL-PANIC]'], 420)
                 wynik['etapy']['rozruch_dysku_s3'] = stan
                 wynik['rozruch_dysku_s3_linie'] = [l.strip() for l in log.splitlines()
                                                    if 'PAMIEC' in l or 'NVS' in l or 'KERNEL-PANIC' in l][:12]
+                wynik['stan_cpu_dysk_s3'] = stan_cpu(g)
                 g.q.screenshot(g.dir / 'koniec.png')
             finally:
                 zamknij(g)
@@ -222,7 +318,7 @@ def main():
             zapisz()
             # (b) i (c): bezpieczna konfiguracja T-R1A-UEFI, dwa kolejne rozruchy.
             for nazwa in ('dysk-bezpieczny-1', 'dysk-bezpieczny-2'):
-                g = gosc(d / nazwa, target, sentinel, None, s3=False)
+                g = gosc(d / nazwa, target, sentinel, None, s3=False, akcel=o.akcel)
                 try:
                     stan, log = czekaj_wynik(g, 'System operacyjny gotowy!',
                                              ['OBRAZ_NA_ACPI_NVS', 'KRYTYCZNY BLAD', '[KERNEL-PANIC]', '[PF]'], 900)
@@ -239,6 +335,7 @@ def main():
                         'brb_w_lancuchu': '[BRB]' in log,
                         'user_fault': '[USER FAULT]' in log,
                         'timeouty_virtio': [l.strip() for l in log.splitlines() if '[VIRTIO-BLK] TIMEOUT' in l],
+                        'stan_cpu': stan_cpu(g),
                     }
                 finally:
                     zamknij(g)

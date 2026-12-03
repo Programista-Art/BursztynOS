@@ -1,0 +1,30 @@
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_ui_host.cpp -o .tarcza-test/ui
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/ui
+PASS: prawa, filtry kategorii i PID/generacji, PID reuse, cykl zycia GUI
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O0 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined testy/test_system_binary_protection.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-system-binary-protection
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .installertest/test-system-binary-protection
+System binary protection: 140 assertions PASS (production BWS + RAM PSF)
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_menedzer_zadan_host.cpp -o .bsf-test/menedzer-zadan
+In file included from testy/../bursztyn_ui/bursztyn_ui.h:25,
+                 from testy/bursztyn_ui_host_fixture.h:280,
+                 from testy/test_menedzer_zadan_host.cpp:13:
+testy/../bursztyn_ui/pole_wielowierszowe.h: In member function ‘size_t BursztynUI::PoleWielowierszowe::granica_utf8(size_t) const’:
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |         ^~
+testy/../bursztyn_ui/pole_wielowierszowe.h:814:40: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  814 |         if(b>=dlugosc_)return dlugosc_;while(b>0&&(static_cast<uint8_t>(bufor_[b])&0xC0U)==0x80U)--b;return b;
+      |                                        ^~~~~
+testy/test_menedzer_zadan_host.cpp: In function ‘void okno_cases()’:
+testy/test_menedzer_zadan_host.cpp:915:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+  915 |     for (int i = 0; i < HISTORIA + 10; ++i) { przebieg(i); KontekstRysowania c; o->rysuj(c, false); }
+      |                     ~~^~~~~~~~~~~~~~~
+testy/test_menedzer_zadan_host.cpp: In function ‘void wydajnosc_urzadzen_cases()’:
+testy/test_menedzer_zadan_host.cpp:1217:23: warning: comparison of integer expressions of different signedness: ‘int’ and ‘long unsigned int’ [-Wsign-compare]
+ 1217 |     for (int i = 0; i < HISTORIA + 3; ++i) { j.uplyw(1000000000ULL, {}); o->odswiez(); rysuj(*o); }
+      |                     ~~^~~~~~~~~~~~~~
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/menedzer-zadan
+test-menedzer-zadan-host: 1805 sprawdzen OK
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ochrona_sciezek_host.cpp -o .bsf-test/ochrona-sciezek
+UBSAN_OPTIONS=halt_on_error=1 .bsf-test/ochrona-sciezek
+PASS test_ochrona_sciezek_host: 35 checks, 0 failed

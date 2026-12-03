@@ -1,0 +1,17 @@
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_operator_host.cpp -o .tarcza-test/etap3/operator-host
+In file included from testy/test_pzb_operator_host.cpp:2:
+jadro/bws/pzb_operator.h: In member function ‘uint64_t PzbOperator::Bramka::przygotuj(PzbDomeny::Tozsamosc, const PzbPolityka::Zadanie&, uint64_t, bool, uint64_t)’:
+jadro/bws/pzb_operator.h:28:9: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+   28 |         if(s->chwila_przygotowania<s->pochodzenie)s->chwila_przygotowania=s->pochodzenie;s->termin=tick+7500;s->token=nastepny_++;
+      |         ^~
+jadro/bws/pzb_operator.h:28:90: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+   28 |         if(s->chwila_przygotowania<s->pochodzenie)s->chwila_przygotowania=s->pochodzenie;s->termin=tick+7500;s->token=nastepny_++;
+      |                                                                                          ^
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/operator-host
+PASS: nowa interakcja, fokus, potwierdzenia, anulowanie, TTL, PID reuse, obca delegacja i zycie domeny
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined testy/test_pzb_zarzadzanie_host.cpp jadro/bws/pzb_domeny.cpp -o .tarcza-test/etap3/zarzadzanie-host
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-host
+PASS: rzeczywisty handler BWS 115, autoryzacja, inspekcja bez mutacji, tozsamosc, wersje, zakresy, stale cele, interakcja, busy, cofniecie i przywrocenie
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_zarzadzanie_ui.cpp -o .tarcza-test/etap3/zarzadzanie-ui
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/zarzadzanie-ui
+PASS: GUI nie stosuje optymistycznej polityki, anulowanie, stale potwierdzenie, busy, pobranie stanu, przywracanie i 20 cykli modalnych

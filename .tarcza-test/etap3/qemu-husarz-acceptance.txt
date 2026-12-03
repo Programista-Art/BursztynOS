@@ -1,0 +1,19 @@
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py:742: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  for r, g, b in im.crop((875, 105, 893, 123)).getdata()) > 100
+Screenshot: browser-open
+Navigate: js-storage.html
+/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_husarz_qemu.py:376: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  enabled=sum(1 for r,g,b in area.getdata() if min(r,g,b)>200)
+Navigate: js-storage.html
+Navigate: js-session.html
+Navigate: js-session.html
+Navigate: js-storage.html
+Navigate: js-session.html
+Navigate: js-storage.html
+Navigate: js-storage.html
+Navigate: js-session.html
+Navigate: js-storage.html
+Navigate: js-session.html
+Navigate: js-storage.html
+Navigate: js-session.html
+Navigate: js-storage.html

@@ -130,3 +130,4 @@ jadro/siec/tls_test_ca.generated.h
 # --- Grajek: ikony przeskalowane przy budowaniu (narzedzia/przygotuj_zasoby_grajka.py) ---
 /grajek_zasoby/
 /.importer-test/
+/BursztynOS-BRB-migracja-Ubuntu.zip

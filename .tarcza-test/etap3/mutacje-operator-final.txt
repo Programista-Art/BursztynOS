@@ -1,0 +1,15 @@
+PASS: mutacja wykryta — brak nowej interakcji
+PASS: mutacja wykryta — brak zwiazania celu
+PASS: mutacja wykryta — stare zdarzenie z kolejki jako potwierdzenie
+PASS: mutacja wykryta — brak TTL
+PASS: mutacja wykryta — ponowne uzycie potwierdzenia
+PASS: mutacja wykryta — inspekcja daje mutacje
+PASS: mutacja wykryta — pominięcie tozsamosci obrazu
+PASS: mutacja wykryta — pominięcie rewizji domeny
+PASS: mutacja wykryta — stara epoka po przywroceniu
+PASS: mutacja wykryta — pomijanie statusu zagniezdzenia
+Traceback (most recent call last):
+  File "/home/programista-art/Pulpit/Bursztyn/BursztynOS/testy/test_pzb_operator_mutacje.py", line 49, in <module>
+    r=subprocess.run([str(d/'test')],capture_output=True);assert r.returncode!=0 and b'Assertion' in r.stderr,name
+                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: pomijanie zakonczenia nadawcy

@@ -1,0 +1,9 @@
+PASS: pulpit 16.0
+PASS: start Tarczy z menu Start; PID 3
+POMIAR: odswiezenie BWS i model, ns 2597760 probki 1
+INFO: geometria Tarczy (100, 60, 1000, 620)
+INFO: po zamknieciu None
+INFO: okno Ustawien (100, 100, 950, 540)
+PASS: start Tarczy z Ustawien
+PASS: zmiana rozmiaru (100, 60, 855, 620)
+PASS: ponowne otwarcie po zamknieciu

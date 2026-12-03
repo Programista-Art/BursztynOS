@@ -1,0 +1,31 @@
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_operator_host.cpp -o .tarcza-test/etap3/operator-host
+In file included from jadro/bws/pzb_operator.h:3,
+                 from testy/test_pzb_operator_host.cpp:2:
+jadro/bws/pzb_domeny.h: In member function ‘bool PzbDomeny::Tabela::zarejestruj_delegacje(PzbDomeny::Tozsamosc, PzbDomeny::Tozsamosc, uint64_t)’:
+jadro/bws/pzb_domeny.h:87:13: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+   87 |             for(auto& x:domeny_)if(x.id==a->domena){++x.referencje;break;}return true;}
+      |             ^~~
+jadro/bws/pzb_domeny.h:87:75: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘for’
+   87 |             for(auto& x:domeny_)if(x.id==a->domena){++x.referencje;break;}return true;}
+      |                                                                           ^~~~~~
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap3/operator-host
+PASS: nowa interakcja, fokus, potwierdzenia, anulowanie, TTL, PID reuse, obca delegacja i zycie domeny
+g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_host.cpp -o .tarcza-test/etap2/domeny-host
+In file included from testy/test_pzb_domeny_host.cpp:2:
+jadro/bws/pzb_domeny.h: In member function ‘bool PzbDomeny::Tabela::zarejestruj_delegacje(PzbDomeny::Tozsamosc, PzbDomeny::Tozsamosc, uint64_t)’:
+jadro/bws/pzb_domeny.h:87:13: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+   87 |             for(auto& x:domeny_)if(x.id==a->domena){++x.referencje;break;}return true;}
+      |             ^~~
+jadro/bws/pzb_domeny.h:87:75: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘for’
+   87 |             for(auto& x:domeny_)if(x.id==a->domena){++x.referencje;break;}return true;}
+      |                                                                           ^~~~~~
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-host
+PASS: domeny, stare i nowe potomstwo, wielopokoleniowosc, smierc rodzica, PID reuse, stale IPC, przywracanie; tabela 3344 B
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_runtime.cpp jadro/bws/pzb_domeny.cpp -o .tarcza-test/etap2/domeny-runtime
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-runtime
+PASS: rzeczywisty adapter jadra, odroczenie busy, blad cleanup, publikacja masek, stale tozsamosci
+g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -Ibursztyn_ui -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_tarcza_ui_host.cpp -o .tarcza-test/ui
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/ui
+ui: testy/test_tarcza_ui_host.cpp:11: int main(): Assertion `p.liczba_wierszy()==12' failed.
+Aborted
+make: *** [Makefile:3665: test-tarcza-ui-host] Error 134

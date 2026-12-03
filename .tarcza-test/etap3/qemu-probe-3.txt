@@ -1,0 +1,2 @@
+PASS: rzeczywiste aktywne TCP przed zmiana
+GEOMETRIA (100, 60, 1000, 620)

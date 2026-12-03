@@ -1,0 +1,65 @@
+python3 narzedzia/generuj_kursor_rozciagania.py jadro/gui/kursor_rozciagania.generated.h ikonki/kursor.png ikonki/kursor_rozciagania.png ikonki/kursorrozciagania.png
+[AKTUALIZACJA BUILD] Klucz aktualizacji RELEASE (odcisk: aceba052f9096313...)
+x86_64-linux-gnu-ld --gc-sections -T bur_v2_linker.ld -nostdlib --gc-sections --undefined=__stack_chk_guard --undefined=__stack_chk_fail -shared -Bsymbolic --no-undefined -z text instalator_tmp.o bursztyn_gui.o -o instalator.elf
+x86_64-linux-gnu-ld --gc-sections -T bur_v2_linker.ld -nostdlib --gc-sections --undefined=__stack_chk_guard --undefined=__stack_chk_fail -shared -Bsymbolic --no-undefined -z text ekran_tmp.o bursztyn_gui.o -o ekran.elf
+x86_64-linux-gnu-ld --gc-sections -T bur_v2_linker.ld -nostdlib --gc-sections --undefined=__stack_chk_guard --undefined=__stack_chk_fail -shared -Bsymbolic --no-undefined -z text tapety_tmp.o btp_ring3.o image_ring3.o bursztyn_gui.o -o tapety.elf
+python3 narzedzia/elftoburv2.py instalator.elf instalator.bin
+python3 narzedzia/elftoburv2.py ekran.elf ekran.bin
+python3 narzedzia/elftoburv2.py tapety.elf tapety.bin
+BUR v2: instalator.bin bytes=356112 relocations=502
+BUR v2: ekran.bin bytes=396560 relocations=822
+python3 narzedzia/kompresuj_blob.py instalator.bin instalator.bin.bz
+python3 narzedzia/kompresuj_blob.py ekran.bin ekran.bin.bz
+BUR v2: tapety.bin bytes=452472 relocations=1445
+x86_64-linux-gnu-ld --gc-sections -T bur_v2_linker.ld -nostdlib --gc-sections --undefined=__stack_chk_guard --undefined=__stack_chk_fail -shared -Bsymbolic --no-undefined -z text \
+	przegladarka_tmp.o bursztyn_gui.o image_ring3.o btp_ring3.o -o przegladarka.elf
+python3 testy/test_tapety_size.py tapety.bin
+Tapety: file=452472 maximum=524288 margin=71816
+python3 narzedzia/kompresuj_blob.py tapety.bin tapety.bin.bz
+python3 narzedzia/elftoburv2.py przegladarka.elf przegladarka.bin
+x86_64-linux-gnu-ld -r -b binary instalator.bin.bz -o instalator_blob.o
+x86_64-linux-gnu-ld --defsym=HUSARZ_WORKER_BUILD=1 --gc-sections -T bur_v2_linker.ld -nostdlib --gc-sections --undefined=__stack_chk_guard --undefined=__stack_chk_fail -shared -Bsymbolic --no-undefined -z text husarz_worker_tmp.o bursztyn_gui_minimal.o image_ring3.o btp_ring3.o bsf_core.o webfont_ring3.o .ring3-brotli/dec/bit_reader.o .ring3-brotli/dec/decode.o .ring3-brotli/dec/huffman.o .ring3-brotli/dec/state.o .ring3-brotli/common/constants.o .ring3-brotli/common/context.o .ring3-brotli/common/dictionary.o .ring3-brotli/common/platform.o .ring3-brotli/common/shared_dictionary.o .ring3-brotli/common/transform.o -o husarz_worker.elf
+x86_64-linux-gnu-ld -r -b binary ekran.bin.bz -o ekran_blob.o
+x86_64-linux-gnu-ld --defsym=HUSARZ_WORKER_BUILD=1 --gc-sections -T bur_v2_linker.ld -nostdlib --gc-sections --undefined=__stack_chk_guard --undefined=__stack_chk_fail -shared -Bsymbolic --no-undefined -z text fpu_probe_tmp.o bursztyn_gui_minimal.o -o fpu_probe.elf
+python3 narzedzia/elftoburv2.py husarz_worker.elf husarz_worker.bin
+python3 narzedzia/elftoburv2.py fpu_probe.elf fpu_probe.bin
+BUR v2: przegladarka.bin bytes=709144 relocations=1217
+x86_64-linux-gnu-ld -r -b binary tapety.bin.bz -o tapety_blob.o
+x86_64-linux-gnu-g++-13 -mgeneral-regs-only -std=gnu++17 -O2 -g -I. -ffreestanding -fno-asynchronous-unwind-tables -fno-unwind-tables -mcmodel=large -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -fno-pic -fno-pie -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti -fstack-usage -DMBEDTLS_USER_CONFIG_FILE=\"bursztyn_mbedtls_config.h\" -Ibiblioteki/mbedtls/include -Ibiblioteki/mbedtls -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -DBURSZTYN_DEFAULT_DISPLAY_720P=1 -MMD -MP -c jadro/bws/syscalls.cpp -o syscalls.o
+BUR v2: fpu_probe.bin bytes=16384 relocations=0
+BUR v2: husarz_worker.bin bytes=255560 relocations=67
+python3 narzedzia/kompresuj_blob.py przegladarka.bin przegladarka.bin.bz
+python3 narzedzia/kompresuj_blob.py fpu_probe.bin fpu_probe.bin.bz
+python3 narzedzia/kompresuj_blob.py husarz_worker.bin husarz_worker.bin.bz
+x86_64-linux-gnu-ld -r -b binary fpu_probe.bin.bz -o fpu_probe_blob.o
+x86_64-linux-gnu-g++-13 -mgeneral-regs-only -std=gnu++17 -O2 -g -I. -ffreestanding -fno-asynchronous-unwind-tables -fno-unwind-tables -mcmodel=large -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -fno-pic -fno-pie -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti -fstack-usage -DMBEDTLS_USER_CONFIG_FILE=\"bursztyn_mbedtls_config.h\" -Ibiblioteki/mbedtls/include -Ibiblioteki/mbedtls -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -DBURSZTYN_DEFAULT_DISPLAY_720P=1 -MMD -MP -c jadro/mm/stos_jadra.cpp -o stos_jadra.o
+In file included from jadro/bws/syscalls.cpp:1:
+jadro/bws/pzb_domeny.h: In member function ‘bool PzbDomeny::Tabela::zarejestruj_delegacje(PzbDomeny::Tozsamosc, PzbDomeny::Tozsamosc, uint64_t)’:
+jadro/bws/pzb_domeny.h:87:13: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+   87 |             for(auto& x:domeny_)if(x.id==a->domena){++x.referencje;break;}return true;}
+      |             ^~~
+jadro/bws/pzb_domeny.h:87:75: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘for’
+   87 |             for(auto& x:domeny_)if(x.id==a->domena){++x.referencje;break;}return true;}
+      |                                                                           ^~~~~~
+x86_64-linux-gnu-ld -r -b binary husarz_worker.bin.bz -o husarz_worker_blob.o
+x86_64-linux-gnu-g++-13 -mgeneral-regs-only -std=gnu++17 -O2 -g -I. -ffreestanding -fno-asynchronous-unwind-tables -fno-unwind-tables -mcmodel=large -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -fno-pic -fno-pie -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti -fstack-usage -DMBEDTLS_USER_CONFIG_FILE=\"bursztyn_mbedtls_config.h\" -Ibiblioteki/mbedtls/include -Ibiblioteki/mbedtls -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -DBURSZTYN_DEFAULT_DISPLAY_720P=1 -MMD -MP -fno-stack-protector -c jadro/mm/stack_protector.cpp -o stack_protector.o
+x86_64-linux-gnu-ld -r -b binary przegladarka.bin.bz -o przegladarka_blob.o
+x86_64-linux-gnu-g++-13 -std=gnu++17 -O2 -I. -ffreestanding -fno-asynchronous-unwind-tables -fno-unwind-tables -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -Wall -Wextra -Wpedantic -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti -fno-threadsafe-statics -DBSF_NATIVE=1 -fcheck-new -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -mcmodel=small -fPIE -fvisibility=hidden -MMD -MP -I. -Os -ffunction-sections -fdata-sections -c programy/notatnik/notatnik.cpp -o notatnik_tmp.o
+jadro/bws/syscalls.cpp: In function ‘uint64_t {anonymous}::bws_uruchom(proces_t&, uint64_t, uint64_t)’:
+jadro/bws/syscalls.cpp:2032:49: warning: enumerated and non-enumerated type in conditional expression [-Wextra]
+ 2032 |         g_blad_uruchomienia[rodzic.pid] = wynik ? uruchamianie::BLAD_BRAK : kod;
+      |                                           ~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+jadro/bws/syscalls.cpp: At global scope:
+jadro/bws/syscalls.cpp:776:6: warning: ‘bool {anonymous}::plik_bur_w_korzeniu(const char*)’ defined but not used [-Wunused-function]
+  776 | bool plik_bur_w_korzeniu(const char* sciezka) { return OchronaSciezek::plik_bur_w_korzeniu(sciezka); }
+      |      ^~~~~~~~~~~~~~~~~~~
+x86_64-linux-gnu-g++-13 -std=gnu++17 -O2 -I. -ffreestanding -fno-asynchronous-unwind-tables -fno-unwind-tables -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -Wall -Wextra -Wpedantic -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti -fno-threadsafe-statics -DBSF_NATIVE=1 -fcheck-new -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -mcmodel=small -fPIE -fvisibility=hidden -MMD -MP -Os -ffunction-sections -fdata-sections -fstack-usage -c programy/eksplorator/eksplorator-plikow.cpp -o eksplorator_tmp.o
+x86_64-linux-gnu-g++-13 -std=gnu++17 -O2 -I. -ffreestanding -fno-asynchronous-unwind-tables -fno-unwind-tables -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -Wall -Wextra -Wpedantic -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti -fno-threadsafe-statics -DBSF_NATIVE=1 -fcheck-new -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -mcmodel=small -fPIE -fvisibility=hidden -MMD -MP -I. -Os -ffunction-sections -fdata-sections -c programy/kalkulator/kalkulator.cpp -o kalkulator_tmp.o
+x86_64-linux-gnu-g++-13 -std=gnu++17 -O2 -I. -ffreestanding -fno-asynchronous-unwind-tables -fno-unwind-tables -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fstack-protector-strong -mstack-protector-guard=global -fcf-protection=none -Wall -Wextra -Wpedantic -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti -fno-threadsafe-statics -DBSF_NATIVE=1 -fcheck-new -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -mcmodel=small -fPIE -fvisibility=hidden -MMD -MP -Os -fstack-usage -c programy/tarcza/tarcza.cpp -o tarcza_tmp.o
+In file included from programy/tarcza/tarcza.cpp:5:
+programy/tarcza/okno.h:5:10: fatal error: okno_dialogowe.h: No such file or directory
+    5 | #include "okno_dialogowe.h"
+      |          ^~~~~~~~~~~~~~~~~~
+compilation terminated.
+make: *** [Makefile:3648: tarcza_tmp.o] Error 1
+make: *** Waiting for unfinished jobs....

@@ -1,0 +1,5 @@
+PASS: wykryto mutację — pominięcie ograniczeń domeny
+PASS: wykryto mutację — pominięcie generacji procesu
+PASS: wykryto mutację — ponowne użycie identyfikatora domeny
+PASS: wykryto mutację — przekroczenie pułapu bazowego
+PASS: wykryto mutację — przyjęcie starego kontekstu IPC
