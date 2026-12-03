@@ -57,13 +57,26 @@ eksperymentalny BRB 8-R0 z osobnego nośnika, z włączonym S3.
 
 ### 2.3 Wyjaśnienie niejasności „diagnostyka K15 na TCG: PASS” a „jądro K15 nigdy nie uruchomione natywnie”
 
-Przebieg `.brb-build/qemu/k15-diag` (TCG) uruchomił **inny plik binarny**: jądro diagnostyczne
-`3056ef78103ddda4fbb696ec0d149a65c479e7f3ac2c34ebf661bf498171dcbf` (okrojony ELF
-`fed89ef336e23c9f6550616ca420057c2a0337bece5416a5db7de3a035b533e1`, `BURSZTYN_TEST_WX=1 BURSZTYN_TEST_4CS2=1`).
-Leżało ono w katalogu-woluminie `.brb-build/4c-s2-k15/wolumin-diag/boot/` (SHA pliku na woluminie = `3056ef78…`) i było
-ładowane przez produkcyjny BRB `b91f4044…` jako wpis typu Live, bez instalacji.
+Przebieg `.brb-build/qemu/k15-diag` (TCG) uruchomił **inny plik binarny**: jądro diagnostyczne, budowa
+`BURSZTYN_TEST_WX=1 BURSZTYN_TEST_4CS2=1` (`.brb-build/4c-s2-k15/budowa-diag-2.log`, GCC 13).
 
-Wynik TCG to zatem **natywne wykonanie kodu źródłowego K15 w budowie diagnostycznej**. Nie dotyczy jądra
+*Korekta (Faza 8-R0-H, 2026-12-03): poprzednie sformułowanie „`3056ef78…` (okrojony ELF `fed89ef3…`)” było
+niejednoznaczne. Tożsamości sprawdzone na plikach (bez ich modyfikacji):*
+
+| Artefakt diagnostyczny | Ścieżka | SHA-256 |
+|---|---|---|
+| ELF z symbolami (14 673 848 B, „with debug_info”) — **nie** był uruchamiany | `.brb-build/4c-s2-k15/diag/system_operacyjny.bin` | `fed89ef336e23c9f6550616ca420057c2a0337bece5416a5db7de3a035b533e1` |
+| Jądro okrojone (9 406 416 B, „stripped”) | `.brb-build/4c-s2-k15/diag/system_operacyjny.stripped` | `3056ef78103ddda4fbb696ec0d149a65c479e7f3ac2c34ebf661bf498171dcbf` |
+| Plik **faktycznie ładowany** w przebiegu TCG | `.brb-build/4c-s2-k15/wolumin-diag/boot/system_operacyjny.bin` | `3056ef78…` (identyczny z jądrem okrojonym) |
+
+`objcopy --strip-all fed89ef3…` odtwarza `3056ef78…` bajt w bajt (sprawdzone ponownie w Fazie 8-R0-H). Nazwa
+`system_operacyjny.bin` oznacza więc w `diag/` ELF z symbolami, a w `wolumin-diag/boot/` jądro okrojone.
+
+Jądro okrojone leżało w katalogu-woluminie `wolumin-diag/boot/` i było ładowane przez produkcyjny BRB `b91f4044…` jako
+wpis typu Live, bez instalacji.
+
+Wynik TCG to zatem **wykonanie kodu źródłowego K15 w budowie diagnostycznej**: wejście natywne 64-bit przez BRB, ale
+procesor emulowany przez TCG, a nie wirtualizowany przez KVM. Nie dotyczy jądra
 produkcyjnego `2ff08893…` ani zainstalowanego systemu. Ten etap jest **pierwszym** natywnym wykonaniem
 `2ff08893…`. Sondy N1–N13 i `[SONDA-WX]` istnieją tylko w jądrze diagnostycznym (ciąg `[SONDA-WX]`: prod 0×,
 diag 9×), więc ich wyników nie przenosi się na jądro produkcyjne (§6.3).
@@ -459,3 +472,19 @@ python3 narzedzia/brb/rozruch_8r0.py czytaj --dysk ok --sciezka /uzytkownicy/dom
   - `/home/programista-art/Pulpit/Bursztyn/dowody-8r0-k15-2026-12-03.zip`;
   - bez obrazów dysków, ISO, binariów jąder/EFI i kopii `OVMF_VARS`;
   - z manifestem SHA-256.
+
+## 15. Uzupełnienie akceptacji (2026-12-03, po etapie 8-R0-H): drugi rozruch
+
+Wpisy §7, §10 i §11 powyżej pozostają zapisem historycznym, łącznie z przerwaniem `k15-kvm1` i znacznikiem strażnika
+po `k15-poz-1`. Na podstawie jedynej dodatkowej, autoryzowanej sesji `k15-poz-2` (raport
+`docs/brb/faza-8-r0-k15-drugi-rozruch.md`) statusy zmieniają się następująco:
+
+| Obszar | Było (§10) | Jest |
+|---|---|---|
+| Drugi rozruch | NOT RUN | **PASS** (KVM, S3 on, ta sama nakładka, bez reinstalacji) |
+| Trwałość | PASS (odczyt hosta) | **PASS**: host przed rozruchem 2 + GUI gościa + host po rozruchu 2, bajtowo równe |
+| Zapisy BRB w rozruchu 2 | — | **0**; zapisy jądra wyłącznie w BSP2 (9 klastrów zmienionej treści) |
+| Audyt K15 / W^X w rozruchu 2 | — | **PASS** (3 punkty, 2–4 przestrzenie; migawki) |
+| Zasoby | PARTIAL (znacznik po QEMU) | **PASS** dla `k15-poz-2` z infrastrukturą 8-R0-H (0 zdarzeń high we wszystkich fazach); historyczne PARTIAL `k15-poz-1` bez zmian |
+| Przypadek negatywny | NOT RUN | NOT RUN |
+| Faza 6-R / referencyjny TCG / ZT-12 / pełna Faza 8 / gotowość produkcyjna | PARTIAL / BLOCKED / otwarte / niezaimplementowana / niepotwierdzona | **bez zmian** |

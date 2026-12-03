@@ -14,6 +14,11 @@ Progi przerwania:
     dowolny przyrost max / oom / oom_kill;
   - scope agenta: przyrost oom / oom_kill; przyrost high w >= 10 kolejnych sekundach;
   - puls: opoznienie petli 1 s o > 3 s dwukrotnie (niestabilnosc hosta).
+Fazy (Faza 8-R0-H, tylko etykiety - progi i reakcje bez zmian): kazda probka ma faze wyznaczona z procesow scope
+testowej: 'przed-qemu' (przygotowanie: brak QEMU, QEMU jeszcze nie widziany), 'qemu' (dziala qemu-system-*),
+'po-qemu' (QEMU juz byl i nie dziala: weryfikacja po wykonaniu). Przerwanie w fazie 'po-qemu' nadal tworzy znacznik
+PRZERWANO ze stanem BLOCKED (zasoby) - nie jest przeklasyfikowywane na PASS; znacznik i podsumowanie podaja faze oraz
+statystyki kazdej fazy (granica faz z dokladnoscia jednej probki, ~1 s).
 Uzycie: straznik_zasobow_6r.py --scope-testowa NAZWA.scope --wyjscie LOG --znacznik PLIK [--limit S]
 """
 import argparse
@@ -126,6 +131,8 @@ def main():
     szczyt = {'qemu_rss_hwm': 0, 'test_peak': 0, 'agent_peak': 0, 'min_avail': 1 << 62, 'max_psi_some10': 0.0,
               'max_psi_full10': 0.0, 'max_swap_stron_s': 0, 'max_q_psi_some10': 0.0}
     przerwano = None
+    faza_przerwania = None
+    fazy = {}
     t_pop = time.monotonic()
     t_konca = t_pop + o.limit
     widziany_qemu = False
@@ -146,6 +153,7 @@ def main():
         dq = {k: ev_q[k] - ev_q0[k] for k in ev_q} if ev_q and ev_q0 else {}
         da = {k: ev_a[k] - ev_a0[k] for k in ev_a} if ev_a and ev_a0 else {}
         qp = procesy_qemu(test)
+        faza = 'qemu' if qp else ('po-qemu' if widziany_qemu else 'przed-qemu')
         widziany_qemu |= bool(qp)
         r = rss(qp[0]) if qp else {}
         cur_q, peak_q = liczba(test + '/memory.current'), liczba(test + '/memory.peak')
@@ -161,12 +169,21 @@ def main():
         szczyt['max_swap_stron_s'] = max(szczyt['max_swap_stron_s'], swap_s)
         if pq:
             szczyt['max_q_psi_some10'] = max(szczyt['max_q_psi_some10'], pq['some']['avg10'])
+        fz = fazy.setdefault(faza, {'probki': 0, 'sekundy_z_high': 0, 'high': 0, 'max': 0, 'oom': 0, 'oom_kill': 0,
+                                    'q_cur_max_mib': 0, 'q_psi_some10_max': 0.0, 'min_avail_mib': 1 << 40})
+        fz['probki'] += 1
+        fz['sekundy_z_high'] += 1 if dq.get('high', 0) > 0 else 0
+        for k in ('high', 'max', 'oom', 'oom_kill'):
+            fz[k] += max(dq.get(k, 0), 0)
+        fz['q_cur_max_mib'] = max(fz['q_cur_max_mib'], (cur_q or 0) // MIB)
+        fz['q_psi_some10_max'] = max(fz['q_psi_some10_max'], pq['some']['avg10'] if pq else 0.0)
+        fz['min_avail_mib'] = min(fz['min_avail_mib'], avail // MIB)
         pisz(f'avail={avail // MIB}M swapfree={mi["SwapFree"] // MIB}M swap_s={swap_s} reclaim_s={reclaim_s} '
              f'psi10={ph["some"]["avg10"]:.2f}/{ph["full"]["avg10"]:.2f} '
              f'Q:cur={(cur_q or 0) // MIB}M peak={(peak_q or 0) // MIB}M psi10={pq["some"]["avg10"] if pq else -1:.2f} '
              f'ev={ev_q} rss={r.get("VmRSS", 0) // MIB}M hwm={r.get("VmHWM", 0) // MIB}M '
              f'thr={cpu.get("nr_throttled", -1)}/{cpu.get("throttled_usec", -1)}us '
-             f'A:cur={(cur_a or 0) // MIB}M peak={(peak_a or 0) // MIB}M ev={ev_a} lag={opoznienie:.2f}')
+             f'A:cur={(cur_a or 0) // MIB}M peak={(peak_a or 0) // MIB}M ev={ev_a} lag={opoznienie:.2f} faza={faza}')
         licz['avail'] = licz['avail'] + 1 if avail < 1.25 * GIB else 0
         licz['psi_some'] = licz['psi_some'] + 1 if ph['some']['avg10'] >= 20 else 0
         licz['psi_full'] = licz['psi_full'] + 1 if ph['full']['avg10'] >= 10 else 0
@@ -193,8 +210,11 @@ def main():
         vm0, ev_q0, ev_a0 = vm, ev_q, ev_a
         # liczniki zdarzen sa narastajace: porownanie z poprzednia probka (przyrost w tej sekundzie)
         if powody:
-            przerwano = powody
-            pisz('# PRZERWANIE: ' + '; '.join(powody) + f' qemu={qp}')
+            przerwano, faza_przerwania = powody, faza
+            pisz('# PRZERWANIE: ' + '; '.join(powody) + f' qemu={qp} faza={faza}')
+            if not qp:
+                pisz(f'# PRZERWANIE w fazie {faza}: brak procesu QEMU do zatrzymania; wynik = BLOCKED (zasoby), '
+                     'nie PASS')
             for pid in qp:
                 try:
                     os.kill(pid, signal.SIGTERM)
@@ -212,12 +232,14 @@ def main():
                     pass
             with open(o.znacznik, 'w') as f:
                 json.dump({'stan': 'BLOCKED (zasoby)', 'powody': powody, 'czas': time.strftime('%F %T'),
-                           'qemu': qp, 'szczyt': szczyt}, f, indent=1, ensure_ascii=False)
+                           'faza': faza, 'qemu': qp, 'szczyt': szczyt, 'fazy': fazy}, f, indent=1,
+                          ensure_ascii=False)
             break
     szczyt['min_avail_mib'] = szczyt.pop('min_avail') // MIB
     for k in ('qemu_rss_hwm', 'test_peak', 'agent_peak'):
         szczyt[k + '_mib'] = szczyt.pop(k) // MIB
-    pisz('# koniec ' + json.dumps({'przerwano': przerwano, 'widziany_qemu': widziany_qemu, 'szczyt': szczyt,
+    pisz('# koniec ' + json.dumps({'przerwano': przerwano, 'faza_przerwania': faza_przerwania,
+                                    'widziany_qemu': widziany_qemu, 'szczyt': szczyt, 'fazy': fazy,
                                     'events_test': kv(test + '/memory.events'),
                                     'events_agent': kv(agent + '/memory.events')}, ensure_ascii=False))
     return 1 if przerwano else 0

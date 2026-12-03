@@ -42,6 +42,7 @@ sys.path.insert(0, str(R / 'narzedzia' / 'instalator'))
 from blokada_qemu import WylacznoscQemu  # noqa: E402
 import uruchom_ovmf as U  # noqa: E402
 import audyt_tablic  # noqa: E402
+from skrot_zasobooszczedny import sha256_pliku  # noqa: E402  (Faza 8-R0-H: pelny SHA-256 bez zapelniania page cache)
 
 KVM1 = R / '.brb-build/6r/instalacja/kvm1'
 ORYG_TARGET, ORYG_SENTINEL = KVM1 / 'target.img', KVM1 / 'sentinel.img'
@@ -63,7 +64,7 @@ if os.environ.get('BRB_8R0_PROFIL'):
     JADRO_ELF, SHA_JADRO_ELF = R / _p['jadro_elf'], _p['sha_jadro_elf']
     DYSKI, SESJE = R / _p['katalog'] / 'dyski', R / _p['katalog'] / 'sesje'
     ESP_LBA, BSP_LBA, BSP_LICZBA = _p['esp_lba'], _p['bsp_lba'], _p['bsp_liczba']
-    if hashlib.sha256(JADRO_ELF.read_bytes()).hexdigest() != SHA_JADRO_ELF:
+    if sha256_pliku(JADRO_ELF)[0] != SHA_JADRO_ELF:
         raise SystemExit('profil 8-R0: ELF symboli jadra ma inny SHA-256 niz w profilu - STOP')
 ODMOWY = ['[BRB] 8R0: ODMOWA', '[BRB] blad pliku', '[BRB] klawiatura: oczekiwanie', '[BRB] zakonczenie', '[BRB-WYJATEK]',
           FIRMWARE_PO_BRB := 'BdsDxe: (firmware po wejsciu BRB)']
@@ -71,11 +72,10 @@ PORAZKI_JADRA = ['OBRAZ_NA_ACPI_NVS', 'KRYTYCZNY BLAD', '[KERNEL-PANIC]', '[PF]'
 
 
 def sha(p):
-    h = hashlib.sha256()
-    with open(p, 'rb') as f:
-        for b in iter(lambda: f.read(8 << 20), b''):
-            h.update(b)
-    return h.hexdigest()
+    """Pelny SHA-256 kazdego bajtu logicznego (takze dziur) - wynik jak sha256sum. Faza 8-R0-H: przeczytane zakresy
+    zwalniane z page cache (posix_fadvise DONTNEED), bo obraz 4 GiB czytany buforowo zapelnial memory.high scope.
+    Blad fadvise lub zmiana pliku w trakcie = wyjatek (bez cichego pominiecia)."""
+    return sha256_pliku(p)[0]
 
 
 def oryginaly():
