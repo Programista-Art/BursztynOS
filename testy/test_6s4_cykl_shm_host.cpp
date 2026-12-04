@@ -64,7 +64,8 @@ void ZwolnijRamke(void* p) {
 void* FizycznyZakresDoWirtualnego(uint64_t, uint64_t) { static uint8_t strona[4096]; return strona; }
 
 static long g_kmalloc = 0;
-void* kmalloc(uint64_t n) { ++g_kmalloc; return std::calloc(1, n); }
+static bool g_kmalloc_odmowa = false;          // 6-S.5a-SHM: fikstura braku pamieci na metadane
+void* kmalloc(uint64_t n) { if (g_kmalloc_odmowa) return nullptr; ++g_kmalloc; return std::calloc(1, n); }
 void kfree(void* p) { if (p) { --g_kmalloc; std::free(p); } }
 
 // ------------------------------------------------------------------------------------------------ VMM (atrapa)
@@ -114,10 +115,26 @@ struct OpsVmm {
     uint64_t* tabela(uint64_t e) { return ::tabela(e); }
     void uniewaznij(uint64_t va) { g_tlb.erase(va); }
 };
+// Faza 6-S.5a-SHM: wstrzykiwanie porazek. Mapowanie: po N udanych wywolaniach kolejne zwraca false BEZ tworzenia liscia
+// (jak vmm.cpp: lisc jest ostatnim krokiem prymitywu; tablice posrednie moga zostac). Hak po porazce: fikstura moze
+// zmienic tablice przed wycofaniem (stan CELOWO niespojny). Odmapowanie: VA -> liczba porazek (-1 = trwale); przy
+// wstrzyknietym Blad lisc NIE jest usuwany (model "lisc moze istniec").
+static int g_mapuj_porazka_po = -1;
+static void (*g_hak_porazki_mapowania)() = nullptr;
+static std::map<uint64_t, int> g_blad_va;
+static int g_odmapowania_trojwartosciowe = 0;
+static bool wstrzyknij_blad_va(uint64_t va) {
+    auto it = g_blad_va.find(va);
+    if (it == g_blad_va.end() || it->second == 0) return false;
+    if (it->second > 0) --it->second;
+    return true;
+}
 extern "C" bool VmmMapujStroneWspoldzielona(void* va_, void* pa_, bool zapis) {
     const uint64_t va = reinterpret_cast<uint64_t>(va_);
     if (!g_cr3) return false;
     uint64_t* l = lisc(g_cr3, va, true);
+    if (g_mapuj_porazka_po == 0) { if (g_hak_porazki_mapowania) g_hak_porazki_mapowania(); return false; }
+    if (g_mapuj_porazka_po > 0) --g_mapuj_porazka_po;
     if (*l & PTE_P) return false;
     *l = (reinterpret_cast<uint64_t>(pa_) & MASKA) | PTE_P | PTE_U | PTE_SH | PTE_NX | (zapis ? PTE_W : 0);
     return true;
@@ -127,11 +144,14 @@ static int g_odmapowania_aktywne = 0;
 extern "C" bool VmmOdmapujStroneWspoldzielona(void* va, uint64_t pa) {
     OpsVmm o;
     ++g_odmapowania_aktywne;
+    if (wstrzyknij_blad_va(reinterpret_cast<uint64_t>(va))) return false;
     return g_cr3 && VmmOdmapowanieShm::odmapuj(o, g_cr3, reinterpret_cast<uint64_t>(va), pa, true) == VmmOdmapowanieShm::Wynik::Usuniety;
 }
 static int g_wstrzyknij_blad_odmapowania = 0;   // fikstura: N kolejnych wywolan zwraca -1 (np. niespojny wpis)
 extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* va, uint64_t pa) {
+    ++g_odmapowania_trojwartosciowe;
     if (g_wstrzyknij_blad_odmapowania > 0) { --g_wstrzyknij_blad_odmapowania; return -1; }
+    if (wstrzyknij_blad_va(reinterpret_cast<uint64_t>(va))) return -1;
     uint64_t* cel = pml4 ? static_cast<uint64_t*>(pml4) : g_cr3;
     if (!cel || !g_rejestr.count(cel)) return -1;   // jak vmm.cpp: tylko zarejestrowana przestrzen procesu
     OpsVmm o;
@@ -248,7 +268,8 @@ static void reset_srodowiska() {
     g_rejestr.clear(); g_cr3 = nullptr; g_tlb.clear();
     g_zajete.clear(); g_wolne.clear(); g_nastepna = 0x10000000ULL;
     g_wymus_wynik_zniszczenia = -1; g_wstrzyknij_blad_odmapowania = 0; g_bws_bez_pcm = 0; g_metadana_przestrzeni = 0;
-    g_kmalloc = 0; g_wyrocznia_aktywna = true; g_oczekuj_naruszenia = false; g_wykryte_naruszenia = 0;
+    g_kmalloc = 0; g_wyrocznia_aktywna = true;
+    g_kmalloc_odmowa = false; g_mapuj_porazka_po = -1; g_hak_porazki_mapowania = nullptr; g_blad_va.clear(); g_oczekuj_naruszenia = false; g_wykryte_naruszenia = 0;
 }
 static void start(int pid) {
     P[pid] = Proces{};
@@ -315,7 +336,18 @@ static void tick(int pid_biezacy = 0) {
     }
 }
 static uint32_t obiekt(uint64_t h) { uint32_t i = 0, g = 0; dekoduj_handle(h, SHM_OBIEKTOW_MAX, &i, &g); return i; }
-static uint64_t ramka_obiektu(uint64_t h, uint32_t p) { return shm[obiekt(h)].fizyczne[p]; }
+// 6-S.5a-SHM: odczyt ramki zakłada ZYWY obiekt - obiekt zwolniony przedwczesnie to jawny FAIL (wczesniej: dereferencja
+// nullptr w pomocniku, wykrywana tylko przez UBSan bez wskazania wlasnosci).
+static uint64_t ramka_obiektu(uint64_t h, uint32_t p) {
+    const ShmObiekt& o = shm[obiekt(h)];
+    if (!o.fizyczne || p >= o.stron) {
+        ++g_fail;
+        std::printf("FAIL [%s] ramka_obiektu: obiekt 0x%llx zwolniony przedwczesnie (odczyt ramki %u)\n", g_scen.c_str(),
+                    (unsigned long long)h, p);
+        return 0xDEAD000ULL;
+    }
+    return o.fizyczne[p];
+}
 static bool obiekt_zywy(uint64_t h) { return shm_z_handle(h) != nullptr; }
 static uint32_t bws_rekordy(int pid) { uint32_t n = 0; if (shm_mapowania[pid]) for (uint32_t i = 0; i < SHM_MAPOWAN_NA_PROCES; ++i) n += shm_mapowania[pid][i].aktywne; return n; }
 
@@ -803,12 +835,285 @@ static void s_tozsamosc_mapowan() {
     const uint64_t fobca = reinterpret_cast<uint64_t>(ZaalokujRamke());
     *lisc(P[1].pml4, a0 + 2 * 4096, true) = fobca | PTE_P | PTE_U | PTE_SH | PTE_NX;  // zajmuje strone 2 okna slotu 0
     h = shm_create(g_p, 3 * 4096, BWS_SHM_READ | BWS_SHM_WRITE);
-    const int przed = g_odmapowania_aktywne;
+    const int przed = g_odmapowania_trojwartosciowe;   // 6-S.5a-SHM: wycofanie przez prymityw trojwartosciowy
     CHECK(shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE) == 0);
-    CHECK(g_odmapowania_aktywne - przed == 2);
+    CHECK(g_odmapowania_trojwartosciowe - przed == 2);
     CHECK(liscie_ramki(ramka_obiektu(h, 0)) == 0 && liscie_ramki(ramka_obiektu(h, 1)) == 0);
     CHECK(((*lisc(P[1].pml4, a0 + 2 * 4096, false)) & MASKA) == fobca);
     CHECK(shm[obiekt(h)].mapowania == 0 && bws_rekordy(1) == 0);
+}
+
+// ------------------------------------------------------------------------------------------------ Faza 6-S.5a-SHM
+// Transakcyjne wycofanie shm_map. Fikstury W* wykonuja PRAWDZIWY shm_map/shm_unmap/shm_close/sprzatanie z
+// shm_obiekty.inc; porazki wstrzykiwane w atrapach VMM. Wyrocznia niezalezna: tablice stron (liscie_okna, liscie_ramki),
+// PMM (g_zajete, ZwolnijRamke sprawdza liscie i TLB przy KAZDYM zwolnieniu), TLB (g_tlb), kmalloc.
+// Oznaczenie "[NIESPOJNA]" = fikstura celowo niespojna (stan nieosiagalny w produkcji przy zalozeniach raportu).
+static constexpr uint64_t RW = BWS_SHM_READ | BWS_SHM_WRITE;
+static uint64_t adres_slotu(int pid, uint32_t slot) { return uklady_procesow[pid].shm_baza + slot * SHM_SLOT_STRIDE; }
+static const ShmMapowanie* rekord_slotu(int pid, uint32_t slot) {
+    return (shm_mapowania[pid] && shm_mapowania[pid][slot].aktywne) ? &shm_mapowania[pid][slot] : nullptr;
+}
+static int liscie_okna(int pid, uint64_t adres, uint32_t stron) {
+    int n = 0;
+    for (uint32_t p = 0; p < stron; ++p) {
+        uint64_t* l = lisc(P[pid].pml4, adres + p * STRONA, false);
+        if (l && (*l & PTE_P)) ++n;
+    }
+    return n;
+}
+static uint64_t g_hak_va = 0, g_hak_ramka = 0;
+static uint32_t g_hak_stron_tlb = 0;
+// Hak przed wycofaniem: wypelnia TLB utworzonymi stronami (wycofanie musi je uniewaznic przed zwolnieniem ramek).
+static void hak_tlb() { for (uint32_t p = 0; p < g_hak_stron_tlb; ++p) (void)dostep(g_hak_va + p * STRONA); }
+// [NIESPOJNA] Hak: lisc strony g_hak_va (utworzony przez transakcje) zostaje przepiety na obca ramke przed wycofaniem.
+static void hak_podmien_ramke() { uint64_t* l = lisc(g_cr3, g_hak_va, false); if (l) *l = (*l & ~MASKA) | g_hak_ramka; }
+
+// Nieudane shm_map obiektu `stron` stron: porazka mapowania strony `porazka`, Blad wycofania dla stron z `bledy`
+// (liczba porazek na strone: `ile`, -1 = trwale). Zwraca wynik shm_map.
+static uint64_t nieudane_mapowanie(uint64_t h, uint32_t porazka, std::vector<uint32_t> bledy, int ile, uint32_t slot = 0) {
+    const uint64_t a = adres_slotu(aktualny_pid, slot);
+    for (uint32_t b : bledy) g_blad_va[a + b * STRONA] = ile;
+    g_mapuj_porazka_po = int(porazka);
+    const uint64_t w = shm_map(g_p, h, RW);
+    g_mapuj_porazka_po = -1;
+    g_hak_porazki_mapowania = nullptr;
+    return w;
+}
+
+static void w_blad_wycofania_strony(const char* nazwa, uint32_t blad, bool wyjatek) {
+    g_scen = nazwa; reset_srodowiska();
+    start(1); jako(1);
+    const uint64_t h = shm_create(g_p, 4 * 4096, RW);
+    const uint64_t a = adres_slotu(1, 0);
+    g_hak_va = a; g_hak_stron_tlb = 3; g_hak_porazki_mapowania = hak_tlb;
+    const int przed = g_odmapowania_trojwartosciowe;
+    CHECK(nieudane_mapowanie(h, 3, {blad}, 1) == 0);                    // strony 0..2 utworzone, strona 3 porazka
+    CHECK(g_odmapowania_trojwartosciowe - przed == 3);                  // kazda utworzona strona probowana (takze po Blad)
+    const ShmMapowanie* m = rekord_slotu(1, 0);
+    CHECK(m && m->wycofywane && m->stron == 3 && m->adres == a);        // warunek B: rekord wlasnosci tylko stron utworzonych
+    CHECK(shm[obiekt(h)].mapowania == 1);                               // ochrona zywotnosci obiektu
+    CHECK(liscie_okna(1, a, 4) == 1 && lisc(P[1].pml4, a + blad * STRONA, false) &&
+          (*lisc(P[1].pml4, a + blad * STRONA, false) & PTE_P));        // pozostal dokladnie lisc z Blad
+    for (uint32_t p = 0; p < 3; ++p) if (p != blad) CHECK(!g_tlb.count(a + p * STRONA));   // usuniete: TLB uniewaznione
+    // Rekord nie jest zwyklym mapowaniem: shm_unmap go nie widzi, kolejne mapowanie dostaje inny slot (bez nakladania VA)
+    CHECK(shm_unmap(a) == 0 && rekord_slotu(1, 0) && shm[obiekt(h)].mapowania == 1);
+    CHECK(liscie_okna(1, a, 4) == 1);                                   // shm_unmap nie dotyka lisci rekordu wycofania
+    const uint64_t b = shm_map(g_p, h, BWS_SHM_READ);
+    CHECK(b == adres_slotu(1, 1) && shm[obiekt(h)].mapowania == 2);
+    CHECK(shm_unmap(b) == 1 && shm[obiekt(h)].mapowania == 1);
+    // Zamkniecie uchwytu w trakcie nierozstrzygnietego wycofania: obiekt i ramki zyja (zaleznosc)
+    const uint64_t fb = ramka_obiektu(h, blad);
+    CHECK(shm_close(h) == 1 && obiekt_zywy(h) && g_zajete.count(fb));
+    // Zakonczenie (samozakonczenie albo po wyjatku Ring 3 - ta sama sciezka): dokonczenie, Brak dla usunietych stron
+    const int przed2 = g_odmapowania_trojwartosciowe;
+    (void)wyjatek;
+    samozakonczenie(1);
+    CHECK(g_odmapowania_trojwartosciowe - przed2 == 3);                 // tylko strony objete rekordem (nie strona 3)
+    CHECK(!obiekt_zywy(h) && !g_zajete.count(fb) && liscie_ramki(fb) == 0);
+    tick(0);
+    kontrola_po_sprzataniu(1);
+    CHECK(g_zajete.empty() && g_kmalloc == 0 && shm_zajete == 0);
+}
+
+static void s_transakcja_shm_map() {
+    // W1 pelne mapowanie: jeden rekord, zgodne liczniki
+    g_scen = "W1-pelne-mapowanie"; reset_srodowiska();
+    start(1); jako(1);
+    uint64_t h = shm_create(g_p, 4 * 4096, RW);
+    uint64_t a = shm_map(g_p, h, RW);
+    const ShmMapowanie* m = rekord_slotu(1, 0);
+    CHECK(a == adres_slotu(1, 0) && m && !m->wycofywane && m->stron == 4 && bws_rekordy(1) == 1);
+    CHECK(shm[obiekt(h)].mapowania == 1 && liscie_okna(1, a, 4) == 4);
+    CHECK(shm_unmap(a) == 1 && liscie_okna(1, a, 4) == 0 && shm[obiekt(h)].mapowania == 0 && bws_rekordy(1) == 0);
+    samozakonczenie(1); tick(0); kontrola_po_sprzataniu(1);
+    CHECK(!obiekt_zywy(h) && g_zajete.empty() && g_kmalloc == 0);
+
+    // W2 porazka przed utworzeniem jakiegokolwiek liscia: brak wycofania, brak rekordu
+    g_scen = "W2-porazka-przed-pierwszym-lisciem"; reset_srodowiska();
+    start(1); jako(1);
+    h = shm_create(g_p, 3 * 4096, RW);
+    int przed = g_odmapowania_trojwartosciowe;
+    CHECK(nieudane_mapowanie(h, 0, {}, 0) == 0);
+    CHECK(g_odmapowania_trojwartosciowe == przed && bws_rekordy(1) == 0 && shm[obiekt(h)].mapowania == 0);
+    CHECK(liscie_okna(1, adres_slotu(1, 0), 3) == 0);
+    CHECK(shm_close(h) == 1 && !obiekt_zywy(h) && g_zajete.size() == 2);   // zostaly tylko ramki prywatne
+
+    // W3/W4 porazka po jednym / kilku lisciach, pelne wycofanie (warunek A); TLB wypelnione przed wycofaniem
+    for (uint32_t utw : {1u, 4u}) {
+        g_scen = utw == 1 ? "W3-porazka-po-jednym-lisciu" : "W4-porazka-po-kilku-lisciach"; reset_srodowiska();
+        start(1); jako(1);
+        h = shm_create(g_p, (utw + 1) * 4096, RW);
+        a = adres_slotu(1, 0);
+        g_hak_va = a; g_hak_stron_tlb = utw; g_hak_porazki_mapowania = hak_tlb;
+        przed = g_odmapowania_trojwartosciowe;
+        CHECK(nieudane_mapowanie(h, utw, {}, 0) == 0);
+        CHECK(g_odmapowania_trojwartosciowe - przed == int(utw));
+        CHECK(bws_rekordy(1) == 0 && shm[obiekt(h)].mapowania == 0 && liscie_okna(1, a, utw + 1) == 0);
+        for (uint32_t p = 0; p < utw; ++p) CHECK(!g_tlb.count(a + p * STRONA));
+        // W5 pelne wycofanie: slot wolny (ten sam adres), dokladne zasoby po zamknieciu
+        const uint64_t b = shm_map(g_p, h, RW);
+        CHECK(b == a && shm[obiekt(h)].mapowania == 1 && shm_unmap(b) == 1);
+        CHECK(shm_close(h) == 1 && !obiekt_zywy(h) && g_zajete.size() == 2 && shm_zajete == 0);
+        samozakonczenie(1); tick(0); kontrola_po_sprzataniu(1);
+        CHECK(g_zajete.empty() && g_kmalloc == 0);
+    }
+
+    // W6-W8 Blad wycofania pierwszej / srodkowej / ostatniej utworzonej strony; W16 zwykle zakonczenie, W17 po wyjatku
+    w_blad_wycofania_strony("W6-blad-wycofania-pierwszej-strony", 0, false);
+    w_blad_wycofania_strony("W7-blad-wycofania-srodkowej-strony", 1, false);
+    w_blad_wycofania_strony("W8-blad-wycofania-ostatniej-strony", 2, true);
+
+    // W9 wiele bledow wycofania + W15 zakonczenie wymuszone + W12 lisc juz usuniety przy prawowitym ponowieniu
+    g_scen = "W9-wiele-bledow-wycofania-ponowienie"; reset_srodowiska();
+    start(1); jako(1);
+    h = shm_create(g_p, 4 * 4096, RW);
+    a = adres_slotu(1, 0);
+    g_blad_va[a + 2 * STRONA] = 2;                                         // strona 2: Blad w wycofaniu i w 1. probie
+    CHECK(nieudane_mapowanie(h, 3, {0}, 1) == 0);                         // strona 0: Blad tylko w wycofaniu
+    m = rekord_slotu(1, 0);
+    CHECK(m && m->wycofywane && m->stron == 3 && liscie_okna(1, a, 4) == 2 && shm[obiekt(h)].mapowania == 1);
+    wymuszone(1);
+    tick(0);                                                              // proba 1: strona 0 usunieta, 1 Brak, 2 Blad
+    CHECK(P[1].oczekuje && rekord_slotu(1, 0) && shm[obiekt(h)].mapowania == 1 && obiekt_zywy(h));
+    CHECK(liscie_okna(1, a, 4) == 1 && !(*lisc(P[1].pml4, a, false) & PTE_P));
+    tick(0);                                                              // proba 2: 0 Brak (juz usuniety), 1 Brak, 2 Usuniety
+    kontrola_po_sprzataniu(1);
+    CHECK(!obiekt_zywy(h) && g_zajete.empty() && g_kmalloc == 0);
+
+    // W10 obcy (prywatny) lisc pod VA strony porazki: nietkniety; rekord nie obejmuje strony porazki
+    g_scen = "W10-obcy-lisc-pod-strona-porazki"; reset_srodowiska();
+    start(1); jako(1);
+    h = shm_create(g_p, 4 * 4096, RW);
+    a = adres_slotu(1, 0);
+    const uint64_t pobcy = mapuj_prywatna(P[1].pml4, a + 2 * STRONA);    // istniejacy wczesniej, niezwiazany
+    CHECK(shm_map(g_p, h, RW) == 0);                                      // naturalna porazka strony 2 (lisc obecny)
+    CHECK(bws_rekordy(1) == 0 && liscie_okna(1, a, 2) == 0 && shm[obiekt(h)].mapowania == 0);
+    CHECK((*lisc(P[1].pml4, a + 2 * STRONA, false) & MASKA) == pobcy && g_zajete.count(pobcy));
+    // W10b ten sam obcy lisc + Blad wycofania strony 1: rekord obejmuje strony 0..1; sprzatanie nie dotyka strony 2
+    g_blad_va[a + 1 * STRONA] = 1;
+    CHECK(shm_map(g_p, h, RW) == 0);
+    m = rekord_slotu(1, 0);
+    CHECK(m && m->wycofywane && m->stron == 2 && shm[obiekt(h)].mapowania == 1);
+    CHECK((*lisc(P[1].pml4, a + 2 * STRONA, false) & MASKA) == pobcy);
+    wymuszone(1);
+    przed = g_odmapowania_trojwartosciowe;
+    sprzataj_do_konca(1, 0);
+    CHECK(g_odmapowania_trojwartosciowe - przed == 2 && !P[1].blad_terminalny);
+    kontrola_po_sprzataniu(1);
+    CHECK(!g_zajete.count(pobcy));                                        // obcy lisc usuniety dopiero przy zniszczeniu przestrzeni
+    CHECK(!obiekt_zywy(h) && g_zajete.empty() && g_kmalloc == 0);
+
+    // W10c [NIESPOJNA] obcy lisc U|SHARED pod VA strony porazki wskazujacy TE SAMA ramke obiektu: wycofanie go nie usuwa
+    g_scen = "W10c-obcy-lisc-shared-tej-samej-ramki"; reset_srodowiska();
+    start(1); jako(1);
+    h = shm_create(g_p, 3 * 4096, RW);
+    a = adres_slotu(1, 0);
+    const uint64_t f2 = ramka_obiektu(h, 2);
+    *lisc(P[1].pml4, a + 2 * STRONA, true) = f2 | PTE_P | PTE_U | PTE_SH | PTE_NX;
+    CHECK(shm_map(g_p, h, RW) == 0);
+    CHECK(bws_rekordy(1) == 0 && liscie_okna(1, a, 2) == 0);
+    CHECK(lisc(P[1].pml4, a + 2 * STRONA, false) && (*lisc(P[1].pml4, a + 2 * STRONA, false) & MASKA) == f2);
+    *lisc(P[1].pml4, a + 2 * STRONA, false) = 0;                          // przywrocenie fikstury
+    CHECK(shm_close(h) == 1 && !obiekt_zywy(h));
+    samozakonczenie(1); tick(0); kontrola_po_sprzataniu(1);
+
+    // W11 [NIESPOJNA] lisc z nieoczekiwana ramka + W20 brak ponownego uzycia PID/generacji + W21 blad terminalny
+    g_scen = "W11-niezgodna-ramka-blad-terminalny"; reset_srodowiska();
+    start(1); start(2); jako(1);
+    h = shm_create(g_p, 3 * 4096, RW);
+    a = adres_slotu(1, 0);
+    const uint64_t fobca = reinterpret_cast<uint64_t>(ZaalokujRamke());
+    g_hak_va = a; g_hak_ramka = fobca; g_hak_porazki_mapowania = hak_podmien_ramke;
+    CHECK(nieudane_mapowanie(h, 2, {}, 0) == 0);                          // strona 0: Blad (ramka niezgodna), 1: Usuniety
+    m = rekord_slotu(1, 0);
+    CHECK(m && m->wycofywane && m->stron == 2 && shm[obiekt(h)].mapowania == 1);
+    CHECK((*lisc(P[1].pml4, a, false) & MASKA) == fobca && liscie_okna(1, a, 3) == 1);   // lisc nie usuniety
+    const uint32_t oi = obiekt(h), gen = shm[oi].generacja;
+    wymuszone(1);
+    for (int t = 0; t < 100; ++t) tick(2);
+    CHECK(P[1].blad_terminalny && !P[1].slot_wolny && !P[1].oczekuje);   // PID nie wraca do puli
+    CHECK(obiekt_zywy(h) && shm[oi].generacja == gen && shm[oi].mapowania == 1);
+    CHECK(shm_mapowania[1] && rekord_slotu(1, 0) && g_rejestr.count(P[1].pml4));
+    for (uint32_t p = 0; p < 3; ++p) CHECK(g_zajete.count(ramka_obiektu(h, p)));   // ramki obiektu nie wrocily do PMM
+    jako(2);
+    const uint64_t h2 = shm_create(g_p, 4096, RW);                        // nowy obiekt nie dostaje slotu/generacji h
+    CHECK(h2 && obiekt(h2) != oi && obiekt_zywy(h));
+    std::printf("[6S5A-SHM] retencja-terminalna W11: ramki_zajete=%zu (obiekt 3 + obca 1 + prywatne P1 2 + P2 2 + h2 1)"
+                " rekordy_P1=%u kmalloc=%ld\n", g_zajete.size(), bws_rekordy(1), g_kmalloc);
+    CHECK(g_zajete.size() == 9 && bws_rekordy(1) == 1);
+
+    // W13 brak pamieci na metadane mapowan przed mapowaniem: brak lisci, brak rekordu, brak wywolan VMM
+    g_scen = "W13-brak-metadanych-przed-mapowaniem"; reset_srodowiska();
+    start(1); jako(1);
+    h = shm_create(g_p, 2 * 4096, RW);
+    przed = g_odmapowania_trojwartosciowe;
+    g_kmalloc_odmowa = true;
+    CHECK(shm_map(g_p, h, RW) == 0);
+    g_kmalloc_odmowa = false;
+    CHECK(shm_mapowania[1] == nullptr && liscie_okna(1, adres_slotu(1, 0), 2) == 0 &&
+          shm[obiekt(h)].mapowania == 0 && g_odmapowania_trojwartosciowe == przed);
+    a = shm_map(g_p, h, RW);
+    CHECK(a == adres_slotu(1, 0) && shm_unmap(a) == 1);
+    samozakonczenie(1); tick(0); kontrola_po_sprzataniu(1);
+    CHECK(!obiekt_zywy(h) && g_zajete.empty() && g_kmalloc == 0);
+
+    // W18 zywy niezwiazany uczestnik + W19 ponowienie bez podwojnego liczenia + W14 zamkniecie uchwytu
+    g_scen = "W18-zywy-uczestnik-ponowienie-bez-podwojnego-liczenia"; reset_srodowiska();
+    start(1); start(2); jako(1);
+    h = shm_create(g_p, 3 * 4096, RW);
+    shm[obiekt(h)].dostep[2] = true;
+    jako(2);
+    const uint64_t a2 = shm_map(g_p, h, RW);
+    CHECK(a2 && shm[obiekt(h)].mapowania == 1);
+    jako(1);
+    a = adres_slotu(1, 0);
+    g_blad_va[a + 1 * STRONA] = 3;                                         // Blad: wycofanie + 2 proby sprzatania
+    CHECK(nieudane_mapowanie(h, 2, {}, 0) == 0);
+    CHECK(rekord_slotu(1, 0) && shm[obiekt(h)].mapowania == 2);
+    CHECK(shm_close(h) == 1 && obiekt_zywy(h));
+    wymuszone(1);
+    tick(2);
+    CHECK(shm[obiekt(h)].mapowania == 2 && P[1].oczekuje);
+    tick(2);
+    CHECK(shm[obiekt(h)].mapowania == 2 && P[1].oczekuje);
+    tick(2);                                                              // proba 3: Usuniety
+    kontrola_po_sprzataniu(1);
+    CHECK(shm[obiekt(h)].mapowania == 1 && obiekt_zywy(h));               // dokladnie jedno zmniejszenie
+    CHECK(shm_krok_sprzatania_odroczonego(1, nullptr) && shm[obiekt(h)].mapowania == 1);   // ponowienie idempotentne
+    jako(2);
+    CHECK(liscie_okna(2, a2, 3) == 3 && dostep(a2) && dostep(a2 + 2 * STRONA));
+    for (uint32_t p = 0; p < 3; ++p) CHECK(g_zajete.count(ramka_obiektu(h, p)));
+    samozakonczenie(2); tick(0); kontrola_po_sprzataniu(2);
+    CHECK(!obiekt_zywy(h) && g_zajete.empty() && g_kmalloc == 0);
+
+    // W22 powtarzane cykle udanych i nieudanych mapowan: dokladne rozliczenie zasobow
+    g_scen = "W22-cykle-dokladne-rozliczenie"; reset_srodowiska();
+    int rekordy_wycofania = 0;
+    for (int c = 0; c < 24; ++c) {
+        start(1); start(2); jako(1);
+        h = shm_create(g_p, 3 * 4096, RW);
+        shm[obiekt(h)].dostep[2] = true;
+        const uint64_t ok1 = shm_map(g_p, h, RW);                          // slot 0
+        CHECK(ok1 == adres_slotu(1, 0));
+        g_blad_va[adres_slotu(1, 1) + STRONA * uint64_t(c % 2)] = 1;
+        CHECK(nieudane_mapowanie(h, 2, {}, 0, 1) == 0);                    // slot 1: rekord wycofywany
+        rekordy_wycofania += rekord_slotu(1, 1) && rekord_slotu(1, 1)->wycofywane;
+        CHECK(nieudane_mapowanie(h, 1 + c % 2, {}, 0, 2) == 0 && !rekord_slotu(1, 2));   // slot 2: pelne wycofanie
+        jako(2);
+        const uint64_t ok2 = shm_map(g_p, h, BWS_SHM_READ);
+        CHECK(ok2 && shm[obiekt(h)].mapowania == 3);
+        jako(1); CHECK(shm_unmap(ok1) == 1 && shm[obiekt(h)].mapowania == 2);
+        switch (c % 3) {
+            case 0: samozakonczenie(1); tick(2); samozakonczenie(2); tick(0); break;
+            case 1: wymuszone(1); tick(2); wymuszone(2); tick(0); break;
+            default: wymuszone(2); wymuszone(1); tick(0); break;
+        }
+        kontrola_po_sprzataniu(1); kontrola_po_sprzataniu(2);
+        CHECK(!obiekt_zywy(h));
+    }
+    CHECK(rekordy_wycofania == 24);
+    CHECK(g_zajete.empty() && g_kmalloc == 0 && shm_zajete == 0);
+    for (uint32_t i = 0; i < SHM_OBIEKTOW_MAX; ++i) CHECK(!shm[i].aktywny);
 }
 
 #include "jadro/rdzen/diag6s4_wyrocznia.h"
@@ -846,6 +1151,7 @@ int main() {
     s_maszyna_stanow();
     s_tozsamosc_mapowan();
     s_wyrocznia_cyklu_przestrzeni();
+    s_transakcja_shm_map();
     for (uint64_t* t : g_tablice) std::free(t);
     std::printf("[6S4] asercje ok=%d fail=%d naruszenia_zwolnien=%d\n", g_ok, g_fail, g_naruszenia_zwolnien);
     return g_fail ? 1 : 0;

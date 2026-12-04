@@ -31,6 +31,11 @@ struct ShmMapowanie {
     uint64_t adres;
     uint64_t rozmiar;
     uint32_t obiekt;
+    /* Faza 6-S.5a-SHM: rekord nieudanej transakcji shm_map, ktorej wycofanie nie potwierdzilo usuniecia wszystkich
+     * utworzonych lisci (VMM Blad). NIE jest mapowaniem uzytkownika: adres nie zostal zwrocony, shm_unmap go pomija.
+     * Utrzymuje referencje obiektu (mapowania) do potwierdzonego usuniecia lisci w sprzataniu procesu. */
+    bool wycofywane;
+    uint32_t stron;   // strony [0, stron) objete rekordem: o->stron (mapowanie pelne) albo utworzone przez transakcje
 };
 
 ShmObiekt shm[SHM_OBIEKTOW_MAX] = {};
@@ -155,15 +160,28 @@ uint64_t shm_map(proces_t&, uint64_t handle, uint64_t flags64) {
                 (flags & BWS_SHM_WRITE) != 0)) break;
     }
     if (mapped != o->stron) {
+        /* Faza 6-S.5a-SHM: wycofanie transakcyjne. Liscie [0, utworzone) utworzyla ta transakcja (VMM odmawia mapowania
+         * na obecny lisc, a lisc jest zapisywany jako ostatni krok prymitywu); strona `utworzone` (porazka) NIE jest
+         * dotykana - pod jej VA moze byc obcy lisc. Prymityw trojwartosciowy w biezacej przestrzeni: Usuniety/Brak =
+         * lisc nie istnieje, Blad = lisc moze istniec. Kazda strona jest probowana raz (petla ograniczona przez stron). */
+        const uint32_t utworzone = mapped;
+        bool wycofane = true;
         while (mapped != 0) {
             --mapped;
-            (void)VmmOdmapujStroneWspoldzielona(reinterpret_cast<void*>(
-                adres + static_cast<uint64_t>(mapped) * STRONA), o->fizyczne[mapped]);
+            if (VmmOdmapujStroneWspoldzielonaWPrzestrzeni(nullptr, reinterpret_cast<void*>(
+                    adres + static_cast<uint64_t>(mapped) * STRONA), o->fizyczne[mapped]) < 0) wycofane = false;
+        }
+        if (!wycofane) {
+            /* Warunek B: lisc utworzony przez te transakcje moze istniec - rekord wlasnosci (tylko strony utworzone) i
+             * referencja obiektu zostaja do potwierdzonego usuniecia w sprzataniu procesu; slot nie wraca do puli.
+             * Wywolujacy dostaje porazke (0): rekord nie jest zwyklym mapowaniem. */
+            mapy[slot] = {true, handle, adres, o->rozmiar, obj_index, true, utworzone};
+            ++o->mapowania;
         }
         return 0;
     }
     mapy[slot] =
-        {true, handle, adres, o->rozmiar, obj_index};
+        {true, handle, adres, o->rozmiar, obj_index, false, o->stron};
     ++o->mapowania;
     return adres;
 }
@@ -174,7 +192,7 @@ uint64_t shm_unmap(uint64_t adres) {
     if (!mapy) return 0;
     for (uint32_t i = 0; i < SHM_MAPOWAN_NA_PROCES; ++i) {
         ShmMapowanie& m = mapy[i];
-        if (!m.aktywne || m.adres != adres) continue;
+        if (!m.aktywne || m.wycofywane || m.adres != adres) continue;   // 6-S.5a-SHM: rekord wycofania nie jest mapowaniem
         ShmObiekt* o = shm_z_handle(m.handle);
         if (!o) return 0;
         uint32_t done = 0;
@@ -211,7 +229,9 @@ uint64_t shm_close(uint64_t handle) {
  *    o->fizyczne[p] to takze Blad (nie jest usuwany);
  *  - wywolanie jest idempotentne i bezpieczne przy ponowieniu: strony juz usuniete daja 0 (brak), rekordy usuniete nie
  *    sa liczone drugi raz;
- *  - ramki trafiaja do PMM wylacznie przez shm_sprobuj_zwolnic (mapowania == 0, brak wiadomosci, brak dostepu).
+ *  - ramki trafiaja do PMM wylacznie przez shm_sprobuj_zwolnic (mapowania == 0, brak wiadomosci, brak dostepu);
+ *  - Faza 6-S.5a-SHM: rekord wycofywany (nieudane shm_map z Blad wycofania) jest dokanczany tak samo, ale tylko dla
+ *    stron utworzonych przez tamta transakcje (m.stron) - strona porazki moze zawierac obcy lisc i nie jest dotykana.
  * Zwraca true, gdy proces nie ma juz zadnego rekordu mapowania SHM.
  */
 bool shm_odmapuj_procesu(int pid, void* przestrzen) {
@@ -225,7 +245,8 @@ bool shm_odmapuj_procesu(int pid, void* przestrzen) {
         ShmObiekt* o = shm_z_handle(m.handle);
         if (!o) { komplet = false; continue; }   // obiekt nie moze zniknac przy mapowania > 0: niespojnosc, nie zwalniac
         bool strony_usuniete = true;
-        for (uint32_t p = 0; p < o->stron; ++p) {
+        const uint32_t n = m.stron < o->stron ? m.stron : o->stron;   // 6-S.5a-SHM: tylko strony objete rekordem
+        for (uint32_t p = 0; p < n; ++p) {
             if (VmmOdmapujStroneWspoldzielonaWPrzestrzeni(przestrzen, reinterpret_cast<void*>(
                     m.adres + static_cast<uint64_t>(p) * STRONA), o->fizyczne[p]) < 0) { strony_usuniete = false; break; }
         }

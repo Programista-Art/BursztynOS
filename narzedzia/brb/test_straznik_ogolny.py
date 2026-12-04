@@ -359,9 +359,113 @@ def grupa_E(wyj):
     sprawdz(dt < 25, f'E3 czas reakcji {dt:.1f} s')
 
 
+def grupa_L(wyj):
+    """Faza 6-S.5a-SHM: nadzor zycia uruchamiacza (pidfd + czas startu)."""
+    # L1 smierc uruchamiacza w trakcie obciazenia (prawdziwe scope)
+    kat = os.path.join(wyj, 'L1')
+    id_ = f'tst-l1-{os.getpid()}'
+    p = uruchamiacz(id_, kat, '--', 'sleep', '30', tlo=True)
+    sc = os.path.join(S.APP, 'app.slice', f'brb-obc-{id_}.scope')
+    for _ in range(150):
+        if os.path.exists(os.path.join(kat, f'{id_}.gotowosc.json')) and os.path.isdir(sc):
+            break
+        time.sleep(0.1)
+    obecna = os.path.isdir(sc)
+    t0 = time.monotonic()
+    os.kill(p.pid, signal.SIGKILL)
+    p.wait()
+    while os.path.isdir(sc) and time.monotonic() - t0 < 30:
+        time.sleep(0.1)
+    dt = time.monotonic() - t0
+    for _ in range(50):
+        z = czytaj_json(os.path.join(kat, f'{id_}.znacznik.json'))
+        if z:
+            break
+        time.sleep(0.1)
+    z = z or {}
+    sprawdz(obecna and not os.path.isdir(sc) and dt < 15, f'L1 obciazenie zakonczone po smierci uruchamiacza: {dt:.1f} s')
+    sprawdz('nieoczekiwanie' in (z.get('powod') or '') and (z.get('zakonczenie') or {}).get('sigterm') and
+            not os.path.exists(os.path.join(kat, f'{id_}.koniec-uruchamiacza.json')),
+            f'L1 znacznik BLOCKED smierc-uruchamiacza: {z.get("powod")} {z.get("zakonczenie")}')
+    # L2 normalne zakonczenie (prawdziwe): plik konca, brak znacznika, wynik OK
+    kat = os.path.join(wyj, 'L2')
+    id_ = f'tst-l2-{os.getpid()}'
+    r = uruchamiacz(id_, kat, '--', sys.executable, '-I', '-c', 'print(1)')
+    pod = czytaj_json(os.path.join(kat, f'{id_}.podsumowanie.json')) or {}
+    sprawdz(r.returncode == 0 and pod.get('wynik') == 'OK' and
+            os.path.exists(os.path.join(kat, f'{id_}.koniec-uruchamiacza.json')) and
+            not os.path.exists(os.path.join(kat, f'{id_}.znacznik.json')), f'L2 normalne zakonczenie: {r.returncode} {pod}')
+    # L2b atrapa: uruchamiacz konczy sie NORMALNIE (plik konca) bez obciazenia -> strażnik konczy bez BLOCKED
+    kat = os.path.join(wyj, 'L2b')
+    proc, korzen, app, agent, obc = atrapa(kat, z_obciazeniem=False)
+    koniec = os.path.join(kat, 'koniec.json')
+    u = subprocess.Popen([sys.executable, '-I', '-c', f'import time,json;time.sleep(1.0);json.dump({{}},open({koniec!r},"w"))'])
+    g = straznik_atrapa(kat, proc, korzen, app, agent, ['--pid-uruchamiacza', str(u.pid), '--start-uruchamiacza',
+                        str(S.czas_startu(u.pid)), '--koniec-uruchamiacza', koniec, '--karencja-startu', '1'])
+    u.wait()
+    rc = g.wait(timeout=30)
+    pod = czytaj_json(os.path.join(kat, 'podsumowanie.json')) or {}
+    sprawdz(rc == 2 and not os.path.exists(os.path.join(kat, 'znacznik.json')) and
+            pod.get('zycie', {}).get('uruchamiacz') == 'normalnie', f'L2b normalny koniec bez obciazenia: {rc} {pod.get("zycie")}')
+    # L3 nieaktualna tozsamosc: zywy proces, zly czas startu -> BLOCKED, brak gotowosci
+    kat = os.path.join(wyj, 'L3')
+    proc, korzen, app, agent, obc = atrapa(kat)
+    obcy = subprocess.Popen(['sleep', '30'])
+    g = straznik_atrapa(kat, proc, korzen, app, agent, ['--pid-uruchamiacza', str(obcy.pid), '--start-uruchamiacza',
+                        str(S.czas_startu(obcy.pid) - 1), '--koniec-uruchamiacza', os.path.join(kat, 'k.json')])
+    rc = g.wait(timeout=20)
+    z = czytaj_json(os.path.join(kat, 'znacznik.json')) or {}
+    sprawdz(rc == 5 and 'nieaktualna' in z.get('powod', '') and obcy.poll() is None and
+            not os.path.exists(os.path.join(kat, 'gotowosc.json')), f'L3 nieaktualna tozsamosc: {rc} {z.get("powod")}')
+    obcy.kill()
+    obcy.wait()
+    # L3b proces juz nie istnieje (zakonczony i zebrany) -> BLOCKED
+    kat = os.path.join(wyj, 'L3b')
+    proc, korzen, app, agent, obc = atrapa(kat)
+    martwy = subprocess.Popen(['true'])
+    start = S.czas_startu(martwy.pid)
+    martwy.wait()
+    g = straznik_atrapa(kat, proc, korzen, app, agent, ['--pid-uruchamiacza', str(martwy.pid), '--start-uruchamiacza',
+                        str(start or 0), '--koniec-uruchamiacza', os.path.join(kat, 'k.json')])
+    rc = g.wait(timeout=20)
+    z = czytaj_json(os.path.join(kat, 'znacznik.json')) or {}
+    sprawdz(rc == 5 and 'nieaktualna' in z.get('powod', ''), f'L3b nieistniejacy uruchamiacz: {rc} {z.get("powod")}')
+    # L4 wyscig startu: uruchamiacz ginie przed obciazeniem, scope pojawia sie w karencji -> zakonczenie
+    kat = os.path.join(wyj, 'L4')
+    proc, korzen, app, agent, obc = atrapa(kat, z_obciazeniem=False)
+    u = subprocess.Popen(['sleep', '1'])
+    g = straznik_atrapa(kat, proc, korzen, app, agent, ['--pid-uruchamiacza', str(u.pid), '--start-uruchamiacza',
+                        str(S.czas_startu(u.pid)), '--koniec-uruchamiacza', os.path.join(kat, 'k.json'),
+                        '--karencja-startu', '3'])
+    u.wait()
+    time.sleep(0.5)
+    os.makedirs(obc)
+    for f, v in (('memory.current', '0'), ('memory.events', 'high 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n'),
+                 ('memory.swap.current', '0'), ('cgroup.procs', '')):
+        open(os.path.join(obc, f), 'w').write(v)
+    rc = g.wait(timeout=30)
+    z = czytaj_json(os.path.join(kat, 'znacznik.json')) or {}
+    sprawdz(rc == 5 and 'obciazenie zakonczone' in z.get('powod', '') and z.get('zakonczenie') is not None,
+            f'L4 scope w drodze po smierci uruchamiacza -> zakonczona: {rc} {z.get("powod")}')
+    # L4b uruchamiacz ginie przed obciazeniem, scope nie pojawia sie -> BLOCKED bez sygnalow
+    kat = os.path.join(wyj, 'L4b')
+    proc, korzen, app, agent, obc = atrapa(kat, z_obciazeniem=False)
+    u = subprocess.Popen(['sleep', '1'])
+    t0 = time.monotonic()
+    g = straznik_atrapa(kat, proc, korzen, app, agent, ['--pid-uruchamiacza', str(u.pid), '--start-uruchamiacza',
+                        str(S.czas_startu(u.pid)), '--koniec-uruchamiacza', os.path.join(kat, 'k.json'),
+                        '--karencja-startu', '1'])
+    u.wait()
+    rc = g.wait(timeout=30)
+    dt = time.monotonic() - t0
+    z = czytaj_json(os.path.join(kat, 'znacznik.json')) or {}
+    sprawdz(rc == 5 and 'przed startem obciazenia' in z.get('powod', '') and z.get('zakonczenie') is None and dt < 10,
+            f'L4b smierc przed startem bez scope: {rc} {z.get("powod")} {dt:.1f} s')
+
+
 def main():
     wyj = os.path.abspath(sys.argv[1])
-    grupy = sys.argv[2:] or ['S', 'C', 'V', 'D', 'E']
+    grupy = sys.argv[2:] or ['S', 'C', 'V', 'D', 'E', 'L']
     os.makedirs(wyj, exist_ok=True)
     t0 = time.monotonic()
     if 'S' in grupy:
@@ -374,6 +478,8 @@ def main():
         grupa_D(wyj)
     if 'E' in grupy:
         grupa_E(wyj)
+    if 'L' in grupy:
+        grupa_L(wyj)
     import resource
     szczyt = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     print(f'[6S5A-H-STRAZNIK] ok={ok} fail={fail} czas={time.monotonic() - t0:.1f}s maxrss_testu={szczyt:.1f}MiB')

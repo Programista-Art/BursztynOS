@@ -548,6 +548,36 @@ def zakoncz_scope(obciazenie, agent, wlasny, pisz, czas_term=10.0, czas_kill=5.0
     return raport
 
 
+def czas_startu(pid, proc='/proc'):
+    """Pole 22 /proc/PID/stat (starttime, takty od rozruchu) - z PID tworzy tozsamosc odporna na ponowne uzycie PID."""
+    t = czytaj(f'{proc}/{pid}/stat')
+    if not t or ')' not in t:
+        return None
+    try:
+        return int(t.rsplit(')', 1)[1].split()[19])
+    except (IndexError, ValueError):
+        return None
+
+
+class TozsamoscUruchamiacza:
+    """Faza 6-S.5a-SHM (warunek wstepny): stabilna tozsamosc procesu uruchamiacza. pidfd otwierany PO stronie strażnika,
+    a nastepnie czas startu porownywany z podanym przez uruchamiacz: niezgodnosc (PID ponownie uzyty przed otwarciem
+    pidfd) = tozsamosc nieaktualna. Od tej chwili pidfd wskazuje dokladnie ten proces - koniec procesu = POLLIN."""
+    def __init__(self, pid, start, proc='/proc'):
+        self.pid, self.start = pid, start
+        self.fd = os.pidfd_open(pid)                      # ESRCH -> OSError (proces juz nie istnieje)
+        rzecz = czas_startu(pid, proc)
+        if rzecz != start:
+            os.close(self.fd)
+            raise ValueError(f'czas startu PID {pid}: {rzecz} != {start} (PID ponownie uzyty albo bledna tozsamosc)')
+
+    def zyje(self):
+        import select
+        p = select.poll()
+        p.register(self.fd, select.POLLIN)
+        return not p.poll(0)
+
+
 class LogOgraniczony:
     """Log z jednym rotowaniem: <= 2 * limit bajtow na dysku."""
     def __init__(self, sciezka, limit=LIMIT_LOGU):
@@ -591,6 +621,11 @@ def main_ogolny(argv=None):
     a.add_argument('--czas-term', type=float, default=10.0)
     a.add_argument('--czas-kill', type=float, default=5.0)
     a.add_argument('--pozwol-w-agencie', action='store_true', help='TYLKO testy na atrapach: bez wymogu separacji')
+    a.add_argument('--pid-uruchamiacza', type=int, help='PID uruchamiacza (nadzor zycia przez pidfd)')
+    a.add_argument('--start-uruchamiacza', type=int, help='czas startu uruchamiacza (pole 22 /proc/PID/stat)')
+    a.add_argument('--koniec-uruchamiacza', help='plik zapisywany przez uruchamiacz przy NORMALNYM zakonczeniu')
+    a.add_argument('--karencja-startu', type=float, default=5.0,
+                   help='po smierci uruchamiacza przed startem obciazenia: czekanie na scope bedaca juz w drodze')
     o = a.parse_args(argv)
     pisz = LogOgraniczony(o.wyjscie)
     app = o.rodzic
@@ -617,6 +652,14 @@ def main_ogolny(argv=None):
     ok, powod = zweryfikuj_cel(obciazenie, agent, wlasny or '/nieznana', app, o.korzen_cg)
     if not ok:
         return blocked(f'niedozwolony cel: {powod}')
+    uruch = None
+    if o.pid_uruchamiacza is not None:
+        if o.start_uruchamiacza is None or not o.koniec_uruchamiacza:
+            return blocked('tozsamosc uruchamiacza niepelna (wymagane PID, czas startu i plik konca)')
+        try:
+            uruch = TozsamoscUruchamiacza(o.pid_uruchamiacza, o.start_uruchamiacza)
+        except (OSError, ValueError) as e:
+            return blocked(f'tozsamosc uruchamiacza nieaktualna albo proces nie istnieje: {e}')
     m0 = pomiar(o.proc, app, agent, obciazenie, o.plik_postepu)
     braki = [k for k in WYMAGANE_HOST + WYMAGANE_RODZIC + WYMAGANE_AGENT if m0.get(k) is None]
     if braki:
@@ -640,6 +683,32 @@ def main_ogolny(argv=None):
         t = time.monotonic()
         opoznienie = t - t_pop - o.interwal
         t_pop = t
+        if uruch is not None and not uruch.zyje():
+            normalnie = os.path.exists(o.koniec_uruchamiacza)
+            zycie['koniec_uruchamiacza_s'] = round(t - t_start, 1)
+            zycie['uruchamiacz'] = 'normalnie' if normalnie else 'nieoczekiwanie'
+            os.close(uruch.fd)
+            uruch = None
+            if normalnie:
+                pisz('# uruchamiacz zakonczyl sie normalnie (plik konca obecny)')
+                if not os.path.isdir(obciazenie):
+                    wynik = 0 if zycie['pojawienie_s'] is not None else 2
+                    break
+            else:
+                pisz('# uruchamiacz zakonczyl sie NIEOCZEKIWANIE (brak pliku konca)')
+                karencja = time.monotonic() + (0 if os.path.isdir(obciazenie) else o.karencja_startu)
+                while not os.path.isdir(obciazenie) and time.monotonic() < karencja:
+                    time.sleep(min(o.interwal, 0.2))
+                if os.path.isdir(obciazenie):
+                    raport = zakoncz_scope(obciazenie, agent, wlasny or '/nieznana', pisz, o.czas_term, o.czas_kill,
+                                           app, o.korzen_cg)
+                    blocked('uruchamiacz zakonczyl sie nieoczekiwanie - obciazenie zakonczone przez strażnika',
+                            {'akcja': 'smierc-uruchamiacza', 'zakonczenie': raport, 'szczyt': szczyt, 'zycie': zycie})
+                else:
+                    blocked('uruchamiacz zakonczyl sie nieoczekiwanie przed startem obciazenia - brak obciazenia',
+                            {'akcja': 'smierc-uruchamiacza', 'zakonczenie': None, 'zycie': zycie})
+                wynik = 5
+                break
         m = pomiar(o.proc, app, agent, obciazenie, o.plik_postepu)
         if m['o_istnieje'] and zycie['pojawienie_s'] is None:
             zycie['pojawienie_s'] = round(t - t_start, 1)

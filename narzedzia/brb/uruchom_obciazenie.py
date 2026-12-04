@@ -12,6 +12,8 @@ Kolejnosc (kazdy krok sprawdzony; porazka = BLOCKED, kod 5, obciazenie NIE start
   4. obciazenie w `systemd-run --user --scope --unit=brb-obc-ID` z MemoryHigh/MemoryMax/MemorySwapMax (domyslnie 0)
      - weryfikacja, ze proces faktycznie trafil do tej scope; w srodku opakowanie (--wewnatrz) mierzy memory.peak scope
      i maxrss dzieci i zapisuje je trwale;
+  4a. nadzor zycia uruchamiacza (6-S.5a-SHM): strażnik trzyma pidfd uruchamiacza (tozsamosc PID + czas startu);
+     smierc uruchamiacza bez pliku konca = obciazenie konczone przez strażnika, wynik BLOCKED;
   5. nadzor zycia strażnika: jesli strażnik zniknie przed koncem obciazenia (awaria) - obciazenie jest konczone
      (ta sama zweryfikowana eskalacja), wynik BLOCKED.
 Wyjscie: kod obciazenia albo 5 (BLOCKED). Podsumowanie: KATALOG/ID.uruchomienie.json.
@@ -94,6 +96,9 @@ def main():
                                                       'MemorySwapMax': o.swap_max}, 'czas_start': time.strftime('%F %T')}
 
     def koniec(stan, kod, **kw):
+        # Faza 6-S.5a-SHM: plik konca = NORMALNE zakonczenie uruchamiacza (strażnik odroznia je od smierci procesu)
+        S._zapisz_json(pl('koniec-uruchamiacza.json'), {'stan': stan, 'kod': kod, 'pid': os.getpid(),
+                                                        'czas': time.strftime('%F %T')})
         podsum.update(stan=stan, kod=kod, czas_koniec=time.strftime('%F %T'), **kw)
         for n in ('znacznik', 'podsumowanie', 'alarm', 'wewnatrz'):
             try:
@@ -124,7 +129,7 @@ def main():
         fcntl.flock(blokada, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return koniec('BLOCKED', 5, powod='blokada wylacznosci zajeta')
-    for n in ('znacznik', 'gotowosc', 'podsumowanie', 'alarm', 'wewnatrz'):
+    for n in ('znacznik', 'gotowosc', 'podsumowanie', 'alarm', 'wewnatrz', 'koniec-uruchamiacza'):
         if os.path.exists(pl(n + '.json')):
             os.replace(pl(n + '.json'), pl(n + '.json.poprzedni'))
     # 2. strażnik poza scope agenta
@@ -132,7 +137,9 @@ def main():
               '-p', 'MemorySwapMax=0', sys.executable, '-I', os.path.join(TU, 'straznik_zasobow_6r.py'),
               '--scope-obciazenia', scope_o, '--scope-agenta', agent, '--wyjscie', pl('straznik.log'),
               '--znacznik', pl('znacznik.json'), '--gotowosc', pl('gotowosc.json'), '--podsumowanie',
-              pl('podsumowanie.json'), '--alarm', pl('alarm.json'), '--limit', str(o.limit), '--czekaj-na-scope', '60']
+              pl('podsumowanie.json'), '--alarm', pl('alarm.json'), '--limit', str(o.limit), '--czekaj-na-scope', '60',
+              '--pid-uruchamiacza', str(os.getpid()), '--start-uruchamiacza', str(S.czas_startu(os.getpid())),
+              '--koniec-uruchamiacza', pl('koniec-uruchamiacza.json')]
     if o.brak_postepu:
         st_cmd += ['--brak-postepu', str(o.brak_postepu), '--plik-postepu', os.path.abspath(o.plik_postepu)]
     r = subprocess.run(st_cmd, capture_output=True, text=True, timeout=30)
