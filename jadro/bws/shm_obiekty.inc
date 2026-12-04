@@ -1,0 +1,268 @@
+/*
+ * Natywne obiekty SHM (BWS 61+) - jedyny model wlasnosci SHM. Faza 6-S.4: sekcja przeniesiona BEZ ZMIAN SEMANTYKI z
+ * bws_nowoczesne.cpp (dolaczana w jego anonimowej przestrzeni nazw), aby test hosta wykonywal ten sam kod
+ * (testy/test_6s4_cykl_shm_host.cpp). Nowe: shm_odmapuj_procesu / shm_odbierz_dostep_procesu (F6).
+ *
+ * Wymagane przez dolaczajacego: STRONA, SHM_*, PZB_MAKS_PROCESOW, aktualny_pid, uklady_procesow, proces_t,
+ * utworz_handle/dekoduj_handle, wyzeruj, kmalloc/kfree, ZaalokujRamke/ZwolnijRamke, FizycznyZakresDoWirtualnego,
+ * VmmMapujStroneWspoldzielona, VmmOdmapujStroneWspoldzielona, VmmOdmapujStroneWspoldzielonaWPrzestrzeni.
+ * Opcjonalnie: SHM_HAK_PRZED_ZWOLNIENIEM_RAMKI(pa) - wylacznie wariant diagnostyczny (domyslnie pusty).
+ */
+#ifndef SHM_HAK_PRZED_ZWOLNIENIEM_RAMKI
+#define SHM_HAK_PRZED_ZWOLNIENIEM_RAMKI(pa) ((void)0)
+#endif
+
+struct ShmObiekt {
+    bool aktywny;
+    uint32_t generacja;
+    int owner_pid;
+    uint32_t flagi;
+    uint32_t stron;
+    uint64_t rozmiar;
+    uint64_t* fizyczne;
+    bool dostep[PZB_MAKS_PROCESOW];
+    uint32_t mapowania;
+    uint32_t wiadomosci;
+};
+
+struct ShmMapowanie {
+    bool aktywne;
+    uint64_t handle;
+    uint64_t adres;
+    uint64_t rozmiar;
+    uint32_t obiekt;
+};
+
+ShmObiekt shm[SHM_OBIEKTOW_MAX] = {};
+ShmMapowanie* shm_mapowania[PZB_MAKS_PROCESOW] = {};
+uint32_t shm_generacje[SHM_OBIEKTOW_MAX] = {};
+uint64_t shm_zajete = 0;
+
+ShmObiekt* shm_z_handle(uint64_t handle, uint32_t* indeks_out = nullptr) {
+    uint32_t i = 0, gen = 0;
+    if (!dekoduj_handle(handle, SHM_OBIEKTOW_MAX, &i, &gen)) return nullptr;
+    if (!shm[i].aktywny || shm[i].generacja != gen) return nullptr;
+    if (indeks_out) *indeks_out = i;
+    return &shm[i];
+}
+
+bool shm_ma_dostep(const ShmObiekt& o, int pid) {
+    return pid > 0 && pid < static_cast<int>(PZB_MAKS_PROCESOW) && o.dostep[pid];
+}
+
+void shm_sprobuj_zwolnic(uint32_t i) {
+    if (i >= SHM_OBIEKTOW_MAX) return;
+    ShmObiekt& o = shm[i];
+    if (!o.aktywny || o.mapowania != 0 || o.wiadomosci != 0) return;
+    for (uint32_t pid = 1; pid < PZB_MAKS_PROCESOW; ++pid)
+        if (o.dostep[pid]) return;
+    for (uint32_t p = 0; p < o.stron; ++p)
+        if (o.fizyczne[p]) {
+            SHM_HAK_PRZED_ZWOLNIENIEM_RAMKI(o.fizyczne[p]);   // diagnostyka 6-S.4 (w produkcji pusty)
+            ZwolnijRamke(reinterpret_cast<void*>(o.fizyczne[p]));
+        }
+    if (o.fizyczne) kfree(o.fizyczne);
+    if (shm_zajete >= o.stron * STRONA) shm_zajete -= o.stron * STRONA;
+    const uint32_t gen = o.generacja;
+    o = {};
+    o.generacja = gen;
+}
+
+uint64_t shm_create(proces_t& proces, uint64_t size, uint64_t flags64) {
+    if (size == 0 || size > SHM_ROZMIAR_MAX ||
+        size > UINT64_MAX - (STRONA - 1ULL)) return 0;
+    const uint32_t flags = static_cast<uint32_t>(flags64);
+    if (static_cast<uint64_t>(flags) != flags64 ||
+        (flags & ~(BWS_SHM_READ | BWS_SHM_WRITE)) != 0 ||
+        (flags & BWS_SHM_READ) == 0) return 0;
+    const uint64_t rounded = (size + STRONA - 1ULL) & ~(STRONA - 1ULL);
+    if (rounded > SHM_GLOBAL_MAX || shm_zajete > SHM_GLOBAL_MAX - rounded)
+        return 0;
+    uint32_t slot = SHM_OBIEKTOW_MAX;
+    for (uint32_t i = 0; i < SHM_OBIEKTOW_MAX; ++i)
+        if (!shm[i].aktywny) { slot = i; break; }
+    if (slot == SHM_OBIEKTOW_MAX) return 0;
+
+    ShmObiekt nowy{};
+    nowy.aktywny = true;
+    nowy.owner_pid = aktualny_pid;
+    nowy.flagi = flags;
+    nowy.rozmiar = size;
+    nowy.stron = static_cast<uint32_t>(rounded / STRONA);
+    nowy.fizyczne = static_cast<uint64_t*>(
+        kmalloc(static_cast<uint64_t>(nowy.stron) * sizeof(uint64_t)));
+    if (!nowy.fizyczne) return 0;
+    wyzeruj(nowy.fizyczne,
+            static_cast<size_t>(nowy.stron) * sizeof(uint64_t));
+    nowy.dostep[aktualny_pid] = true;
+    uint32_t gen = ++shm_generacje[slot];
+    if (gen == 0) gen = ++shm_generacje[slot];
+    nowy.generacja = gen;
+
+    for (uint32_t p = 0; p < nowy.stron; ++p) {
+        void* frame = ZaalokujRamke();
+        if (!frame) {
+            for (uint32_t j = 0; j < p; ++j)
+                ZwolnijRamke(reinterpret_cast<void*>(nowy.fizyczne[j]));
+            kfree(nowy.fizyczne);
+            return 0;
+        }
+        const uint64_t pa = reinterpret_cast<uint64_t>(frame);
+        void* kva = FizycznyZakresDoWirtualnego(pa, STRONA);
+        if (!kva) {
+            ZwolnijRamke(frame);
+            for (uint32_t j = 0; j < p; ++j)
+                ZwolnijRamke(reinterpret_cast<void*>(nowy.fizyczne[j]));
+            kfree(nowy.fizyczne);
+            return 0;
+        }
+        wyzeruj(kva, STRONA);
+        nowy.fizyczne[p] = pa;
+    }
+    shm[slot] = nowy;
+    shm_zajete += rounded;
+    (void)proces;
+    return utworz_handle(slot, gen);
+}
+
+uint64_t shm_map(proces_t&, uint64_t handle, uint64_t flags64) {
+    uint32_t obj_index = 0;
+    ShmObiekt* o = shm_z_handle(handle, &obj_index);
+    const uint32_t flags = static_cast<uint32_t>(flags64);
+    if (!o || !shm_ma_dostep(*o, aktualny_pid) ||
+        static_cast<uint64_t>(flags) != flags64 ||
+        (flags & ~(BWS_SHM_READ | BWS_SHM_WRITE)) != 0 ||
+        (flags & BWS_SHM_READ) == 0 || (flags & ~o->flagi) != 0) return 0;
+    ShmMapowanie*& mapy = shm_mapowania[aktualny_pid];
+    if (!mapy) {
+        mapy = static_cast<ShmMapowanie*>(kmalloc(
+            sizeof(ShmMapowanie) * SHM_MAPOWAN_NA_PROCES));
+        if (!mapy) return 0;
+        wyzeruj(mapy, sizeof(ShmMapowanie) * SHM_MAPOWAN_NA_PROCES);
+    }
+    uint32_t slot = SHM_MAPOWAN_NA_PROCES;
+    for (uint32_t i = 0; i < SHM_MAPOWAN_NA_PROCES; ++i)
+        if (!mapy[i].aktywne) { slot = i; break; }
+    if (slot == SHM_MAPOWAN_NA_PROCES) return 0;
+    const auto& layout = uklady_procesow[aktualny_pid];
+    const uint64_t adres = (layout.wersja == 2 ? layout.shm_baza : SHM_BAZA) + static_cast<uint64_t>(slot) * SHM_SLOT_STRIDE;
+    uint32_t mapped = 0;
+    for (; mapped < o->stron; ++mapped) {
+        const uint64_t va = adres + static_cast<uint64_t>(mapped) * STRONA;
+        if (!VmmMapujStroneWspoldzielona(
+                reinterpret_cast<void*>(va),
+                reinterpret_cast<void*>(o->fizyczne[mapped]),
+                (flags & BWS_SHM_WRITE) != 0)) break;
+    }
+    if (mapped != o->stron) {
+        while (mapped != 0) {
+            --mapped;
+            (void)VmmOdmapujStroneWspoldzielona(reinterpret_cast<void*>(
+                adres + static_cast<uint64_t>(mapped) * STRONA));
+        }
+        return 0;
+    }
+    mapy[slot] =
+        {true, handle, adres, o->rozmiar, obj_index};
+    ++o->mapowania;
+    return adres;
+}
+
+uint64_t shm_unmap(uint64_t adres) {
+    if ((adres & (STRONA - 1ULL)) != 0) return 0;
+    ShmMapowanie* mapy = shm_mapowania[aktualny_pid];
+    if (!mapy) return 0;
+    for (uint32_t i = 0; i < SHM_MAPOWAN_NA_PROCES; ++i) {
+        ShmMapowanie& m = mapy[i];
+        if (!m.aktywne || m.adres != adres) continue;
+        ShmObiekt* o = shm_z_handle(m.handle);
+        if (!o) return 0;
+        uint32_t done = 0;
+        for (; done < o->stron; ++done)
+            if (!VmmOdmapujStroneWspoldzielona(reinterpret_cast<void*>(
+                    adres + static_cast<uint64_t>(done) * STRONA))) break;
+        if (done != o->stron) return 0;
+        const uint32_t oi = m.obiekt;
+        m = {};
+        if (o->mapowania) --o->mapowania;
+        shm_sprobuj_zwolnic(oi);
+        return 1;
+    }
+    return 0;
+}
+
+uint64_t shm_close(uint64_t handle) {
+    uint32_t index = 0;
+    ShmObiekt* o = shm_z_handle(handle, &index);
+    if (!o || !shm_ma_dostep(*o, aktualny_pid)) return 0;
+    o->dostep[aktualny_pid] = false;
+    shm_sprobuj_zwolnic(index);
+    return 1;
+}
+
+/*
+ * Faza 6-S.4 (F6). Usuniecie WSZYSTKICH mapowan SHM procesu `pid` z jego przestrzeni `przestrzen` (nullptr = biezace
+ * CR3, czyli samozakonczenie), takze gdy przestrzen jest nieaktywna (sprzatanie odroczone po BWS 97 / eskalacji).
+ *
+ * Niezmienniki:
+ *  - licznik `mapowania` obiektu jest zmniejszany, a rekord mapowania kasowany, DOPIERO gdy kazda strona tego mapowania
+ *    ma potwierdzony brak liscia w przestrzeni procesu (VMM: 1 = usuniety, 0 = brak). Blad (-1) pozostawia rekord i licznik
+ *    nietkniete - ramka nie moze wrocic do PMM, dopoki lisc moze istniec;
+ *  - wywolanie jest idempotentne i bezpieczne przy ponowieniu: strony juz usuniete daja 0 (brak), rekordy usuniete nie
+ *    sa liczone drugi raz;
+ *  - ramki trafiaja do PMM wylacznie przez shm_sprobuj_zwolnic (mapowania == 0, brak wiadomosci, brak dostepu).
+ * Zwraca true, gdy proces nie ma juz zadnego rekordu mapowania SHM.
+ */
+bool shm_odmapuj_procesu(int pid, void* przestrzen) {
+    if (pid <= 0 || pid >= static_cast<int>(PZB_MAKS_PROCESOW)) return true;
+    ShmMapowanie* mapy = shm_mapowania[pid];
+    if (!mapy) return true;
+    bool komplet = true;
+    for (uint32_t i = 0; i < SHM_MAPOWAN_NA_PROCES; ++i) {
+        ShmMapowanie& m = mapy[i];
+        if (!m.aktywne) continue;
+        ShmObiekt* o = shm_z_handle(m.handle);
+        if (!o) { komplet = false; continue; }   // obiekt nie moze zniknac przy mapowania > 0: niespojnosc, nie zwalniac
+        bool strony_usuniete = true;
+        for (uint32_t p = 0; p < o->stron; ++p) {
+            if (VmmOdmapujStroneWspoldzielonaWPrzestrzeni(przestrzen, reinterpret_cast<void*>(
+                    m.adres + static_cast<uint64_t>(p) * STRONA)) < 0) { strony_usuniete = false; break; }
+        }
+        if (!strony_usuniete) { komplet = false; continue; }
+        const uint32_t oi = m.obiekt;
+        m = {};
+        if (o->mapowania) --o->mapowania;
+        shm_sprobuj_zwolnic(oi);
+    }
+    if (komplet) {
+        kfree(mapy);
+        shm_mapowania[pid] = nullptr;
+    }
+    return komplet;
+}
+
+/* Odebranie procesowi dostepu do wszystkich obiektow (idempotentne). Obiekt z zywymi mapowaniami nie jest zwalniany. */
+void shm_odbierz_dostep_procesu(int pid) {
+    if (pid <= 0 || pid >= static_cast<int>(PZB_MAKS_PROCESOW)) return;
+    for (uint32_t i = 0; i < SHM_OBIEKTOW_MAX; ++i) {
+        if (!shm[i].aktywny) continue;
+        shm[i].dostep[pid] = false;
+        shm_sprobuj_zwolnic(i);
+    }
+}
+
+/* Zakonczenie procesu (bws_nowoczesne_posprzataj_proces). aktywny_cr3: CR3 = przestrzen procesu (samozakonczenie,
+ * zakonczenie po wyjatku) - liscie usuwane tutaj (z invlpg). Inaczej rekordy mapowan zostaja dla etapu Shm schedulera. */
+void shm_posprzataj_przy_zakonczeniu(int pid, bool aktywny_cr3) {
+    if (aktywny_cr3) (void)shm_odmapuj_procesu(pid, nullptr);   // niekompletne: rekordy zostaja dla schedulera
+    shm_odbierz_dostep_procesu(pid);
+}
+
+/* Etap Shm sprzatania odroczonego (scheduler). true = brak rekordow mapowan SHM procesu. Bezpieczne przy ponowieniu. */
+bool shm_krok_sprzatania_odroczonego(int pid, void* przestrzen) {
+    if (pid <= 0 || pid >= static_cast<int>(PZB_MAKS_PROCESOW)) return true;
+    if (!przestrzen) return shm_mapowania[pid] == nullptr;   // brak przestrzeni: rekordow nie da sie zweryfikowac
+    const bool komplet = shm_odmapuj_procesu(pid, przestrzen);
+    shm_odbierz_dostep_procesu(pid);
+    return komplet;
+}

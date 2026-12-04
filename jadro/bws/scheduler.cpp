@@ -27,6 +27,7 @@ extern "C" bool pcm_posprzataj_proces(uint32_t, uint64_t) __attribute__((weak));
 #include "idt.h"
 #include "punkt_zwrotu_syscalla.h"
 #include "zakonczenie_procesu.h"
+#include "sprzatanie_procesu.h"
 #include "rozliczanie_cpu.h"
 #include "procesy_migawka.h"
 #include "fpu.h"
@@ -165,10 +166,16 @@ extern "C" void ZniszczPrzestrzenAdresowaProcesu(
     void* pml4
 ) __attribute__((weak));
 
+/* Faza 6-S.4: zniszczenie z jawnym wynikiem (0 zniszczona, 1 aktywna, 2 niepoprawna, 3 VMM niegotowy). */
+extern "C" int VmmZniszczPrzestrzenProcesuSprawdzona(void* pml4) __attribute__((weak));
+
 extern "C" void bws_nowoczesne_posprzataj_proces(
     int pid,
     bool aktywny_cr3
 ) __attribute__((weak));
+
+/* Faza 6-S.4 (F6): usuniecie lisci SHM z (nieaktywnej) przestrzeni procesu przed zwolnieniem referencji. */
+extern "C" bool bws_nowoczesne_odmapuj_shm_procesu(int pid, void* przestrzen) __attribute__((weak));
 
 /*
  * Kompozytor eksportuje usun_warstwe z linkowaniem C++ (skladacz_obrazu.h). Dawna deklaracja extern "C" nigdy sie
@@ -543,6 +550,10 @@ struct ZasobyDoZwolnienia {
     void* przestrzen_adresowa;
     void* baza_stosu_jadra;
     bool oczekuje;
+    /* Faza 6-S.4: etap sprzatania odroczonego (sprzatanie_procesu.h). blad_terminalny = slot trwale wycofany
+     * (zasoby celowo niezwolnione, PID nie wraca do puli); jawny stan, nie ciche skasowanie `oczekuje`. */
+    SprzatanieProcesu::Stan etap;
+    bool blad_terminalny;
 };
 
 static ZasobyDoZwolnienia zasoby_do_zwolnienia[
@@ -562,6 +573,19 @@ static void diag_proc_log(const char* tag, const char* const* klucze, const uint
 static uint64_t diag_proc_czas() { return hpet_dostepny() ? czas_monotoniczny_ns() : 0; }
 static int diag_proc_aktywne() { int a = 0; for (int i = 1; i < MAKS_PROCESOW; ++i) if (tablica_procesow[i].stan != PROCES_PUSTY) ++a; return a; }
 #endif
+
+/* Faza 6-S.4: log stanu terminalnego poza goraca sciezka timera (bufor nie powieksza ramki przerwania). */
+__attribute__((noinline, cold)) static void zglos_blad_terminalny_sprzatania(int pid, SprzatanieProcesu::Etap e) {
+    char b[96] = "[SPRZATANIE] BLAD TERMINALNY pid=";
+    size_t n = 33;
+    b[n++] = char('0' + (pid / 10) % 10); b[n++] = char('0' + pid % 10);
+    const char* t = e == SprzatanieProcesu::Etap::Shm ? " etap=shm" : " etap=przestrzen";
+    while (*t) b[n++] = *t++;
+    t = " - slot wycofany, zasoby niezwolnione\n";
+    while (*t && n + 1 < sizeof b) b[n++] = *t++;
+    b[n] = 0;
+    klog_serial(b);
+}
 
 static void posprzataj_zakonczone_procesy(
     int pid_biezacy
@@ -584,62 +608,83 @@ static void posprzataj_zakonczone_procesy(
             continue;
         }
 
-        if (okna_podrzedne_przed_sprzataniem)
-            okna_podrzedne_przed_sprzataniem(pid);
-        /* Kolejnosc jak w bws_zakoncz_biezacy_proces(): warstwa, powiadomienie WM, stan GUI (fokus nie wraca
-         * do warstwy zakonczonego procesu). Timer wchodzi tu tylko z Ring 3, z bezczynnego PID 0 przy wolnej
-         * blokadzie ekranu albo z jawnych punktow oczekiwania (idt.cpp), wiec blokada ekranu nie jest trzymana. */
-        /* Zwykle wyjscie (BWS 32) usunelo juz warstwe i powiadomilo WM - wtedy usun_warstwe nic nie robi
-         * (idempotentne), a powiadomienie nie jest powtarzane. */
-        const bool mial_warstwe = skladacz_obrazu_bajty_warstwy && skladacz_obrazu_bajty_warstwy(pid) != 0;
-        if (pcm_posprzataj_proces && !pcm_posprzataj_proces(static_cast<uint32_t>(pid),
-                g_generacja_procesu[pid])) continue;
-        if (usun_warstwe)
-            usun_warstwe(pid);
-        if (mial_warstwe && bws_gui_powiadom_lifecycle)
-            bws_gui_powiadom_lifecycle(BWS_ZDARZENIE_OKNO_ZAMKNIETE, pid);
-        if (bws_gui_usun_stan_procesu)
-            bws_gui_usun_stan_procesu(pid);
-        if (bws_gui_zwolnij_mysz_procesu)
-            bws_gui_zwolnij_mysz_procesu(pid);
-        if (bws_nowoczesne_posprzataj_proces)
-            bws_nowoczesne_posprzataj_proces(pid, false);
-
         /*
-         * Najpierw PML4 i strony user.
+         * Faza 6-S.4 (F6): odroczone sprzatanie jako maszyna stanow (sprzatanie_procesu.h). Kolejnosc ZYWOTNOSCI:
+         *   1. BWS/GUI/PCM (jak dotad; PCM moze odroczyc),
+         *   2. liscie SHM usuniete z przestrzeni procesu -> dopiero potem referencje (i ewentualnie ramki do PMM),
+         *   3. zniszczenie przestrzeni z jawnym wynikiem VMM (wyrejestrowanie -> liscie -> ramki prywatne -> tablice),
+         *   4. stos jadra i slot (PID wraca do puli).
+         * Wczesniej referencje SHM byly zwalniane bez usuniecia lisci (ramki w PMM nadal zmapowane U w zarejestrowanej
+         * przestrzeni), a pominiete zniszczenie przestrzeni i tak konczylo sprzatanie (oczekuje = false).
          */
-        if (zasoby.przestrzen_adresowa) {
-            uint64_t stare_cr3 = 0;
-            const bool stare_cr3_poprawne =
-                WirtualnyDoFizycznego(
-                    zasoby.przestrzen_adresowa,
-                    &stare_cr3
-                );
-
-            if (stare_cr3_poprawne &&
-                stare_cr3 != 0 &&
-                stare_cr3 != biezacy_cr3 &&
-                ZniszczPrzestrzenAdresowaProcesu) {
-
-                ZniszczPrzestrzenAdresowaProcesu(
-                    zasoby.przestrzen_adresowa
-                );
-
-                zasoby.przestrzen_adresowa =
-                    nullptr;
+        struct OpsSprzatania {
+            int pid;
+            uint64_t biezacy_cr3;
+            ZasobyDoZwolnienia& z;
+            bool posprzataj_bws() {
+                if (okna_podrzedne_przed_sprzataniem)
+                    okna_podrzedne_przed_sprzataniem(pid);
+                /* Kolejnosc jak w bws_zakoncz_biezacy_proces(): warstwa, powiadomienie WM, stan GUI (fokus nie wraca
+                 * do warstwy zakonczonego procesu). Timer wchodzi tu tylko z Ring 3, z bezczynnego PID 0 przy wolnej
+                 * blokadzie ekranu albo z jawnych punktow oczekiwania (idt.cpp), wiec blokada ekranu nie jest trzymana. */
+                /* Zwykle wyjscie (BWS 32) usunelo juz warstwe i powiadomilo WM - wtedy usun_warstwe nic nie robi
+                 * (idempotentne), a powiadomienie nie jest powtarzane. */
+                const bool mial_warstwe = skladacz_obrazu_bajty_warstwy && skladacz_obrazu_bajty_warstwy(pid) != 0;
+                if (pcm_posprzataj_proces && !pcm_posprzataj_proces(static_cast<uint32_t>(pid),
+                        g_generacja_procesu[pid])) return false;
+                if (usun_warstwe)
+                    usun_warstwe(pid);
+                if (mial_warstwe && bws_gui_powiadom_lifecycle)
+                    bws_gui_powiadom_lifecycle(BWS_ZDARZENIE_OKNO_ZAMKNIETE, pid);
+                if (bws_gui_usun_stan_procesu)
+                    bws_gui_usun_stan_procesu(pid);
+                if (bws_gui_zwolnij_mysz_procesu)
+                    bws_gui_zwolnij_mysz_procesu(pid);
+                /* aktywny_cr3 = false: rekordy mapowan SHM NIE sa tu zwalniane (etap Shm ponizej). */
+                if (bws_nowoczesne_posprzataj_proces)
+                    bws_nowoczesne_posprzataj_proces(pid, false);
+                return true;
             }
+            bool odmapuj_shm() {
+                return !bws_nowoczesne_odmapuj_shm_procesu ||
+                       bws_nowoczesne_odmapuj_shm_procesu(pid, z.przestrzen_adresowa);
+            }
+            void* przestrzen() { return z.przestrzen_adresowa; }
+            bool cr3_przestrzeni(uint64_t* cr3) { return WirtualnyDoFizycznego(z.przestrzen_adresowa, cr3); }
+            uint64_t biezacy() const { return biezacy_cr3; }
+            bool vmm_dostepny() { return VmmZniszczPrzestrzenProcesuSprawdzona != nullptr; }
+            int zniszcz() { return VmmZniszczPrzestrzenProcesuSprawdzona(z.przestrzen_adresowa); }
+            void wyczysc_przestrzen() { z.przestrzen_adresowa = nullptr; }
+            SprzatanieProcesu::WynikPrzestrzeni zniszcz_przestrzen() {
+                struct P {
+                    OpsSprzatania& o;
+                    void* przestrzen() { return o.przestrzen(); }
+                    bool cr3_przestrzeni(uint64_t* c) { return o.cr3_przestrzeni(c); }
+                    uint64_t biezacy_cr3() { return o.biezacy(); }
+                    bool vmm_dostepny() { return o.vmm_dostepny(); }
+                    int zniszcz() { return o.zniszcz(); }
+                    void wyczysc_przestrzen() { o.wyczysc_przestrzen(); }
+                } p{*this};
+                return SprzatanieProcesu::zniszcz_przestrzen_procesu(p);
+            }
+            void zakoncz() {
+                /* Prywatny stos Ring 0 zwalniany z galezi chronionych stosow jadra (po zniszczeniu przestrzeni). */
+                stos_jadra_zwolnij(pid);
+                z.baza_stosu_jadra = nullptr;
+            }
+            void blad_terminalny(SprzatanieProcesu::Etap e) { zglos_blad_terminalny_sprzatania(pid, e); }
+        } ops{pid, biezacy_cr3, zasoby};
+
+        const SprzatanieProcesu::Krok krok = SprzatanieProcesu::wykonaj(ops, zasoby.etap);
+        if (krok == SprzatanieProcesu::Krok::Ponow) continue;   // jeden krok na tick; stan zachowany
+        if (krok == SprzatanieProcesu::Krok::Blad) {
+            /* Jawny stan terminalny: slot zostaje KONCZACY (nigdy PUSTY - loader go nie uzyje), zasoby pozostaja
+             * przypisane (przestrzen niezniszczona, ramki niezwolnione). Brak dalszych prob w ticku. */
+            zasoby.blad_terminalny = true;
+            zasoby.oczekuje = false;
+            continue;
         }
 
-        /*
-         * Prywatny stos Ring 0 zwalniany z galezi chronionych stosow jadra.
-         */
-        stos_jadra_zwolnij(pid);
-        zasoby.baza_stosu_jadra = nullptr;
-
-        /*
-         * Gdy hook VMM nie istnieje, nie blokujemy ponownego uzycia PID.
-         * Pozostanie tylko bezpieczny wyciek strony/tabel VMM.
-         */
         zasoby.oczekuje = false;
         proces_t& proces=tablica_procesow[pid];
         proces.sciezka_pliku[0]='\0';
@@ -1608,6 +1653,7 @@ extern "C" void zakoncz_aktualny_proces() {
                 proces.baza_stosu_jadra
             );
 
+        zasoby.etap = SprzatanieProcesu::Stan{};
         zasoby.oczekuje = true;
     }
 
@@ -1667,10 +1713,11 @@ static int zazadaj_zakonczenia_impl(int pid, bool z_timera) {
         const ZakonczenieProcesu::Decyzja d = ZakonczenieProcesu::ocen_zadanie(pid, z_timera ? -1 : aktualny_pid, stan, MAKS_PROCESOW);
         ZasobyDoZwolnienia& zasoby = zasoby_do_zwolnienia[pid];
         if (d == ZakonczenieProcesu::Decyzja::Zakoncz || d == ZakonczenieProcesu::Decyzja::JuzWTrakcie) {
-            if (!zasoby.oczekuje && (proces.przestrzen_adresowa || proces.baza_stosu_jadra)) {
+            if (!zasoby.oczekuje && !zasoby.blad_terminalny && (proces.przestrzen_adresowa || proces.baza_stosu_jadra)) {
                 // takze dla slotu juz oznaczonego KONCZACY bez zapisanych zasobow (stary BWS 97): dopisz je teraz
                 zasoby.przestrzen_adresowa = proces.przestrzen_adresowa;
                 zasoby.baza_stosu_jadra = reinterpret_cast<void*>(proces.baza_stosu_jadra);
+                zasoby.etap = SprzatanieProcesu::Stan{};
                 zasoby.oczekuje = true;
             }
             if (d == ZakonczenieProcesu::Decyzja::Zakoncz) {

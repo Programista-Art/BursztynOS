@@ -692,6 +692,22 @@ zwrocie błędu (cytat UEFI + obserwacja OVMF), zachowanie jądra na gościu 256
 | D-08 | Próg regresji wydajności (klon, start aplikacji, IRQ-off) | do ustalenia po pomiarze linii bazowej |
 | D-09 | Kolejność kamieni §16 | jak niżej |
 
+### 15.1. Rozstrzygnięcia właściciela (zapis po 6-S.1, przed 6-S.4; tabela powyżej bez zmian - historia)
+
+| ID | Rozstrzygnięcie |
+|---|---|
+| D-01 | Opcja D **warunkowo** przyjęta jako preferowana architektura ZT-12 - wymaga dalszej weryfikacji i osobnej autoryzacji implementacji. |
+| D-02 | Wyczerpujący skan tablic stron pozostaje diagnostyczny; nie wchodzi do produkcyjnej szybkiej ścieżki pieczętowania. |
+| D-03 | Bez zmian: 64 MiB na moduł rozruchowy, 128 MiB łącznie, 32 moduły. |
+| D-04 | Moduły opcjonalne mogą być pomijane z jawnie zatwierdzonych powodów zgodności i zasobów; wymagane mają priorytet. Błędy odczytu, integralności, sprzeczna konfiguracja i kolizje zasobów - fail-closed. |
+| D-05 | Odmowa rozruchu zainstalowanego systemu: jawny wybór odzyskiwania i bezpieczne domyślne zatrzymanie; brak automatycznego powrotu do znanej niebezpiecznej ścieżki GRUB. |
+| D-06 | Stos BRB: 32 KiB na pełny łańcuch, 8 KiB na funkcję, ostrzeżenie od 4 KiB (UEFI 2.11 §2.3.4: ≥ 128 KiB stosu w środowisku boot services x64). |
+| D-07 | Referencyjny TCG pozostaje BLOCKED; bez zmian limitów hosta, RAM gościa i konfiguracji bufora translacji. |
+| D-08 | Najpierw pomiar linii bazowej wydajności, potem licznik mapowań. Proponowane progi regresji startu aplikacji: mediana 10 %, P95 15 %, P99 20 % (z zastrzeżeniem jakości pomiaru i analizy wartości bezwzględnych). |
+| D-09 | Kolejność wykonania: 6-S.4, 6-S.5a, 6-S.5b, 6-S.2, 6-S.3, 6-S.6 (identyfikatory bez zmian); 6-S.4 pierwszy. Żaden kamień poza autoryzowanym nie jest rozpoczynany bez osobnej zgody. |
+
+Wykonanie 6-S.4: `docs/brb/faza-6-s-4-cykl-zycia-shm.md`. Pozostałe decyzje nie są implementowane w 6-S.4.
+
 ---
 
 ## 16. Sekwencja kamieni (każdy weryfikowalny osobno)

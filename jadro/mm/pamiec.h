@@ -556,6 +556,14 @@ extern "C" bool VmmOdmapujStroneWspoldzielona(
     void* adres_wirtualny
 );
 
+/* Faza 6-S.4 (F6): lisc SHM w WSKAZANEJ zarejestrowanej przestrzeni procesu (nullptr = biezace CR3), takze
+ * nieaktywnej. 1 = usuniety, 0 = brak liscia, -1 = blad (referencji SHM nie wolno wtedy zwolnic). */
+extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* adres_wirtualny);
+
+/* Faza 6-S.4: zniszczenie przestrzeni procesu z jawnym wynikiem: 0 zniszczona, 1 aktywna w CR3 (ponow), 2 niepoprawna
+ * (niezarejestrowana/baza/korzen niedostepny - bez zmian), 3 VMM niegotowy. */
+extern "C" int VmmZniszczPrzestrzenProcesuSprawdzona(void* pml4);
+
 /* Czy sprzet obsluguje bit NX i czy EFER.NXE jest wlaczony.
  *
  * Warstwy publikujace strony Ring 3 (sterta BWS, SHM, loader) uzywaja tego

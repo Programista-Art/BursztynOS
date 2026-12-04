@@ -37,6 +37,7 @@
 #include "pamiec_procesu.h"
 #include "obraz_jadra.h"
 #include "ramki_kodu.h"
+#include "vmm_odmapowanie_shm.h"
 
 #include <stdint.h>
 #include <stddef.h>
@@ -1938,6 +1939,10 @@ static void zniszcz_hierarchie_procesu(
                 continue;
             }
 
+            /* Faza 6-S.4: najpierw usuniecie liscia, dopiero potem zwrot ramki do PMM (ten sam niezmiennik co dla SHM i
+             * ramek kodu: ramka wolna w PMM nie ma zadnego mapowania niebezposredniego). */
+            tabela[i] = 0;
+
             if (fiz != 0) {
                 ZwolnijRamke(
                     reinterpret_cast<void*>(
@@ -1945,8 +1950,6 @@ static void zniszcz_hierarchie_procesu(
                     )
                 );
             }
-
-            tabela[i] = 0;
         }
 
         zwolnij_ramke_tablicy(
@@ -2603,6 +2606,35 @@ extern "C" bool VmmOdmapujStroneWspoldzielona(
         aktualne, reinterpret_cast<uint64_t>(adres_wirtualny));
 }
 
+static_assert(VmmOdmapowanieShm::P == PTE_PRESENT && VmmOdmapowanieShm::U == PTE_USER &&
+              VmmOdmapowanieShm::PS == PDE_PS && VmmOdmapowanieShm::SHARED == PTE_SHARED,
+              "vmm_odmapowanie_shm.h: bity PTE musza zgadzac sie z vmm.cpp");
+
+static bool przestrzen_procesu_zarejestrowana(const uint64_t* pml4) {
+    if (!pml4 || pml4 == bazowe_pml4_jadra) return false;
+    for (uint64_t* p : g_rejestr_przestrzeni.wpisy) if (p == pml4) return true;
+    return false;
+}
+
+/*
+ * Faza 6-S.4 (F6): usuniecie liscia SHM w WSKAZANEJ zarejestrowanej przestrzeni procesu (nullptr = biezace CR3), takze
+ * nieaktywnej - sprzatanie odroczone procesu zakonczonego z zewnatrz. Wynik: 1 = lisc usuniety, 0 = brak liscia,
+ * -1 = blad (przestrzen niezarejestrowana / baza / niespojny wpis pod VA SHM). Referencje SHM wolno zwolnic tylko dla 1/0.
+ * Punkt linearyzacji: zapis 0 do liscia pod BlokadaVMM; dla przestrzeni aktywnej natychmiast invlpg.
+ */
+extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* adres_wirtualny) {
+    BlokadaVMM blokada;
+    if (!vmm_zainicjalizowany) return -1;
+    uint64_t* aktualne = pml4_z_cr3();
+    uint64_t* cel = pml4 ? static_cast<uint64_t*>(pml4) : aktualne;
+    if (!przestrzen_procesu_zarejestrowana(cel)) return -1;
+    struct Ops {
+        uint64_t* tabela(uint64_t wpis) { return tabela_z_wpisu(wpis); }
+        void uniewaznij(uint64_t va) { uniewaznij_tlb(va); }
+    } o;
+    return static_cast<int>(VmmOdmapowanieShm::odmapuj(o, cel, reinterpret_cast<uint64_t>(adres_wirtualny), cel == aktualne));
+}
+
 /* =========================================================================
  * INICJALIZACJA
  * ========================================================================= */
@@ -2801,45 +2833,24 @@ void UstawPrzestrzenAdresowa(
  * NISZCZENIE PRYWATNEJ PRZESTRZENI PROCESU
  * ========================================================================= */
 
-extern "C" void ZniszczPrzestrzenAdresowaProcesu(
-    void* pml4
-) {
-    if (!pml4) {
-        return;
-    }
-
-    uint64_t* do_zniszczenia =
-        static_cast<uint64_t*>(
-            pml4
-        );
-
+/*
+ * Faza 6-S.4: zniszczenie z jawnym wynikiem (sprzatanie odroczone nie moze uznac przestrzeni za zniszczona, gdy VMM
+ * odmowil). 0 = zniszczona (wyrejestrowana, tablice i ramki prywatne zwolnione), 1 = przestrzen aktywna w CR3 (ponow
+ * pozniej), 2 = niepoprawna (baza, niezarejestrowana, korzen poza Direct-Map) - nic nie zmieniono, 3 = VMM niegotowy.
+ * Kolejnosc: wyrejestrowanie (pozniejsze mapowania jadra nie dotkna tablic) -> zerowanie lisci i zwolnienie ramek
+ * (zniszcz_hierarchie_procesu: lisc przed ramka) -> zwolnienie tablic. Przestrzen nieaktywna i bez PCID: brak wpisow TLB.
+ */
+extern "C" int VmmZniszczPrzestrzenProcesuSprawdzona(void* pml4) {
+    if (!pml4) return 2;
+    uint64_t* do_zniszczenia = static_cast<uint64_t*>(pml4);
     BlokadaVMM blokada;
-
-    if (!vmm_zainicjalizowany ||
-        !bazowe_pml4_jadra) {
-        return;
-    }
-
-    if (do_zniszczenia ==
-        bazowe_pml4_jadra) {
-        return;
-    }
-
-    /*
-     * Nigdy nie zwalniamy tablic, z ktorych CPU aktualnie korzysta.
-     */
-    if (do_zniszczenia ==
-        pml4_z_cr3()) {
-        return;
-    }
-
+    if (!vmm_zainicjalizowany || !bazowe_pml4_jadra) return 3;
+    if (do_zniszczenia == bazowe_pml4_jadra) return 2;
+    /* Nigdy nie zwalniamy tablic, z ktorych CPU aktualnie korzysta. */
+    if (do_zniszczenia == pml4_z_cr3()) return 1;
     uint64_t fiz = 0;
-
-    if (!WirtualnyDoFizycznego(
-            do_zniszczenia,
-            &fiz)) {
-        return;
-    }
+    if (!WirtualnyDoFizycznego(do_zniszczenia, &fiz) || !tabela_fizyczna_bezposrednio_dostepna(fiz)) return 2;
+    if (!przestrzen_procesu_zarejestrowana(do_zniszczenia)) return 2;
     {   /* Faza 4C-S: przestrzen wycofana z audytu (tablice zaraz zostana zwolnione). */
         char b[64] = "[VMM] przestrzen procesu zniszczona CR3=0x";   // 42 znaki + 16 cyfr + NUL
         for (int k = 0; k < 16; ++k) b[42 + k] = "0123456789ABCDEF"[(fiz >> (60 - 4 * k)) & 0xF];
@@ -2847,20 +2858,9 @@ extern "C" void ZniszczPrzestrzenAdresowaProcesu(
         SerialLog(b);
         SerialLog("\n");
     }
-
-    if (!tabela_fizyczna_bezposrednio_dostepna(
-            fiz)) {
-        return;
-    }
-
     /* Najpierw wyrejestrowanie: pozniejsze mapowania jadra nie moga dotknac tablic w trakcie zwalniania. */
     g_rejestr_przestrzeni.usun(do_zniszczenia);
-
-    zniszcz_hierarchie_procesu(
-        do_zniszczenia,
-        4
-    );
-
+    zniszcz_hierarchie_procesu(do_zniszczenia, 4);
     {   /* Faza 4C-S2: bilans po zniszczeniu (ramki PMM, zywe tablice stron, strefa kodu). */
         const char* sufiksy[4] = {"[VMM] po zniszczeniu wolne_ramki=", " tablice=", " zapieczetowane=", " kwarantanna="};
         const uint64_t wartosci[4] = {pmm_pobierz_wolne_ramki(), g_tablice_przydzielone - g_tablice_zwolnione,
@@ -2879,6 +2879,66 @@ extern "C" void ZniszczPrzestrzenAdresowaProcesu(
         b[n] = 0;
         SerialLog(b);
     }
+    return 0;
+}
+
+#ifndef BURSZTYN_DIAG_SHM_6S4
+#define BURSZTYN_DIAG_SHM_6S4 0
+#endif
+#if BURSZTYN_DIAG_SHM_6S4
+/*
+ * Faza 6-S.4 - WYLACZNIE diagnostyka (niezalezna wyrocznia testu natywnego): liczba obecnych lisci (4K/2M/1G) w bazie
+ * jadra i we wszystkich zarejestrowanych przestrzeniach, ktore pokrywaja ramke `pa`, z wylaczeniem dwoch aliasow
+ * bezposrednich (HHDM: VA = BAZA_MAPOWANIA_FIZYCZNEGO + pa; tozsamosc nadzorcy: VA == pa). Czyta tylko tablice stron -
+ * nie korzysta z metadanych SHM ani PMM. Gorna polowa (wspolne poddrzewa) liczona raz (z bazy).
+ */
+static uint32_t diag_policz_liscie(const uint64_t* tab, int poziom, uint64_t va_baza, uint64_t pa, bool gorna, uint64_t* pierwszy) {
+    uint32_t n = 0;
+    const uint64_t rozmiar = 1ULL << (12 + 9 * (poziom - 1));
+    for (unsigned i = 0; i < 512; ++i) {
+        if (poziom == 4 && (i >= 256) != gorna) continue;
+        const uint64_t e = tab[i];
+        if (!(e & PTE_PRESENT)) continue;
+        uint64_t va = va_baza + uint64_t(i) * rozmiar;
+        if (poziom == 4 && i >= 256) va |= 0xFFFF000000000000ULL;
+        const bool lisc = poziom == 1 || (poziom < 4 && (e & PDE_PS));
+        if (lisc) {
+            const uint64_t baza = e & (poziom == 1 ? MASKA_ADRESU_4K : (poziom == 2 ? MASKA_ADRESU_2M : MASKA_ADRESU_1G));
+            if (pa < baza || pa >= baza + rozmiar) continue;
+            const uint64_t va_pa = va + (pa - baza);
+            if (va_pa == BAZA_MAPOWANIA_FIZYCZNEGO + pa) continue;
+            if (va_pa == pa && !(e & PTE_USER)) continue;
+            if (!n && pierwszy) *pierwszy = va_pa;
+            ++n;
+            continue;
+        }
+        const uint64_t* dz = tabela_z_wpisu(e);
+        if (dz) n += diag_policz_liscie(dz, poziom - 1, va, pa, gorna, pierwszy && !n ? pierwszy : nullptr);
+    }
+    return n;
+}
+extern "C" uint32_t VmmDiagMapowaniaRamki(uint64_t pa, uint64_t* pierwszy_va) {
+    BlokadaVMM blokada;
+    if (pierwszy_va) *pierwszy_va = 0;
+    if (!vmm_zainicjalizowany || !bazowe_pml4_jadra) return 0xFFFFFFFFU;
+    uint32_t n = diag_policz_liscie(bazowe_pml4_jadra, 4, 0, pa, true, pierwszy_va);
+    n += diag_policz_liscie(bazowe_pml4_jadra, 4, 0, pa, false, pierwszy_va);
+    for (uint64_t* p : g_rejestr_przestrzeni.wpisy)
+        if (p) n += diag_policz_liscie(p, 4, 0, pa, false, pierwszy_va);
+    return n;
+}
+extern "C" bool VmmDiagPrzestrzenZarejestrowana(void* pml4) {
+    BlokadaVMM blokada;
+    return przestrzen_procesu_zarejestrowana(static_cast<uint64_t*>(pml4));
+}
+#endif
+
+/* Dotychczasowe API (loader: wycofanie wlasnej, zarejestrowanej przestrzeni). Zachowanie bez zmian poza tym, ze
+ * przestrzen niezarejestrowana nie jest juz niszczona (nikt jej nie tworzy poza UtworzPrzestrzenAdresowaProcesu). */
+extern "C" void ZniszczPrzestrzenAdresowaProcesu(
+    void* pml4
+) {
+    (void)VmmZniszczPrzestrzenProcesuSprawdzona(pml4);
 }
 
 /*
