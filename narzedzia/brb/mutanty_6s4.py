@@ -24,7 +24,7 @@ KORZEN = pathlib.Path(__file__).resolve().parents[2]
 I = 'jadro/bws/shm_obiekty.inc'
 S = 'jadro/bws/sprzatanie_procesu.h'
 V = 'jadro/mm/vmm_odmapowanie_shm.h'
-ZRODLA = [I, S, V, 'testy/test_6s4_cykl_shm_host.cpp']
+ZRODLA = [I, S, V, 'testy/test_6s4_cykl_shm_host.cpp', 'jadro/rdzen/diag6s4_wyrocznia.h']
 KOMPILATOR = 'g++-13'
 FLAGI = ['-std=c++17', '-O1', '-g', '-Wall', '-Wextra', '-Wshadow', '-fsanitize=address,undefined',
          '-fno-sanitize-recover=all', '-fno-omit-frame-pointer', '-I.']

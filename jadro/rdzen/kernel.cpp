@@ -2977,9 +2977,21 @@ extern "C" uint32_t VmmDiagMapowaniaRamki(uint64_t pa, uint64_t* pierwszy_va);
 extern "C" bool VmmDiagPrzestrzenZarejestrowana(void* pml4);
 extern "C" uint64_t pmm_odmowy_straznika_zwalniania();
 bool CzyRamkaWolna(uint64_t adres_fizyczny);
+#include "diag6s4_wyrocznia.h"
+/*
+ * Faza 6-S.4-R (poprawki diagnostyki po kvm-1):
+ *  - konwencja: KAZDE oczekiwanie wykonywane najpierw, potem wartosci zapisywane do zmiennych lokalnych, potem
+ *    asercja - wypisywane a=/b= opisuja dokladnie stan oceniany przez asercje (kvm-1: nieokreslona kolejnosc
+ *    argumentow wypisywala wartosci sprzed oczekiwania),
+ *  - cykl przestrzeni: N przed uruchomieniem, N + 1 podczas zycia, N po sprzataniu + rejestracja TEJ przestrzeni
+ *    (diag6s4_wyrocznia.h); kvm-1 oczekiwalo blednie N - 1,
+ *  - pliki fikstury i trwale alokacje diagnostyczne przed migawka bazowa; migawki ramek na etapach; druga (rozgrzana)
+ *    powtorka scenariuszy do bilansu ramek,
+ *  - bezpieczne natywne odmowy VMM (null, baza, niezarejestrowany wskaznik) bez zmian stanu produkcyjnego.
+ */
 namespace Diag6s4 {
 static uint32_t sprawdzen = 0, bledow = 0;
-static char linia[200];
+static char linia[240];
 static size_t n = 0;
 static void s(const char* x) { while (*x && n + 1 < sizeof linia) linia[n++] = *x++; linia[n] = 0; }
 static void h(uint64_t v) { s("0x"); for (int i = 15; i >= 0; --i) if (n + 1 < sizeof linia) linia[n++] = "0123456789abcdef"[(v >> (4 * i)) & 15]; linia[n] = 0; }
@@ -2987,6 +2999,7 @@ static void d(uint64_t v) { char t[24]; int k = 0; do { t[k++] = char('0' + v % 
 static void start() { n = 0; linia[0] = 0; s("[6S4-KVM] "); }
 static void wypisz() { wypisz_log(linia); }
 static void spij_ms(uint64_t ms) { const uint64_t t0 = czas_monotoniczny_ns(); while (czas_monotoniczny_ns() - t0 < ms * 1000000ULL) asm volatile("pause"); }
+// a i b MUSZA byc wartosciami juz zapisanymi przez wywolujacego (zmienne lokalne), nie wyrazeniami z efektami.
 static void sprawdz(bool ok, const char* nazwa, uint64_t a = 0, uint64_t b = 0) {
     ++sprawdzen; if (!ok) ++bledow;
     start(); s(ok ? "OK " : "BLAD "); s(nazwa); s(" a="); h(a); s(" b="); h(b); wypisz();
@@ -3000,8 +3013,9 @@ static int stan(int pid) { return tablica_procesow[pid].stan; }
 static bool zywy(int pid) { return pid > 0 && stan(pid) != PROCES_PUSTY && stan(pid) != PROCES_KONCZACY; }
 static char obraz[512 * 1024];
 static uint32_t rozmiar = 0;
+static const char* const SCIEZKI[4] = {"/programy/test.cebula/s6s4a.bur", "/programy/test.cebula/s6s4b.bur",
+                                       "/programy/test.cebula/s6s4c.bur", "/programy/test.cebula/s6s4d.bur"};
 static int uruchom(const char* sciezka, const char* arg) {
-    if (!rozmiar || !zapisz_plik_od_nowa(sciezka, obraz, rozmiar)) return -1;
     if (!bws_uruchom_program_z_pliku_z_argumentem(sciezka, PZB_UZYTKOWNIK, PRAWO_GUI, false, arg)) return -1;
     return loader_ostatni_pid_uruchomiony();
 }
@@ -3010,10 +3024,44 @@ static uint64_t licznik(uint64_t pa, unsigned slowo) {
     return m ? m[slowo] : 0;
 }
 static void liczniki(uint64_t* zw, uint64_t* na) { uint64_t va = 0, zaj = 0; bws_diag6s4_liczniki(zw, na, &va, &zaj); }
-// Zakonczenie procesu z jedynym/ostatnim uczestnikiem: ramki obiektu zwolnione po usunieciu wszystkich lisci.
+static uint32_t mapowania_ramki(uint64_t pa) { return VmmDiagMapowaniaRamki(pa, nullptr); }
+static bool zarejestrowana(void* p) { return p && VmmDiagPrzestrzenZarejestrowana(p); }
+
+// Migawka zasobow fizycznych (bilans ramek): caly sledzony zakres PMM (4 GiB) i zakres alokowalny (< 1 GiB).
+struct Migawka { uint64_t wolne, dostepne, wolne_1g, heap, przestrzenie, regiony, zapieczetowane, tablice_netto, kwarantanna, zw_shm, shm_zajete; };
+static uint64_t wolne_ponizej_1g() {
+    uint64_t w = 0;
+    for (uint64_t pa = 0x100000ULL; pa < 0x40000000ULL; pa += 4096) w += CzyRamkaWolna(pa) ? 1U : 0U;
+    return w;
+}
+static Migawka migawka(const char* etykieta) {
+    Migawka m{};
+    uint64_t st[10] = {};
+    VmmDiagStatystykiRamekKodu(st);
+    uint64_t zw = 0, na = 0, va = 0, zaj = 0;
+    bws_diag6s4_liczniki(&zw, &na, &va, &zaj);
+    m.wolne = pmm_pobierz_wolne_ramki(); m.dostepne = pmm_pobierz_dostepne_ramki(); m.wolne_1g = wolne_ponizej_1g();
+    m.heap = heap_zajete_bajty(); m.przestrzenie = VmmDiagLiczbaPrzestrzeni();
+    m.regiony = st[0]; m.zapieczetowane = st[1]; m.kwarantanna = st[5]; m.tablice_netto = st[8] - st[9];
+    m.zw_shm = zw; m.shm_zajete = zaj;
+    start(); s("MIGAWKA "); s(etykieta); s(" wolne="); d(m.wolne); s(" wolne_1g="); d(m.wolne_1g); s(" dostepne="); d(m.dostepne);
+    s(" tablice_netto="); d(m.tablice_netto); s(" regiony="); d(m.regiony); s(" zapieczetowane="); d(m.zapieczetowane);
+    s(" kwarantanna="); d(m.kwarantanna); s(" heap="); d(m.heap); s(" przestrzenie="); d(m.przestrzenie);
+    s(" zwolnione_shm="); d(m.zw_shm); s(" shm_zajete="); d(m.shm_zajete); wypisz();
+    return m;
+}
+static void roznica(const char* etykieta, const Migawka& a, const Migawka& b) {
+    auto sd = [](int64_t v) { if (v < 0) { s("-"); d(uint64_t(-v)); } else { s("+"); d(uint64_t(v)); } };
+    start(); s("BILANS "); s(etykieta); s(" d_wolne="); sd(int64_t(b.wolne - a.wolne)); s(" d_wolne_1g="); sd(int64_t(b.wolne_1g - a.wolne_1g));
+    s(" d_tablice_netto="); sd(int64_t(b.tablice_netto - a.tablice_netto)); s(" d_regiony="); sd(int64_t(b.regiony - a.regiony));
+    s(" d_zapieczetowane="); sd(int64_t(b.zapieczetowane - a.zapieczetowane)); s(" d_heap="); sd(int64_t(b.heap - a.heap));
+    s(" d_przestrzenie="); sd(int64_t(b.przestrzenie - a.przestrzenie)); s(" d_kwarantanna="); sd(int64_t(b.kwarantanna - a.kwarantanna)); wypisz();
+}
+
+// Zakonczenie procesu bedacego jedynym/ostatnim uczestnikiem obiektu (C: wyjatek, D: zwykle bez unmap).
 static void scenariusz_jedyny(const char* nazwa, const char* sciezka, char rola, uint32_t oczekiwane_strony) {
-    uint64_t zw0, na0; liczniki(&zw0, &na0);
-    const uint64_t przestrzenie0 = VmmDiagLiczbaPrzestrzeni();
+    uint64_t zw0 = 0, na0 = 0; liczniki(&zw0, &na0);
+    const uint64_t przestrzenie_przed = VmmDiagLiczbaPrzestrzeni();
     char arg[2] = {rola, 0};
     const int pid = uruchom(sciezka, arg);
     sprawdz(pid > 0, nazwa, uint64_t(pid));
@@ -3021,85 +3069,187 @@ static void scenariusz_jedyny(const char* nazwa, const char* sciezka, char rola,
     uint64_t hnd = 0, pa[4] = {}; uint32_t stron = 0;
     const bool jest = czekaj([&] { return bws_diag6s4_obiekt_tworcy(pid, &hnd, &stron, pa, 4) && bws_diag6s4_rekordy_procesu(pid) >= 1; }, 10000);
     sprawdz(jest && stron == oczekiwane_strony, "obiekt-utworzony", stron, hnd);
-    void* przestrzen = tablica_procesow[pid].przestrzen_adresowa;
-    sprawdz(VmmDiagMapowaniaRamki(pa[0], nullptr) >= 1, "mapowanie-zywe-przed-zakonczeniem", VmmDiagMapowaniaRamki(pa[0], nullptr));
+    void* const przestrzen = tablica_procesow[pid].przestrzen_adresowa;
+    const uint64_t przestrzenie_zywy = VmmDiagLiczbaPrzestrzeni();
+    const bool zar_zywy = zarejestrowana(przestrzen);
+    const uint32_t mp = mapowania_ramki(pa[0]);
+    sprawdz(mp >= 1, "mapowanie-zywe-przed-zakonczeniem", mp);
     const bool koniec = czekaj([&] { return stan(pid) == PROCES_PUSTY; }, 15000);
-    sprawdz(koniec, "slot-zwolniony", uint64_t(stan(pid)));
-    uint64_t zw1, na1; liczniki(&zw1, &na1);
-    sprawdz(!bws_diag6s4_stan(hnd, nullptr), "obiekt-zwolniony", hnd);
+    const int st = stan(pid);
+    sprawdz(koniec, "slot-zwolniony", uint64_t(st));
+    uint64_t zw1 = 0, na1 = 0; liczniki(&zw1, &na1);
+    const bool ob = bws_diag6s4_stan(hnd, nullptr);
+    sprawdz(!ob, "obiekt-zwolniony", hnd);
     sprawdz(zw1 - zw0 == oczekiwane_strony, "ramki-zwolnione-przez-shm", zw1 - zw0, oczekiwane_strony);
     sprawdz(na1 == na0, "brak-zwolnienia-zmapowanej-ramki", na1 - na0);
-    sprawdz(!VmmDiagPrzestrzenZarejestrowana(przestrzen), "brak-zarejestrowanej-przestrzeni", reinterpret_cast<uint64_t>(przestrzen));
-    /* przestrzenie0 zmierzone PRZED uruchomieniem procesu (sesja kvm-1 oczekiwala bledne przestrzenie0 - 1). */
-    sprawdz(VmmDiagLiczbaPrzestrzeni() == przestrzenie0, "licznik-przestrzeni", VmmDiagLiczbaPrzestrzeni(), przestrzenie0);
-    for (uint32_t p = 0; p < stron && p < 4; ++p) sprawdz(VmmDiagMapowaniaRamki(pa[p], nullptr) == 0, "brak-lisci-ramki", pa[p]);
+    const uint64_t przestrzenie_po = VmmDiagLiczbaPrzestrzeni();
+    const bool zar_po = zarejestrowana(przestrzen);
+    const Diag6s4Wyrocznia::CyklPrzestrzeni c{przestrzenie_przed, przestrzenie_zywy, przestrzenie_po, zar_zywy, zar_po, przestrzen != nullptr};
+    const uint32_t m = Diag6s4Wyrocznia::ocen(c);
+    sprawdz(!(m & Diag6s4Wyrocznia::BLAD_ZAREJESTROWANA_PO), "brak-zarejestrowanej-przestrzeni", reinterpret_cast<uint64_t>(przestrzen), zar_po);
+    // Poprawiona semantyka kvm-1 "licznik-przestrzeni": po sprzataniu N (zmierzone przed uruchomieniem), nie N - 1.
+    sprawdz(!(m & Diag6s4Wyrocznia::BLAD_LICZNIK_PO), "licznik-przestrzeni", przestrzenie_po, przestrzenie_przed);
+    sprawdz(!(m & Diag6s4Wyrocznia::BLAD_LICZNIK_ZYWY), "licznik-przestrzeni-zywy", przestrzenie_zywy, przestrzenie_przed);
+    sprawdz(!(m & (Diag6s4Wyrocznia::BLAD_ZAREJESTROWANA_ZYWY | Diag6s4Wyrocznia::BLAD_WSKAZNIK)), "przestrzen-zarejestrowana-zywa",
+            reinterpret_cast<uint64_t>(przestrzen), zar_zywy);
+    for (uint32_t p = 0; p < stron && p < 4; ++p) { const uint32_t ml = mapowania_ramki(pa[p]); sprawdz(ml == 0, "brak-lisci-ramki", pa[p], ml); }
 }
+
+// Wielu uczestnikow: tworca A (dwa mapowania), uczestnik B; wymuszone zakonczenie A, potem B (ostatni).
+static void scenariusz_wielu(uint64_t na0) {
+    const uint64_t n0 = VmmDiagLiczbaPrzestrzeni();
+    const int a = uruchom(SCIEZKI[0], "A");
+    sprawdz(a > 0, "uruchom-A", uint64_t(a));
+    uint64_t hnd = 0, pa[2] = {}; uint32_t stron = 0;
+    const bool a_ok = czekaj([&] { return bws_diag6s4_obiekt_tworcy(a, &hnd, &stron, pa, 2) && bws_diag6s4_rekordy_procesu(a) == 2; }, 10000);
+    sprawdz(a_ok && stron == 2, "A-obiekt-i-dwa-mapowania", stron, hnd);
+    void* const przestrzen_a = tablica_procesow[a].przestrzen_adresowa;
+    const uint64_t n_a = VmmDiagLiczbaPrzestrzeni();
+    const bool zar_a = zarejestrowana(przestrzen_a);
+    sprawdz(n_a == n0 + 1, "A-licznik-przestrzeni-zywy", n_a, n0);
+    sprawdz(zar_a, "A-przestrzen-zarejestrowana-zywa", reinterpret_cast<uint64_t>(przestrzen_a));
+    uint32_t m0 = mapowania_ramki(pa[0]), m1 = mapowania_ramki(pa[1]);
+    sprawdz(m0 == 2 && m1 == 2, "A-dwa-liscie-na-ramke", m0, m1);
+    char arg_b[24] = "B:";
+    for (int i = 15, k = 2; i >= 0; --i) arg_b[k++] = "0123456789abcdef"[(hnd >> (4 * i)) & 15];
+    const int b = uruchom(SCIEZKI[1], arg_b);
+    const bool dostep_b = b > 0 && bws_diag6s4_przyznaj_dostep(hnd, b);
+    sprawdz(dostep_b, "uruchom-B-i-dostep", uint64_t(b));
+    uint32_t mapowania = 0;
+    const bool b_ok = czekaj([&] { return bws_diag6s4_rekordy_procesu(b) == 1 && bws_diag6s4_stan(hnd, &mapowania) && mapowania == 3; }, 10000);
+    sprawdz(b_ok, "B-zmapowane-mapowania-3", mapowania);
+    void* const przestrzen_b = tablica_procesow[b].przestrzen_adresowa;
+    const uint64_t n_b = VmmDiagLiczbaPrzestrzeni();
+    const bool zar_b = zarejestrowana(przestrzen_b);
+    sprawdz(n_b == n0 + 2, "B-licznik-przestrzeni-zywy", n_b, n0);
+    sprawdz(zar_b && przestrzen_b != przestrzen_a, "B-przestrzen-zarejestrowana-zywa", reinterpret_cast<uint64_t>(przestrzen_b));
+    const bool pracuje = czekaj([&] { return licznik(pa[0], 2) > 20; }, 10000);
+    const uint64_t cb = licznik(pa[0], 2);
+    sprawdz(pracuje, "B-pracuje", cb);
+    m0 = mapowania_ramki(pa[0]);
+    sprawdz(m0 == 3, "trzy-liscie-ramki-0", m0);
+    uint64_t zw1 = 0, na1 = 0; liczniki(&zw1, &na1);
+    start(); s("WYMUSZONE zakonczenie tworcy A pid="); d(uint64_t(a)); s(" (BWS 97 / scheduler_zazadaj_zakonczenia)"); wypisz();
+    const int za = scheduler_zazadaj_zakonczenia(a);
+    sprawdz(za >= 0, "zadanie-zakonczenia-A", uint64_t(int64_t(za)));
+    const bool a_pusty = czekaj([&] { return stan(a) == PROCES_PUSTY; }, 15000);
+    const int st_a = stan(a);
+    sprawdz(a_pusty, "A-slot-zwolniony", uint64_t(st_a));
+    uint64_t zw2 = 0, na2 = 0; liczniki(&zw2, &na2);
+    const bool ob = bws_diag6s4_stan(hnd, &mapowania);
+    sprawdz(ob && mapowania == 1, "obiekt-zywy-po-A-mapowania-1", mapowania);
+    sprawdz(zw2 == zw1, "ramki-wspoldzielone-nie-zwolnione", zw2 - zw1);
+    const bool w0 = CzyRamkaWolna(pa[0]), w1 = CzyRamkaWolna(pa[1]);
+    sprawdz(!w0 && !w1, "ramki-zajete-w-PMM", pa[0], pa[1]);
+    m0 = mapowania_ramki(pa[0]); m1 = mapowania_ramki(pa[1]);
+    sprawdz(m0 == 1 && m1 == 1, "liscie-A-usuniete-B-zachowane", m0, m1);
+    const bool zar_a_po = zarejestrowana(przestrzen_a);
+    sprawdz(!zar_a_po, "A-brak-zarejestrowanej-przestrzeni", reinterpret_cast<uint64_t>(przestrzen_a));
+    const uint32_t rek_a = bws_diag6s4_rekordy_procesu(a);
+    sprawdz(rek_a == 0, "A-brak-rekordow-mapowan", rek_a);
+    const uint64_t n_po_a = VmmDiagLiczbaPrzestrzeni();
+    const bool zar_b_po_a = zarejestrowana(przestrzen_b);
+    sprawdz(n_po_a == n0 + 1, "licznik-przestrzeni-po-A", n_po_a, n0);
+    sprawdz(zar_b_po_a, "B-przestrzen-zachowana-po-A", reinterpret_cast<uint64_t>(przestrzen_b));
+    const uint64_t c0 = licznik(pa[0], 2);
+    spij_ms(1500);
+    const uint64_t c1 = licznik(pa[0], 2);
+    const bool b_zywy = zywy(b);
+    sprawdz(b_zywy && c1 > c0 + 10, "B-dziala-po-zakonczeniu-tworcy", c0, c1);
+    const uint64_t wz0 = licznik(pa[0], 0), wz1 = licznik(pa[1], 0);
+    sprawdz(wz0 == 0x6534A11CE0000001ULL && wz1 == 0x6534B0B000000002ULL, "wzorzec-nienaruszony", wz0, wz1);
+    start(); s("WYMUSZONE zakonczenie ostatniego uczestnika B pid="); d(uint64_t(b)); wypisz();
+    const int zb = scheduler_zazadaj_zakonczenia(b);
+    sprawdz(zb >= 0, "zadanie-zakonczenia-B", uint64_t(int64_t(zb)));
+    const bool b_pusty = czekaj([&] { return stan(b) == PROCES_PUSTY; }, 15000);
+    const int st_b = stan(b);
+    sprawdz(b_pusty, "B-slot-zwolniony", uint64_t(st_b));
+    uint64_t zw3 = 0, na3 = 0; liczniki(&zw3, &na3);
+    const bool ob2 = bws_diag6s4_stan(hnd, nullptr);
+    sprawdz(!ob2, "obiekt-zwolniony-po-ostatnim", hnd);
+    sprawdz(zw3 - zw2 == 2, "dwie-ramki-zwolnione", zw3 - zw2);
+    sprawdz(na3 == na0, "brak-zwolnienia-zmapowanej-ramki", na3 - na0);
+    m0 = mapowania_ramki(pa[0]); m1 = mapowania_ramki(pa[1]);
+    sprawdz(m0 == 0 && m1 == 0, "brak-lisci-po-ostatnim", m0, m1);
+    const bool zar_b_po = zarejestrowana(przestrzen_b);
+    sprawdz(!zar_b_po, "B-brak-zarejestrowanej-przestrzeni", reinterpret_cast<uint64_t>(przestrzen_b));
+    const uint64_t n_po_b = VmmDiagLiczbaPrzestrzeni();
+    sprawdz(n_po_b == n0, "licznik-przestrzeni-po-B", n_po_b, n0);
+}
+
+// Powtorka (rozgrzana) do bilansu ramek: te same sciezki, tylko kontrola zakonczenia i rozliczenia.
+static bool powtorka() {
+    const int a = uruchom(SCIEZKI[0], "A");
+    uint64_t hnd = 0, pa[2] = {}; uint32_t stron = 0;
+    if (a <= 0 || !czekaj([&] { return bws_diag6s4_obiekt_tworcy(a, &hnd, &stron, pa, 2) && bws_diag6s4_rekordy_procesu(a) == 2; }, 10000)) return false;
+    char arg_b[24] = "B:";
+    for (int i = 15, k = 2; i >= 0; --i) arg_b[k++] = "0123456789abcdef"[(hnd >> (4 * i)) & 15];
+    const int b = uruchom(SCIEZKI[1], arg_b);
+    if (b <= 0 || !bws_diag6s4_przyznaj_dostep(hnd, b)) return false;
+    uint32_t mp = 0;
+    if (!czekaj([&] { return bws_diag6s4_rekordy_procesu(b) == 1 && bws_diag6s4_stan(hnd, &mp) && mp == 3; }, 10000)) return false;
+    (void)scheduler_zazadaj_zakonczenia(a);
+    if (!czekaj([&] { return stan(a) == PROCES_PUSTY; }, 15000)) return false;
+    (void)scheduler_zazadaj_zakonczenia(b);
+    if (!czekaj([&] { return stan(b) == PROCES_PUSTY; }, 15000)) return false;
+    const int c = uruchom(SCIEZKI[2], "C");
+    if (c <= 0 || !czekaj([&] { return stan(c) == PROCES_PUSTY; }, 15000)) return false;
+    const int dd = uruchom(SCIEZKI[3], "D");
+    if (dd <= 0 || !czekaj([&] { return stan(dd) == PROCES_PUSTY; }, 15000)) return false;
+    return !bws_diag6s4_stan(hnd, nullptr);
+}
+
 static void przebieg() {
-    start(); s("START test natywny cyklu zycia SHM (wariant diagnostyczny)"); wypisz();
+    start(); s("START test natywny cyklu zycia SHM (wariant diagnostyczny 6-S.4-R)"); wypisz();
     const uint32_t r = rozmiar_pliku("/programy/test.cebula/test.bur");
     uint32_t got = 0;
     if (r && r <= sizeof obraz && czytaj_fragment_pliku("/programy/test.cebula/test.bur", 0, obraz, r, &got) && got == r) rozmiar = r;
     sprawdz(rozmiar != 0, "obraz-fikstury", r);
-    uint64_t zw0, na0, va0, zaj0; bws_diag6s4_liczniki(&zw0, &na0, &va0, &zaj0);
-    const uint64_t przestrzenie0 = VmmDiagLiczbaPrzestrzeni(), odmowy0 = pmm_odmowy_straznika_zwalniania(), wolne0 = pmm_pobierz_wolne_ramki();
-    start(); s("BAZA przestrzenie="); d(przestrzenie0); s(" shm_zajete="); d(zaj0); s(" wolne_ramki="); d(wolne0); s(" odmowy_straznika="); d(odmowy0); wypisz();
+    // Przygotowanie PRZED migawka bazowa: kopie obrazu (polityka pojedynczej instancji) - zapisy PSF nie wchodza do bilansu.
+    uint32_t zapisane = 0;
+    for (const char* p : SCIEZKI) zapisane += (rozmiar && zapisz_plik_od_nowa(p, obraz, rozmiar)) ? 1U : 0U;
+    sprawdz(zapisane == 4, "przygotowanie-plikow-fikstury", zapisane);
+    // Bezpieczne natywne odmowy VMM (brak skutkow ubocznych): kontrola nastepuje przed jakakolwiek modyfikacja.
+    const int z_null = VmmZniszczPrzestrzenProcesuSprawdzona(nullptr);
+    const int z_baza = VmmZniszczPrzestrzenProcesuSprawdzona(VmmDiagBazowePml4());
+    const int z_obca = VmmZniszczPrzestrzenProcesuSprawdzona(obraz);
+    sprawdz(z_null == 2 && z_baza == 2 && z_obca == 2, "vmm-odmowy-zniszczenia-null-baza-niezarejestrowana",
+            uint64_t(int64_t(z_null)) << 32 | uint32_t(z_baza), uint64_t(int64_t(z_obca)));
+    void* const va_shm = reinterpret_cast<void*>(0x0000004000000000ULL);
+    const int o_null = VmmOdmapujStroneWspoldzielonaWPrzestrzeni(nullptr, va_shm);   // PID 0: biezace CR3 = baza
+    const int o_obca = VmmOdmapujStroneWspoldzielonaWPrzestrzeni(obraz, va_shm);
+    sprawdz(o_null == -1 && o_obca == -1, "vmm-odmowy-odmapowania-null-niezarejestrowana", uint64_t(int64_t(o_null)), uint64_t(int64_t(o_obca)));
+    // Negatyw wyroczni: wyciek przestrzeni (licznik N + 1 i przestrzen nadal zarejestrowana) MUSI byc wykryty.
+    const uint32_t neg = Diag6s4Wyrocznia::ocen({7, 8, 8, true, true, true});
+    sprawdz((neg & Diag6s4Wyrocznia::BLAD_LICZNIK_PO) && (neg & Diag6s4Wyrocznia::BLAD_ZAREJESTROWANA_PO), "wyrocznia-wykrywa-wyciek-przestrzeni", neg);
 
-    // 1. Wielu uczestnikow: tworca A (dwa mapowania), uczestnik B; wymuszone zakonczenie A, potem B (ostatni).
-    const int a = uruchom("/programy/test.cebula/s6s4a.bur", "A");
-    sprawdz(a > 0, "uruchom-A", uint64_t(a));
-    uint64_t hnd = 0, pa[2] = {}; uint32_t stron = 0;
-    sprawdz(czekaj([&] { return bws_diag6s4_obiekt_tworcy(a, &hnd, &stron, pa, 2) && bws_diag6s4_rekordy_procesu(a) == 2; }, 10000) && stron == 2,
-            "A-obiekt-i-dwa-mapowania", stron, hnd);
-    void* przestrzen_a = tablica_procesow[a].przestrzen_adresowa;
-    sprawdz(VmmDiagMapowaniaRamki(pa[0], nullptr) == 2 && VmmDiagMapowaniaRamki(pa[1], nullptr) == 2, "A-dwa-liscie-na-ramke",
-            VmmDiagMapowaniaRamki(pa[0], nullptr), VmmDiagMapowaniaRamki(pa[1], nullptr));
-    char arg_b[24] = "B:";
-    for (int i = 15, k = 2; i >= 0; --i) arg_b[k++] = "0123456789abcdef"[(hnd >> (4 * i)) & 15];
-    const int b = uruchom("/programy/test.cebula/s6s4b.bur", arg_b);
-    sprawdz(b > 0 && bws_diag6s4_przyznaj_dostep(hnd, b), "uruchom-B-i-dostep", uint64_t(b));
-    uint32_t mapowania = 0;
-    sprawdz(czekaj([&] { return bws_diag6s4_rekordy_procesu(b) == 1 && bws_diag6s4_stan(hnd, &mapowania) && mapowania == 3; }, 10000),
-            "B-zmapowane-mapowania-3", mapowania);
-    sprawdz(czekaj([&] { return licznik(pa[0], 2) > 20; }, 10000), "B-pracuje", licznik(pa[0], 2));
-    sprawdz(VmmDiagMapowaniaRamki(pa[0], nullptr) == 3, "trzy-liscie-ramki-0", VmmDiagMapowaniaRamki(pa[0], nullptr));
-    uint64_t zw1, na1; liczniki(&zw1, &na1);
-    start(); s("WYMUSZONE zakonczenie tworcy A pid="); d(uint64_t(a)); s(" (BWS 97 / scheduler_zazadaj_zakonczenia)"); wypisz();
-    sprawdz(scheduler_zazadaj_zakonczenia(a) >= 0, "zadanie-zakonczenia-A");
-    sprawdz(czekaj([&] { return stan(a) == PROCES_PUSTY; }, 15000), "A-slot-zwolniony", uint64_t(stan(a)));
-    uint64_t zw2, na2; liczniki(&zw2, &na2);
-    sprawdz(bws_diag6s4_stan(hnd, &mapowania) && mapowania == 1, "obiekt-zywy-po-A-mapowania-1", mapowania);
-    sprawdz(zw2 == zw1, "ramki-wspoldzielone-nie-zwolnione", zw2 - zw1);
-    sprawdz(!CzyRamkaWolna(pa[0]) && !CzyRamkaWolna(pa[1]), "ramki-zajete-w-PMM", pa[0], pa[1]);
-    sprawdz(VmmDiagMapowaniaRamki(pa[0], nullptr) == 1 && VmmDiagMapowaniaRamki(pa[1], nullptr) == 1, "liscie-A-usuniete-B-zachowane",
-            VmmDiagMapowaniaRamki(pa[0], nullptr), VmmDiagMapowaniaRamki(pa[1], nullptr));
-    sprawdz(!VmmDiagPrzestrzenZarejestrowana(przestrzen_a), "A-brak-zarejestrowanej-przestrzeni", reinterpret_cast<uint64_t>(przestrzen_a));
-    sprawdz(bws_diag6s4_rekordy_procesu(a) == 0, "A-brak-rekordow-mapowan");
-    const uint64_t c0 = licznik(pa[0], 2);
-    spij_ms(1500);
-    const uint64_t c1 = licznik(pa[0], 2);
-    sprawdz(zywy(b) && c1 > c0 + 10, "B-dziala-po-zakonczeniu-tworcy", c0, c1);
-    sprawdz(licznik(pa[0], 0) == 0x6534A11CE0000001ULL && licznik(pa[1], 0) == 0x6534B0B000000002ULL, "wzorzec-nienaruszony",
-            licznik(pa[0], 0), licznik(pa[1], 0));
-    void* przestrzen_b = tablica_procesow[b].przestrzen_adresowa;
-    start(); s("WYMUSZONE zakonczenie ostatniego uczestnika B pid="); d(uint64_t(b)); wypisz();
-    sprawdz(scheduler_zazadaj_zakonczenia(b) >= 0, "zadanie-zakonczenia-B");
-    sprawdz(czekaj([&] { return stan(b) == PROCES_PUSTY; }, 15000), "B-slot-zwolniony", uint64_t(stan(b)));
-    uint64_t zw3, na3; liczniki(&zw3, &na3);
-    sprawdz(!bws_diag6s4_stan(hnd, nullptr), "obiekt-zwolniony-po-ostatnim", hnd);
-    sprawdz(zw3 - zw2 == 2, "dwie-ramki-zwolnione", zw3 - zw2);
-    sprawdz(na3 == na0, "brak-zwolnienia-zmapowanej-ramki", na3 - na0);
-    sprawdz(VmmDiagMapowaniaRamki(pa[0], nullptr) == 0 && VmmDiagMapowaniaRamki(pa[1], nullptr) == 0, "brak-lisci-po-ostatnim");
-    sprawdz(!VmmDiagPrzestrzenZarejestrowana(przestrzen_b), "B-brak-zarejestrowanej-przestrzeni", reinterpret_cast<uint64_t>(przestrzen_b));
-    // 2. Zakonczenie po wyjatku (C) i zwykle zakonczenie bez unmap (D).
-    scenariusz_jedyny("uruchom-C-wyjatek", "/programy/test.cebula/s6s4c.bur", 'C', 1);
-    scenariusz_jedyny("uruchom-D-zwykle", "/programy/test.cebula/s6s4d.bur", 'D', 3);
-    // 3. Bilans koncowy.
+    uint64_t zw0, na0, va0, zaj0; bws_diag6s4_liczniki(&zw0, &na0, &va0, &zaj0);
+    const uint64_t przestrzenie0 = VmmDiagLiczbaPrzestrzeni(), odmowy0 = pmm_odmowy_straznika_zwalniania();
+    const Migawka m0 = migawka("baza");
+
+    scenariusz_wielu(na0);
+    const Migawka m_ab = migawka("po-A-B");
+    scenariusz_jedyny("uruchom-C-wyjatek", SCIEZKI[2], 'C', 1);
+    scenariusz_jedyny("uruchom-D-zwykle", SCIEZKI[3], 'D', 3);
+    const Migawka m1 = migawka("po-przebiegu-1");
+
     uint64_t zw4, na4, va4, zaj4; bws_diag6s4_liczniki(&zw4, &na4, &va4, &zaj4);
     sprawdz(na4 == na0, "brak-naruszen-lacznie", na4 - na0, va4);
     sprawdz(zaj4 == zaj0, "shm-zajete-bez-wycieku", zaj4, zaj0);
-    sprawdz(VmmDiagLiczbaPrzestrzeni() == przestrzenie0, "przestrzenie-bez-wycieku", VmmDiagLiczbaPrzestrzeni(), przestrzenie0);
-    sprawdz(pmm_odmowy_straznika_zwalniania() == odmowy0, "brak-odmow-straznika-PMM", pmm_odmowy_straznika_zwalniania() - odmowy0);
-    start(); s("BILANS wolne_ramki przed="); d(wolne0); s(" po="); d(pmm_pobierz_wolne_ramki()); s(" zwolnione_shm="); d(zw4 - zw0); s(" (informacyjnie: PSF/sterta zmieniaja bilans)"); wypisz();
+    const uint64_t przestrzenie1 = VmmDiagLiczbaPrzestrzeni();
+    sprawdz(przestrzenie1 == przestrzenie0, "przestrzenie-bez-wycieku", przestrzenie1, przestrzenie0);
+    const uint64_t odmowy1 = pmm_odmowy_straznika_zwalniania();
+    sprawdz(odmowy1 == odmowy0, "brak-odmow-straznika-PMM", odmowy1 - odmowy0);
+
+    // Rozgrzana powtorka: bilans ramek bez efektow pierwszego uzycia (regiony strefy kodu, pamiec podreczna).
+    const bool pw = powtorka();
+    const Migawka m2 = migawka("po-przebiegu-2");
+    uint64_t zw5, na5, va5, zaj5; bws_diag6s4_liczniki(&zw5, &na5, &va5, &zaj5);
+    sprawdz(pw, "powtorka-wszystkie-sprzatniete", pw);
+    sprawdz(na5 == na0 && zaj5 == zaj0 && m2.przestrzenie == przestrzenie0, "powtorka-bez-naruszen-i-wyciekow", na5 - na0, zaj5);
+    roznica("przebieg-1 (baza -> po-A-B)", m0, m_ab);
+    roznica("przebieg-1 (baza -> koniec)", m0, m1);
+    roznica("przebieg-2 (rozgrzany)", m1, m2);
     start(); s("WYNIK "); s(bledow ? "FAIL" : "PASS"); s(" sprawdzen="); d(sprawdzen); s(" bledow="); d(bledow); wypisz();
 }
 }  // namespace Diag6s4

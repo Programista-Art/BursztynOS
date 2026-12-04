@@ -11,6 +11,8 @@ Zasady (autoryzacja 6-S.4):
 Weryfikacja: znaczniki [6S4-KVM] jadra diagnostycznego, stan CPU (QMP info registers), porownanie segmentow tylko do
 odczytu obrazu jadra w RAM z ELF (pmemsave), globalny audyt W+X i aliasow zapisywalnych (audyt_tablic), zrzut ekranu.
 Uzycie: sesja_6s4.py --sesja NAZWA [--limit-rozruchu 600] [--limit-testu 400]
+       [--iso ISO --elf ELF --stripped JADRO --manifest JSON]   (Faza 6-S.4-R; domyslnie artefakty kvm-1)
+Faza 6-S.4-R: zapis szczytowego RSS QEMU (VmHWM z /proc/PID/status tuz przed zakonczeniem).
 """
 import argparse
 import hashlib
@@ -129,11 +131,17 @@ def czekaj(com1, proc, sukces, limit):
 
 
 def main():
+    global ISO, ELF, STRIPPED
     a = argparse.ArgumentParser()
     a.add_argument('--sesja', required=True)
     a.add_argument('--limit-rozruchu', type=int, default=600)
     a.add_argument('--limit-testu', type=int, default=400)
+    a.add_argument('--iso', default=str(ISO))
+    a.add_argument('--elf', default=str(ELF))
+    a.add_argument('--stripped', default=str(STRIPPED))
+    a.add_argument('--manifest', default=str(K / 'iso/iso-brb6-manifest.json'))
     o = a.parse_args()
+    ISO, ELF, STRIPPED = Path(o.iso).resolve(), Path(o.elf).resolve(), Path(o.stripped).resolve()
     if not re.fullmatch(r'[A-Za-z0-9_-]+', o.sesja):
         raise SystemExit('niedozwolona nazwa sesji')
     kat = SESJE / o.sesja
@@ -146,7 +154,7 @@ def main():
     kat.mkdir(parents=True)
     w = {'sesja': o.sesja, 'mem_available_mib_przed': mem, 'iso_sha256': sha(ISO), 'elf_sha256': sha(ELF),
          'jadro_stripped_sha256': sha(STRIPPED)}
-    manifest = json.loads((K / 'iso/iso-brb6-manifest.json').read_text())
+    manifest = json.loads(Path(o.manifest).read_text())
     w['iso_manifest'] = {k: manifest[k] for k in manifest if 'sha' in k.lower() or k in ('jadro', 'iso')}
     zmienne = kat / 'OVMF_VARS_4M.prywatna.fd'
     shutil.copyfile(U.ZMIENNE, zmienne)
@@ -200,11 +208,18 @@ def main():
             w['kwarantanna'] = [l.strip()[:200] for l in log.splitlines() if 'KWARANTANNA' in l.upper()][:20]
             w['user_fault'] = [l.strip()[:200] for l in log.splitlines() if 'USER FAULT' in l or '[PF]' in l][:20]
             w['timeouty_virtio'] = [l.strip() for l in log.splitlines() if 'TIMEOUT' in l and 'VIRTIO' in l]
+            w['przestrzenie_vmm'] = [l.strip()[:200] for l in log.splitlines() if '[VMM] przestrzen procesu' in l or '[VMM] po zniszczeniu' in l]
             ok = (stan == 'SUKCES' and w['wynik_jadra'] and 'WYNIK PASS' in w['wynik_jadra'] and not w['bledy_6s4']
                   and w['jadro_w_ram']['wszystkie_identyczne'] and not w['sprzatanie_terminalne'])
             w['wynik'] = 'PASS' if ok else ('PARTIAL' if stan == 'SUKCES' else 'BLOCKED: test ' + stan)
             return 0 if ok else 1
         finally:
+            try:
+                st = Path(f'/proc/{proc.pid}/status').read_text()
+                w['qemu_vmhwm_kib'] = int(re.search(r'VmHWM:\s+(\d+)', st)[1])
+                w['qemu_vmrss_kib_koniec'] = int(re.search(r'VmRSS:\s+(\d+)', st)[1])
+            except Exception as e:  # noqa: BLE001
+                w['qemu_vmhwm_kib'] = f'brak: {e}'
             if qmp is not None:
                 try:
                     qmp.polecenie('quit')
@@ -223,7 +238,7 @@ def main():
             w['czas_s'] = round(time.monotonic() - t0, 1)
             w['iso_po'] = 'NIEZMIENIONE' if sha(ISO) == w['iso_sha256'] else 'ZMIENIONE'
             zapis()
-            print(json.dumps({k: w.get(k) for k in ('wynik', 'query-kvm', 'rozruch', 'test', 'wynik_jadra', 'bledy_6s4',
+            print(json.dumps({k: w.get(k) for k in ('wynik', 'query-kvm', 'rozruch', 'test', 'wynik_jadra', 'bledy_6s4', 'qemu_vmhwm_kib',
                                                     'stan_cpu_koniec', 'audyt_globalny', 'czas_s')},
                              indent=1, ensure_ascii=False)[:6000], flush=True)
 

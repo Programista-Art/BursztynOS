@@ -32,6 +32,9 @@ static std::vector<uint64_t> g_wolne;          // LIFO: ostatnio zwolniona ramka
 static uint64_t g_nastepna = 0x10000000ULL;
 static int g_naruszenia_zwolnien = 0;
 static bool g_wyrocznia_aktywna = true;
+// Faza 6-S.4-R: tryb "oczekiwane wykrycie" - fikstura celowo niespojna; naruszenie liczone, nie FAIL.
+static bool g_oczekuj_naruszenia = false;
+static int g_wykryte_naruszenia = 0;
 static bool ramka_zmapowana_gdziekolwiek(uint64_t pa);   // wyrocznia (nizej)
 static bool ramka_w_tlb(uint64_t pa);
 
@@ -45,7 +48,9 @@ void* ZaalokujRamke() {
 void ZwolnijRamke(void* p) {
     const uint64_t pa = reinterpret_cast<uint64_t>(p);
     if (!g_zajete.count(pa)) { ++g_naruszenia_zwolnien; std::printf("FAIL [%s] double-free/obca ramka 0x%llx\n", g_scen.c_str(), (unsigned long long)pa); ++g_fail; return; }
-    if (g_wyrocznia_aktywna && ramka_zmapowana_gdziekolwiek(pa)) {
+    if (g_wyrocznia_aktywna && ramka_zmapowana_gdziekolwiek(pa) && g_oczekuj_naruszenia) {
+        ++g_wykryte_naruszenia;
+    } else if (g_wyrocznia_aktywna && ramka_zmapowana_gdziekolwiek(pa)) {
         ++g_naruszenia_zwolnien; ++g_fail;
         std::printf("FAIL [%s] ramka 0x%llx zwalniana do PMM przy ZYWYM lisciu w zarejestrowanej przestrzeni\n", g_scen.c_str(), (unsigned long long)pa);
     }
@@ -240,7 +245,7 @@ static void reset_srodowiska() {
     g_rejestr.clear(); g_cr3 = nullptr; g_tlb.clear();
     g_zajete.clear(); g_wolne.clear(); g_nastepna = 0x10000000ULL;
     g_wymus_wynik_zniszczenia = -1; g_wstrzyknij_blad_odmapowania = 0; g_bws_bez_pcm = 0; g_metadana_przestrzeni = 0;
-    g_kmalloc = 0; g_wyrocznia_aktywna = true;
+    g_kmalloc = 0; g_wyrocznia_aktywna = true; g_oczekuj_naruszenia = false; g_wykryte_naruszenia = 0;
 }
 static void start(int pid) {
     P[pid] = Proces{};
@@ -309,6 +314,7 @@ static void tick(int pid_biezacy = 0) {
 static uint32_t obiekt(uint64_t h) { uint32_t i = 0, g = 0; dekoduj_handle(h, SHM_OBIEKTOW_MAX, &i, &g); return i; }
 static uint64_t ramka_obiektu(uint64_t h, uint32_t p) { return shm[obiekt(h)].fizyczne[p]; }
 static bool obiekt_zywy(uint64_t h) { return shm_z_handle(h) != nullptr; }
+static uint32_t bws_rekordy(int pid) { uint32_t n = 0; if (shm_mapowania[pid]) for (uint32_t i = 0; i < SHM_MAPOWAN_NA_PROCES; ++i) n += shm_mapowania[pid][i].aktywne; return n; }
 
 // Niezmienniki po zakonczonym sprzataniu procesu (wyrocznia tablic + PMM, nie metadane):
 static void kontrola_po_sprzataniu(int pid) {
@@ -618,6 +624,134 @@ static void s_maszyna_stanow() {
     CHECK(SprzatanieProcesu::wykonaj(o2, s2) == SprzatanieProcesu::Krok::Blad && o2.zn == SprzatanieProcesu::MAKS_PROB);
 }
 
+// ------------------------------------------------------------------------------------------------ Faza 6-S.4-R
+// Przeglad tozsamosci mapowania: odmapuj() sprawdza VA i bity U|SHARED, NIE porownuje ramki liscia z ramka obiektu.
+// T1..T6 - fikstury (T2, T3, T3b, T5 to celowo niespojne stany, nieosiagalne w produkcji - patrz raport 6-S.4-R).
+static void sprzataj_do_konca(int pid, int biezacy, int maks = 200) {
+    for (int t = 0; t < maks && P[pid].oczekuje; ++t) tick(biezacy);
+}
+static void s_tozsamosc_mapowan() {
+    // T1: poprawny lisc SHM z oczekiwana ramka -> usuniety, ramka zwolniona po usunieciu.
+    g_scen = "T1-poprawny-lisc"; reset_srodowiska();
+    start(1); start(2); jako(1);
+    uint64_t h = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    uint64_t a = shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE);
+    uint64_t fx = ramka_obiektu(h, 0);
+    CHECK(((*lisc(P[1].pml4, a, false)) & MASKA) == fx);
+    wymuszone(1); sprzataj_do_konca(1, 2);
+    kontrola_po_sprzataniu(1); CHECK(!obiekt_zywy(h) && !g_zajete.count(fx));
+
+    // T2: niezwiazany lisc prywatny pod VA rekordu -> Blad, rekord/licznik/ramka obiektu zachowane, stan terminalny.
+    g_scen = "T2-lisc-prywatny-pod-VA-rekordu"; reset_srodowiska();
+    start(1); start(2); jako(1);
+    h = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    a = shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE);
+    fx = ramka_obiektu(h, 0);
+    const uint64_t fp = reinterpret_cast<uint64_t>(ZaalokujRamke());
+    *lisc(P[1].pml4, a, false) = fp | PTE_P | PTE_U | PTE_W | PTE_NX;      // fikstura: obcy lisc prywatny
+    wymuszone(1); sprzataj_do_konca(1, 2);
+    CHECK(P[1].blad_terminalny && !P[1].slot_wolny);
+    CHECK(obiekt_zywy(h) && g_zajete.count(fx) && g_zajete.count(fp));
+    CHECK(((*lisc(P[1].pml4, a, false)) & MASKA) == fp);                 // obcy lisc nietkniety
+    CHECK(bws_rekordy(1) == 1);
+
+    // T3: lisc U|SHARED pod VA rekordu X wskazuje ramke obiektu Y (zmapowanego przez zywy proces 2).
+    // Obecny kod usuwa ten lisc (tozsamosc niesprawdzana), zwalnia rekord X; X zwolniony (fx nigdzie niezmapowana).
+    // Ramka Y pozostaje zmapowana u procesu 2 i przydzielona (licznik Y nietkniety) - brak zwolnienia przy zywym lisciu.
+    g_scen = "T3-lisc-shared-innej-ramki"; reset_srodowiska();
+    start(1); start(2); jako(2);
+    const uint64_t hy = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    const uint64_t ay = shm_map(g_p, hy, BWS_SHM_READ | BWS_SHM_WRITE);
+    const uint64_t fy = ramka_obiektu(hy, 0);
+    jako(1);
+    h = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    a = shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE);
+    fx = ramka_obiektu(h, 0);
+    *lisc(P[1].pml4, a, false) = fy | PTE_P | PTE_U | PTE_SH | PTE_NX;   // fikstura: ramka obcego obiektu
+    wymuszone(1); sprzataj_do_konca(1, 2);
+    kontrola_po_sprzataniu(1);
+    CHECK(!obiekt_zywy(h) && !g_zajete.count(fx));
+    CHECK(obiekt_zywy(hy) && g_zajete.count(fy) && shm[obiekt(hy)].mapowania == 1);
+    jako(2); CHECK(dostep(ay));
+    CHECK(g_wykryte_naruszenia == 0);
+
+    // T3b: jak T3, ale ramka X jest DODATKOWO zmapowana U|SHARED pod innym VA procesu 1 bez rekordu (podwojna
+    // niespojnosc). Brak weryfikacji tozsamosci => X zwolniony, gdy fx nadal zmapowana. Wyrocznia MUSI to wykryc
+    // (tryb oczekiwanego wykrycia) - dokumentuje luke obrony w glab; nie jest to stan osiagalny w produkcji.
+    g_scen = "T3b-podwojna-niespojnosc-wykryta"; reset_srodowiska();
+    start(1); start(2); jako(2);
+    const uint64_t hy2 = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    (void)shm_map(g_p, hy2, BWS_SHM_READ | BWS_SHM_WRITE);
+    const uint64_t fy2 = ramka_obiektu(hy2, 0);
+    jako(1);
+    h = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    a = shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE);
+    fx = ramka_obiektu(h, 0);
+    *lisc(P[1].pml4, a, false) = fy2 | PTE_P | PTE_U | PTE_SH | PTE_NX;
+    *lisc(P[1].pml4, 0x7000000000ULL, true) = fx | PTE_P | PTE_U | PTE_SH | PTE_NX;   // fx bez rekordu
+    g_oczekuj_naruszenia = true;
+    wymuszone(1); sprzataj_do_konca(1, 2);
+    g_oczekuj_naruszenia = false;
+    CHECK(g_wykryte_naruszenia == 1);   // przedwczesne zwolnienie fx wykryte przez niezalezna wyrocznie
+    CHECK(obiekt_zywy(hy2) && g_zajete.count(fy2));
+
+    // T4: brak liscia po prawowitym czesciowym sprzataniu (strony 0..1 juz usuniete) -> Brak traktowany jak usuniety.
+    g_scen = "T4-czesciowe-sprzatanie"; reset_srodowiska();
+    start(1); start(2); jako(1);
+    h = shm_create(g_p, 3 * 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    a = shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE);
+    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(P[1].pml4, reinterpret_cast<void*>(a)) == 1);
+    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(P[1].pml4, reinterpret_cast<void*>(a + 4096)) == 1);
+    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(P[1].pml4, reinterpret_cast<void*>(a)) == 0);   // ponowienie: Brak
+    wymuszone(1); sprzataj_do_konca(1, 2);
+    kontrola_po_sprzataniu(1); CHECK(!obiekt_zywy(h));
+
+    // T5: niepoprawna metadana przestrzeni celu (niezarejestrowany wskaznik) -> zadna referencja nie zwolniona.
+    g_scen = "T5-niepoprawna-metadana"; reset_srodowiska();
+    start(1); start(2); jako(1);
+    h = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    a = shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE);
+    fx = ramka_obiektu(h, 0);
+    uint64_t* obca = nowa_tablica();
+    CHECK(!shm_krok_sprzatania_odroczonego(1, obca));
+    CHECK(bws_rekordy(1) == 1 && shm[obiekt(h)].mapowania == 1 && g_zajete.count(fx));
+    CHECK(liscie_ramki(fx) == 1);
+
+    // T6: wskaznik celu nullptr w sciezce nieaktywnego procesu -> brak wywolania VMM (nie wybiera aktywnego CR3),
+    // nawet gdy aktywna jest przestrzen tego procesu albo innego.
+    g_scen = "T6-nullptr-cel-nieaktywny"; reset_srodowiska();
+    start(1); start(2); jako(1);
+    h = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    a = shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE);
+    fx = ramka_obiektu(h, 0);
+    jako(2);
+    CHECK(!shm_krok_sprzatania_odroczonego(1, nullptr));
+    jako(1);
+    CHECK(!shm_krok_sprzatania_odroczonego(1, nullptr));
+    CHECK(bws_rekordy(1) == 1 && liscie_ramki(fx) == 1 && obiekt_zywy(h));
+    ustaw_cr3(nullptr);   // baza (PID 0): nullptr = biezace CR3 = przestrzen niezarejestrowana -> odmowa
+    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(nullptr, reinterpret_cast<void*>(a)) == -1);
+    CHECK(liscie_ramki(fx) == 1);
+}
+
+#include "jadro/rdzen/diag6s4_wyrocznia.h"
+// Wyrocznia cyklu przestrzeni uzywana przez sterownik natywny (kernel.cpp): pozytyw i negatyw (wyciek wykrywany).
+static void s_wyrocznia_cyklu_przestrzeni() {
+    g_scen = "wyrocznia-cyklu-przestrzeni"; reset_srodowiska();
+    using namespace Diag6s4Wyrocznia;
+    const CyklPrzestrzeni ok{5, 6, 5, true, false, true};
+    CHECK(ocen(ok) == 0);
+    const CyklPrzestrzeni wyciek{5, 6, 6, true, true, true};          // przestrzen nie zniszczona
+    CHECK((ocen(wyciek) & BLAD_LICZNIK_PO) && (ocen(wyciek) & BLAD_ZAREJESTROWANA_PO));
+    const CyklPrzestrzeni wyciek_zamiana{5, 6, 5, true, true, true};   // licznik wrocil (inny proces zniknal), ale TA przestrzen zyje
+    CHECK(ocen(wyciek_zamiana) == BLAD_ZAREJESTROWANA_PO);
+    const CyklPrzestrzeni brak_zywej{5, 5, 5, false, false, true};     // przestrzen nigdy nie zarejestrowana
+    CHECK((ocen(brak_zywej) & BLAD_LICZNIK_ZYWY) && (ocen(brak_zywej) & BLAD_ZAREJESTROWANA_ZYWY));
+    const CyklPrzestrzeni stary_blad{5, 6, 5, true, false, true};      // sesja kvm-1: oczekiwano przed - 1 (= 4)
+    CHECK(ocen(stary_blad) == 0 && stary_blad.po != stary_blad.przed - 1);
+    CHECK(ocen(CyklPrzestrzeni{5, 6, 5, true, false, false}) == BLAD_WSKAZNIK);
+}
+
 int main() {
     s_zwykle_zakonczenie();
     s_wyjatek();
@@ -633,6 +767,8 @@ int main() {
     s_brak_wyciekow();
     s_vmm_odmapowanie();
     s_maszyna_stanow();
+    s_tozsamosc_mapowan();
+    s_wyrocznia_cyklu_przestrzeni();
     for (uint64_t* t : g_tablice) std::free(t);
     std::printf("[6S4] asercje ok=%d fail=%d naruszenia_zwolnien=%d\n", g_ok, g_fail, g_naruszenia_zwolnien);
     return g_fail ? 1 : 0;

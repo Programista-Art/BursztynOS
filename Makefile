@@ -1156,9 +1156,11 @@ $(LOGO_MASKA_H): obrazy/logo.png narzedzia/generuj_maske_logo.py
 # budowania rasteryzatorem BSF (stb_truetype); naglowek jest wersjonowany.
 NAPISY_POWITANIA_H := jadro/gui/napisy_powitania_dane.h
 NAPISY_POWITANIA_CZCIONKA := czcionki/otf/NotoSans-Regular.otf
+# Kompilator hosta generatora (Faza 6-S.4-R): domyslnie jak dotad g++; np. make NAPISY_POWITANIA_HOSTCXX=g++-13.
+NAPISY_POWITANIA_HOSTCXX ?= g++
 $(NAPISY_POWITANIA_H): $(NAPISY_POWITANIA_CZCIONKA) narzedzia/generuj_napisy_powitania.cpp bsf/vendor/stb_truetype.h
 	@mkdir -p .wm-test
-	g++ -std=c++17 -O2 -I. -Wno-unused-function narzedzia/generuj_napisy_powitania.cpp -o .wm-test/generuj-napisy-powitania
+	$(NAPISY_POWITANIA_HOSTCXX) -std=c++17 -O2 -I. -Wno-unused-function narzedzia/generuj_napisy_powitania.cpp -o .wm-test/generuj-napisy-powitania
 	.wm-test/generuj-napisy-powitania --czcionka $(NAPISY_POWITANIA_CZCIONKA) --wyjscie $@
 
 
