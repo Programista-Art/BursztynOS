@@ -552,13 +552,16 @@ extern "C" bool VmmMapujStroneWspoldzielona(
     bool zapis
 );
 
+/* Faza 6-S.5a: lisc jest usuwany tylko, gdy wskazuje `oczekiwana_ramka` (ramka obiektu SHM); niezgodnosc = false. */
 extern "C" bool VmmOdmapujStroneWspoldzielona(
-    void* adres_wirtualny
+    void* adres_wirtualny,
+    uint64_t oczekiwana_ramka
 );
 
 /* Faza 6-S.4 (F6): lisc SHM w WSKAZANEJ zarejestrowanej przestrzeni procesu (nullptr = biezace CR3), takze
- * nieaktywnej. 1 = usuniety, 0 = brak liscia, -1 = blad (referencji SHM nie wolno wtedy zwolnic). */
-extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* adres_wirtualny);
+ * nieaktywnej. 1 = usuniety, 0 = brak liscia, -1 = blad, w tym lisc innej ramki niz `oczekiwana_ramka` (Faza 6-S.5a)
+ * - referencji SHM nie wolno wtedy zwolnic. */
+extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* adres_wirtualny, uint64_t oczekiwana_ramka);
 
 /* Faza 6-S.4: zniszczenie przestrzeni procesu z jawnym wynikiem: 0 zniszczona, 1 aktywna w CR3 (ponow), 2 niepoprawna
  * (niezarejestrowana/baza/korzen niedostepny - bez zmian), 3 VMM niegotowy. */

@@ -13,7 +13,8 @@
  *   Gotowe     - stos jadra i slot procesu (PID wraca do puli dopiero tutaj).
  *   BladTerminalny - jawny stan bezpieczny: zasoby NIE sa zwalniane (wyciek zamiast zwolnienia mapowanych ramek),
  *                slot NIGDY nie wraca do puli (PID i generacja nie sa ponownie uzywane), jeden log.
- * Ponowienia etapow Shm/Przestrzen sa ograniczone (MAKS_PROB, po jednym na tick) - brak nieograniczonej petli w ISR.
+ * Ponowienia etapow Shm/Przestrzen sa ograniczone (MAKS_PROB, po jednej probie na wejscie reapera) - brak nieograniczonej
+ * petli w ISR.
  *
  * Ops:
  *   bool posprzataj_bws();              // false = ponow w nastepnym ticku (np. PCM)
@@ -30,7 +31,10 @@ enum class Etap : uint8_t { Bws = 0, Shm = 1, Przestrzen = 2, Gotowe = 3, BladTe
 enum class WynikPrzestrzeni : uint8_t { Zniszczona = 0, Aktywna = 1, Niepoprawna = 2 };
 enum class Krok : uint8_t { Ponow = 0, Zakonczono = 1, Blad = 2 };
 
-inline constexpr uint8_t MAKS_PROB = 64;   // ticki (ok. 0,64 s przy 100 Hz) na etapy Shm/Przestrzen
+/* Limit LICZBY prob etapow Shm/Przestrzen, nie gwarantowany termin. Reaper wykonuje jedna probe przy kazdym wejsciu
+ * schedulera (tyk zegara 250 Hz albo dobrowolne oddanie CPU), wiec czas do bledu terminalnego zalezy od obciazenia;
+ * gdy kazde wejscie jest tykiem - co najwyzej ok. 256 ms. */
+inline constexpr uint8_t MAKS_PROB = 64;
 
 struct Stan {
     Etap etap = Etap::Bws;

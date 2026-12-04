@@ -1350,37 +1350,6 @@ static bool mapuj_strone_wewnetrznie(
     return true;
 }
 
-static bool odmapuj_wspoldzielona_wewnetrznie(
-    uint64_t* pml4,
-    uint64_t adres_wirtualny
-) {
-    if (!pml4 || !adres_strony_poprawny(adres_wirtualny) ||
-        !adres_user_kanoniczny(adres_wirtualny) ||
-        adres_wirtualny < ROZMIAR_STRONY_4K) return false;
-
-    const uint64_t e4 = pml4[indeks_pml4(adres_wirtualny)];
-    if ((e4 & (PTE_PRESENT | PTE_USER)) != (PTE_PRESENT | PTE_USER))
-        return false;
-    uint64_t* pdp = tabela_z_wpisu(e4);
-    if (!pdp) return false;
-    const uint64_t e3 = pdp[indeks_pdp(adres_wirtualny)];
-    if ((e3 & (PTE_PRESENT | PTE_USER)) != (PTE_PRESENT | PTE_USER) ||
-        (e3 & PDE_PS) != 0) return false;
-    uint64_t* pd = tabela_z_wpisu(e3);
-    if (!pd) return false;
-    const uint64_t e2 = pd[indeks_pd(adres_wirtualny)];
-    if ((e2 & (PTE_PRESENT | PTE_USER)) != (PTE_PRESENT | PTE_USER) ||
-        (e2 & PDE_PS) != 0) return false;
-    uint64_t* pt = tabela_z_wpisu(e2);
-    if (!pt) return false;
-    uint64_t& e1 = pt[indeks_pt(adres_wirtualny)];
-    if ((e1 & (PTE_PRESENT | PTE_USER | PTE_SHARED)) !=
-        (PTE_PRESENT | PTE_USER | PTE_SHARED)) return false;
-    e1 = 0;
-    uniewaznij_tlb(adres_wirtualny);
-    return true;
-}
-
 /* =========================================================================
  * WALKER TABLIC STRON
  * ========================================================================= */
@@ -2596,18 +2565,29 @@ extern "C" bool VmmMapujStroneWspoldzielona(
     return mapuj_strone_wewnetrznie(aktualne, va, pa, flagi);
 }
 
+/* Faza 6-S.5a: shm_unmap i wycofanie shm_map korzystaja z tego samego prymitywu co sprzatanie procesu
+ * (VmmOdmapowanieShm::odmapuj) - wspolna weryfikacja VA, flag i tozsamosci ramki; aktywna przestrzen => invlpg. */
+struct OpsOdmapowaniaShm {
+    uint64_t* tabela(uint64_t wpis) { return tabela_z_wpisu(wpis); }
+    void uniewaznij(uint64_t va) { uniewaznij_tlb(va); }
+};
+
 extern "C" bool VmmOdmapujStroneWspoldzielona(
-    void* adres_wirtualny
+    void* adres_wirtualny,
+    uint64_t oczekiwana_ramka
 ) {
     BlokadaVMM blokada;
     if (!vmm_zainicjalizowany) return false;
     uint64_t* aktualne = pml4_z_cr3();
-    return aktualne && odmapuj_wspoldzielona_wewnetrznie(
-        aktualne, reinterpret_cast<uint64_t>(adres_wirtualny));
+    if (!aktualne) return false;
+    OpsOdmapowaniaShm o;
+    return VmmOdmapowanieShm::odmapuj(o, aktualne, reinterpret_cast<uint64_t>(adres_wirtualny), oczekiwana_ramka, true) ==
+           VmmOdmapowanieShm::Wynik::Usuniety;
 }
 
 static_assert(VmmOdmapowanieShm::P == PTE_PRESENT && VmmOdmapowanieShm::U == PTE_USER &&
-              VmmOdmapowanieShm::PS == PDE_PS && VmmOdmapowanieShm::SHARED == PTE_SHARED,
+              VmmOdmapowanieShm::PS == PDE_PS && VmmOdmapowanieShm::SHARED == PTE_SHARED &&
+              VmmOdmapowanieShm::ADRES == MASKA_ADRESU_4K,
               "vmm_odmapowanie_shm.h: bity PTE musza zgadzac sie z vmm.cpp");
 
 static bool przestrzen_procesu_zarejestrowana(const uint64_t* pml4) {
@@ -2619,20 +2599,19 @@ static bool przestrzen_procesu_zarejestrowana(const uint64_t* pml4) {
 /*
  * Faza 6-S.4 (F6): usuniecie liscia SHM w WSKAZANEJ zarejestrowanej przestrzeni procesu (nullptr = biezace CR3), takze
  * nieaktywnej - sprzatanie odroczone procesu zakonczonego z zewnatrz. Wynik: 1 = lisc usuniety, 0 = brak liscia,
- * -1 = blad (przestrzen niezarejestrowana / baza / niespojny wpis pod VA SHM). Referencje SHM wolno zwolnic tylko dla 1/0.
+ * -1 = blad (przestrzen niezarejestrowana / baza / niespojny wpis pod VA SHM / lisc innej ramki niz `oczekiwana_ramka`,
+ * Faza 6-S.5a). Referencje SHM wolno zwolnic tylko dla 1/0.
  * Punkt linearyzacji: zapis 0 do liscia pod BlokadaVMM; dla przestrzeni aktywnej natychmiast invlpg.
  */
-extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* adres_wirtualny) {
+extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* adres_wirtualny, uint64_t oczekiwana_ramka) {
     BlokadaVMM blokada;
     if (!vmm_zainicjalizowany) return -1;
     uint64_t* aktualne = pml4_z_cr3();
     uint64_t* cel = pml4 ? static_cast<uint64_t*>(pml4) : aktualne;
     if (!przestrzen_procesu_zarejestrowana(cel)) return -1;
-    struct Ops {
-        uint64_t* tabela(uint64_t wpis) { return tabela_z_wpisu(wpis); }
-        void uniewaznij(uint64_t va) { uniewaznij_tlb(va); }
-    } o;
-    return static_cast<int>(VmmOdmapowanieShm::odmapuj(o, cel, reinterpret_cast<uint64_t>(adres_wirtualny), cel == aktualne));
+    OpsOdmapowaniaShm o;
+    return static_cast<int>(VmmOdmapowanieShm::odmapuj(o, cel, reinterpret_cast<uint64_t>(adres_wirtualny), oczekiwana_ramka,
+                                                       cel == aktualne));
 }
 
 /* =========================================================================

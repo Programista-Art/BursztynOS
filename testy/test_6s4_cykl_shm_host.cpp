@@ -122,17 +122,20 @@ extern "C" bool VmmMapujStroneWspoldzielona(void* va_, void* pa_, bool zapis) {
     *l = (reinterpret_cast<uint64_t>(pa_) & MASKA) | PTE_P | PTE_U | PTE_SH | PTE_NX | (zapis ? PTE_W : 0);
     return true;
 }
-extern "C" bool VmmOdmapujStroneWspoldzielona(void* va) {
+// Wierne vmm.cpp po Fazie 6-S.5a: shm_unmap i wycofanie shm_map ida przez ten sam prymityw z ramka oczekiwana.
+static int g_odmapowania_aktywne = 0;
+extern "C" bool VmmOdmapujStroneWspoldzielona(void* va, uint64_t pa) {
     OpsVmm o;
-    return g_cr3 && VmmOdmapowanieShm::odmapuj(o, g_cr3, reinterpret_cast<uint64_t>(va), true) == VmmOdmapowanieShm::Wynik::Usuniety;
+    ++g_odmapowania_aktywne;
+    return g_cr3 && VmmOdmapowanieShm::odmapuj(o, g_cr3, reinterpret_cast<uint64_t>(va), pa, true) == VmmOdmapowanieShm::Wynik::Usuniety;
 }
 static int g_wstrzyknij_blad_odmapowania = 0;   // fikstura: N kolejnych wywolan zwraca -1 (np. niespojny wpis)
-extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* va) {
+extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* va, uint64_t pa) {
     if (g_wstrzyknij_blad_odmapowania > 0) { --g_wstrzyknij_blad_odmapowania; return -1; }
     uint64_t* cel = pml4 ? static_cast<uint64_t*>(pml4) : g_cr3;
     if (!cel || !g_rejestr.count(cel)) return -1;   // jak vmm.cpp: tylko zarejestrowana przestrzen procesu
     OpsVmm o;
-    return int(VmmOdmapowanieShm::odmapuj(o, cel, reinterpret_cast<uint64_t>(va), cel == g_cr3));
+    return int(VmmOdmapowanieShm::odmapuj(o, cel, reinterpret_cast<uint64_t>(va), pa, cel == g_cr3));
 }
 // Prywatna strona procesu (nie SHM) - do kontroli zachowania niezwiazanych mapowan i kolejnosci w zniszczeniu.
 static uint64_t mapuj_prywatna(uint64_t* pml4, uint64_t va) {
@@ -585,20 +588,44 @@ static void s_vmm_odmapowanie() {
     start(1); start(2);
     struct O { uint64_t* tabela(uint64_t e) { return ::tabela(e); } int inv = 0; void uniewaznij(uint64_t) { ++inv; } } o;
     const uint64_t va = SHM_BAZA;
-    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, false) == VmmOdmapowanieShm::Wynik::Brak);
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x5000, false) == VmmOdmapowanieShm::Wynik::Brak);
     *lisc(P[1].pml4, va, true) = 0x5000 | PTE_P | PTE_U | PTE_W;   // obcy lisc (nie SHARED)
-    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, false) == VmmOdmapowanieShm::Wynik::Blad);
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x5000, false) == VmmOdmapowanieShm::Wynik::Blad);
     *lisc(P[1].pml4, va, true) = 0x5000 | PTE_P | PTE_U | PTE_SH;
-    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, false) == VmmOdmapowanieShm::Wynik::Usuniety && o.inv == 0);
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x5000, false) == VmmOdmapowanieShm::Wynik::Usuniety && o.inv == 0);
     *lisc(P[1].pml4, va, true) = 0x5000 | PTE_P | PTE_U | PTE_SH;
-    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, true) == VmmOdmapowanieShm::Wynik::Usuniety && o.inv == 1);
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x5000, true) == VmmOdmapowanieShm::Wynik::Usuniety && o.inv == 1);
     *lisc(P[1].pml4, va, false) = 0;
-    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(nowa_tablica(), reinterpret_cast<void*>(va)) == -1);   // niezarejestrowana
-    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, 0, false) == VmmOdmapowanieShm::Wynik::Blad);         // NULL
-    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, 0xFFFF800000000000ULL, false) == VmmOdmapowanieShm::Wynik::Blad);
+    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(nowa_tablica(), reinterpret_cast<void*>(va), 0x5000) == -1);   // niezarejestrowana
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, 0, 0x5000, false) == VmmOdmapowanieShm::Wynik::Blad);         // NULL
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, 0xFFFF800000000000ULL, 0x5000, false) == VmmOdmapowanieShm::Wynik::Blad);
     // posredni bez U (okno jadra) pod VA SHM => blad, nie "brak"
     uint64_t* p2 = P[2].pml4; p2[idx(va, 3)] = reinterpret_cast<uint64_t>(nowa_tablica()) | PTE_P | PTE_W;
-    CHECK(VmmOdmapowanieShm::odmapuj(o, p2, va, false) == VmmOdmapowanieShm::Wynik::Blad);
+    CHECK(VmmOdmapowanieShm::odmapuj(o, p2, va, 0x5000, false) == VmmOdmapowanieShm::Wynik::Blad);
+    // Faza 6-S.5a: tozsamosc ramki. Bity uprawnien (W, NX, A, D) nie wchodza do porownania; inna ramka => Blad bez zmian.
+    const int inv0 = o.inv;
+    const uint64_t pelny = 0x5000 | PTE_P | PTE_U | PTE_SH | PTE_W | PTE_NX | (1ULL << 5) | (1ULL << 6);
+    *lisc(P[1].pml4, va, true) = pelny;
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x6000, true) == VmmOdmapowanieShm::Wynik::Blad);
+    CHECK(*lisc(P[1].pml4, va, false) == pelny && o.inv == inv0);                  // lisc nietkniety, bez invlpg
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x4000, false) == VmmOdmapowanieShm::Wynik::Blad);
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x105000, false) == VmmOdmapowanieShm::Wynik::Blad);   // rozne wysokie bity
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0, false) == VmmOdmapowanieShm::Wynik::Blad);          // oczekiwana 0
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x5008, false) == VmmOdmapowanieShm::Wynik::Blad);     // niewyrownana
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x5000 | PTE_NX, false) == VmmOdmapowanieShm::Wynik::Blad);   // bity poza 51:12
+    CHECK(*lisc(P[1].pml4, va, false) == pelny);
+    // lisc z PA 0 i oczekiwana 0 (niepoprawna ramka oczekiwana) => Blad; lisc powyzej 4 GiB zgodny tylko w nizszych bitach => Blad
+    const uint64_t va2 = va + 4096, va3 = va + 2 * 4096;
+    *lisc(P[1].pml4, va2, true) = PTE_P | PTE_U | PTE_SH;
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va2, 0, false) == VmmOdmapowanieShm::Wynik::Blad && *lisc(P[1].pml4, va2, false) != 0);
+    *lisc(P[1].pml4, va3, true) = 0x100005000ULL | PTE_P | PTE_U | PTE_SH;
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va3, 0x5000, false) == VmmOdmapowanieShm::Wynik::Blad && *lisc(P[1].pml4, va3, false) != 0);
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va3, 0x100005000ULL, false) == VmmOdmapowanieShm::Wynik::Usuniety);
+    *lisc(P[1].pml4, va2, false) = 0;
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x5000, true) == VmmOdmapowanieShm::Wynik::Usuniety && o.inv == inv0 + 1);
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x5000, true) == VmmOdmapowanieShm::Wynik::Brak);   // idempotentne
+    // brak liscia rozroznialny od niespojnego obecnego liscia takze przy blednej ramce oczekiwanej (Brak, nie Blad)
+    CHECK(VmmOdmapowanieShm::odmapuj(o, P[1].pml4, va, 0x6000, false) == VmmOdmapowanieShm::Wynik::Brak);
 }
 static void s_maszyna_stanow() {
     g_scen = "maszyna-stanow-etapy"; reset_srodowiska();
@@ -625,8 +652,9 @@ static void s_maszyna_stanow() {
 }
 
 // ------------------------------------------------------------------------------------------------ Faza 6-S.4-R
-// Przeglad tozsamosci mapowania: odmapuj() sprawdza VA i bity U|SHARED, NIE porownuje ramki liscia z ramka obiektu.
-// T1..T6 - fikstury (T2, T3, T3b, T5 to celowo niespojne stany, nieosiagalne w produkcji - patrz raport 6-S.4-R).
+// Przeglad tozsamosci mapowania (6-S.4-R) i poprawka wstepna 6-S.5a: odmapuj() sprawdza VA, bity U|SHARED ORAZ ramke
+// liscia wzgledem o->fizyczne[p]. T1..T8 - fikstury (T2, T3, T3b, T5, T7 to celowo niespojne stany zbudowane recznie;
+// nie wykazano ich osiagalnosci w produkcji, ale tez nie udowodniono formalnie nieosiagalnosci).
 static void sprzataj_do_konca(int pid, int biezacy, int maks = 200) {
     for (int t = 0; t < maks && P[pid].oczekuje; ++t) tick(biezacy);
 }
@@ -656,8 +684,8 @@ static void s_tozsamosc_mapowan() {
     CHECK(bws_rekordy(1) == 1);
 
     // T3: lisc U|SHARED pod VA rekordu X wskazuje ramke obiektu Y (zmapowanego przez zywy proces 2).
-    // Obecny kod usuwa ten lisc (tozsamosc niesprawdzana), zwalnia rekord X; X zwolniony (fx nigdzie niezmapowana).
-    // Ramka Y pozostaje zmapowana u procesu 2 i przydzielona (licznik Y nietkniety) - brak zwolnienia przy zywym lisciu.
+    // Po 6-S.5a: niezgodnosc ramki = Blad -> lisc NIE jest usuwany, rekord X i licznik X zostaja, ramka fx NIE wraca
+    // do PMM, proces konczy w stanie terminalnym (ograniczone ponowienia). Y nietkniety.
     g_scen = "T3-lisc-shared-innej-ramki"; reset_srodowiska();
     start(1); start(2); jako(2);
     const uint64_t hy = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
@@ -668,17 +696,20 @@ static void s_tozsamosc_mapowan() {
     a = shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE);
     fx = ramka_obiektu(h, 0);
     *lisc(P[1].pml4, a, false) = fy | PTE_P | PTE_U | PTE_SH | PTE_NX;   // fikstura: ramka obcego obiektu
+    g_oczekuj_naruszenia = true;
     wymuszone(1); sprzataj_do_konca(1, 2);
-    kontrola_po_sprzataniu(1);
-    CHECK(!obiekt_zywy(h) && !g_zajete.count(fx));
+    g_oczekuj_naruszenia = false;
+    CHECK(g_wykryte_naruszenia == 0);
+    CHECK(P[1].blad_terminalny && !P[1].slot_wolny);
+    CHECK(((*lisc(P[1].pml4, a, false)) & MASKA) == fy);                 // niezgodny lisc NIE usuniety
+    CHECK(obiekt_zywy(h) && g_zajete.count(fx) && shm[obiekt(h)].mapowania == 1 && bws_rekordy(1) == 1);
     CHECK(obiekt_zywy(hy) && g_zajete.count(fy) && shm[obiekt(hy)].mapowania == 1);
     jako(2); CHECK(dostep(ay));
-    CHECK(g_wykryte_naruszenia == 0);
 
     // T3b: jak T3, ale ramka X jest DODATKOWO zmapowana U|SHARED pod innym VA procesu 1 bez rekordu (podwojna
-    // niespojnosc). Brak weryfikacji tozsamosci => X zwolniony, gdy fx nadal zmapowana. Wyrocznia MUSI to wykryc
-    // (tryb oczekiwanego wykrycia) - dokumentuje luke obrony w glab; nie jest to stan osiagalny w produkcji.
-    g_scen = "T3b-podwojna-niespojnosc-wykryta"; reset_srodowiska();
+    // niespojnosc). Przed 6-S.5a: X zwolniony przy zywym lisciu fx (1 przedwczesne zwolnienie, raport 6-S.4-R).
+    // Po 6-S.5a: niezgodnosc ramki pod VA rekordu => Blad => X nie jest zwalniany: ZERO przedwczesnych zwolnien.
+    g_scen = "T3b-podwojna-niespojnosc-bez-zwolnienia"; reset_srodowiska();
     start(1); start(2); jako(2);
     const uint64_t hy2 = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
     (void)shm_map(g_p, hy2, BWS_SHM_READ | BWS_SHM_WRITE);
@@ -692,7 +723,9 @@ static void s_tozsamosc_mapowan() {
     g_oczekuj_naruszenia = true;
     wymuszone(1); sprzataj_do_konca(1, 2);
     g_oczekuj_naruszenia = false;
-    CHECK(g_wykryte_naruszenia == 1);   // przedwczesne zwolnienie fx wykryte przez niezalezna wyrocznie
+    CHECK(g_wykryte_naruszenia == 0);   // niezalezna wyrocznia: zadne zwolnienie ramki przy zywym lisciu
+    CHECK(P[1].blad_terminalny && !P[1].slot_wolny);
+    CHECK(obiekt_zywy(h) && g_zajete.count(fx) && liscie_ramki(fx) == 1);
     CHECK(obiekt_zywy(hy2) && g_zajete.count(fy2));
 
     // T4: brak liscia po prawowitym czesciowym sprzataniu (strony 0..1 juz usuniete) -> Brak traktowany jak usuniety.
@@ -700,9 +733,9 @@ static void s_tozsamosc_mapowan() {
     start(1); start(2); jako(1);
     h = shm_create(g_p, 3 * 4096, BWS_SHM_READ | BWS_SHM_WRITE);
     a = shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE);
-    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(P[1].pml4, reinterpret_cast<void*>(a)) == 1);
-    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(P[1].pml4, reinterpret_cast<void*>(a + 4096)) == 1);
-    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(P[1].pml4, reinterpret_cast<void*>(a)) == 0);   // ponowienie: Brak
+    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(P[1].pml4, reinterpret_cast<void*>(a), ramka_obiektu(h, 0)) == 1);
+    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(P[1].pml4, reinterpret_cast<void*>(a + 4096), ramka_obiektu(h, 1)) == 1);
+    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(P[1].pml4, reinterpret_cast<void*>(a), ramka_obiektu(h, 0)) == 0);   // ponowienie: Brak
     wymuszone(1); sprzataj_do_konca(1, 2);
     kontrola_po_sprzataniu(1); CHECK(!obiekt_zywy(h));
 
@@ -730,8 +763,52 @@ static void s_tozsamosc_mapowan() {
     CHECK(!shm_krok_sprzatania_odroczonego(1, nullptr));
     CHECK(bws_rekordy(1) == 1 && liscie_ramki(fx) == 1 && obiekt_zywy(h));
     ustaw_cr3(nullptr);   // baza (PID 0): nullptr = biezace CR3 = przestrzen niezarejestrowana -> odmowa
-    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(nullptr, reinterpret_cast<void*>(a)) == -1);
+    CHECK(VmmOdmapujStroneWspoldzielonaWPrzestrzeni(nullptr, reinterpret_cast<void*>(a), fx) == -1);
     CHECK(liscie_ramki(fx) == 1);
+
+    // T7 (6-S.5a): jawne shm_unmap (sciezka BWS) przy liscie innej ramki -> 0; lisc, rekord, licznik i ramka zachowane.
+    // Po przywroceniu poprawnego liscia ponowienie konczy sie sukcesem (bezpieczne ponowienie zachowane).
+    g_scen = "T7-shm-unmap-niezgodna-ramka"; reset_srodowiska();
+    start(1); start(2); jako(2);
+    const uint64_t hy7 = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    (void)shm_map(g_p, hy7, BWS_SHM_READ | BWS_SHM_WRITE);
+    const uint64_t fy7 = ramka_obiektu(hy7, 0);
+    jako(1);
+    h = shm_create(g_p, 2 * 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    a = shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE);
+    fx = ramka_obiektu(h, 0);
+    const uint64_t fx1 = ramka_obiektu(h, 1);
+    const uint64_t oryg1 = *lisc(P[1].pml4, a + 4096, false);
+    *lisc(P[1].pml4, a + 4096, false) = fy7 | PTE_P | PTE_U | PTE_SH | PTE_NX;   // strona 1: ramka obcego obiektu
+    g_oczekuj_naruszenia = true;
+    CHECK(shm_unmap(a) == 0);
+    g_oczekuj_naruszenia = false;
+    CHECK(g_wykryte_naruszenia == 0);
+    CHECK(((*lisc(P[1].pml4, a + 4096, false)) & MASKA) == fy7);
+    CHECK(bws_rekordy(1) == 1 && shm[obiekt(h)].mapowania == 1 && g_zajete.count(fx) && g_zajete.count(fx1));
+    CHECK(obiekt_zywy(hy7) && liscie_ramki(fy7) == 2);
+    *lisc(P[1].pml4, a + 4096, false) = oryg1;                                       // przywrocenie (fikstura)
+    CHECK(shm_unmap(a) == 0);   // strona 0 juz usunieta: dotychczasowa semantyka shm_unmap (Brak = niepowodzenie)
+    CHECK(bws_rekordy(1) == 1 && shm[obiekt(h)].mapowania == 1);
+    wymuszone(1); sprzataj_do_konca(1, 2);                                            // sprzatanie procesu: Brak + Usuniety
+    kontrola_po_sprzataniu(1); CHECK(!obiekt_zywy(h) && !g_zajete.count(fx) && !g_zajete.count(fx1));
+
+    // T8 (6-S.5a): wycofanie shm_map przy czesciowej porazce usuwa tylko wlasne liscie (z ramka oczekiwana), obcy
+    // lisc pod kolejna strona okna pozostaje; brak rekordu, licznik 0.
+    g_scen = "T8-wycofanie-shm-map"; reset_srodowiska();
+    start(1); start(2); jako(1);
+    const uint64_t h0 = shm_create(g_p, 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    const uint64_t a0 = shm_map(g_p, h0, BWS_SHM_READ | BWS_SHM_WRITE);
+    CHECK(a0 != 0 && shm_unmap(a0) == 1);                                             // slot 0 wolny, adres znany
+    const uint64_t fobca = reinterpret_cast<uint64_t>(ZaalokujRamke());
+    *lisc(P[1].pml4, a0 + 2 * 4096, true) = fobca | PTE_P | PTE_U | PTE_SH | PTE_NX;  // zajmuje strone 2 okna slotu 0
+    h = shm_create(g_p, 3 * 4096, BWS_SHM_READ | BWS_SHM_WRITE);
+    const int przed = g_odmapowania_aktywne;
+    CHECK(shm_map(g_p, h, BWS_SHM_READ | BWS_SHM_WRITE) == 0);
+    CHECK(g_odmapowania_aktywne - przed == 2);
+    CHECK(liscie_ramki(ramka_obiektu(h, 0)) == 0 && liscie_ramki(ramka_obiektu(h, 1)) == 0);
+    CHECK(((*lisc(P[1].pml4, a0 + 2 * 4096, false)) & MASKA) == fobca);
+    CHECK(shm[obiekt(h)].mapowania == 0 && bws_rekordy(1) == 0);
 }
 
 #include "jadro/rdzen/diag6s4_wyrocznia.h"

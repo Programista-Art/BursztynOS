@@ -158,7 +158,7 @@ uint64_t shm_map(proces_t&, uint64_t handle, uint64_t flags64) {
         while (mapped != 0) {
             --mapped;
             (void)VmmOdmapujStroneWspoldzielona(reinterpret_cast<void*>(
-                adres + static_cast<uint64_t>(mapped) * STRONA));
+                adres + static_cast<uint64_t>(mapped) * STRONA), o->fizyczne[mapped]);
         }
         return 0;
     }
@@ -180,7 +180,7 @@ uint64_t shm_unmap(uint64_t adres) {
         uint32_t done = 0;
         for (; done < o->stron; ++done)
             if (!VmmOdmapujStroneWspoldzielona(reinterpret_cast<void*>(
-                    adres + static_cast<uint64_t>(done) * STRONA))) break;
+                    adres + static_cast<uint64_t>(done) * STRONA), o->fizyczne[done])) break;
         if (done != o->stron) return 0;
         const uint32_t oi = m.obiekt;
         m = {};
@@ -207,7 +207,8 @@ uint64_t shm_close(uint64_t handle) {
  * Niezmienniki:
  *  - licznik `mapowania` obiektu jest zmniejszany, a rekord mapowania kasowany, DOPIERO gdy kazda strona tego mapowania
  *    ma potwierdzony brak liscia w przestrzeni procesu (VMM: 1 = usuniety, 0 = brak). Blad (-1) pozostawia rekord i licznik
- *    nietkniete - ramka nie moze wrocic do PMM, dopoki lisc moze istniec;
+ *    nietkniete - ramka nie moze wrocic do PMM, dopoki lisc moze istniec; Faza 6-S.5a: lisc wskazujacy inna ramke niz
+ *    o->fizyczne[p] to takze Blad (nie jest usuwany);
  *  - wywolanie jest idempotentne i bezpieczne przy ponowieniu: strony juz usuniete daja 0 (brak), rekordy usuniete nie
  *    sa liczone drugi raz;
  *  - ramki trafiaja do PMM wylacznie przez shm_sprobuj_zwolnic (mapowania == 0, brak wiadomosci, brak dostepu).
@@ -226,7 +227,7 @@ bool shm_odmapuj_procesu(int pid, void* przestrzen) {
         bool strony_usuniete = true;
         for (uint32_t p = 0; p < o->stron; ++p) {
             if (VmmOdmapujStroneWspoldzielonaWPrzestrzeni(przestrzen, reinterpret_cast<void*>(
-                    m.adres + static_cast<uint64_t>(p) * STRONA)) < 0) { strony_usuniete = false; break; }
+                    m.adres + static_cast<uint64_t>(p) * STRONA), o->fizyczne[p]) < 0) { strony_usuniete = false; break; }
         }
         if (!strony_usuniete) { komplet = false; continue; }
         const uint32_t oi = m.obiekt;

@@ -3216,8 +3216,8 @@ static void przebieg() {
     sprawdz(z_null == 2 && z_baza == 2 && z_obca == 2, "vmm-odmowy-zniszczenia-null-baza-niezarejestrowana",
             uint64_t(int64_t(z_null)) << 32 | uint32_t(z_baza), uint64_t(int64_t(z_obca)));
     void* const va_shm = reinterpret_cast<void*>(0x0000004000000000ULL);
-    const int o_null = VmmOdmapujStroneWspoldzielonaWPrzestrzeni(nullptr, va_shm);   // PID 0: biezace CR3 = baza
-    const int o_obca = VmmOdmapujStroneWspoldzielonaWPrzestrzeni(obraz, va_shm);
+    const int o_null = VmmOdmapujStroneWspoldzielonaWPrzestrzeni(nullptr, va_shm, 0x1000);   // PID 0: biezace CR3 = baza
+    const int o_obca = VmmOdmapujStroneWspoldzielonaWPrzestrzeni(obraz, va_shm, 0x1000);
     sprawdz(o_null == -1 && o_obca == -1, "vmm-odmowy-odmapowania-null-niezarejestrowana", uint64_t(int64_t(o_null)), uint64_t(int64_t(o_obca)));
     // Negatyw wyroczni: wyciek przestrzeni (licznik N + 1 i przestrzen nadal zarejestrowana) MUSI byc wykryty.
     const uint32_t neg = Diag6s4Wyrocznia::ocen({7, 8, 8, true, true, true});

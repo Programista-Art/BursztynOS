@@ -9,7 +9,8 @@ Wynik:
   PRZEZYL           - test przeszedl (mutant niewykryty),
   KOMPILACJA / LIMIT / INFRASTRUKTURA - NIE liczone jako wykrycie.
 H0 = implementacja HISTORYCZNA (stan HEAD przed 6-S.4) odtworzona w strukturze po wydzieleniu: fikstura historyczna
-musi na niej FAIL.
+musi na niej FAIL. Faza 6-S.5a: H0 przekazuje ramke oczekiwana (wymog sygnatury prymitywu) - nie zmienia to bledu H0
+(referencje zwalniane bez usuniecia lisci przy aktywny_cr3 == false). Mutanty M14..M19: tozsamosc ramki.
 Uzycie: mutanty_6s4.py KATALOG_ROBOCZY RAPORT.json
 """
 import hashlib
@@ -41,7 +42,7 @@ HIST_POSPRZATAJ_STARE = '''void shm_posprzataj_przy_zakonczeniu(int pid, bool ak
         ShmObiekt* o = shm_z_handle(m.handle);
         if (aktywny_cr3 && o) for (uint32_t p = 0; p < o->stron; ++p)
             (void)VmmOdmapujStroneWspoldzielona(reinterpret_cast<void*>(
-                m.adres + static_cast<uint64_t>(p) * STRONA));
+                m.adres + static_cast<uint64_t>(p) * STRONA), o->fizyczne[p]);
         const uint32_t oi = m.obiekt;
         m = {};
         if (o && o->mapowania) --o->mapowania;
@@ -76,7 +77,7 @@ MUTANTY = [
             '          shm_sprobuj_zwolnic(oi0); m.aktywne = a0; ++o->mapowania; }\n        bool strony_usuniete = true;\n'),
     ]),
     ('M2-referencja-bez-usuniecia-liscia', [
-        (I, '* STRONA)) < 0) { strony_usuniete = false; break; }', '* STRONA)) < -1) { strony_usuniete = false; break; }'),
+        (I, 'o->fizyczne[p]) < 0) { strony_usuniete = false; break; }', 'o->fizyczne[p]) < -1) { strony_usuniete = false; break; }'),
     ]),
     ('M3-przedwczesne-zakonczenie-niepoprawna-przestrzen', [
         (S, '        if (w == WynikPrzestrzeni::Niepoprawna) {', '        if (false) {'),
@@ -116,6 +117,25 @@ MUTANTY = [
     ]),
     ('M13-ponowienia-bez-limitu', [
         (S, '    if (++s.proby < MAKS_PROB) return Krok::Ponow;', '    if (++s.proby < 250) return Krok::Ponow;'),
+    ]),
+    # Faza 6-S.5a - warunek wstepny: tozsamosc ramki fizycznej.
+    ('M14-brak-porownania-ramki', [
+        (V, '    if ((lisc & ADRES) != oczekiwana_ramka) return Wynik::Blad;', ''),
+    ]),
+    ('M15-shm-unmap-zla-ramka-oczekiwana', [
+        (I, '* STRONA), o->fizyczne[done])) break;', '* STRONA), o->fizyczne[0])) break;'),
+    ]),
+    ('M16-wycofanie-zla-ramka-oczekiwana', [
+        (I, '* STRONA), o->fizyczne[mapped]);', '* STRONA), o->fizyczne[0]);'),
+    ]),
+    ('M17-sprzatanie-zla-ramka-oczekiwana', [
+        (I, '* STRONA), o->fizyczne[p]) < 0)', '* STRONA), o->fizyczne[0]) < 0)'),
+    ]),
+    ('M18-brak-walidacji-ramki-oczekiwanej', [
+        (V, '    if (oczekiwana_ramka == 0 || (oczekiwana_ramka & ~ADRES) != 0) return Wynik::Blad;\n', ''),
+    ]),
+    ('M19-maska-ramki-32-bity', [
+        (V, '    if ((lisc & ADRES) != oczekiwana_ramka) return Wynik::Blad;', '    if ((lisc & 0xFFFFF000ULL) != oczekiwana_ramka) return Wynik::Blad;'),
     ]),
 ]
 
