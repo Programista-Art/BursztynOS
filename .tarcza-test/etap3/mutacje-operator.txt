@@ -1,7 +1,0 @@
-PASS: mutacja wykryta — brak nowej interakcji
-PASS: mutacja wykryta — brak zwiazania celu
-PASS: mutacja wykryta — brak TTL
-PASS: mutacja wykryta — ponowne uzycie potwierdzenia
-PASS: mutacja wykryta — inspekcja daje mutacje
-PASS: mutacja wykryta — pominięcie tozsamosci obrazu
-PASS: mutacja wykryta — pominięcie rewizji domeny

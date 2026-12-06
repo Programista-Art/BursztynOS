@@ -1,8 +1,0 @@
-PASS: wykryto mutację — pominięcie ograniczeń domeny
-PASS: wykryto mutację — pominięcie generacji procesu
-PASS: wykryto mutację — ponowne użycie identyfikatora domeny
-PASS: wykryto mutację — przekroczenie pułapu bazowego
-PASS: wykryto mutację — przyjęcie starego kontekstu IPC
-PASS: wykryto mutację — pominięcie generacji właściciela przy cofnięciu TCP
-PASS: wykryto mutację — przyjęcie uchwytu TCP innej generacji procesu
-PASS: wykryto mutację — zmiana domeny podczas zajętej operacji sieciowej

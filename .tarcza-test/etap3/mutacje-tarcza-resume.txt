@@ -1,4 +1,0 @@
-PASS: test wykrył mutację — brak sprawdzenia prawa
-PASS: test wykrył mutację — dopuszczenie PZB użytkownika
-PASS: test wykrył mutację — brak generacji w zdarzeniu
-PASS: test wykrył mutację — dowolny cel delegacji Ustawień

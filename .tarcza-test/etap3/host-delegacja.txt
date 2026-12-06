@@ -1,8 +1,0 @@
-g++-13 -std=c++17 -O1 -g -Wall -Wextra -Ijadro/bws -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_host.cpp -o .tarcza-test/etap2/domeny-host
-ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .tarcza-test/etap2/domeny-host
-PASS: domeny, stare i nowe potomstwo, wielopokoleniowosc, smierc rodzica, PID reuse, stale IPC, przywracanie; tabela 3728 B
-g++-13 -I. -Isterowniki/pci -Isterowniki/virtio -Isterowniki/magazyn -Isterowniki/siec -Isterowniki/wejscie -Isterowniki/czas -Isterowniki/platforma -Isterowniki/grafika -Isterowniki -Ijadro/arch -Ijadro/mm -Ijadro/fs -Ijadro/bws -Ijadro/gui -Ijadro/siec -Ijadro/aktualizacja -Ijadro/diag -Ijadro/rdzen -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_pzb_domeny_runtime.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp -o .tarcza-test/etap2/domeny-runtime
-/usr/bin/x86_64-linux-gnu-ld.bfd: /tmp/ccelO198.o: in function `PzbDelegacja::wazny(proces const&)':
-/home/programista-art/Pulpit/Bursztyn/BursztynOS/jadro/bws/pzb_delegacja.cpp:14:(.text+0x99e): undefined reference to `scheduler_pobierz_tick()'
-collect2: error: ld returned 1 exit status
-make: *** [Makefile:3675: test-pzb-domeny-host] Error 1

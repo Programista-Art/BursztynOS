@@ -1,8 +1,0 @@
-{
-  "zmienione_pliki_pipeline": [],
-  "niezgodne_obiekty": 0,
-  "plan_dev_izolowany": true,
-  "ovmf_monolityczne": "/usr/share/ovmf/OVMF.fd",
-  "gui_bez_dysku_danych": true,
-  "iso_sha256": "8d5a38c3ee745c4fa91fe16e66fc8482f1b07bb753819e65ef2997e86650e5b2"
-}

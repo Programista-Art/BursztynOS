@@ -131,3 +131,6 @@ jadro/siec/tls_test_ca.generated.h
 /grajek_zasoby/
 /.importer-test/
 /BursztynOS-BRB-migracja-Ubuntu.zip
+
+# Lokalne artefakty testowe Bursztynowej Tarczy
+/.tarcza-test/

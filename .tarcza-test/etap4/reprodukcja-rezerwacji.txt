@@ -1,2 +1,0 @@
-baseline: Generacje: 15; wolne domeny: 0
-etap4: Generacje: 1000; wolne domeny: 15
