@@ -44,6 +44,7 @@
 #include "sterowniki/dzwiek/hda.h"
 #include "sterowniki/dzwiek/hda_praca_odroczona.h"
 #include "sterowniki/dzwiek/hda_diag.h"
+#include "wyjatek_uzytkownika.h"   // 6-S.5a akceptacja: fail-stop SHM (istniejaca sciezka wyjscia)
 #include "jadro/dzwiek/wyjscie_audio.h"
 #include "sterowniki/dzwiek/hda_transport.h"
 #include "sterowniki/dzwiek/hda_wewnetrzny.h"
@@ -225,6 +226,13 @@ inline void diag6s4_przed_zwolnieniem(uint64_t pa) {
 }
 #define SHM_HAK_PRZED_ZWOLNIENIEM_RAMKI(pa) diag6s4_przed_zwolnieniem(pa)
 #endif
+/* Faza 6-S.5a akceptacja: fail-stop po nierozstrzygnietym wycofaniu shm_map (wywolywane wylacznie z kontekstu
+ * wywolania systemowego procesu Ring 3, bez trzymanych blokad - zob. shm_map). Ta sama sciezka co SYS_EXIT (BWS 32)
+ * i wyjatek Ring 3: bws_zakoncz_biezacy_proces -> posprzataj(pid, true) -> zakoncz_aktualny_proces (noreturn). */
+[[noreturn]] void shm_zakoncz_po_nierozstrzygnietym_wycofaniu() {
+    klog_serial("[SHM] nierozstrzygniete wycofanie shm_map: zakonczenie procesu (fail-stop, bez powrotu do Ring 3)");
+    syscalls_zakoncz_proces_po_wyjatku();
+}
 #include "shm_obiekty.inc"
 
 /* --------------------------------------------------------------------- */

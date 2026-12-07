@@ -42,7 +42,9 @@ MODUL = KORZEN / 'narzedzia/brb/audyt_tablic.py'
 TEST = KORZEN / 'testy/test_audyt_ramek_6s5a.py'
 
 # Definicje dla utwardzonego audytora (6-S.5a-H). A1-A28: te same wlasnosci co w kampanii 6-S.5a; wzorce A5, A6, A7,
-# A11, A12, A21, A22, A24 dostosowane do rozliczenia przedzialami (ta sama semantyka mutacji). A29-A31: nowe.
+# A11, A12, A21, A22, A24 dostosowane do rozliczenia przedzialami (ta sama semantyka mutacji). A29-A31: nowe (6-S.5a-H).
+# A32-A47: nowe (6-S.5a akceptacja) - metadane CPU, MAXPHYADDR, Page1GB, regula PSE, NXE, CR3, wyliczenie korzeni,
+# rekordy wycofania SHM, budzet pamieci. Tekst A1-A31 bez zmian (wzorce sprawdzane statycznie).
 MUTANTY = [
     ('A1-zapis-bez-iloczynu-poziomow', "w2, u2 = w and bool(e & 2), u and bool(e & 4)", "w2, u2 = bool(e & 2), u and bool(e & 4)"),
     ('A2-U-bez-iloczynu-poziomow', "w2, u2 = w and bool(e & 2), u and bool(e & 4)", "w2, u2 = w and bool(e & 2), bool(e & 4)"),
@@ -81,6 +83,31 @@ MUTANTY = [
     ('A29-kontrakt-rozliczenia-bez-rozmiaru', "    if rozmiar not in ROZMIARY_LISCI:", "    if False:"),
     ('A30-duzy-lisc-bez-bitow-zarezerwowanych', "    if rozmiar > 0x1000 and (e & MASKA_ADRESU) & (rozmiar - 1) & ~0x1000:", "    if False:"),
     ('A31-PAT-jako-bit-adresu', "    pa = e & MASKA_ADRESU & ~(rozmiar - 1)\n", "    pa = e & MASKA_ADRESU\n"),
+    # ---- Faza 6-S.5a akceptacja: NOWE, nierownowazne mutanty poprawek koncowych (A1-A31 zachowane bez zmian)
+    ('A32-MAXPHYADDR-ignorowany', "    return e & MASKA_ADRESU & ~((1 << maxphyaddr) - 1)", "    return 0"),
+    ('A33-1G-bez-Page1GB-tolerowany', "            if poziom == 3 and e & BIT_PS and not page1gb:", "            if False:"),
+    ('A34-brak-metadanych-CPU-tolerowany',
+     "        return MAXPHYADDR_MAKS, True, ['brak pelnych metadanych CPU goscia (MAXPHYADDR, Page1GB) - geometria niepelna']",
+     "        return MAXPHYADDR_MAKS, True, []"),
+    ('A35-metadane-niezweryfikowane-tolerowane', "    if cpu['zweryfikowane'] is not True:", "    if False:"),
+    ('A36-regula-PSE-trybu-legacy-dla-2M', "            if poziom == 3 and e & BIT_PS and not page1gb:",
+     "            if poziom == 2 and e & BIT_PS and (wej.get('cpu') or {}).get('pse') is False:\n"
+     "                narusz('zle-sformatowany', korzen=korzen, tablica=pa_tab, indeks=i, opis='PS bez CR4.PSE')\n"
+     "                continue\n            if poziom == 3 and e & BIT_PS and not page1gb:"),
+    ('A37-brak-NXE-tolerowany', "        braki.append('brak EFER.NXE (rejestr goscia) - geometria niepelna')\n", ""),
+    ('A38-brak-CR3-CPU-tolerowany', "        braki.append('brak CR3 CPU (zrodlo niezalezne od rejestru VMM)')\n", "        pass\n"),
+    ('A39-proces-zywy-bez-przestrzeni-tolerowany', "            narusz('proces-zywy-bez-przestrzeni', pid=pid, stan=stan)", "            pass"),
+    ('A40-proces-na-korzeniu-bazy-tolerowany', "            narusz('proces-na-korzeniu-bazy', pid=pid, stan=stan)", "            pass"),
+    ('A41-korzen-wielu-procesow-tolerowany', "        if len(w_) > 1:", "        if False:"),
+    ('A42-rekord-wycofania-jak-pelny', "        wycofywane = len(rek_shm) > 3 and rek_shm[3] is True", "        wycofywane = False"),
+    ('A43-wycofanie-procesu-zywego-tolerowane',
+     "        if wycofywane and any(st in zywe for _, st in wlasciciel.get(cr3, [])):", "        if False:"),
+    ('A44-bez-budzetu-pamieci', "        if szacunek_pamieci(len(liscie_fiz), len(tabele)) > budzet_b:", "        if False:"),
+    ('A45-MemoryError-nieobslugiwany', "    except MemoryError:\n        e = 'brak pamieci (MemoryError) - analiza przerwana'",
+     "    except ZeroDivisionError:\n        e = 'brak pamieci (MemoryError) - analiza przerwana'"),
+    ('A46-kontrakt-rozliczenia-52-bity', "    if pa + rozmiar > maks_phys:", "    if pa + rozmiar > MAKS_PHYS:"),
+    ('A47-MAXPHYADDR-bez-zakresu', "    if not isinstance(m, int) or isinstance(m, bool) or not MAXPHYADDR_MIN <= m <= MAXPHYADDR_MAKS:",
+     "    if False:"),
 ]
 # Rownowaznosc wymaga jawnego uzasadnienia semantycznego; brak wpisu = przezycie jest PRZEZYL (luka), nie ROWNOWAZNY.
 ROWNOWAZNE = {}

@@ -5,7 +5,9 @@
  *
  * Wymagane przez dolaczajacego: STRONA, SHM_*, PZB_MAKS_PROCESOW, aktualny_pid, uklady_procesow, proces_t,
  * utworz_handle/dekoduj_handle, wyzeruj, kmalloc/kfree, ZaalokujRamke/ZwolnijRamke, FizycznyZakresDoWirtualnego,
- * VmmMapujStroneWspoldzielona, VmmOdmapujStroneWspoldzielona, VmmOdmapujStroneWspoldzielonaWPrzestrzeni.
+ * VmmMapujStroneWspoldzielona, VmmOdmapujStroneWspoldzielona, VmmOdmapujStroneWspoldzielonaWPrzestrzeni,
+ * shm_zakoncz_po_nierozstrzygnietym_wycofaniu() - [[noreturn]] zakonczenie BIEZACEGO procesu istniejaca sciezka
+ * normalnego wyjscia (6-S.5a akceptacja: fail-stop; jadro: syscalls_zakoncz_proces_po_wyjatku).
  * Opcjonalnie: SHM_HAK_PRZED_ZWOLNIENIEM_RAMKI(pa) - wylacznie wariant diagnostyczny (domyslnie pusty).
  */
 #ifndef SHM_HAK_PRZED_ZWOLNIENIEM_RAMKI
@@ -49,6 +51,16 @@ ShmObiekt* shm_z_handle(uint64_t handle, uint32_t* indeks_out = nullptr) {
     if (!shm[i].aktywny || shm[i].generacja != gen) return nullptr;
     if (indeks_out) *indeks_out = i;
     return &shm[i];
+}
+
+/* Faza 6-S.5a akceptacja: dlugosc i obiekt rekordu zgodne z jego rodzajem. Rekord pelny obejmuje dokladnie o.stron
+ * stron; rekord wycofania - strony utworzone przed porazka, czyli 1 <= stron < o.stron (warunek B wymaga Blad co
+ * najmniej jednej utworzonej strony, a porazka dotyczy strony `stron`). Inny stan to niespojne metadane: rekord i
+ * referencja zostaja (bez zwolnienia ramek), zamiast cichego obciecia zakresu. Nie jest to ochrona przed dowolnym
+ * uszkodzeniem pamieci jadra - wylacznie wykrycie niespojnosci tych pol. */
+bool shm_rekord_spojny(const ShmMapowanie& m, uint32_t indeks_obiektu, const ShmObiekt& o) {
+    if (m.obiekt != indeks_obiektu) return false;
+    return m.wycofywane ? (m.stron != 0 && m.stron < o.stron) : (m.stron == o.stron);
 }
 
 bool shm_ma_dostep(const ShmObiekt& o, int pid) {
@@ -174,9 +186,14 @@ uint64_t shm_map(proces_t&, uint64_t handle, uint64_t flags64) {
         if (!wycofane) {
             /* Warunek B: lisc utworzony przez te transakcje moze istniec - rekord wlasnosci (tylko strony utworzone) i
              * referencja obiektu zostaja do potwierdzonego usuniecia w sprzataniu procesu; slot nie wraca do puli.
-             * Wywolujacy dostaje porazke (0): rekord nie jest zwyklym mapowaniem. */
+             * Faza 6-S.5a akceptacja: FAIL-STOP. Pozostaly lisc (obecny, U) nadal dawalby procesowi dostep sprzetowy
+             * do ramki obiektu mimo zwrotu 0 - takze po shm_close (odebraniu dostepu) - a shm_unmap go nie usuwa.
+             * Proces NIE wraca do Ring 3: rekord jest opublikowany PRZED zakonczeniem, ktore uzywa istniejacej
+             * sciezki normalnego wyjscia (posprzataj(pid, true) w CR3 procesu, potem odroczone sprzatanie schedulera;
+             * stos jadra i przestrzen niszczone dopiero w kontekscie timera). */
             mapy[slot] = {true, handle, adres, o->rozmiar, obj_index, true, utworzone};
             ++o->mapowania;
+            shm_zakoncz_po_nierozstrzygnietym_wycofaniu();
         }
         return 0;
     }
@@ -193,8 +210,9 @@ uint64_t shm_unmap(uint64_t adres) {
     for (uint32_t i = 0; i < SHM_MAPOWAN_NA_PROCES; ++i) {
         ShmMapowanie& m = mapy[i];
         if (!m.aktywne || m.wycofywane || m.adres != adres) continue;   // 6-S.5a-SHM: rekord wycofania nie jest mapowaniem
-        ShmObiekt* o = shm_z_handle(m.handle);
-        if (!o) return 0;
+        uint32_t oi_h = 0;
+        ShmObiekt* o = shm_z_handle(m.handle, &oi_h);
+        if (!o || !shm_rekord_spojny(m, oi_h, *o)) return 0;            // 6-S.5a akceptacja: niespojny rekord - odmowa
         uint32_t done = 0;
         for (; done < o->stron; ++done)
             if (!VmmOdmapujStroneWspoldzielona(reinterpret_cast<void*>(
@@ -242,10 +260,14 @@ bool shm_odmapuj_procesu(int pid, void* przestrzen) {
     for (uint32_t i = 0; i < SHM_MAPOWAN_NA_PROCES; ++i) {
         ShmMapowanie& m = mapy[i];
         if (!m.aktywne) continue;
-        ShmObiekt* o = shm_z_handle(m.handle);
+        uint32_t oi_h = 0;
+        ShmObiekt* o = shm_z_handle(m.handle, &oi_h);
         if (!o) { komplet = false; continue; }   // obiekt nie moze zniknac przy mapowania > 0: niespojnosc, nie zwalniac
+        /* 6-S.5a akceptacja: zamiast min(m.stron, o->stron) - rekord o niespojnej dlugosci albo obiekcie zostaje
+         * (bez odmapowania i bez zwolnienia referencji); proces konczy sie w stanie terminalnym sprzatania. */
+        if (!shm_rekord_spojny(m, oi_h, *o)) { komplet = false; continue; }
         bool strony_usuniete = true;
-        const uint32_t n = m.stron < o->stron ? m.stron : o->stron;   // 6-S.5a-SHM: tylko strony objete rekordem
+        const uint32_t n = m.stron;   // 6-S.5a-SHM: tylko strony objete rekordem (spojnosc sprawdzona wyzej)
         for (uint32_t p = 0; p < n; ++p) {
             if (VmmOdmapujStroneWspoldzielonaWPrzestrzeni(przestrzen, reinterpret_cast<void*>(
                     m.adres + static_cast<uint64_t>(p) * STRONA), o->fizyczne[p]) < 0) { strony_usuniete = false; break; }

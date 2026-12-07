@@ -376,10 +376,63 @@ MAKS_OPERACJI_RAMEK = 1 << 24
 MAKS_NARUSZEN_ZAPISANYCH = 4096
 DOMENA_PMM = 1 << 20
 ROZMIARY_LISCI = (1 << 12, 1 << 21, 1 << 30)   # PT 4 KiB, PD 2 MiB, PDPT 1 GiB; PML4 nie ma lisci (4 poziomy, bez LA57)
+# ---- Faza 6-S.5a akceptacja: budzet PAMIECI (granice strukturalne nie ograniczaja pamieci do budzetu obciazenia).
+# Pomiar (pomiar_zasobow_audytora_6s5a.py, tracemalloc, 3 warianty x 4 punkty, liniowo): szczyt sterty <= 1800,5 B na
+# fizyczny lisc (wariant z tablicami wspoldzielonymi) - lacznie z przedzialami, sortowaniem zdarzen, segmentami,
+# indeksami i naruszeniami; tablica wejsciowa czytnika (lista 512 int) 20 600 B. Ekstrapolacja do MAKS_LISCI (2^19):
+# ~900 MiB sterty + 80,5 MiB tablic (MAKS_TABLIC) + interpreter > MemoryHigh 768 MiB scope obciazenia. Dlatego budzet:
+# szacunek = lisci * B_LISC + tablic * B_TABLICA + B_STALY (zapas 1,25 na wspolczynnikach); przekroczenie budzetu =
+# LimitZasobow (NIEKOMPLETNE) ZANIM pamiec zostanie zuzyta; MemoryError = takze NIEKOMPLETNE. Mapowania nie sa pomijane.
+BUDZET_PAMIECI_MIB = 640           # ponizej MemoryHigh 768 MiB scope obciazenia (zapas 128 MiB)
+B_LISC = 2251                      # 1800,5 B * 1,25
+B_TABLICA = 26000                  # (20 600 B wejscia + ~200 B indeksu) * 1,25
+B_STALY = 64 << 20                 # interpreter, modul, fragmentacja
+
+
+def szacunek_pamieci(lisci, tablic):
+    return lisci * B_LISC + tablic * B_TABLICA + B_STALY
 
 
 class LimitZasobow(Exception):
     """Analiza przekroczylaby kontrakt zasobowy audytora - wynik NIEKOMPLETNE, nie dowod bezpieczenstwa."""
+
+
+# ---- Faza 6-S.5a akceptacja: metadane CPU goscia (stronicowanie IA-32e, 4 poziomy, bez LA57)
+# Reguly architektoniczne (Intel SDM t. 3A rozdz. 4.5, AMD APM t. 2 rozdz. 5.3), stosowane do OBECNYCH wpisow:
+#   - bity adresu [51:MAXPHYADDR] kazdego wpisu (tablicy i liscia) oraz CR3 sa zarezerwowane (musza byc 0);
+#   - bit 63 (XD/NX) zarezerwowany przy EFER.NXE = 0;
+#   - PS w PML4E zarezerwowany (bez lisci 512 GiB);
+#   - PS w PDPTE (lisc 1 GiB) dozwolony wylacznie przy CPUID.80000001H:EDX.Page1GB[26] = 1, inaczej zarezerwowany;
+#   - PS w PDE (lisc 2 MiB) ZAWSZE dozwolony w IA-32e - CR4.PSE nie ma znaczenia (regula trybu legacy NIE dotyczy);
+#   - duzy lisc: bit 12 = PAT, bity 20:13 (2 MiB) / 29:13 (1 GiB) zarezerwowane; lisc 4 KiB: bit 7 = PAT (nie PS);
+#   - bity 62:52 ignorowane (oprogramowanie / klucze ochrony przy CR4.PKE) - bez oceny.
+# Metadane musza byc ZWERYFIKOWANE (np. CPUID goscia odczytany w sesji i zgodny z konfiguracja QEMU). Brak, niepelne,
+# niezweryfikowane albo poza zakresem architektonicznym = brak danych => NIEKOMPLETNE (nigdy bezwarunkowy PASS).
+MAXPHYADDR_MIN, MAXPHYADDR_MAKS = 36, 52
+POLA_CPU = ('maxphyaddr', 'page1gb', 'zweryfikowane', 'zrodlo')
+
+
+def metadane_cpu(cpu):
+    """Zwraca (maxphyaddr, page1gb, braki). Przy braku/niepoprawnosci: zachowawczo 52 i True (walidacja geometrii
+    trwa, by zglosic naruszenia), a braki wymuszaja NIEKOMPLETNE."""
+    braki = []
+    if not isinstance(cpu, dict) or any(k not in cpu for k in POLA_CPU):
+        return MAXPHYADDR_MAKS, True, ['brak pelnych metadanych CPU goscia (MAXPHYADDR, Page1GB) - geometria niepelna']
+    m, g = cpu['maxphyaddr'], cpu['page1gb']
+    if cpu['zweryfikowane'] is not True:
+        braki.append(f'metadane CPU goscia niezweryfikowane (zrodlo: {cpu["zrodlo"]!r})')
+    if not isinstance(m, int) or isinstance(m, bool) or not MAXPHYADDR_MIN <= m <= MAXPHYADDR_MAKS:
+        braki.append(f'MAXPHYADDR {m!r} poza zakresem architektonicznym {MAXPHYADDR_MIN}..{MAXPHYADDR_MAKS}')
+        m = MAXPHYADDR_MAKS
+    if not isinstance(g, bool):
+        braki.append(f'Page1GB {g!r} nie jest wartoscia logiczna')
+        g = True
+    return m, g, braki
+
+
+def bity_ponad_maxphyaddr(e, maxphyaddr):
+    """Bity adresu [51:maxphyaddr] wpisu (zarezerwowane)."""
+    return e & MASKA_ADRESU & ~((1 << maxphyaddr) - 1)
 
 
 def geometria_liscia(rozmiar, e):
@@ -391,15 +444,15 @@ def geometria_liscia(rozmiar, e):
     return pa, None
 
 
-def kontrakt_przedzialu(pa, rozmiar):
+def kontrakt_przedzialu(pa, rozmiar, maks_phys=MAKS_PHYS):
     """Warstwa rozliczenia przyjmuje WYLACZNIE geometrie lisci x86-64 (niezaleznie od walidacji w walkerze):
-    rozmiar 4 KiB / 2 MiB / 1 GiB, wyrownany PA, koniec <= 2^52. Zwraca opis naruszenia albo None."""
+    rozmiar 4 KiB / 2 MiB / 1 GiB, wyrownany PA, koniec <= 2^MAXPHYADDR (domyslnie 2^52). Opis naruszenia albo None."""
     if rozmiar not in ROZMIARY_LISCI:
         return f'rozmiar {rozmiar:#x} nie jest rozmiarem liscia'
     if pa % rozmiar:
         return f'PA {pa:#x} niewyrownany do {rozmiar:#x}'
-    if pa + rozmiar > MAKS_PHYS:
-        return f'PA {pa:#x} + {rozmiar:#x} poza 52 bitami'
+    if pa + rozmiar > maks_phys:
+        return f'PA {pa:#x} + {rozmiar:#x} poza {maks_phys.bit_length() - 1} bitami'
     return None
 
 
@@ -482,24 +535,46 @@ def audytuj_ramki(cz, wej):
     = NIEKOMPLETNE z opisem limitu - nigdy PASS i nigdy dowod, ze stan pamieci jest bezpieczny."""
     try:
         return _audytuj_ramki(cz, wej)
+    except MemoryError:
+        e = 'brak pamieci (MemoryError) - analiza przerwana'
+        return audytuj_ramki_limit(e)
     except LimitZasobow as e:
-        return {'werdykt': 'NIEKOMPLETNE', 'braki': [f'limit zasobow audytora: {e}'], 'naruszenia': [], 'rodzaje': {},
-                'naruszenia_pominiete': 0, 'limit_zasobow': str(e), 'korzenie': 0, 'tablice': 0, 'tablice_gorne': 0,
-                'tablice_wielu_korzeni': 0, 'liscie_fizyczne': 0, 'liscie_logiczne': 0, 'logiczne_per_korzen': {},
-                'klasy': {}, 'ramki_liczone': 0, 'wpisy_liczone': 0, 'wpisy_liczone_logicznie': 0,
-                'max_licznik_ramki': 0, 'liczone_ponizej_1g': 0, 'segmenty_rozliczenia': 0, 'skrot': 0,
-                'rozbiezne_wpisy_jadra': 0, 'zasoby': {}, '_liczone': Liczone([])}
+        return audytuj_ramki_limit(str(e))
+
+
+def audytuj_ramki_limit(e):
+    """Wynik przy przekroczeniu kontraktu zasobowego albo budzetu pamieci: NIEKOMPLETNE, bez czesciowych wnioskow."""
+    return {'werdykt': 'NIEKOMPLETNE', 'braki': [f'limit zasobow audytora: {e}'], 'naruszenia': [], 'rodzaje': {},
+            'naruszenia_pominiete': 0, 'limit_zasobow': e, 'korzenie': 0, 'tablice': 0, 'tablice_gorne': 0,
+            'tablice_wielu_korzeni': 0, 'liscie_fizyczne': 0, 'liscie_logiczne': 0, 'logiczne_per_korzen': {},
+            'klasy': {}, 'ramki_liczone': 0, 'wpisy_liczone': 0, 'wpisy_liczone_logicznie': 0,
+            'max_licznik_ramki': 0, 'liczone_ponizej_1g': 0, 'segmenty_rozliczenia': 0, 'skrot': 0,
+            'rozbiezne_wpisy_jadra': 0, 'zasoby': {}, '_liczone': Liczone([])}
 
 
 def _audytuj_ramki(cz, wej):
-    nxe = wej.get('nxe', True)
     braki, naruszenia = [], []
+    # 6-S.5a akceptacja: EFER.NXE i metadane CPU sa WYMAGANE (brak = NIEKOMPLETNE, wartosc zachowawcza tylko do walidacji)
+    nxe = wej.get('nxe')
+    if not isinstance(nxe, bool):
+        braki.append('brak EFER.NXE (rejestr goscia) - geometria niepelna')
+        nxe = True
+    maxphy, page1gb, braki_cpu = metadane_cpu(wej.get('cpu'))
+    braki.extend(braki_cpu)
+    maks_phys = 1 << maxphy
     rodzaje = {}
     tabele = {}              # pa -> {'poziom', 'korzenie': set, 'gorna': bool}
     liscie_fiz = {}          # (tab_pa, idx) -> lisc
     logiczne = {}            # korzen -> liczba lisci logicznych
     rozbiezne_korzenie = set()
     zasoby = {'odwiedziny_wpisow': 0, 'operacje_ramek': 0}
+    budzet_b = int(wej.get('budzet_pamieci_mib', BUDZET_PAMIECI_MIB) * (1 << 20))
+
+    def budzet():
+        if szacunek_pamieci(len(liscie_fiz), len(tabele)) > budzet_b:
+            raise LimitZasobow(f'budzet pamieci audytora {budzet_b >> 20} MiB: szacunek '
+                               f'{szacunek_pamieci(len(liscie_fiz), len(tabele)) >> 20} MiB dla {len(liscie_fiz)} lisci '
+                               f'i {len(tabele)} tablic')
     skrot = 0
     rozbiezne = 0
 
@@ -515,8 +590,8 @@ def _audytuj_ramki(cz, wej):
 
     def rek(korzen, pa_tab, poziom, baza_va, w, u, nx, gorna, zakres):
         nonlocal skrot
-        if pa_tab >= MAKS_PHYS or pa_tab & 0xFFF:
-            narusz('zle-sformatowany', korzen=korzen, tablica=pa_tab, opis='adres tablicy')
+        if pa_tab >= maks_phys or pa_tab & 0xFFF:
+            narusz('zle-sformatowany', korzen=korzen, tablica=pa_tab, opis=f'adres tablicy (MAXPHYADDR {maxphy})')
             return
         info = tabele.get(pa_tab)
         if info is not None and info['poziom'] != poziom:
@@ -527,6 +602,7 @@ def _audytuj_ramki(cz, wej):
             if len(tabele) >= MAKS_TABLIC:
                 raise LimitZasobow(f'unikalne tablice stron > {MAKS_TABLIC}')
             info = tabele[pa_tab] = {'poziom': poziom, 'korzenie': set(), 'gorna': gorna}
+            budzet()
         if not gorna and info['korzenie'] and korzen not in info['korzenie']:
             narusz('wspoldzielona-struktura-prywatna', korzen=korzen, tablica=pa_tab)
         info['korzenie'].add(korzen)
@@ -548,10 +624,17 @@ def _audytuj_ramki(cz, wej):
             va = kanoniczny(baza_va + i * rozmiar)
             if not nxe and e >> 63:
                 narusz('zle-sformatowany', korzen=korzen, tablica=pa_tab, indeks=i, opis='bit 63 (NX) bez EFER.NXE')
+            if bity_ponad_maxphyaddr(e, maxphy):
+                narusz('zle-sformatowany', korzen=korzen, tablica=pa_tab, indeks=i,
+                       opis=f'bity zarezerwowane powyzej MAXPHYADDR {maxphy}')
+                continue
             w2, u2 = w and bool(e & 2), u and bool(e & 4)
             nx2 = nx or (nxe and bool(e >> 63))
             if poziom == 4 and e & BIT_PS:
                 narusz('zle-sformatowany', korzen=korzen, tablica=pa_tab, indeks=i, opis='PS w PML4')
+                continue
+            if poziom == 3 and e & BIT_PS and not page1gb:
+                narusz('zle-sformatowany', korzen=korzen, tablica=pa_tab, indeks=i, opis='PS w PDPTE bez Page1GB')
                 continue
             if poziom == 1 or e & BIT_PS:
                 pa, blad = geometria_liscia(rozmiar, e)
@@ -565,6 +648,8 @@ def _audytuj_ramki(cz, wej):
                     if len(liscie_fiz) >= MAKS_LISCI:
                         raise LimitZasobow(f'fizyczne wpisy-liscie > {MAKS_LISCI}')
                     liscie_fiz[(pa_tab, i)] = l
+                    if not len(liscie_fiz) & 1023:
+                        budzet()
                 else:
                     liscie_fiz[(pa_tab, i)].setdefault('widoczny_z', set()).add(korzen)
             else:
@@ -613,8 +698,13 @@ def _audytuj_ramki(cz, wej):
         for i in range(256, 512):
             if p[i] & 1:
                 skrot = (skrot + skrot_wpisu(k, i, p[i])) & MASKA64
+    budzet()                 # kontrola koncowa po przejsciu (przed fazami proporcjonalnymi do liczby lisci)
     # ---- korzenie: kompletnosc wyliczenia (twierdzenia: CPU CR3, tablica procesow)
     znane = set(korzenie) | ({baza} if baza is not None else set())
+    if wej.get('cr3_cpu') is None:
+        braki.append('brak CR3 CPU (zrodlo niezalezne od rejestru VMM)')
+    elif bity_ponad_maxphyaddr(wej['cr3_cpu'], maxphy):
+        narusz('zle-sformatowany', zrodlo='CR3 CPU', opis=f'bity zarezerwowane powyzej MAXPHYADDR {maxphy}')
     if wej.get('cr3_cpu') is not None and (wej['cr3_cpu'] & MASKA_ADRESU) not in znane:
         narusz('korzen-niezarejestrowany', zrodlo='CR3 CPU', cr3=wej['cr3_cpu'] & MASKA_ADRESU)
     procesy = wej.get('procesy')
@@ -628,6 +718,14 @@ def _audytuj_ramki(cz, wej):
             if cr3 not in znane:
                 narusz('korzen-niezarejestrowany', zrodlo=f'proces {pid}', cr3=cr3, stan=stan)
             wlasciciel.setdefault(cr3, []).append((pid, stan))
+        elif pid and stan in zywe:
+            # 6-S.5a akceptacja: proces wykonywalny bez przestrzeni - jego korzenia nie da sie wyliczyc ani ocenic
+            narusz('proces-zywy-bez-przestrzeni', pid=pid, stan=stan)
+        if cr3 and cr3 == baza and pid and stan in zywe:
+            narusz('proces-na-korzeniu-bazy', pid=pid, stan=stan)
+    for cr3, w_ in wlasciciel.items():
+        if len(w_) > 1:
+            narusz('korzen-wielu-procesow', cr3=cr3, procesy=w_)
     for k in korzenie:
         w_ = wlasciciel.get(k, [])
         if not w_:
@@ -689,7 +787,7 @@ def _audytuj_ramki(cz, wej):
         klasy[klasa] = klasy.get(klasa, 0) + 1
         bezposredni = klasa in ('hhdm', 'tozsamosc', 'obraz')
         widoczny = (1 + zgodne_klony) if l['gorna'] else 1 + len(l.get('widoczny_z', ()))
-        blad = kontrakt_przedzialu(pa, rozm)
+        blad = kontrakt_przedzialu(pa, rozm, maks_phys)
         if blad:                 # obrona w glab: geometria wpisu powinna byla to odrzucic wczesniej
             braki.append(f'kontrakt rozliczenia: lisc {tab:#x}[{i}] {blad} - pominiety w rozliczeniu ramek')
         else:
@@ -727,14 +825,22 @@ def _audytuj_ramki(cz, wej):
         braki.append('brak listy rekordow SHM')
         shm = []
     pokryte = set()
-    for cr3, va, pa_ocz in shm:
+    for rek_shm in shm:
+        # (cr3, va, pa) = strona mapowania pelnego; (cr3, va, pa, True) = strona rekordu nierozstrzygnietego wycofania
+        # (6-S.5a-SHM): lisc MOZE nie istniec (usuniety w wycofaniu), a jesli istnieje - ta sama tozsamosc ramki.
+        cr3, va, pa_ocz = rek_shm[:3]
+        wycofywane = len(rek_shm) > 3 and rek_shm[3] is True
         l = shared_liscie.get((cr3, kanoniczny(va)))
         pokryte.add((cr3, kanoniczny(va)))
+        kand = po_va.get((cr3, kanoniczny(va)))
         if l is None:
-            kand = po_va.get((cr3, kanoniczny(va)))
-            narusz('shm-brak-liscia' if not kand else 'shm-flagi', korzen=cr3, va=va)
+            if not wycofywane or kand:
+                narusz('shm-brak-liscia' if not kand else 'shm-flagi', korzen=cr3, va=va)
         elif l['pa'] != pa_ocz:
             narusz('shm-inna-ramka', korzen=cr3, va=va, pa=l['pa'], oczekiwana=pa_ocz)
+        if wycofywane and any(st in zywe for _, st in wlasciciel.get(cr3, [])):
+            # fail-stop (6-S.5a akceptacja): proces z rekordem wycofania nie moze byc wykonywalny
+            narusz('shm-wycofanie-procesu-zywego', korzen=cr3, va=va, procesy=wlasciciel.get(cr3))
     for (k, va) in shared_liscie:
         if (k, va) not in pokryte:
             narusz('shm-lisc-bez-rekordu', korzen=k, va=va)

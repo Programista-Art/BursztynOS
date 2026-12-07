@@ -626,7 +626,12 @@ def main_ogolny(argv=None):
     a.add_argument('--koniec-uruchamiacza', help='plik zapisywany przez uruchamiacz przy NORMALNYM zakonczeniu')
     a.add_argument('--karencja-startu', type=float, default=5.0,
                    help='po smierci uruchamiacza przed startem obciazenia: czekanie na scope bedaca juz w drodze')
+    a.add_argument('--nonce', help='6-S.5a akceptacja: identyfikator autoryzacji startu tego uruchomienia')
+    a.add_argument('--potwierdzenie', help='JSON potwierdzenia przejecia nadzoru nad scope (bramka wejscia obciazenia)')
     o = a.parse_args(argv)
+    if o.potwierdzenie and (not o.nonce or o.pid_uruchamiacza is None):
+        print('straznik: --potwierdzenie wymaga --nonce i tozsamosci uruchamiacza', file=sys.stderr)
+        return 2
     pisz = LogOgraniczony(o.wyjscie)
     app = o.rodzic
     obciazenie = os.path.join(app, 'app.slice', o.scope_obciazenia)
@@ -714,6 +719,18 @@ def main_ogolny(argv=None):
             zycie['pojawienie_s'] = round(t - t_start, 1)
             oc.limit, oc.t0, oc.postep = o.limit, t, (None, t)
             pisz(f'# obciazenie pojawilo sie po {zycie["pojawienie_s"]} s')
+            # Bramka wejscia (6-S.5a akceptacja): potwierdzenie przejecia nadzoru TYLKO gdy uruchamiacz nadal zyje
+            # (tozsamosc pidfd sprawdzona na poczatku tej iteracji). Po nieoczekiwanej smierci uruchamiacza petla
+            # konczy sie wyzej i potwierdzenie nigdy nie powstaje - spozniona scope nie przejdzie bramki.
+            if o.potwierdzenie and uruch is not None and uruch.zyje():
+                _zapisz_json(o.potwierdzenie, {'stan': 'NADZOR', 'nonce': o.nonce, 'scope': obciazenie,
+                                               'pid_straznika': os.getpid(),
+                                               'start_straznika': czas_startu(os.getpid()),
+                                               'pid_uruchamiacza': o.pid_uruchamiacza,
+                                               'start_uruchamiacza': o.start_uruchamiacza,
+                                               'czas': time.strftime('%F %T')})
+                zycie['potwierdzenie_s'] = round(t - t_start, 1)
+                pisz('# potwierdzenie nadzoru zapisane')
         if zycie['pojawienie_s'] is not None and not m['o_istnieje']:
             zycie['znikniecie_s'] = round(t - t_start, 1)
             pisz(f'# obciazenie zakonczone (scope zniknela) po {zycie["znikniecie_s"]} s')

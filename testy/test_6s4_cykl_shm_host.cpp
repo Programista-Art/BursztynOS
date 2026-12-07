@@ -238,7 +238,22 @@ bool dekoduj_handle(uint64_t handle, uint32_t max, uint32_t* indeks, uint32_t* g
     return true;
 }
 void wyzeruj(void* ptr, size_t n) { uint8_t* p = static_cast<uint8_t*>(ptr); for (size_t i = 0; p && i < n; ++i) p[i] = 0; }
+// Faza 6-S.5a akceptacja: atrapa zakonczenia biezacego procesu (jadro: syscalls_zakoncz_proces_po_wyjatku, noreturn).
+// Wyjatek modeluje brak powrotu: kod shm_map po wywolaniu NIE jest wykonywany. Migawka stanu w chwili zakonczenia.
+struct ZakonczenieFailStop {};
+[[noreturn]] void shm_zakoncz_po_nierozstrzygnietym_wycofaniu();
 #include "jadro/bws/shm_obiekty.inc"
+int g_failstop = 0, g_failstop_pid = -1;
+ShmMapowanie g_fs_rekordy[SHM_MAPOWAN_NA_PROCES] = {};
+uint32_t g_fs_mapowania[SHM_OBIEKTOW_MAX] = {};
+[[noreturn]] void shm_zakoncz_po_nierozstrzygnietym_wycofaniu() {
+    ++g_failstop;
+    g_failstop_pid = aktualny_pid;
+    for (uint32_t i = 0; i < SHM_MAPOWAN_NA_PROCES; ++i)
+        g_fs_rekordy[i] = shm_mapowania[aktualny_pid] ? shm_mapowania[aktualny_pid][i] : ShmMapowanie{};
+    for (uint32_t i = 0; i < SHM_OBIEKTOW_MAX; ++i) g_fs_mapowania[i] = shm[i].mapowania;
+    throw ZakonczenieFailStop{};
+}
 }  // namespace
 
 #include "jadro/bws/sprzatanie_procesu.h"
@@ -870,49 +885,142 @@ static void hak_podmien_ramke() { uint64_t* l = lisc(g_cr3, g_hak_va, false); if
 
 // Nieudane shm_map obiektu `stron` stron: porazka mapowania strony `porazka`, Blad wycofania dla stron z `bledy`
 // (liczba porazek na strone: `ile`, -1 = trwale). Zwraca wynik shm_map.
+// 6-S.5a akceptacja: shm_map z przechwyceniem zakonczenia fail-stop (g_ostatni_failstop = proces nie wrocil do Ring 3).
+static bool g_ostatni_failstop = false;
+static uint64_t mapuj_zlap(uint64_t h, uint64_t flagi) {
+    g_ostatni_failstop = false;
+    try {
+        return shm_map(g_p, h, flagi);
+    } catch (const ZakonczenieFailStop&) {
+        g_ostatni_failstop = true;
+        return 0;
+    }
+}
 static uint64_t nieudane_mapowanie(uint64_t h, uint32_t porazka, std::vector<uint32_t> bledy, int ile, uint32_t slot = 0) {
     const uint64_t a = adres_slotu(aktualny_pid, slot);
     for (uint32_t b : bledy) g_blad_va[a + b * STRONA] = ile;
     g_mapuj_porazka_po = int(porazka);
-    const uint64_t w = shm_map(g_p, h, RW);
+    const uint64_t w = mapuj_zlap(h, RW);
     g_mapuj_porazka_po = -1;
     g_hak_porazki_mapowania = nullptr;
     return w;
 }
 
-static void w_blad_wycofania_strony(const char* nazwa, uint32_t blad, bool wyjatek) {
+static void w_blad_wycofania_strony(const char* nazwa, uint32_t blad, bool drugi_uczestnik) {
     g_scen = nazwa; reset_srodowiska();
-    start(1); jako(1);
+    start(1); start(2); jako(1);
     const uint64_t h = shm_create(g_p, 4 * 4096, RW);
+    shm[obiekt(h)].dostep[2] = true;
     const uint64_t a = adres_slotu(1, 0);
     g_hak_va = a; g_hak_stron_tlb = 3; g_hak_porazki_mapowania = hak_tlb;
-    const int przed = g_odmapowania_trojwartosciowe;
+    const int przed = g_odmapowania_trojwartosciowe, fs0 = g_failstop;
     CHECK(nieudane_mapowanie(h, 3, {blad}, 1) == 0);                    // strony 0..2 utworzone, strona 3 porazka
+    // 6-S.5a akceptacja: FAIL-STOP - dokladnie jedno zakonczenie biezacego procesu, bez powrotu do Ring 3
+    CHECK(g_ostatni_failstop && g_failstop - fs0 == 1 && g_failstop_pid == 1);
     CHECK(g_odmapowania_trojwartosciowe - przed == 3);                  // kazda utworzona strona probowana (takze po Blad)
+    // Migawka W CHWILI zakonczenia: rekord wlasnosci i referencja opublikowane PRZED zakonczeniem
+    CHECK(g_fs_rekordy[0].aktywne && g_fs_rekordy[0].wycofywane && g_fs_rekordy[0].stron == 3 && g_fs_rekordy[0].adres == a);
+    CHECK(g_fs_mapowania[obiekt(h)] == 1);
     const ShmMapowanie* m = rekord_slotu(1, 0);
     CHECK(m && m->wycofywane && m->stron == 3 && m->adres == a);        // warunek B: rekord wlasnosci tylko stron utworzonych
     CHECK(shm[obiekt(h)].mapowania == 1);                               // ochrona zywotnosci obiektu
     CHECK(liscie_okna(1, a, 4) == 1 && lisc(P[1].pml4, a + blad * STRONA, false) &&
           (*lisc(P[1].pml4, a + blad * STRONA, false) & PTE_P));        // pozostal dokladnie lisc z Blad
     for (uint32_t p = 0; p < 3; ++p) if (p != blad) CHECK(!g_tlb.count(a + p * STRONA));   // usuniete: TLB uniewaznione
-    // Rekord nie jest zwyklym mapowaniem: shm_unmap go nie widzi, kolejne mapowanie dostaje inny slot (bez nakladania VA)
+    // [OBRONA W GLAB] proces nie wykonuje juz wywolan (fail-stop); gdyby wykonal: shm_unmap nie widzi rekordu wycofania
     CHECK(shm_unmap(a) == 0 && rekord_slotu(1, 0) && shm[obiekt(h)].mapowania == 1);
     CHECK(liscie_okna(1, a, 4) == 1);                                   // shm_unmap nie dotyka lisci rekordu wycofania
-    const uint64_t b = shm_map(g_p, h, BWS_SHM_READ);
-    CHECK(b == adres_slotu(1, 1) && shm[obiekt(h)].mapowania == 2);
-    CHECK(shm_unmap(b) == 1 && shm[obiekt(h)].mapowania == 1);
-    // Zamkniecie uchwytu w trakcie nierozstrzygnietego wycofania: obiekt i ramki zyja (zaleznosc)
     const uint64_t fb = ramka_obiektu(h, blad);
-    CHECK(shm_close(h) == 1 && obiekt_zywy(h) && g_zajete.count(fb));
-    // Zakonczenie (samozakonczenie albo po wyjatku Ring 3 - ta sama sciezka): dokonczenie, Brak dla usunietych stron
+    if (drugi_uczestnik) {
+        // Drugi uczestnik zamyka uchwyt w trakcie nierozstrzygnietego wycofania: obiekt i ramki zyja (zaleznosc rekordu)
+        jako(2);
+        CHECK(shm_close(h) == 1 && obiekt_zywy(h) && g_zajete.count(fb));
+    }
+    // Dalsza czesc sciezki fail-stop (bws_zakoncz_biezacy_proces): posprzataj(pid, true) w CR3 procesu; Brak dla
+    // usunietych stron, Usuniety dla strony z Blad (blad jednorazowy)
     const int przed2 = g_odmapowania_trojwartosciowe;
-    (void)wyjatek;
     samozakonczenie(1);
     CHECK(g_odmapowania_trojwartosciowe - przed2 == 3);                 // tylko strony objete rekordem (nie strona 3)
-    CHECK(!obiekt_zywy(h) && !g_zajete.count(fb) && liscie_ramki(fb) == 0);
+    CHECK(!rekord_slotu(1, 0) && liscie_ramki(fb) == 0);
+    CHECK(obiekt_zywy(h) == !drugi_uczestnik);                          // bez zamkniecia przez P2 obiekt zyje (dostep P2)
     tick(0);
     kontrola_po_sprzataniu(1);
+    if (!drugi_uczestnik) { jako(2); CHECK(shm_close(h) == 1); }
+    CHECK(!obiekt_zywy(h) && !g_zajete.count(fb));
+    samozakonczenie(2); tick(0); kontrola_po_sprzataniu(2);
     CHECK(g_zajete.empty() && g_kmalloc == 0 && shm_zajete == 0);
+}
+
+// ------------------------------------------------------------------------------------------------ Faza 6-S.5a akceptacja
+// W23 fail-stop: proces z nierozstrzygnietym wycofaniem nie wykonuje juz kodu Ring 3 (zakonczenie po publikacji rekordu);
+//     dostep sprzetowy do ramki konczy sie dopiero ze zniszczeniem przestrzeni (nie z shm_close).
+// W24 [NIESPOJNA] rekordy o niespojnej dlugosci/obiekcie: brak cichego obciecia (min) i brak zwolnienia referencji;
+//     wyrocznia: zadna ramka obiektu nie wraca do PMM przy zywym lisciu; proces w stanie terminalnym.
+// W25 poprawny czesciowy rekord wycofania (1 <= stron < o->stron) jest odrozniany od uszkodzonego i dokanczany.
+static void w_niespojny_rekord(const char* nazwa, void (*psuj)(ShmMapowanie&, uint32_t stron_obiektu, uint32_t inny_obiekt)) {
+    g_scen = nazwa; reset_srodowiska();
+    start(1); start(2); jako(2);
+    const uint64_t hinny = shm_create(g_p, 4096, RW);                    // drugi obiekt (cel podmiany indeksu)
+    jako(1);
+    const uint64_t h = shm_create(g_p, 3 * 4096, RW);
+    const uint64_t a = shm_map(g_p, h, RW);
+    CHECK(a == adres_slotu(1, 0) && liscie_okna(1, a, 3) == 3);
+    psuj(shm_mapowania[1][0], shm[obiekt(h)].stron, obiekt(hinny));
+    const ShmMapowanie kopia = shm_mapowania[1][0];
+    CHECK(shm_unmap(a) == 0 && liscie_okna(1, a, 3) == 3 && shm[obiekt(h)].mapowania == 1);   // odmowa, bez zmian
+    const int przed = g_odmapowania_trojwartosciowe;
+    samozakonczenie(1);
+    for (int t = 0; t < 100 && !P[1].blad_terminalny; ++t) tick(2);
+    CHECK(g_odmapowania_trojwartosciowe == przed);                       // zadna strona nie byla odmapowywana
+    CHECK(P[1].blad_terminalny && !P[1].slot_wolny);                     // stan terminalny, PID nie wraca do puli
+    CHECK(rekord_slotu(1, 0) && shm[obiekt(h)].mapowania == 1 && obiekt_zywy(h) && obiekt_zywy(hinny));
+    CHECK(rekord_slotu(1, 0) && std::memcmp(rekord_slotu(1, 0), &kopia, sizeof(kopia)) == 0);
+    CHECK(liscie_okna(1, a, 3) == 3);
+    for (uint32_t p = 0; p < 3; ++p) CHECK(g_zajete.count(ramka_obiektu(h, p)));   // ramki nie wrocily do PMM
+    CHECK(shm[obiekt(hinny)].mapowania == 0);                            // obcy obiekt: brak zmniejszenia referencji
+}
+
+static void s_failstop_i_spojnosc_rekordow() {
+    // W23 fail-stop przy trwalym Blad: kolejne wywolania procesu nie nastepuja; drugi uczestnik zamyka; ramki zyja do
+    // stanu terminalnego; dostep sprzetowy procesu 1 nie jest juz osiagalny z Ring 3 (proces nie jest wykonywany)
+    g_scen = "W23-failstop-trwaly-blad"; reset_srodowiska();
+    start(1); start(2); jako(1);
+    uint64_t h = shm_create(g_p, 3 * 4096, RW);
+    shm[obiekt(h)].dostep[2] = true;
+    uint64_t a = adres_slotu(1, 0);
+    const int fs0 = g_failstop;
+    CHECK(nieudane_mapowanie(h, 2, {1}, -1) == 0);                       // strona 1: Blad trwaly
+    CHECK(g_ostatni_failstop && g_failstop == fs0 + 1 && g_failstop_pid == 1);
+    CHECK(g_fs_rekordy[0].aktywne && g_fs_rekordy[0].wycofywane && g_fs_rekordy[0].stron == 2 &&
+          g_fs_mapowania[obiekt(h)] == 1);                               // opublikowane PRZED zakonczeniem
+    samozakonczenie(1);
+    CHECK(!shm[obiekt(h)].dostep[1] && rekord_slotu(1, 0) && shm[obiekt(h)].mapowania == 1);
+    jako(2);
+    CHECK(shm_close(h) == 1 && obiekt_zywy(h));
+    for (int t = 0; t < 100 && !P[1].blad_terminalny; ++t) tick(2);
+    CHECK(P[1].blad_terminalny && obiekt_zywy(h) && liscie_okna(1, a, 3) == 1);
+    for (uint32_t p = 0; p < 3; ++p) CHECK(g_zajete.count(ramka_obiektu(h, p)));
+    CHECK(g_failstop == fs0 + 1);                                        // sprzatanie nie wywoluje ponownie zakonczenia
+
+    // W24a-e [NIESPOJNA] uszkodzone rekordy
+    w_niespojny_rekord("W24a-rekord-pelny-stron-0", [](ShmMapowanie& m, uint32_t, uint32_t) { m.stron = 0; });
+    w_niespojny_rekord("W24b-rekord-pelny-stron-wiekszy", [](ShmMapowanie& m, uint32_t s, uint32_t) { m.stron = s + 5; });
+    w_niespojny_rekord("W24c-rekord-pelny-stron-mniejszy", [](ShmMapowanie& m, uint32_t s, uint32_t) { m.stron = s - 1; });
+    w_niespojny_rekord("W24d-wycofywany-stron-rowny-obiektowi", [](ShmMapowanie& m, uint32_t s, uint32_t) { m.wycofywane = true; m.stron = s; });
+    w_niespojny_rekord("W24e-wycofywany-stron-0", [](ShmMapowanie& m, uint32_t, uint32_t) { m.wycofywane = true; m.stron = 0; });
+    w_niespojny_rekord("W24f-obiekt-rekordu-niezgodny-z-uchwytem", [](ShmMapowanie& m, uint32_t, uint32_t inny) { m.obiekt = inny; });
+
+    // W25 poprawny czesciowy rekord wycofania (stron = 1 < 3): dokanczany, strona porazki nietknieta
+    g_scen = "W25-poprawny-rekord-czesciowy"; reset_srodowiska();
+    start(1); jako(1);
+    h = shm_create(g_p, 3 * 4096, RW);
+    a = adres_slotu(1, 0);
+    CHECK(nieudane_mapowanie(h, 1, {0}, 1) == 0 && g_ostatni_failstop);
+    CHECK(rekord_slotu(1, 0) && rekord_slotu(1, 0)->stron == 1 && shm_rekord_spojny(*rekord_slotu(1, 0), obiekt(h), shm[obiekt(h)]));
+    samozakonczenie(1);
+    CHECK(!rekord_slotu(1, 0) && !obiekt_zywy(h));
+    tick(0); kontrola_po_sprzataniu(1);
+    CHECK(g_zajete.empty() && g_kmalloc == 0 && !P[1].blad_terminalny);
 }
 
 static void s_transakcja_shm_map() {
@@ -922,7 +1030,7 @@ static void s_transakcja_shm_map() {
     uint64_t h = shm_create(g_p, 4 * 4096, RW);
     uint64_t a = shm_map(g_p, h, RW);
     const ShmMapowanie* m = rekord_slotu(1, 0);
-    CHECK(a == adres_slotu(1, 0) && m && !m->wycofywane && m->stron == 4 && bws_rekordy(1) == 1);
+    CHECK(a == adres_slotu(1, 0) && m && !m->wycofywane && m->stron == 4 && bws_rekordy(1) == 1 && g_failstop == 0);
     CHECK(shm[obiekt(h)].mapowania == 1 && liscie_okna(1, a, 4) == 4);
     CHECK(shm_unmap(a) == 1 && liscie_okna(1, a, 4) == 0 && shm[obiekt(h)].mapowania == 0 && bws_rekordy(1) == 0);
     samozakonczenie(1); tick(0); kontrola_po_sprzataniu(1);
@@ -933,7 +1041,7 @@ static void s_transakcja_shm_map() {
     start(1); jako(1);
     h = shm_create(g_p, 3 * 4096, RW);
     int przed = g_odmapowania_trojwartosciowe;
-    CHECK(nieudane_mapowanie(h, 0, {}, 0) == 0);
+    CHECK(nieudane_mapowanie(h, 0, {}, 0) == 0 && !g_ostatni_failstop);
     CHECK(g_odmapowania_trojwartosciowe == przed && bws_rekordy(1) == 0 && shm[obiekt(h)].mapowania == 0);
     CHECK(liscie_okna(1, adres_slotu(1, 0), 3) == 0);
     CHECK(shm_close(h) == 1 && !obiekt_zywy(h) && g_zajete.size() == 2);   // zostaly tylko ramki prywatne
@@ -946,7 +1054,7 @@ static void s_transakcja_shm_map() {
         a = adres_slotu(1, 0);
         g_hak_va = a; g_hak_stron_tlb = utw; g_hak_porazki_mapowania = hak_tlb;
         przed = g_odmapowania_trojwartosciowe;
-        CHECK(nieudane_mapowanie(h, utw, {}, 0) == 0);
+        CHECK(nieudane_mapowanie(h, utw, {}, 0) == 0 && !g_ostatni_failstop);   // warunek A: bez zakonczenia procesu
         CHECK(g_odmapowania_trojwartosciowe - przed == int(utw));
         CHECK(bws_rekordy(1) == 0 && shm[obiekt(h)].mapowania == 0 && liscie_okna(1, a, utw + 1) == 0);
         for (uint32_t p = 0; p < utw; ++p) CHECK(!g_tlb.count(a + p * STRONA));
@@ -959,7 +1067,7 @@ static void s_transakcja_shm_map() {
     }
 
     // W6-W8 Blad wycofania pierwszej / srodkowej / ostatniej utworzonej strony; W16 zwykle zakonczenie, W17 po wyjatku
-    w_blad_wycofania_strony("W6-blad-wycofania-pierwszej-strony", 0, false);
+    w_blad_wycofania_strony("W6-blad-wycofania-pierwszej-strony", 0, true);
     w_blad_wycofania_strony("W7-blad-wycofania-srodkowej-strony", 1, false);
     w_blad_wycofania_strony("W8-blad-wycofania-ostatniej-strony", 2, true);
 
@@ -969,14 +1077,13 @@ static void s_transakcja_shm_map() {
     h = shm_create(g_p, 4 * 4096, RW);
     a = adres_slotu(1, 0);
     g_blad_va[a + 2 * STRONA] = 2;                                         // strona 2: Blad w wycofaniu i w 1. probie
-    CHECK(nieudane_mapowanie(h, 3, {0}, 1) == 0);                         // strona 0: Blad tylko w wycofaniu
+    CHECK(nieudane_mapowanie(h, 3, {0}, 1) == 0 && g_ostatni_failstop);   // strona 0: Blad tylko w wycofaniu
     m = rekord_slotu(1, 0);
     CHECK(m && m->wycofywane && m->stron == 3 && liscie_okna(1, a, 4) == 2 && shm[obiekt(h)].mapowania == 1);
-    wymuszone(1);
-    tick(0);                                                              // proba 1: strona 0 usunieta, 1 Brak, 2 Blad
+    samozakonczenie(1);                                                   // fail-stop: proba 1 w CR3: 0 usunieta, 1 Brak, 2 Blad
     CHECK(P[1].oczekuje && rekord_slotu(1, 0) && shm[obiekt(h)].mapowania == 1 && obiekt_zywy(h));
     CHECK(liscie_okna(1, a, 4) == 1 && !(*lisc(P[1].pml4, a, false) & PTE_P));
-    tick(0);                                                              // proba 2: 0 Brak (juz usuniety), 1 Brak, 2 Usuniety
+    tick(0);                                                              // proba 2 (scheduler): 0 Brak, 1 Brak, 2 Usuniety
     kontrola_po_sprzataniu(1);
     CHECK(!obiekt_zywy(h) && g_zajete.empty() && g_kmalloc == 0);
 
@@ -986,17 +1093,17 @@ static void s_transakcja_shm_map() {
     h = shm_create(g_p, 4 * 4096, RW);
     a = adres_slotu(1, 0);
     const uint64_t pobcy = mapuj_prywatna(P[1].pml4, a + 2 * STRONA);    // istniejacy wczesniej, niezwiazany
-    CHECK(shm_map(g_p, h, RW) == 0);                                      // naturalna porazka strony 2 (lisc obecny)
+    CHECK(mapuj_zlap(h, RW) == 0 && !g_ostatni_failstop);                // naturalna porazka strony 2 (lisc obecny)
     CHECK(bws_rekordy(1) == 0 && liscie_okna(1, a, 2) == 0 && shm[obiekt(h)].mapowania == 0);
     CHECK((*lisc(P[1].pml4, a + 2 * STRONA, false) & MASKA) == pobcy && g_zajete.count(pobcy));
     // W10b ten sam obcy lisc + Blad wycofania strony 1: rekord obejmuje strony 0..1; sprzatanie nie dotyka strony 2
     g_blad_va[a + 1 * STRONA] = 1;
-    CHECK(shm_map(g_p, h, RW) == 0);
+    CHECK(mapuj_zlap(h, RW) == 0 && g_ostatni_failstop);
     m = rekord_slotu(1, 0);
     CHECK(m && m->wycofywane && m->stron == 2 && shm[obiekt(h)].mapowania == 1);
     CHECK((*lisc(P[1].pml4, a + 2 * STRONA, false) & MASKA) == pobcy);
-    wymuszone(1);
     przed = g_odmapowania_trojwartosciowe;
+    samozakonczenie(1);
     sprzataj_do_konca(1, 0);
     CHECK(g_odmapowania_trojwartosciowe - przed == 2 && !P[1].blad_terminalny);
     kontrola_po_sprzataniu(1);
@@ -1010,7 +1117,7 @@ static void s_transakcja_shm_map() {
     a = adres_slotu(1, 0);
     const uint64_t f2 = ramka_obiektu(h, 2);
     *lisc(P[1].pml4, a + 2 * STRONA, true) = f2 | PTE_P | PTE_U | PTE_SH | PTE_NX;
-    CHECK(shm_map(g_p, h, RW) == 0);
+    CHECK(mapuj_zlap(h, RW) == 0 && !g_ostatni_failstop);
     CHECK(bws_rekordy(1) == 0 && liscie_okna(1, a, 2) == 0);
     CHECK(lisc(P[1].pml4, a + 2 * STRONA, false) && (*lisc(P[1].pml4, a + 2 * STRONA, false) & MASKA) == f2);
     *lisc(P[1].pml4, a + 2 * STRONA, false) = 0;                          // przywrocenie fikstury
@@ -1024,12 +1131,12 @@ static void s_transakcja_shm_map() {
     a = adres_slotu(1, 0);
     const uint64_t fobca = reinterpret_cast<uint64_t>(ZaalokujRamke());
     g_hak_va = a; g_hak_ramka = fobca; g_hak_porazki_mapowania = hak_podmien_ramke;
-    CHECK(nieudane_mapowanie(h, 2, {}, 0) == 0);                          // strona 0: Blad (ramka niezgodna), 1: Usuniety
+    CHECK(nieudane_mapowanie(h, 2, {}, 0) == 0 && g_ostatni_failstop);   // strona 0: Blad (ramka niezgodna), 1: Usuniety
     m = rekord_slotu(1, 0);
     CHECK(m && m->wycofywane && m->stron == 2 && shm[obiekt(h)].mapowania == 1);
     CHECK((*lisc(P[1].pml4, a, false) & MASKA) == fobca && liscie_okna(1, a, 3) == 1);   // lisc nie usuniety
     const uint32_t oi = obiekt(h), gen = shm[oi].generacja;
-    wymuszone(1);
+    samozakonczenie(1);                                                   // fail-stop: proba w CR3 procesu (Blad trwaly)
     for (int t = 0; t < 100; ++t) tick(2);
     CHECK(P[1].blad_terminalny && !P[1].slot_wolny && !P[1].oczekuje);   // PID nie wraca do puli
     CHECK(obiekt_zywy(h) && shm[oi].generacja == gen && shm[oi].mapowania == 1);
@@ -1048,7 +1155,7 @@ static void s_transakcja_shm_map() {
     h = shm_create(g_p, 2 * 4096, RW);
     przed = g_odmapowania_trojwartosciowe;
     g_kmalloc_odmowa = true;
-    CHECK(shm_map(g_p, h, RW) == 0);
+    CHECK(mapuj_zlap(h, RW) == 0 && !g_ostatni_failstop);
     g_kmalloc_odmowa = false;
     CHECK(shm_mapowania[1] == nullptr && liscie_okna(1, adres_slotu(1, 0), 2) == 0 &&
           shm[obiekt(h)].mapowania == 0 && g_odmapowania_trojwartosciowe == przed);
@@ -1068,13 +1175,11 @@ static void s_transakcja_shm_map() {
     jako(1);
     a = adres_slotu(1, 0);
     g_blad_va[a + 1 * STRONA] = 3;                                         // Blad: wycofanie + 2 proby sprzatania
-    CHECK(nieudane_mapowanie(h, 2, {}, 0) == 0);
+    CHECK(nieudane_mapowanie(h, 2, {}, 0) == 0 && g_ostatni_failstop);
     CHECK(rekord_slotu(1, 0) && shm[obiekt(h)].mapowania == 2);
-    CHECK(shm_close(h) == 1 && obiekt_zywy(h));
-    wymuszone(1);
-    tick(2);
-    CHECK(shm[obiekt(h)].mapowania == 2 && P[1].oczekuje);
-    tick(2);
+    samozakonczenie(1);                                                   // fail-stop: proba 1 w CR3 (Blad), dostep P1 odebrany
+    CHECK(shm[obiekt(h)].mapowania == 2 && P[1].oczekuje && obiekt_zywy(h) && !shm[obiekt(h)].dostep[1]);
+    tick(2);                                                              // proba 2 (scheduler): Blad
     CHECK(shm[obiekt(h)].mapowania == 2 && P[1].oczekuje);
     tick(2);                                                              // proba 3: Usuniety
     kontrola_po_sprzataniu(1);
@@ -1086,7 +1191,8 @@ static void s_transakcja_shm_map() {
     samozakonczenie(2); tick(0); kontrola_po_sprzataniu(2);
     CHECK(!obiekt_zywy(h) && g_zajete.empty() && g_kmalloc == 0);
 
-    // W22 powtarzane cykle udanych i nieudanych mapowan: dokladne rozliczenie zasobow
+    // W22 powtarzane cykle udanych i nieudanych mapowan: dokladne rozliczenie zasobow (6-S.5a akceptacja: nieudane
+    // mapowanie z Blad wycofania jest OSTATNIM wywolaniem procesu - fail-stop; potem sciezka zakonczenia)
     g_scen = "W22-cykle-dokladne-rozliczenie"; reset_srodowiska();
     int rekordy_wycofania = 0;
     for (int c = 0; c < 24; ++c) {
@@ -1095,18 +1201,21 @@ static void s_transakcja_shm_map() {
         shm[obiekt(h)].dostep[2] = true;
         const uint64_t ok1 = shm_map(g_p, h, RW);                          // slot 0
         CHECK(ok1 == adres_slotu(1, 0));
-        g_blad_va[adres_slotu(1, 1) + STRONA * uint64_t(c % 2)] = 1;
-        CHECK(nieudane_mapowanie(h, 2, {}, 0, 1) == 0);                    // slot 1: rekord wycofywany
-        rekordy_wycofania += rekord_slotu(1, 1) && rekord_slotu(1, 1)->wycofywane;
-        CHECK(nieudane_mapowanie(h, 1 + c % 2, {}, 0, 2) == 0 && !rekord_slotu(1, 2));   // slot 2: pelne wycofanie
+        CHECK(nieudane_mapowanie(h, 1 + c % 2, {}, 0, 1) == 0 && !rekord_slotu(1, 1) && !g_ostatni_failstop);   // pelne wycofanie
         jako(2);
         const uint64_t ok2 = shm_map(g_p, h, BWS_SHM_READ);
-        CHECK(ok2 && shm[obiekt(h)].mapowania == 3);
-        jako(1); CHECK(shm_unmap(ok1) == 1 && shm[obiekt(h)].mapowania == 2);
+        CHECK(ok2 && shm[obiekt(h)].mapowania == 2);
+        jako(1); CHECK(shm_unmap(ok1) == 1 && shm[obiekt(h)].mapowania == 1);
+        CHECK(shm_map(g_p, h, RW) == adres_slotu(1, 0) && shm[obiekt(h)].mapowania == 2);
+        g_blad_va[adres_slotu(1, 1) + STRONA * uint64_t(c % 2)] = 1 + c % 2;   // Blad: tylko wycofanie / + 1 proba
+        const int fs0 = g_failstop;
+        CHECK(nieudane_mapowanie(h, 2, {}, 0, 1) == 0 && g_ostatni_failstop && g_failstop == fs0 + 1);
+        rekordy_wycofania += rekord_slotu(1, 1) && rekord_slotu(1, 1)->wycofywane && shm[obiekt(h)].mapowania == 3;
+        samozakonczenie(1);                                                // dalsza czesc sciezki fail-stop
         switch (c % 3) {
-            case 0: samozakonczenie(1); tick(2); samozakonczenie(2); tick(0); break;
-            case 1: wymuszone(1); tick(2); wymuszone(2); tick(0); break;
-            default: wymuszone(2); wymuszone(1); tick(0); break;
+            case 0: tick(2); samozakonczenie(2); tick(0); break;
+            case 1: tick(2); wymuszone(2); tick(0); break;
+            default: wymuszone(2); tick(0); break;
         }
         kontrola_po_sprzataniu(1); kontrola_po_sprzataniu(2);
         CHECK(!obiekt_zywy(h));
@@ -1114,6 +1223,8 @@ static void s_transakcja_shm_map() {
     CHECK(rekordy_wycofania == 24);
     CHECK(g_zajete.empty() && g_kmalloc == 0 && shm_zajete == 0);
     for (uint32_t i = 0; i < SHM_OBIEKTOW_MAX; ++i) CHECK(!shm[i].aktywny);
+
+    s_failstop_i_spojnosc_rekordow();
 }
 
 #include "jadro/rdzen/diag6s4_wyrocznia.h"
@@ -1134,24 +1245,36 @@ static void s_wyrocznia_cyklu_przestrzeni() {
     CHECK(ocen(CyklPrzestrzeni{5, 6, 5, true, false, false}) == BLAD_WSKAZNIK);
 }
 
+// 6-S.5a akceptacja: nieoczekiwane zakonczenie fail-stop (poza mapuj_zlap) = jawna asercja FAIL, nie przerwanie testu.
+static void scenariusz(void (*f)()) {
+    try {
+        f();
+    } catch (const ZakonczenieFailStop&) {
+        ++g_fail;
+        std::printf("FAIL [%s] nieoczekiwane zakonczenie procesu fail-stop (shm_map poza fikstura nierozstrzygnietego wycofania)\n",
+                    g_scen.c_str());
+    }
+}
+
 int main() {
-    s_zwykle_zakonczenie();
-    s_wyjatek();
-    s_wymuszone_jedyny();
-    s_wielu_uczestnikow();
-    s_odroczenie_aktywnej();
-    s_ponowienia_bez_podwojnego_liczenia();
-    s_pominiete_zniszczenie();
-    s_bledy_odmapowania_terminalne();
-    s_metadana_po_etapie_shm();
-    s_ponowne_uzycie_pid();
-    s_niezwiazane_mapowania();
-    s_brak_wyciekow();
-    s_vmm_odmapowanie();
-    s_maszyna_stanow();
-    s_tozsamosc_mapowan();
-    s_wyrocznia_cyklu_przestrzeni();
-    s_transakcja_shm_map();
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);   // 6-S.5a akceptacja: linie FAIL zachowane takze przy przerwaniu przez sanitizer
+    scenariusz(s_zwykle_zakonczenie);
+    scenariusz(s_wyjatek);
+    scenariusz(s_wymuszone_jedyny);
+    scenariusz(s_wielu_uczestnikow);
+    scenariusz(s_odroczenie_aktywnej);
+    scenariusz(s_ponowienia_bez_podwojnego_liczenia);
+    scenariusz(s_pominiete_zniszczenie);
+    scenariusz(s_bledy_odmapowania_terminalne);
+    scenariusz(s_metadana_po_etapie_shm);
+    scenariusz(s_ponowne_uzycie_pid);
+    scenariusz(s_niezwiazane_mapowania);
+    scenariusz(s_brak_wyciekow);
+    scenariusz(s_vmm_odmapowanie);
+    scenariusz(s_maszyna_stanow);
+    scenariusz(s_tozsamosc_mapowan);
+    scenariusz(s_wyrocznia_cyklu_przestrzeni);
+    scenariusz(s_transakcja_shm_map);
     for (uint64_t* t : g_tablice) std::free(t);
     std::printf("[6S4] asercje ok=%d fail=%d naruszenia_zwolnien=%d\n", g_ok, g_fail, g_naruszenia_zwolnien);
     return g_fail ? 1 : 0;

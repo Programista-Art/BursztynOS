@@ -14,7 +14,10 @@ wylacznie male procesy (sleep / print). Scenariusze:
          kontrolny poza scope przezywa
   E1-E3  uruchamiacz: normalne obciazenie (strażnik w osobnej jednostce - rzeczywista cgroup), awaria strażnika
          (SIGKILL jednostki) -> obciazenie zakonczone, BLOCKED; interwencja strażnika (brak postepu) -> BLOCKED
-Uzycie: test_straznik_ogolny.py KATALOG_WYJSCIA [grupy: S C V D E]
+  L1-L4b nadzor zycia uruchamiacza (6-S.5a-SHM)
+  M1-M18 bramka wejscia obciazenia (6-S.5a akceptacja): autoryzacja, nonce, swiezosc, scope, zycie nadzorcow,
+         potwierdzenie strażnika, scope utworzona po karencji (prawdziwe scope), normalny przebieg
+Uzycie: test_straznik_ogolny.py KATALOG_WYJSCIA [grupy: S C V D E L M]
 """
 import json
 import os
@@ -366,8 +369,11 @@ def grupa_L(wyj):
     id_ = f'tst-l1-{os.getpid()}'
     p = uruchamiacz(id_, kat, '--', 'sleep', '30', tlo=True)
     sc = os.path.join(S.APP, 'app.slice', f'brb-obc-{id_}.scope')
-    for _ in range(150):
-        if os.path.exists(os.path.join(kat, f'{id_}.gotowosc.json')) and os.path.isdir(sc):
+    # 6-S.5a akceptacja: obciazenie startuje dopiero po bramce wejscia - czekamy na potwierdzenie strażnika i na
+    # faktyczny proces obciazenia w scope (>= 2 procesy: opakowanie + sleep); smierc PRZED bramka testuje M19
+    for _ in range(300):
+        if os.path.exists(os.path.join(kat, f'{id_}.potwierdzenie.json')) and \
+                len((S.czytaj(os.path.join(sc, 'cgroup.procs')) or '').split()) >= 2:
             break
         time.sleep(0.1)
     obecna = os.path.isdir(sc)
@@ -463,9 +469,294 @@ def grupa_L(wyj):
             f'L4b smierc przed startem bez scope: {rc} {z.get("powod")} {dt:.1f} s')
 
 
+def grupa_M(wyj):
+    """Faza 6-S.5a akceptacja: bramka wejscia obciazenia (fail-closed) - logika na malych procesach i prawdziwe scope."""
+    import uruchom_obciazenie as U
+    kat = os.path.join(wyj, 'M')
+    shutil.rmtree(kat, ignore_errors=True)
+    os.makedirs(kat)
+    ur = subprocess.Popen(['sleep', '120'])
+    st = subprocess.Popen(['sleep', '120'])
+    scope = os.path.join(S.APP, 'app.slice', 'brb-obc-tst-m.scope')
+    aut_p, potw_p = os.path.join(kat, 'aut.json'), os.path.join(kat, 'potw.json')
+
+    def aut(**zm):
+        a = {'id': 'tst-m', 'nonce': 'n' * 32, 'pid_uruchamiacza': ur.pid, 'start_uruchamiacza': S.czas_startu(ur.pid),
+             'pid_straznika': st.pid, 'start_straznika': S.czas_startu(st.pid), 'scope': scope,
+             'utworzona_boottime': U.boottime(), 'wazna_s': 30.0}
+        a.update(zm)
+        json.dump(a, open(aut_p, 'w'))
+        return a
+
+    def potw(a, **zm):
+        q = {'stan': 'NADZOR', 'nonce': a['nonce'], 'scope': a['scope'], 'pid_straznika': a['pid_straznika'],
+             'start_straznika': a['start_straznika'], 'pid_uruchamiacza': a['pid_uruchamiacza'],
+             'start_uruchamiacza': a['start_uruchamiacza']}
+        q.update(zm)
+        json.dump(q, open(potw_p, 'w'))
+
+    def bramka(nonce='n' * 32, czekaj=0.5, cg=scope):
+        t0 = time.monotonic()
+        r = U.bramka_wejscia(aut_p, nonce, potw_p, czekaj=czekaj, cg_wlasna=cg, krok=0.05)
+        return r[0], r[1], time.monotonic() - t0
+
+    def czysc():
+        for f in (aut_p, potw_p):
+            if os.path.exists(f):
+                os.remove(f)
+    # M1 komplet: autoryzacja, scope, nadzorcy, potwierdzenie -> dopuszczenie
+    czysc(); potw(aut())
+    ok_, pw, _ = bramka()
+    sprawdz(ok_ and pw == '', f'M1 poprawna autoryzacja i potwierdzenie -> start: {pw}')
+    # M2 brak autoryzacji
+    czysc()
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'brak albo uszkodzona autoryzacja' in pw, f'M2 brak autoryzacji -> odmowa: {pw}')
+    # M2b autoryzacja uszkodzona / niepelna
+    open(aut_p, 'w').write('{"id": "tst-m", "nonce"')
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'uszkodzona' in pw, f'M2b urwana autoryzacja -> odmowa: {pw}')
+    a = aut(); del a['scope']; json.dump(a, open(aut_p, 'w'))
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'niepelna' in pw, f'M2c autoryzacja bez pola scope -> odmowa: {pw}')
+    # M3 nieaktualna autoryzacja z poprzedniego uruchomienia (inny nonce)
+    czysc(); potw(aut())
+    ok_, pw, _ = bramka(nonce='m' * 32)
+    sprawdz(not ok_ and 'nonce' in pw, f'M3 nonce niezgodny -> odmowa: {pw}')
+    ok_, pw, _ = bramka(nonce='')
+    sprawdz(not ok_ and 'nonce' in pw, f'M3b pusty nonce -> odmowa: {pw}')
+    # M3c autoryzacja z poprzedniego uruchomienia przy potwierdzeniu biezacego (nonce argv == nonce potwierdzenia)
+    czysc(); a = aut(); potw(a, nonce='m' * 32)
+    ok_, pw, _ = bramka(nonce='m' * 32)
+    sprawdz(not ok_ and 'nonce autoryzacji' in pw, f'M3c nieaktualna autoryzacja przy biezacym potwierdzeniu -> odmowa: {pw}')
+    # M4 autoryzacja przeterminowana / z przyszlosci
+    czysc(); potw(aut(utworzona_boottime=U.boottime() - 31))
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'nieswieza' in pw, f'M4 autoryzacja przeterminowana -> odmowa: {pw}')
+    czysc(); potw(aut(utworzona_boottime=U.boottime() + 60))
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'nieswieza' in pw, f'M4b autoryzacja z przyszlosci -> odmowa: {pw}')
+    # M5 uruchamiacz nie istnieje (zakonczony i zebrany)
+    martwy = subprocess.Popen(['true'])
+    sm = S.czas_startu(martwy.pid)
+    martwy.wait()
+    czysc(); potw(aut(pid_uruchamiacza=martwy.pid, start_uruchamiacza=sm or 1))
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'uruchamiacza' in pw and 'nadzorca niedostepny' in pw, f'M5 martwy uruchamiacz -> odmowa: {pw}')
+    # M6 PID uruchamiacza zywy, ale czas startu inny (tozsamosc nieaktualna / PID ponownie uzyty)
+    czysc(); potw(aut(start_uruchamiacza=S.czas_startu(ur.pid) - 1))
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'nieaktualna' in pw, f'M6 nieaktualna tozsamosc uruchamiacza -> odmowa: {pw}')
+    # M7 strażnik nie istnieje
+    czysc(); potw(aut(pid_straznika=martwy.pid, start_straznika=sm or 1))
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'straznika' in pw, f'M7 martwy strażnik -> odmowa: {pw}')
+    # M7b zombie (zakonczony, niezebrany) strażnik
+    zombie = subprocess.Popen(['true'])
+    sz_ = S.czas_startu(zombie.pid)
+    time.sleep(0.3)
+    czysc(); potw(aut(pid_straznika=zombie.pid, start_straznika=sz_ or 1))
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'straznika' in pw, f'M7b zombie strażnika -> odmowa: {pw}')
+    zombie.wait()
+    # M8 obciazenie poza autoryzowana scope / scope niezgodna z ID
+    czysc(); potw(aut())
+    ok_, pw, _ = bramka(cg=os.path.join(S.APP, 'app.slice', 'brb-obc-inna.scope'))
+    sprawdz(not ok_ and 'poza autoryzowana scope' in pw, f'M8 zla cgroup -> odmowa: {pw}')
+    czysc(); potw(aut(scope=os.path.join(S.APP, 'app.slice', 'brb-obc-inna.scope')))
+    ok_, pw, _ = bramka(cg=os.path.join(S.APP, 'app.slice', 'brb-obc-inna.scope'))
+    sprawdz(not ok_ and 'niezgodna z ID' in pw, f'M8b scope niezgodna z ID -> odmowa: {pw}')
+    # M9 brak potwierdzenia strażnika -> odmowa w ograniczonym czasie
+    czysc(); aut()
+    ok_, pw, dt = bramka(czekaj=0.6)
+    sprawdz(not ok_ and 'brak potwierdzenia' in pw and dt < 2.0, f'M9 brak potwierdzenia -> odmowa po {dt:.2f} s: {pw}')
+    # M10 potwierdzenie innego uruchomienia / innego strażnika
+    czysc(); a = aut(); potw(a, nonce='x' * 32)
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'innego uruchomienia' in pw, f'M10 potwierdzenie z innym nonce -> odmowa: {pw}')
+    czysc(); a = aut(); potw(a, pid_straznika=a['pid_straznika'] + 1)
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'pid_straznika' in pw, f'M10b potwierdzenie innego strażnika -> odmowa: {pw}')
+    czysc(); a = aut(); potw(a, scope=os.path.join(S.APP, 'app.slice', 'brb-obc-inna.scope'))
+    ok_, pw, _ = bramka()
+    sprawdz(not ok_ and 'scope' in pw, f'M10c potwierdzenie dla innej scope -> odmowa: {pw}')
+    # M11 wyscig: potwierdzenie pojawia sie w trakcie oczekiwania -> start
+    czysc(); a = aut()
+    pis = subprocess.Popen([sys.executable, '-I', '-c', f'import time,json;time.sleep(0.4);'
+                            f'json.dump({json.dumps({"nonce": a["nonce"], "scope": a["scope"], "pid_straznika": a["pid_straznika"], "start_straznika": a["start_straznika"], "pid_uruchamiacza": a["pid_uruchamiacza"], "start_uruchamiacza": a["start_uruchamiacza"]})},'
+                            f'open({potw_p + ".tmp"!r},"w"));import os;os.replace({potw_p + ".tmp"!r},{potw_p!r})'])
+    ok_, pw, dt = bramka(czekaj=5)
+    pis.wait()
+    sprawdz(ok_ and 0.3 < dt < 3, f'M11 potwierdzenie spoznione w granicy czekania -> start po {dt:.2f} s: {pw}')
+    # M12 uruchamiacz ginie w trakcie oczekiwania na potwierdzenie -> odmowa wczesniej niz limit czekania
+    ur2 = subprocess.Popen(['sleep', '0.5'])
+    czysc(); aut(pid_uruchamiacza=ur2.pid, start_uruchamiacza=S.czas_startu(ur2.pid))
+    zbieracz = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(0.01)'])
+    import threading
+    threading.Thread(target=ur2.wait, daemon=True).start()
+    ok_, pw, dt = bramka(czekaj=8)
+    zbieracz.wait()
+    sprawdz(not ok_ and 'zniknal w oczekiwaniu' in pw and dt < 4, f'M12 smierc uruchamiacza w oczekiwaniu -> odmowa po {dt:.2f} s: {pw}')
+    ur.kill(); st.kill(); ur.wait(); st.wait()
+    # M13 strażnik (atrapa cgroup): potwierdzenie zapisywane, gdy scope pojawia sie przy zywym uruchamiaczu
+    k = os.path.join(wyj, 'M13')
+    proc, korzen, app, agent, obc = atrapa(k, z_obciazeniem=False)
+    u = subprocess.Popen(['sleep', '30'])
+    g = straznik_atrapa(k, proc, korzen, app, agent, ['--pid-uruchamiacza', str(u.pid), '--start-uruchamiacza',
+                        str(S.czas_startu(u.pid)), '--koniec-uruchamiacza', os.path.join(k, 'k.json'),
+                        '--nonce', 'a' * 32, '--potwierdzenie', os.path.join(k, 'potw.json')])
+    time.sleep(0.5)
+    os.makedirs(obc)
+    for f, v in (('memory.current', '0'), ('memory.events', 'high 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n'),
+                 ('memory.swap.current', '0'), ('cgroup.procs', '')):
+        open(os.path.join(obc, f), 'w').write(v)
+    q = None
+    for _ in range(50):
+        q = czytaj_json(os.path.join(k, 'potw.json'))
+        if q:
+            break
+        time.sleep(0.1)
+    q = q or {}
+    sprawdz(q.get('nonce') == 'a' * 32 and q.get('scope') == obc and q.get('pid_straznika') == g.pid and
+            q.get('start_straznika') == S.czas_startu(g.pid) and q.get('pid_uruchamiacza') == u.pid,
+            f'M13 strażnik potwierdza nadzor nad scope przy zywym uruchamiaczu: {q}')
+    shutil.rmtree(obc)
+    g.wait(timeout=20)
+    u.kill(); u.wait()
+    # M14 strażnik (atrapa): uruchamiacz ginie, scope pojawia sie PO karencji -> brak potwierdzenia na zawsze
+    k = os.path.join(wyj, 'M14')
+    proc, korzen, app, agent, obc = atrapa(k, z_obciazeniem=False)
+    u = subprocess.Popen(['sleep', '0.5'])
+    g = straznik_atrapa(k, proc, korzen, app, agent, ['--pid-uruchamiacza', str(u.pid), '--start-uruchamiacza',
+                        str(S.czas_startu(u.pid)), '--koniec-uruchamiacza', os.path.join(k, 'k.json'),
+                        '--karencja-startu', '1', '--nonce', 'b' * 32, '--potwierdzenie', os.path.join(k, 'potw.json')])
+    u.wait()
+    rc = g.wait(timeout=20)
+    os.makedirs(obc)
+    time.sleep(0.5)
+    sprawdz(rc == 5 and not os.path.exists(os.path.join(k, 'potw.json')),
+            f'M14 smierc uruchamiacza, scope po karencji -> strażnik zakonczony, brak potwierdzenia: rc={rc}')
+    # M14b strażnik odmawia --potwierdzenie bez nonce
+    r = subprocess.run([sys.executable, '-I', os.path.join(TU, 'straznik_zasobow_6r.py'), '--scope-obciazenia', 'x',
+                        '--scope-agenta', agent, '--wyjscie', os.path.join(k, 'l2.log'), '--znacznik',
+                        os.path.join(k, 'z2.json'), '--gotowosc', os.path.join(k, 'g2.json'), '--potwierdzenie',
+                        os.path.join(k, 'p2.json')], capture_output=True, text=True, timeout=20)
+    sprawdz(r.returncode == 2 and not os.path.exists(os.path.join(k, 'g2.json')), f'M14b potwierdzenie bez nonce -> odmowa: {r.returncode}')
+    # M15 PRAWDZIWA scope utworzona po karencji: prawdziwy strażnik (osobna jednostka), uruchamiacz-atrapa ginie,
+    # strażnik konczy sie; dopiero potem scope z opakowaniem --wewnatrz -> polecenie NIE startuje (kod 97)
+    for nazwa, zabij in (('M15', 'uruchamiacz'), ('M16', 'straznik')):
+        k = os.path.join(wyj, nazwa)
+        shutil.rmtree(k, ignore_errors=True)
+        os.makedirs(k)
+        id_ = f'tst-{nazwa.lower()}-{os.getpid()}'
+        agent_cg = '/sys/fs/cgroup' + S.cgroup_procesu('self')
+        nonce = secrets_hex()
+        u = subprocess.Popen(['sleep', '120'])
+        jed = f'brb-straznik-{id_}'
+        pl = lambda n: os.path.join(k, f'{id_}.{n}')  # noqa: E731
+        subprocess.run(['systemd-run', '--user', '--quiet', '--collect', f'--unit={jed}', '-p', 'MemoryMax=128M',
+                        '-p', 'MemorySwapMax=0', sys.executable, '-I', os.path.join(TU, 'straznik_zasobow_6r.py'),
+                        '--scope-obciazenia', f'brb-obc-{id_}.scope', '--scope-agenta', agent_cg, '--wyjscie',
+                        pl('straznik.log'), '--znacznik', pl('znacznik.json'), '--gotowosc', pl('gotowosc.json'),
+                        '--podsumowanie', pl('podsumowanie.json'), '--limit', '60', '--czekaj-na-scope', '60',
+                        '--pid-uruchamiacza', str(u.pid), '--start-uruchamiacza', str(S.czas_startu(u.pid)),
+                        '--koniec-uruchamiacza', pl('koniec.json'), '--karencja-startu', '1', '--nonce', nonce,
+                        '--potwierdzenie', pl('potwierdzenie.json')], check=True, timeout=30)
+        got = None
+        for _ in range(100):
+            got = czytaj_json(pl('gotowosc.json'))
+            if got:
+                break
+            time.sleep(0.1)
+        pid_s = (got or {}).get('pid')
+        start_s = S.czas_startu(pid_s) if pid_s else None
+        sc = os.path.join(S.APP, 'app.slice', f'brb-obc-{id_}.scope')
+        json.dump({'id': id_, 'nonce': nonce, 'pid_uruchamiacza': u.pid, 'start_uruchamiacza': S.czas_startu(u.pid),
+                   'pid_straznika': pid_s, 'start_straznika': start_s, 'scope': sc,
+                   'utworzona_boottime': U.boottime(), 'wazna_s': 30.0}, open(pl('autoryzacja.json'), 'w'))
+        if zabij == 'uruchamiacz':
+            u.kill(); u.wait()
+        else:
+            subprocess.run(['systemctl', '--user', 'kill', '--signal=SIGKILL', jed + '.service'], timeout=20)
+        t0 = time.monotonic()
+        while pid_s and os.path.exists(f'/proc/{pid_s}') and time.monotonic() - t0 < 20:
+            time.sleep(0.1)
+        time.sleep(1.5)                          # scope powstaje PO karencji (1 s) i po zakonczeniu strażnika
+        znacznik = os.path.join(k, 'WYKONANO')
+        t0 = time.monotonic()
+        r = subprocess.run(['systemd-run', '--user', '--scope', '--quiet', '--collect', f'--unit=brb-obc-{id_}', '-p',
+                            'MemoryMax=64M', '-p', 'MemorySwapMax=0', sys.executable, '-I',
+                            os.path.join(TU, 'uruchom_obciazenie.py'), '--wewnatrz', pl('wewnatrz.json'),
+                            '--autoryzacja', pl('autoryzacja.json'), '--nonce', nonce, '--potwierdzenie',
+                            pl('potwierdzenie.json'), '--', 'touch', znacznik], capture_output=True, text=True, timeout=60)
+        dt = time.monotonic() - t0
+        w = czytaj_json(pl('wewnatrz.json')) or {}
+        sprawdz(got is not None and r.returncode == U.KOD_ODMOWY_BRAMKI and not os.path.exists(znacznik) and
+                w.get('stan') == 'ODMOWA-BRAMKI' and (('uruchamiacza' if zabij == 'uruchamiacz' else 'straznika')
+                                                     in (w.get('powod') or '')) and dt < 10,
+                f'{nazwa} scope po karencji, martwy {zabij} -> polecenie nie wystartowalo: rc={r.returncode} '
+                f'{w.get("powod")} {dt:.1f} s')
+        sprawdz(not os.path.exists(pl('potwierdzenie.json')), f'{nazwa} brak potwierdzenia strażnika')
+        if u.poll() is None:
+            u.kill(); u.wait()
+        subprocess.run(['systemctl', '--user', 'stop', jed + '.service'], capture_output=True, timeout=20)
+    # M17 pelny uruchamiacz: normalne zakonczenie przez bramke (autoryzacja + potwierdzenie), polecenie wykonane
+    k = os.path.join(wyj, 'M17')
+    id_ = f'tst-m17-{os.getpid()}'
+    znacznik = os.path.join(k, 'WYKONANO')
+    os.makedirs(k, exist_ok=True)
+    r = uruchamiacz(id_, k, '--', 'touch', znacznik)
+    u = czytaj_json(os.path.join(k, f'{id_}.uruchomienie.json')) or {}
+    w = u.get('plik_wewnatrz') or {}
+    q = czytaj_json(os.path.join(k, f'{id_}.potwierdzenie.json')) or {}
+    sprawdz(r.returncode == 0 and os.path.exists(znacznik) and w.get('stan') == 'WYKONANE' and
+            q.get('scope', '').endswith(f'brb-obc-{id_}.scope') and q.get('pid_straznika') == (u.get('strażnik') or {}).get('pid'),
+            f'M17 normalny przebieg przez bramke: rc={r.returncode} {w.get("stan")} {w.get("bramka")}')
+    # M18 opakowanie wywolane bez autoryzacji (stary sposob) -> odmowa, polecenie nie startuje
+    znacznik2 = os.path.join(k, 'BEZ-AUT')
+    r = subprocess.run([sys.executable, '-I', os.path.join(TU, 'uruchom_obciazenie.py'), '--wewnatrz',
+                        os.path.join(k, 'w18.json'), 'touch', znacznik2], capture_output=True, text=True, timeout=30)
+    sprawdz(r.returncode == U.KOD_ODMOWY_BRAMKI and not os.path.exists(znacznik2), f'M18 brak autoryzacji -> odmowa: {r.returncode}')
+    # M19 wyscig startu na pelnym uruchamiaczu: SIGKILL uruchamiacza zaraz po pojawieniu sie scope (przed
+    # potwierdzeniem nadzoru) -> polecenie nie startuje; strażnik BLOCKED
+    k = os.path.join(wyj, 'M19')
+    id_ = f'tst-m19-{os.getpid()}'
+    os.makedirs(k, exist_ok=True)
+    znacznik = os.path.join(k, 'WYKONANO')
+    p = uruchamiacz(id_, k, '--', 'sh', '-c', f'touch {znacznik}; sleep 30', tlo=True)
+    sc = os.path.join(S.APP, 'app.slice', f'brb-obc-{id_}.scope')
+    for _ in range(300):
+        if os.path.isdir(sc):
+            break
+        time.sleep(0.02)
+    przed_potw = os.path.isdir(sc) and not os.path.exists(os.path.join(k, f'{id_}.potwierdzenie.json'))
+    os.kill(p.pid, signal.SIGKILL)
+    p.wait()
+    t0 = time.monotonic()
+    z = None
+    while time.monotonic() - t0 < 20:
+        z = czytaj_json(os.path.join(k, f'{id_}.znacznik.json'))
+        if z and not os.path.isdir(sc):
+            break
+        time.sleep(0.1)
+    z = z or {}
+    w = czytaj_json(os.path.join(k, f'{id_}.wewnatrz.json')) or {}
+    if przed_potw:
+        sprawdz(not os.path.exists(znacznik) and w.get('stan') == 'ODMOWA-BRAMKI' and z.get('stan') == 'BLOCKED' and
+                not os.path.isdir(sc), f'M19 smierc uruchamiacza przed potwierdzeniem -> polecenie nie wystartowalo: '
+                f'{w.get("powod")} / {z.get("powod")}')
+    else:
+        sprawdz(False, 'M19 nie udalo sie trafic w okno przed potwierdzeniem (wynik niediagnostyczny)')
+
+
+def secrets_hex():
+    import secrets
+    return secrets.token_hex(16)
+
+
 def main():
     wyj = os.path.abspath(sys.argv[1])
-    grupy = sys.argv[2:] or ['S', 'C', 'V', 'D', 'E', 'L']
+    grupy = sys.argv[2:] or ['S', 'C', 'V', 'D', 'E', 'L', 'M']
     os.makedirs(wyj, exist_ok=True)
     t0 = time.monotonic()
     if 'S' in grupy:
@@ -480,6 +771,8 @@ def main():
         grupa_E(wyj)
     if 'L' in grupy:
         grupa_L(wyj)
+    if 'M' in grupy:
+        grupa_M(wyj)
     import resource
     szczyt = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     print(f'[6S5A-H-STRAZNIK] ok={ok} fail={fail} czas={time.monotonic() - t0:.1f}s maxrss_testu={szczyt:.1f}MiB')

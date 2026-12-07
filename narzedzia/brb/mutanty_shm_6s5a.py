@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Faza 6-S.5a-SHM: kampania mutacji testu hosta SHM (testy/test_6s4_cykl_shm_host.cpp) - 21 mutantow 6-S.4/6-S.5a
-(H0, M1..M19, M3b) oraz celowane mutanty transakcyjnego wycofania shm_map (R0..R11).
+(H0, M1..M19, M3b) oraz celowane mutanty transakcyjnego wycofania shm_map (R0..R11); 6-S.5a akceptacja: wzorce R2,
+R3, R6, R10 dostosowane do nowego tekstu (ta sama mutacja semantyczna) oraz R12..R20 (fail-stop, spojnosc rekordow).
 
 Infrastruktura trwalosci z Fazy 6-S.5a-H (mutanty_audytora_6s5a.py): dziennik JSONL z fsync (URUCHOMIONY przed
 mutantem, stan koncowy po nim), tozsamosc kampanii, klucz = SHA-256 (zrodla, test, runner, definicja, konfiguracja),
@@ -8,7 +9,8 @@ wznowienie (URUCHOMIONY bez wyniku -> PRZERWANY, nigdy WYKRYTY). Kopia zrodel w 
 nietkniete (sumy przed/po). Jeden podproces naraz: kompilacja g++-13 (ASan/UBSan), potem test.
 Limity podprocesow: czas (kompilacja/test), RLIMIT_FSIZE, RLIMIT_CORE 0, setsid, PDEATHSIG. BEZ RLIMIT_AS: ASan rezerwuje
 terabajty wirtualnej przestrzeni cienia; pamiec ogranicza scope obciazenia (MemoryMax, swap 0) uruchamiacza.
-Stany: WYKRYTY (kod 1 + linie FAIL, bez raportu sanitizera), WYKRYTY_SANITIZER (raport ASan/UBSan), PRZEZYL,
+Stany: WYKRYTY (kod 1 + linie FAIL bez raportu sanitizera albo z raportem PO pierwszej linii FAIL - pole
+sanitizer_po_asercji), WYKRYTY_SANITIZER (wylacznie raport ASan/UBSan albo raport przed asercja), PRZEZYL,
 KOMPILACJA, LIMIT_ZASOBOW, BLAD_INFRASTRUKTURY, PRZERWANY, NIEURUCHOMIONY - tylko dwa pierwsze sa wykryciem.
 Uzycie: mutanty_shm_6s5a.py KATALOG --kampania ID [--tylko H0,M16,R] [--sprawdz-wzorce] [--plik-postepu P]
 """
@@ -56,8 +58,11 @@ WYCOFANIE_HIST = '''            (void)VmmOdmapujStroneWspoldzielona(reinterpret_
                 adres + static_cast<uint64_t>(mapped) * STRONA), o->fizyczne[mapped]);'''
 REKORD = '''            mapy[slot] = {true, handle, adres, o->rozmiar, obj_index, true, utworzone};
             ++o->mapowania;
+            shm_zakoncz_po_nierozstrzygnietym_wycofaniu();
         }
         return 0;'''
+ZAKONCZENIE = '            shm_zakoncz_po_nierozstrzygnietym_wycofaniu();\n'
+SPOJNOSC = '        if (!shm_rekord_spojny(m, oi_h, *o)) { komplet = false; continue; }\n'
 ZWOLNIENIE_SPRZATANIA = '''        if (!strony_usuniete) { komplet = false; continue; }
         const uint32_t oi = m.obiekt;
         m = {};
@@ -67,23 +72,39 @@ CELOWANE = [
     # R0: zachowanie HISTORYCZNE (HEAD 3e8a96b): wynik wycofania ignorowany, bez rekordu, bez referencji.
     ('R0-historyczne-wycofanie', [(I, WYCOFANIE_NOWE, WYCOFANIE_HIST), (I, '        if (!wycofane) {', '        if (false) {')]),
     ('R1-ignorowany-wynik-wycofania', [(I, 'o->fizyczne[mapped]) < 0) wycofane = false;', 'o->fizyczne[mapped]) < -1) wycofane = false;')]),
-    ('R2-przedwczesne-porzucenie-rekordu', [(I, '        if (!m.aktywne) continue;\n        ShmObiekt* o = shm_z_handle(m.handle);\n        if (!o) { komplet',
-                                             '        if (!m.aktywne) continue;\n        if (m.wycofywane) { m = {}; continue; }\n        ShmObiekt* o = shm_z_handle(m.handle);\n        if (!o) { komplet')]),
+    ('R2-przedwczesne-porzucenie-rekordu', [(I, '        if (!m.aktywne) continue;\n        uint32_t oi_h = 0;\n        ShmObiekt* o = shm_z_handle(m.handle, &oi_h);\n        if (!o) { komplet',
+                                             '        if (!m.aktywne) continue;\n        if (m.wycofywane) { m = {}; continue; }\n        uint32_t oi_h = 0;\n        ShmObiekt* o = shm_z_handle(m.handle, &oi_h);\n        if (!o) { komplet')]),
     ('R3-referencja-zwolniona-przed-odmapowaniem', [(I, REKORD, REKORD.replace('            ++o->mapowania;\n', ''))]),
     ('R4-niezgodnosc-ramki-jako-brak', [(V, '    if ((lisc & ADRES) != oczekiwana_ramka) return Wynik::Blad;',
                                          '    if ((lisc & ADRES) != oczekiwana_ramka) return Wynik::Brak;')]),
     ('R5-wycofanie-obejmuje-strone-porazki', [(I, '        const uint32_t utworzone = mapped;',
                                                '        if (mapped < o->stron) ++mapped;\n        const uint32_t utworzone = mapped;')]),
     ('R6-publikacja-niekompletnego-mapowania', [(I, REKORD, REKORD.replace('true, utworzone}', 'false, utworzone}').replace(
-        '            ++o->mapowania;\n        }', '            ++o->mapowania;\n            return adres;\n        }'))]),
+        '            ++o->mapowania;\n', '            ++o->mapowania;\n            return adres;\n'))]),
     ('R7-podwojne-zwolnienie-referencji', [(I, ZWOLNIENIE_SPRZATANIA, ZWOLNIENIE_SPRZATANIA.replace(
         '        m = {};\n', '        const bool w_ = m.wycofywane;\n        m = {};\n') + '\n        if (w_ && o->mapowania) --o->mapowania;')]),
     ('R8-przedwczesne-ponowne-uzycie-slotu-procesu', [(S, '    s.etap = Etap::BladTerminalny;\n    o.blad_terminalny(s.etap_bledu);\n    return Krok::Blad;\n}',
                                                        '    s.etap = Etap::BladTerminalny;\n    o.blad_terminalny(s.etap_bledu);\n    o.zakoncz();\n    return Krok::Blad;\n}')]),
     ('R9-rekord-obejmuje-wszystkie-strony', [(I, 'obj_index, true, utworzone};', 'obj_index, true, o->stron};')]),
-    ('R10-sprzatanie-ignoruje-zakres-rekordu', [(I, 'const uint32_t n = m.stron < o->stron ? m.stron : o->stron;', 'const uint32_t n = o->stron;')]),
+    ('R10-sprzatanie-ignoruje-zakres-rekordu', [(I, 'const uint32_t n = m.stron;', 'const uint32_t n = o->stron;')]),
     ('R11-shm-unmap-widzi-rekord-wycofania', [(I, 'if (!m.aktywne || m.wycofywane || m.adres != adres) continue;',
                                               'if (!m.aktywne || m.adres != adres) continue;')]),
+    # 6-S.5a akceptacja: fail-stop po nierozstrzygnietym wycofaniu
+    ('R12-brak-failstop', [(I, REKORD, REKORD.replace(ZAKONCZENIE, ''))]),
+    ('R13-failstop-przed-publikacja-rekordu', [(I, REKORD, REKORD.replace(
+        '            mapy[slot] = {true', ZAKONCZENIE + '            mapy[slot] = {true').replace(
+        '            ++o->mapowania;\n' + ZAKONCZENIE, '            ++o->mapowania;\n'))]),
+    ('R14-failstop-przed-referencja', [(I, REKORD, REKORD.replace(
+        '            ++o->mapowania;\n' + ZAKONCZENIE, ZAKONCZENIE + '            ++o->mapowania;\n'))]),
+    ('R15-failstop-takze-przy-pelnym-wycofaniu', [(I, '        if (!wycofane) {\n',
+                                                   '        if (wycofane && utworzone) shm_zakoncz_po_nierozstrzygnietym_wycofaniu();\n        if (!wycofane) {\n')]),
+    # 6-S.5a akceptacja: spojnosc rekordow zamiast min(m.stron, o->stron)
+    ('R16-historyczne-min-bez-spojnosci', [(I, SPOJNOSC, ''), (I, 'const uint32_t n = m.stron;',
+                                                              'const uint32_t n = m.stron < o->stron ? m.stron : o->stron;')]),
+    ('R17-unmap-bez-spojnosci', [(I, '        if (!o || !shm_rekord_spojny(m, oi_h, *o)) return 0;', '        if (!o) return 0;')]),
+    ('R18-spojnosc-bez-obiektu', [(I, '    if (m.obiekt != indeks_obiektu) return false;\n', '')]),
+    ('R19-wycofywany-stron-rowny-obiektowi', [(I, '(m.stron != 0 && m.stron < o.stron)', '(m.stron != 0 && m.stron <= o.stron)')]),
+    ('R20-wycofywany-stron-zero', [(I, '(m.stron != 0 && m.stron < o.stron)', '(m.stron < o.stron)')]),
 ]
 
 
@@ -144,16 +165,21 @@ def uruchom_jeden(kat, nazwa, zmiany, konf):
     rc, limit, spr = podproces([str(kat / 'test')], kat, kat / 'wyjscie.log', konf['limit_s'], konf['log_mib'] << 20, env)
     ru = resource.getrusage(resource.RUSAGE_CHILDREN)
     faile, sanit, pods, n, liczba_fail = [], False, [], 0, 0
+    linia_fail = linia_sanit = None
     with open(kat / 'wyjscie.log', 'r', encoding='utf-8', errors='replace') as f:
         for l in f:
             n += 1
             l = l.rstrip('\n')
             if l.startswith('FAIL'):
                 liczba_fail += 1
+                if linia_fail is None:
+                    linia_fail = n
                 if len(faile) < 4:
                     faile.append(l)
             if 'Sanitizer' in l or 'runtime error' in l:
                 sanit = True
+                if linia_sanit is None:
+                    linia_sanit = n
             if l.startswith('[6S4]') or l.startswith('[6S5A-SHM]'):
                 pods.append(l)
     w = {'kod': rc, 'czas_kompilacji_s': round(t1 - t0, 2), 'czas_testu_s': round(time.monotonic() - t1, 2),
@@ -165,6 +191,10 @@ def uruchom_jeden(kat, nazwa, zmiany, konf):
         w.update(stan='LIMIT_ZASOBOW', szczegol=f'sygnal {rc}')
     elif rc == 0 and not sanit:
         w.update(stan='PRZEZYL')
+    elif sanit and linia_fail is not None and linia_fail < linia_sanit:
+        # 6-S.5a akceptacja: asercja (linia FAIL, stdout buforowany liniowo) wystapila PRZED raportem sanitizera -
+        # wykrycie asercja; raport sanitizera odnotowany jawnie (skutek uboczny mutacji, nie zrodlo wykrycia)
+        w.update(stan='WYKRYTY', sanitizer_po_asercji=True, linia_fail=linia_fail, linia_sanitizera=linia_sanit)
     elif sanit:
         w.update(stan='WYKRYTY_SANITIZER')
     elif rc == 1 and liczba_fail:

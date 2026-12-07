@@ -21,6 +21,8 @@ P, W, U, PS, G, SH = 1, 2, 4, 0x80, 0x100, 0x200
 NX = 1 << 63
 HHDM = A.HHDM
 RAM_RAMEK = 512            # fikstura: RAM 0..2 MiB (ramki 0..511), wszystkie dostepne
+# 6-S.5a akceptacja: zweryfikowane metadane CPU goscia wymagane przez audyt scisly (fikstury: jawnie podane)
+CPU_OK = {'maxphyaddr': 46, 'page1gb': True, 'zweryfikowane': True, 'zrodlo': 'fikstura-hosta'}
 ok = fail = 0
 
 
@@ -100,7 +102,8 @@ class Swiat:
 
     def wejscie(self, **zm):
         w = dict(baza=self.baza, korzenie=list(self.klony), liczba_rejestru=len(self.klony), cr3_cpu=self.cr3_cpu,
-                 procesy=list(self.procesy), nxe=True, pmm={'wolne': bytes(self.wolne), 'dostepne': bytes(self.dostepne)},
+                 procesy=list(self.procesy), nxe=True, cpu=dict(CPU_OK),
+                 pmm={'wolne': bytes(self.wolne), 'dostepne': bytes(self.dostepne)},
                  segmenty=self.segmenty, shm=list(self.shm), stany_zywe={'GOTOWY', 'ZABLOKOWANY'})
         w.update(zm)
         return w
@@ -236,6 +239,12 @@ oczekuj('F12b-CR3-CPU-poza-rejestrem', s.audyt(), 'FAIL', {'korzen-niezarejestro
 s, k1, k2 = legalny()
 oczekuj('F12c-brak-wyliczenia', s.audyt(korzenie=None), 'NIEKOMPLETNE',
         {'shm-brak-liscia', 'korzen-niezarejestrowany', 'wyliczenie-korzeni-niespojne'})
+# F12d (6-S.5a akceptacja): brak wyliczenia korzeni BEZ pola licznika - jedynym zrodlem NIEKOMPLETNE jest brak listy
+# (w F12c rozbieznosc licznika maskowala usuniecie tego braku: mutant A26 przezyl w kampanii 6s5a-akc-audytor-1)
+s, k1, k2 = legalny()
+w = s.audyt(korzenie=None, liczba_rejestru=None)
+sprawdz(w['werdykt'] == 'NIEKOMPLETNE' and any('wyliczenia korzeni' in b for b in w['braki']),
+        f'F12d brak wyliczenia korzeni bez licznika -> NIEKOMPLETNE: {w["werdykt"]} {w["braki"]}')
 s, k1, k2 = legalny()
 w = s.audyt(liczba_rejestru=3)
 oczekuj('F12d-licznik-rejestru', w, 'NIEKOMPLETNE', {'wyliczenie-korzeni-niespojne'})
@@ -395,6 +404,8 @@ sprawdz(A.kontrakt_przedzialu(0x1000, 1 << 21) is not None, 'F13e: 2 MiB niewyro
 sprawdz(A.kontrakt_przedzialu((1 << 52) - (1 << 30), 1 << 30) is None and
         A.kontrakt_przedzialu(1 << 52, 1 << 12) is not None, 'F13e: granica 52 bitow')
 sprawdz(all(A.kontrakt_przedzialu(r, r) is None for r in (1 << 12, 1 << 21, 1 << 30)), 'F13e: legalne rozmiary')
+sprawdz(A.kontrakt_przedzialu((1 << 39) - 0x1000, 0x1000, 1 << 39) is None and
+        A.kontrakt_przedzialu(1 << 39, 0x1000, 1 << 39) is not None, 'F13f: granica kontraktu z MAXPHYADDR (nie 52 bity)')
 # F26: kontrakt zasobowy - przekroczenie => NIEKOMPLETNE z opisem limitu (nigdy PASS, nigdy FAIL jako dowod)
 for nazwa, wart in (('MAKS_TABLIC', 10), ('MAKS_LISCI', 100), ('MAKS_ODWIEDZIN_WPISOW', 4096),
                     ('MAKS_OPERACJI_RAMEK', 100), ('MAKS_KORZENI', 1), ('MAKS_SEGMENTOW_OBRAZU', 0)):
@@ -433,6 +444,159 @@ finally:
     A.MAKS_NARUSZEN_ZAPISANYCH = stara
 sprawdz(len(w['naruszenia']) == 2 and sum(w['rodzaje'].values()) > 2 and w['naruszenia_pominiete'] > 0 and
         w['werdykt'] == 'FAIL', f'F28 obciete szczegoly, pelne liczniki: {w["rodzaje"]} pominiete={w["naruszenia_pominiete"]}')
+# ---- Faza 6-S.5a akceptacja: metadane CPU goscia, MAXPHYADDR, Page1GB, PAT, uprawnienia z kazdego poziomu,
+# kontrakt wyliczenia korzeni i rekordy nierozstrzygnietego wycofania SHM
+# F29 brak / niepelne / niezweryfikowane metadane => NIEKOMPLETNE (nigdy bezwarunkowy PASS)
+s, k1, k2 = legalny()
+for nazwa, zm in (('F29a-brak-metadanych-CPU', {'cpu': None}),
+                  ('F29b-metadane-niezweryfikowane', {'cpu': dict(CPU_OK, zweryfikowane=False)}),
+                  ('F29c-MAXPHYADDR-poza-zakresem', {'cpu': dict(CPU_OK, maxphyaddr=60)}),
+                  ('F29d-MAXPHYADDR-nie-liczba', {'cpu': dict(CPU_OK, maxphyaddr=True)}),
+                  ('F29e-Page1GB-nieznane', {'cpu': {k: v for k, v in CPU_OK.items() if k != 'page1gb'}}),
+                  ('F29f-brak-EFER-NXE', {'nxe': None}),
+                  ('F29g-brak-CR3-CPU', {'cr3_cpu': None})):
+    w = s.audyt(**zm)
+    oczekuj(nazwa, w, 'NIEKOMPLETNE')
+    sprawdz(len(w['braki']) == 1, f'{nazwa}: dokladnie jeden brak {w["braki"]}')
+# F30 MAXPHYADDR z metadanych (nie zalozenie 52 bitow); MMIO ponizej granicy zachowane
+VA_MMIO = VA_STOS + (6 << 30)
+s, k1, k2 = legalny()
+s.mapuj(s.baza, VA_MMIO, (1 << 39) - 0x1000, P | W | NX, posrednie=P | W)          # MMIO tuz pod 2^39
+oczekuj('F30a-MMIO-pod-MAXPHYADDR-39', s.audyt(cpu=dict(CPU_OK, maxphyaddr=39)), 'PASS')
+s, k1, k2 = legalny()
+s.mapuj(s.baza, VA_MMIO, 1 << 39, P | W | NX, posrednie=P | W)                     # bit 39 przy MAXPHYADDR 39
+oczekuj('F30b-PA-ponad-MAXPHYADDR-39', s.audyt(cpu=dict(CPU_OK, maxphyaddr=39)), 'FAIL', {'zle-sformatowany'})
+oczekuj('F30b-ten-sam-PA-przy-MAXPHYADDR-46', s.audyt(), 'PASS')
+s, k1, k2 = legalny()
+s.mapuj(s.baza, VA_MMIO, 0x46000, P | NX, posrednie=P | W)
+pdpt = s.t[s.baza][(VA_MMIO >> 39) & 511] & A.MASKA_ADRESU
+s.t[pdpt][(VA_MMIO >> 30) & 511] |= 1 << 40                                     # wpis TABLICY z bitem ponad MAXPHYADDR
+oczekuj('F30c-wpis-tablicy-ponad-MAXPHYADDR', s.audyt(cpu=dict(CPU_OK, maxphyaddr=39)), 'FAIL', {'zle-sformatowany'})
+s, k1, k2 = legalny()
+s.cr3_cpu = s.baza | (1 << 40)
+oczekuj('F30d-CR3-ponad-MAXPHYADDR', s.audyt(cpu=dict(CPU_OK, maxphyaddr=39)), 'FAIL',
+        {'zle-sformatowany', 'korzen-niezarejestrowany'})
+s, k1, k2 = legalny()
+s.mapuj(s.baza, VA_MMIO, 0x1000000000, P | W | NX, posrednie=P | W)               # MMIO powyzej 4 GiB (64 GiB)
+w = s.audyt()
+oczekuj('F30e-MMIO-powyzej-4G-zachowane', w, 'PASS')
+sprawdz(w['klasy'].get('jadro-dynamiczne', 0) >= 2, f'F30e MMIO oceniane jako mapowanie jadra {w["klasy"]}')
+
+
+def swiat_duze(z_1g=True, pat_1g=False):
+    s = Swiat()
+    s.dostepne = bytearray(b'\xff' * ((1 << 18) // 8)) + bytearray((1 << 17) - (1 << 18) // 8)
+    if z_1g:
+        s.mapuj(s.baza, HHDM, 0x1000 if pat_1g else 0, P | W | NX, rozmiar=1 << 30, posrednie=P | W)
+    for m in range(4):
+        s.mapuj(s.baza, m << 21, m << 21, P | W | NX, rozmiar=1 << 21, posrednie=P | W)
+    k = s.klon(1)
+    s.mapuj(k, VA_U, DANE1, P | W | U | NX)
+    return s
+
+
+# F31 Page1GB: lisc 1 GiB bez obslugi = bit zarezerwowany; 2 MiB zawsze dozwolone w IA-32e (bez reguly CR4.PSE)
+oczekuj('F31a-1G-bez-Page1GB', swiat_duze().audyt(shm=[], cpu=dict(CPU_OK, page1gb=False)), 'FAIL', {'zle-sformatowany'})
+w = swiat_duze(z_1g=False).audyt(shm=[], cpu=dict(CPU_OK, page1gb=False, pse=False))
+oczekuj('F31b-2M-bez-PSE-i-Page1GB-legalne', w, 'PASS')
+sprawdz(w['klasy'] == {'tozsamosc': 8, 'uzytkownik': 1}, f'F31b klasy {w["klasy"]}')
+# F32 PAT: lisc 4 KiB z bitem 7 (PAT, nie PS) i lisc 1 GiB z bitem 12 (PAT) - adres bez zmian
+s, k1, k2 = legalny()
+t, i = s.lisc(k1, VA_U + 0x1000); s.t[t][i] |= 0x80
+w = s.audyt()
+oczekuj('F32a-4K-z-PAT', w, 'PASS')
+sprawdz(w['_liczone'].get(DANE1 >> 12) == 1, 'F32a: lisc 4 KiB z PAT rozliczony pod wlasciwa ramka')
+w = swiat_duze(pat_1g=True).audyt(shm=[])
+oczekuj('F32b-1G-z-PAT', w, 'PASS')
+sprawdz(w['klasy'].get('hhdm') == 1, f'F32b HHDM 1 GiB z PAT autoryzowany {w["klasy"]}')
+# F33 uprawnienia efektywne dziedziczone z KAZDEGO poziomu (W: PML4, PDPT; NX: PDPT; nadzorca pod NX w PD)
+VA_P1 = 0x8000000000                                                    # PML4[1] - nowy slot dolnej polowy klonu 2
+for nazwa, poziom in (('F33a-W-tylko-w-PML4', 4), ('F33b-W-tylko-w-PDPT', 3)):
+    s, k1, k2 = legalny()
+    s.mapuj(k2, VA_P1, KOD, P | W | U | NX, posrednie=P | W | U)
+    if poziom == 4:
+        s.t[k2][1] &= ~W
+    else:
+        s.t[s.t[k2][1] & A.MASKA_ADRESU][0] &= ~W
+    oczekuj(nazwa, s.audyt(), 'PASS')
+s, k1, k2 = legalny()
+s.mapuj(k2, VA_P1, KOD, P | W | U | NX, posrednie=P | W | U)
+oczekuj('F33ab-kontrola-W-na-wszystkich-poziomach', s.audyt(), 'FAIL', {'alias-zapisywalny-ramki-wykonywalnej'})
+s, k1, k2 = legalny()
+s.mapuj(k2, VA_P1, DANE2, P | U, posrednie=P | W | U)                  # lisc wykonywalny ramki DANE2 (W w klonie 2)
+s.t[s.t[k2][1] & A.MASKA_ADRESU][0] |= NX                               # NX tylko w PDPT
+oczekuj('F33c-NX-tylko-w-PDPT', s.audyt(), 'PASS')
+s.t[s.t[k2][1] & A.MASKA_ADRESU][0] &= ~NX
+oczekuj('F33c-kontrola-bez-NX', s.audyt(), 'FAIL', {'alias-zapisywalny-ramki-wykonywalnej'})
+s, k1, k2 = legalny()
+VA_K = VA_STOS + (5 << 30)
+s.mapuj(s.baza, VA_K, DANE1, P, posrednie=P | W)                        # lisc NADZORCY wykonywalny ramki U RW klonu 1
+pdpt = s.t[s.baza][(VA_K >> 39) & 511] & A.MASKA_ADRESU
+pd = s.t[pdpt][(VA_K >> 30) & 511] & A.MASKA_ADRESU
+s.t[pd][(VA_K >> 21) & 511] |= NX                                       # NX tylko w PD
+oczekuj('F33d-nadzorca-pod-NX-w-PD', s.audyt(), 'PASS')
+s.t[pd][(VA_K >> 21) & 511] &= ~NX
+oczekuj('F33d-kontrola-bez-NX', s.audyt(), 'FAIL', {'alias-zapisywalny-ramki-wykonywalnej', 'sprzeczne-uprawnienia'})
+# F34 kontrakt wyliczenia korzeni: proces wykonywalny bez przestrzeni, na korzeniu bazy, dwa procesy na jednym korzeniu
+s, k1, k2 = legalny()
+s.procesy.append((3, 'GOTOWY', 0))
+oczekuj('F34a-proces-zywy-bez-przestrzeni', s.audyt(), 'FAIL', {'proces-zywy-bez-przestrzeni'})
+s, k1, k2 = legalny()
+s.procesy.append((3, 'GOTOWY', s.baza))
+oczekuj('F34b-proces-na-korzeniu-bazy', s.audyt(), 'FAIL', {'proces-na-korzeniu-bazy'})
+s, k1, k2 = legalny()
+s.procesy.append((3, 'ZABLOKOWANY', k2))
+oczekuj('F34c-korzen-wielu-procesow', s.audyt(), 'FAIL', {'korzen-wielu-procesow'})
+s, k1, k2 = legalny()
+s.procesy.append((3, 'PUSTY', 0))
+oczekuj('F34d-pusty-slot-bez-przestrzeni-legalny', s.audyt(), 'PASS')
+# F35 rekordy nierozstrzygnietego wycofania SHM (6-S.5a-SHM + fail-stop): lisc moze nie istniec; proces niewykonywalny
+VA_W = VA_SHM + 0x200000
+F_W0, F_W1 = 0x47000, 0x48000
+
+
+def swiat_wycofania(stan='KONCZACY', pa0=F_W0, flagi0=P | W | U | NX | SH, flaga=True):
+    s, k1, k2 = legalny()
+    for f in (F_W0, F_W1):
+        s.wolne[f >> 15] &= ~(1 << ((f >> 12) & 7))
+    s.mapuj(k2, VA_W, pa0, flagi0)                                      # strona 0: lisc pozostaly (Blad wycofania)
+    s.procesy = [(1, 'GOTOWY', k1), (2, stan, k2)]                       # strona 1: lisc usuniety w wycofaniu
+    s.shm += [(k2, VA_W, F_W0) + ((True,) if flaga else ()), (k2, VA_W + 0x1000, F_W1) + ((True,) if flaga else ())]
+    return s
+
+
+oczekuj('F35a-wycofanie-proces-konczacy', swiat_wycofania().audyt(), 'PASS')
+oczekuj('F35b-wycofanie-proces-wykonywalny', swiat_wycofania('GOTOWY').audyt(), 'FAIL', {'shm-wycofanie-procesu-zywego'})
+oczekuj('F35c-wycofanie-inna-ramka', swiat_wycofania(pa0=F_W1).audyt(), 'FAIL', {'shm-inna-ramka'})
+oczekuj('F35d-wycofanie-lisc-bez-SHARED', swiat_wycofania(flagi0=P | W | U | NX).audyt(), 'FAIL', {'shm-flagi'})
+oczekuj('F35e-kontrola-rekord-pelny-bez-liscia', swiat_wycofania(flaga=False).audyt(), 'FAIL', {'shm-brak-liscia'})
+# F36 budzet pamieci (6-S.5a akceptacja): szacunek z licznikow > budzet => NIEKOMPLETNE przed zuzyciem pamieci;
+# MemoryError => NIEKOMPLETNE; budzet domyslny nie zmienia wyniku stanu legalnego
+s, k1, k2 = legalny()
+w = s.audyt()
+oczekuj('F36a-budzet-domyslny', w, 'PASS')
+sprawdz(A.szacunek_pamieci(w['liscie_fizyczne'], w['tablice']) < A.BUDZET_PAMIECI_MIB << 20, 'F36a szacunek w budzecie')
+w = s.audyt(budzet_pamieci_mib=(A.B_STALY >> 20) + 1)
+sprawdz(w['werdykt'] == 'NIEKOMPLETNE' and 'budzet pamieci' in w['braki'][0] and not w['rodzaje'],
+        f'F36b przekroczony budzet -> NIEKOMPLETNE: {w["werdykt"]} {w["braki"][:1]}')
+# F36c: WSTRZYKNIETY (deterministyczny, syntetyczny) brak pamieci - podklasa MemoryError o jawnej nazwie, aby wynik
+# asercji nie byl mylony z rzeczywistym wyczerpaniem pamieci (runner klasyfikuje tekst 'MemoryError' jako limit zasobow)
+class WstrzyknietyBrakPamieci(MemoryError):
+    pass
+
+
+stara = A.rozlicz_przedzialy
+A.rozlicz_przedzialy = lambda p: (_ for _ in ()).throw(WstrzyknietyBrakPamieci())
+try:
+    w = s.audyt()
+except BaseException as e:  # noqa: BLE001 - wyjatek poza audytorem = jawna porazka asercji (nie przerwanie fikstur)
+    w = {'werdykt': f'wyjatek-poza-audytorem {type(e).__name__}', 'braki': []}
+finally:
+    A.rozlicz_przedzialy = stara
+sprawdz(w['werdykt'] == 'NIEKOMPLETNE' and 'brak pamieci' in (w['braki'] or [''])[0],
+        f'F36c wstrzykniety brak pamieci -> NIEKOMPLETNE: {w["werdykt"]} braki={len(w["braki"])}')
+sprawdz(A.szacunek_pamieci(A.MAKS_LISCI, A.MAKS_TABLIC) > A.BUDZET_PAMIECI_MIB << 20,
+        'F36d granice strukturalne nie mieszcza sie w budzecie - budzet pamieci jest konieczny')
 # Fikstury nie sa modyfikowane przez audytor
 s, k1, k2 = legalny()
 kop = copy.deepcopy(s.t)
