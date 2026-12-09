@@ -761,6 +761,19 @@ extern "C" uint64_t VmmDiagWpisLiscia(void* pml4, uint64_t va);
 extern "C" void* VmmDiagBazowePml4();
 extern "C" uint64_t VmmDiagWpisPml4(void* pml4, unsigned idx);
 extern "C" uint64_t VmmDiagLiczbaPrzestrzeni();
+// 6-S.5a-IST: efektywne mapowanie (surowe wpisy wszystkich poziomow; U/W = AND, NX = OR) - wylacznie odczyt.
+struct VmmEfektywneMapowanie {
+    uint64_t wpisy[4];
+    uint32_t poziomy;
+    bool obecna;
+    bool user;
+    bool zapis;
+    bool nx;
+    bool duza;
+    uint64_t pa;
+};
+extern "C" bool VmmDiagEfektywneMapowanie(void* pml4, uint64_t va, VmmEfektywneMapowanie* out);
+extern "C" size_t VmmDiagKorzenie(void** out, size_t pojemnosc);
 extern "C" void VmmSamotestSynchronizacji();   // tylko BURSZTYN_DIAG_VMM_SELFTEST=1
 /*
  * Faza 4C-S2 (jadro/mm/ramki_kodu.h): ramki kodu aplikacji BUR. Kolejnosc w loaderze dla KAZDEJ strony kodu:

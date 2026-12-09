@@ -39,6 +39,8 @@
 #include <stddef.h>
 #include <stdbool.h>
 
+#include "stosy_awaryjne.h"
+
 /* =========================================================================
  * 1. STALE
  * ========================================================================= */
@@ -68,6 +70,16 @@ constexpr size_t WYROWNANIE_STOSU_IST =
 static_assert(
     (ROZMIAR_STOSU_IST % 4096U) == 0,
     "Stos IST powinien miec rozmiar wielokrotnosci strony"
+);
+
+/*
+ * 6-S.5a-IST: statyczne tablice ponizej sa WYLACZNIE stosami rozruchowymi (od inicjalizuj_tss do publikacji
+ * chronionych stosow przez stos_jadra_inicjalizuj). Chronione stosy (stosy_awaryjne.h) maja te sama pojemnosc.
+ * Tablice nie sa nigdy zwalniane ani ponownie uzywane.
+ */
+static_assert(
+    ROZMIAR_STOSU_IST == StosyAwaryjne::ROZMIAR_STOSU,
+    "Chroniony stos IST nie moze miec mniejszej pojemnosci niz rozruchowy"
 );
 
 /* =========================================================================
@@ -633,8 +645,61 @@ extern "C" void zaladuj_tss(
     }
 }
 
-extern "C" uint8_t* tss_pobierz_ist_df_baza() {
-    return stos_ist_double_fault;
+/* =========================================================================
+ * 9a. PUBLIKACJA CHRONIONYCH STOSOW IST (6-S.5a-IST)
+ * ========================================================================= */
+
+/*
+ * Podmiana wpisu ISTn (n = 1..3) na szczyt w pelni przygotowanego stosu. Pole ISTn lezy pod przesunieciem
+ * 0x24 + 8*(n-1) w TSS wyrownanym do 64 B, wiec 8 bajtow wpisu miesci sie w pierwszej linii cache - pojedynczy
+ * zapis 64-bitowy (jawne movq) jest atomowy wzgledem dostarczenia NMI/#MC/#DF na tym CPU (SDM t. 3A 9.1.1).
+ * W kazdej chwili wpis wskazuje stary (nigdy niezwalniany) albo nowy (kompletny) stos.
+ */
+extern "C" bool tss_publikuj_ist(uint32_t indeks, uint64_t szczyt) {
+    if (indeks < 1 || indeks > 3 || !poprawny_szczyt_stosu(szczyt)) {
+        return false;
+    }
+
+    static_assert(offsetof(tss_wpis, ist3) + 8 <= 64, "IST1..3 w pierwszej linii cache TSS");
+    static_assert(alignof(decltype(globalny_tss)) == 1 && sizeof(globalny_tss) == 104, "uklad TSS");
+
+    uint8_t* const pole =
+        reinterpret_cast<uint8_t*>(&globalny_tss) +
+        offsetof(tss_wpis, ist1) +
+        8U * (indeks - 1U);
+
+    const StanPrzerwan stan_irq =
+        zapisz_i_wylacz_przerwania();
+
+    asm volatile(
+        "movq %1, %0"
+        : "=m"(*reinterpret_cast<uint64_t*>(pole))
+        : "r"(szczyt)
+        : "memory"
+    );
+
+    uint64_t odczyt = 0;
+    asm volatile(
+        "movq %1, %0"
+        : "=r"(odczyt)
+        : "m"(*reinterpret_cast<const uint64_t*>(pole))
+        : "memory"
+    );
+
+    przywroc_przerwania(
+        stan_irq
+    );
+
+    return odczyt == szczyt;
+}
+
+extern "C" uint64_t tss_ist_szczyt(uint32_t indeks) {
+    switch (indeks) {
+        case 1: return globalny_tss.ist1;
+        case 2: return globalny_tss.ist2;
+        case 3: return globalny_tss.ist3;
+        default: return 0;
+    }
 }
 
 /* =========================================================================
@@ -650,31 +715,18 @@ extern "C" uint64_t tss_pobierz_rsp0() {
     return globalny_tss.rsp0;
 }
 
+/*
+ * Zakres AKTUALNIE opublikowanego stosu IST (stan TSS, nie statyczna tablica): po 6-S.5a-IST szczyt wskazuje
+ * chroniony stos w regionie stosow jadra.
+ */
 extern "C" uint64_t tss_ist_podstawa(uint32_t indeks) {
-    switch (indeks) {
-        case 1:
-            return reinterpret_cast<uint64_t>(
-                stos_ist_double_fault);
-        case 2:
-            return reinterpret_cast<uint64_t>(
-                stos_ist_nmi);
-        case 3:
-            return reinterpret_cast<uint64_t>(
-                stos_ist_machine_check);
-        default:
-            return 0;
-    }
-}
+    const uint64_t szczyt =
+        tss_ist_szczyt(indeks);
 
-extern "C" uint64_t tss_ist_szczyt(uint32_t indeks) {
-    const uint64_t podstawa =
-        tss_ist_podstawa(indeks);
-
-    if (podstawa == 0) {
+    if (szczyt < ROZMIAR_STOSU_IST) {
         return 0;
     }
 
-    return podstawa +
+    return szczyt -
         ROZMIAR_STOSU_IST;
 }
-

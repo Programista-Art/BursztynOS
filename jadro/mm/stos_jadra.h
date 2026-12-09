@@ -54,6 +54,13 @@ constexpr size_t ROZMIAR_SLOTU_PROCESU_BAJTY = 128ULL * 1024ULL; // 128 KiB
 constexpr uint64_t KERNEL_STACK_CANARY = 0xB0057E11CADA0001ULL;
 constexpr uint8_t STACK_WATERMARK_BYTE = 0xCC;
 
+/*
+ * 6-S.5a-IST: chronione stosy awaryjne IST1..3 (stosy_awaryjne.h) w tym samym regionie (PML4[296]), w drugim
+ * wpisie PD (2 MiB za poczatkiem regionu) - za slotami PID, ktore zajmuja PZB_MAKS_PROCESOW * 128 KiB.
+ */
+constexpr uint64_t BAZA_STOSOW_AWARYJNYCH = BAZA_STOSOW_JADRA + 0x200000ULL;
+constexpr uint64_t KONIEC_REGIONU_STOSOW_JADRA = BAZA_STOSOW_JADRA + (1ULL << 39);   // jeden slot PML4
+
 struct StosMetryki {
     uint64_t stack_base;
     uint64_t stack_top;

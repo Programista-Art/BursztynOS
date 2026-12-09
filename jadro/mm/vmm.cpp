@@ -2545,6 +2545,53 @@ extern "C" void* VmmDiagBazowePml4() { return bazowe_pml4_jadra; }
 extern "C" uint64_t VmmDiagWpisPml4(void* pml4, unsigned idx) { return (pml4 && idx < 512) ? static_cast<uint64_t*>(pml4)[idx] : 0; }
 extern "C" uint64_t VmmDiagLiczbaPrzestrzeni() { return g_rejestr_przestrzeni.liczba; }
 
+/*
+ * 6-S.5a-IST: odczyt (bez modyfikacji) efektywnego mapowania `va` w korzeniu `pml4`: surowe wpisy kazdego poziomu,
+ * P, U = AND, W = AND, NX = OR. Zwraca false tylko przy blednych argumentach; brak mapowania = obecna=false.
+ */
+extern "C" bool VmmDiagEfektywneMapowanie(void* pml4_, uint64_t va, VmmEfektywneMapowanie* out) {
+    if (!pml4_ || !out) return false;
+    *out = {};
+    if (!adres_kanoniczny(va)) return false;
+    BlokadaVMM blokada;
+    uint64_t* tab = static_cast<uint64_t*>(pml4_);
+    const unsigned idx[4] = {unsigned(indeks_pml4(va)), unsigned(indeks_pdp(va)), unsigned(indeks_pd(va)), unsigned(indeks_pt(va))};
+    bool user = true, zapis = true, nx = false;
+    for (unsigned poziom = 0; poziom < 4; ++poziom) {
+        if (!tab) return false;
+        const uint64_t e = tab[idx[poziom]];
+        out->wpisy[poziom] = e;
+        out->poziomy = poziom + 1;
+        if (!(e & PTE_PRESENT)) return true;
+        user = user && (e & PTE_USER);
+        zapis = zapis && (e & PTE_WRITE);
+        nx = nx || (e & PTE_NX);
+        if (poziom == 3 || (poziom > 0 && (e & PDE_PS))) {
+            out->obecna = true;
+            out->user = user;
+            out->zapis = zapis;
+            out->nx = nx;
+            out->duza = poziom != 3;
+            out->pa = e & MASKA_ADRESU_4K;
+            return true;
+        }
+        tab = tabela_z_wpisu(e);
+    }
+    return true;
+}
+
+/* 6-S.5a-IST: korzenie przestrzeni ([0] = baza, potem zywe klony). */
+extern "C" size_t VmmDiagKorzenie(void** out, size_t pojemnosc) {
+    if (!out || pojemnosc == 0) return 0;
+    BlokadaVMM blokada;
+    if (!vmm_zainicjalizowany || !bazowe_pml4_jadra) return 0;
+    uint64_t* cele[1 + VMM_MAKS_PRZESTRZENI];
+    const size_t n = g_rejestr_przestrzeni.cele(bazowe_pml4_jadra, cele, sizeof(cele) / sizeof(cele[0]));
+    size_t k = 0;
+    for (; k < n && k < pojemnosc; ++k) out[k] = cele[k];
+    return k;
+}
+
 extern "C" bool VmmMapujStroneWspoldzielona(
     void* adres_wirtualny,
     void* adres_fizyczny,

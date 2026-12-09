@@ -5,10 +5,19 @@
 #include "stos_jadra.h"
 #include "pamiec.h"
 #include "pzb.h"
+#include "obraz_jadra.h"
+#include "stosy_awaryjne.h"
 
-extern "C" uint8_t* tss_pobierz_ist_df_baza();
 extern "C" uint64_t tss_ist_podstawa(uint32_t indeks);
 extern "C" uint64_t tss_ist_szczyt(uint32_t indeks);
+extern "C" bool tss_publikuj_ist(uint32_t indeks, uint64_t szczyt);
+
+static_assert(StosyAwaryjne::KANAREK == KERNEL_STACK_CANARY &&
+              StosyAwaryjne::ZNAK_WODNY == STACK_WATERMARK_BYTE, "wspolny kanarek/znak wodny");
+static_assert(static_cast<uint64_t>(PZB_MAKS_PROCESOW) * ROZMIAR_SLOTU_PROCESU_BAJTY <=
+              BAZA_STOSOW_AWARYJNYCH - BAZA_STOSOW_JADRA, "sloty PID nie zachodza na stosy awaryjne");
+static_assert(((BAZA_STOSOW_AWARYJNYCH ^ (BAZA_STOSOW_AWARYJNYCH + StosyAwaryjne::ROZMIAR_REGIONU - 1)) >> 39) == 0,
+              "stosy awaryjne w jednym slocie PML4 (wspolnym dla wszystkich CR3)");
 
 /*
  * Symbole stosu startowego z boot.S (.bss, 64 KiB).
@@ -70,6 +79,111 @@ void uint_do_dec_str(uint64_t wartosc, char* bufor, size_t pojemnosc) {
 bool g_stosy_zainicjalizowane = false;
 StosMetryki g_metryki[PZB_MAKS_PROCESOW]{};
 
+/* 6-S.5a-IST: stan chronionych stosow awaryjnych (ramki - wlasnosc na cale zycie jadra). */
+StosyAwaryjne::Stan g_stosy_awaryjne{};
+
+/* Operacje jadra dla stosy_awaryjne.h: PMM, VMM (istniejace prymitywy, wspolna gorna polowa), TSS. */
+struct OpsStosowAwaryjnych {
+    void* korzenie[16];
+    size_t liczba = 0;
+    bool przygotuj_korzenie() {
+        void* baza = VmmDiagBazowePml4();
+        liczba = VmmDiagKorzenie(korzenie, sizeof(korzenie) / sizeof(korzenie[0]));
+        // Wymagamy aktywnego CR3 bazy (mapowanie jadra idzie przez aktywny korzen) i kompletnej listy klonow.
+        if (!baza || liczba == 0 || korzenie[0] != baza || PobierzAktualnePML4() != baza ||
+            VmmDiagLiczbaPrzestrzeni() + 1 != liczba) {
+            liczba = 0;
+            return false;
+        }
+        return true;
+    }
+    bool w_oknie_obrazu(uint64_t va, uint64_t n) {
+        const ObrazJadra::Uklad* u = ObrazJadraAktywny();
+        return !u || ObrazJadra::okno_przecina(*u, va, n);
+    }
+    uint32_t liczba_korzeni() { return static_cast<uint32_t>(liczba); }
+    bool efektywne(uint32_t k, uint64_t va, StosyAwaryjne::Efektywne* out) {
+        if (k >= liczba || !out) return false;
+        VmmEfektywneMapowanie m{};
+        if (!VmmDiagEfektywneMapowanie(korzenie[k], va, &m)) return false;
+        *out = {m.obecna, m.user, m.zapis, m.nx, m.duza, m.pa};
+        return true;
+    }
+    bool nx_wymagany() { return VmmNxGotowy(); }
+    uint64_t alokuj_ramke() { return reinterpret_cast<uint64_t>(ZaalokujRamke()); }
+    void zwolnij_ramke(uint64_t pa) { ZwolnijRamke(reinterpret_cast<void*>(pa)); }
+    bool mapuj(uint64_t va, uint64_t pa) {
+        return VmmMapujNowaStroneJadra(reinterpret_cast<void*>(va), reinterpret_cast<void*>(pa));
+    }
+    uint64_t odmapuj(uint64_t va) { return reinterpret_cast<uint64_t>(VmmOdmapujStroneJadra(reinterpret_cast<void*>(va))); }
+    uint8_t* wskaznik(uint64_t va) { return reinterpret_cast<uint8_t*>(va); }
+    uint64_t wolne_ramki() { return pmm_pobierz_wolne_ramki(); }
+    bool publikuj_ist(uint32_t ist, uint64_t szczyt) { return tss_publikuj_ist(ist, szczyt); }
+    uint64_t odczytaj_ist(uint32_t ist) { return tss_ist_szczyt(ist); }
+};
+
+void serial_hex(const char* etykieta, uint64_t w) {
+    char b[17];
+    uint_do_hex_str(w, b);
+    serial_wypisz(etykieta);
+    serial_wypisz(b);
+}
+
+/*
+ * Instalacja chronionych stosow IST: przygotowanie (transakcyjne) -> publikacja. Dowod dla KVM-3 w logu COM1:
+ * linia na stos (szczyt, straznicy, ramki, surowe wpisy wszystkich poziomow pierwszej strony) + narzut PMM.
+ */
+bool stosy_awaryjne_zainstaluj() {
+    using namespace StosyAwaryjne;
+    OpsStosowAwaryjnych o;
+    if (!o.przygotuj_korzenie()) {
+        serial_wypisz("[IST] BLAD: brak spojnego zestawu korzeni VMM (wymagany aktywny CR3 bazy)\n");
+        return false;
+    }
+    const Wynik w = przygotuj(o, g_stosy_awaryjne, BAZA_STOSOW_AWARYJNYCH, BAZA_STOSOW_JADRA,
+                              KONIEC_REGIONU_STOSOW_JADRA, BAZA_STOSOW_JADRA,
+                              BAZA_STOSOW_JADRA + static_cast<uint64_t>(PZB_MAKS_PROCESOW) * ROZMIAR_SLOTU_PROCESU_BAJTY);
+    if (w != Wynik::OK) {
+        serial_wypisz("[IST] BLAD przygotowania: ");
+        serial_wypisz(opis(w));
+        serial_hex(" zatrzymane_ramki=0x", g_stosy_awaryjne.ramki_zatrzymane);
+        serial_wypisz(" (stare stosy rozruchowe pozostaja w TSS)\n");
+        return false;
+    }
+    const Wynik p = opublikuj(o, g_stosy_awaryjne);
+    if (p != Wynik::OK) {
+        // Po czesciowej publikacji nie ma bezpiecznego wycofania: ramki pozostaja zmapowane i zatrzymane.
+        serial_wypisz("[IST] BLAD publikacji: ");
+        serial_wypisz(opis(p));
+        serial_wypisz("\n");
+        return false;
+    }
+    for (uint32_t i = 0; i < LICZBA; ++i) {
+        serial_hex("[IST] ist=0x", indeks_ist(i));
+        serial_hex(" tss=0x", tss_ist_szczyt(indeks_ist(i)));
+        serial_hex(" podstawa=0x", podstawa(g_stosy_awaryjne.region, i));
+        serial_hex(" straznik_d=0x", straznik_dolny(g_stosy_awaryjne.region, i));
+        serial_hex(" straznik_g=0x", straznik_gorny(g_stosy_awaryjne.region, i));
+        serial_wypisz(" ramki=");
+        for (uint64_t j = 0; j < STRONY_STOSU; ++j) {
+            serial_hex(j ? ",0x" : "0x", g_stosy_awaryjne.ramki[i][j]);
+        }
+        VmmEfektywneMapowanie m{};
+        (void)VmmDiagEfektywneMapowanie(o.korzenie[0], podstawa(g_stosy_awaryjne.region, i), &m);
+        serial_wypisz(" pte=");
+        for (uint32_t l = 0; l < m.poziomy; ++l) serial_hex(l ? ",0x" : "0x", m.wpisy[l]);
+        (void)VmmDiagEfektywneMapowanie(o.korzenie[0], straznik_dolny(g_stosy_awaryjne.region, i), &m);
+        serial_hex(" straznik_d_obecny=0x", m.obecna ? 1 : 0);
+        (void)VmmDiagEfektywneMapowanie(o.korzenie[0], straznik_gorny(g_stosy_awaryjne.region, i), &m);
+        serial_hex(" straznik_g_obecny=0x", m.obecna ? 1 : 0);
+        serial_wypisz("\n");
+    }
+    serial_hex("[IST] wolne_ramki_przed=0x", g_stosy_awaryjne.wolne_przed);
+    serial_hex(" po=0x", g_stosy_awaryjne.wolne_po);
+    serial_wypisz(" opublikowane=1\n");
+    return true;
+}
+
 } // namespace
 
 bool stos_jadra_inicjalizuj() {
@@ -91,22 +205,25 @@ bool stos_jadra_inicjalizuj() {
     }
 
     void* zwrocone_pa = VmmOdmapujStroneJadra(reinterpret_cast<void*>(test_va));
-    if (zwrocone_pa) {
-        ZwolnijRamke(zwrocone_pa);
+    if (zwrocone_pa != pa) {
+        // 6-S.5a-IST: wynik nie jest juz ignorowany. Ramki nie zwalniamy - moze byc wciaz zmapowana.
+        serial_wypisz("[STACK] BLAD: Nie udalo sie odmapowac strony testowej galezi stosow!\n");
+        return false;
     }
+    ZwolnijRamke(zwrocone_pa);
 
-    // Ochrona awaryjnego stosu IST1 dla Double Fault:
-    // Odmapowujemy pierwsza strone (4 KiB) stosu awaryjnego, aby stanowila guard page (P=0).
-    uint8_t* ist_df_baza = tss_pobierz_ist_df_baza();
-    if (ist_df_baza) {
-        (void)VmmOdmapujStroneJadra(ist_df_baza);
-        *reinterpret_cast<uint64_t*>(ist_df_baza + ROZMIAR_GUARD_PAGE_BAJTY) = KERNEL_STACK_CANARY;
+    // 6-S.5a-IST: chronione stosy IST1..3 (zastepuja nieskuteczna probe odmapowania strony .bss w oknie obrazu).
+    if (!stosy_awaryjne_zainstaluj()) {
+        return false;
     }
 
     g_stosy_zainicjalizowane = true;
 
-    // Przydziel chroniony slot stosu dla PID 0 (jadro / watek idle)
-    stos_jadra_przydziel(0, nullptr, nullptr);
+    // Przydziel chroniony slot stosu dla PID 0 (jadro / watek idle). 6-S.5a-IST: blad nie jest juz ignorowany.
+    if (!stos_jadra_przydziel(0, nullptr, nullptr)) {
+        serial_wypisz("[STACK] BLAD: Nie udalo sie przydzielic slotu stosu PID 0!\n");
+        return false;
+    }
 
     serial_wypisz("[STACK] Podsystem chronionych stosow Ring 0 zainicjalizowany.\n");
     return true;
@@ -436,7 +553,12 @@ StosRodzaj stos_klasyfikuj_rsp(uint64_t rsp, int* out_pid,
     for (uint32_t i = 1; i <= 3; ++i) {
         const uint64_t baza = tss_ist_podstawa(i);
         const uint64_t szczyt = tss_ist_szczyt(i);
-        if (szczyt > baza && rsp >= baza && rsp <= szczyt) {
+        // 6-S.5a-IST: RSP w stronie straznika chronionego stosu = przepelnienie IST (analogicznie do slotow PID).
+        const bool w_strazniku =
+            g_stosy_awaryjne.opublikowane &&
+            baza == StosyAwaryjne::podstawa(g_stosy_awaryjne.region, i - 1) &&
+            StosyAwaryjne::straznik_dla_adresu(g_stosy_awaryjne.region, rsp) == static_cast<int>(i - 1);
+        if ((szczyt > baza && rsp >= baza && rsp <= szczyt) || w_strazniku) {
             if (out_pid) *out_pid = -1;
             if (out_base) *out_base = baza;
             if (out_top) *out_top = szczyt;
