@@ -122,6 +122,7 @@ static void diag4cs2_stres() {
 #include "scheduler.h"
 #include "skladacz_obrazu.h"
 #include "gui_runtime_diag.h"
+#include "vmm_inicjalizacja.h"
 #include "acpi.h"
 #include "sterowniki/czas/hpet.h"
 #include "sterowniki/dzwiek/hda.h"
@@ -455,6 +456,34 @@ void zatrzymaj_start(const char* powod) {
 
     while (true)
         asm volatile("hlt");
+}
+
+/*
+ * Faza 6-S.5a-BOOT-SAFE (H1): zatrzymanie po porazce obowiazkowej inicjalizacji pamieci. Minimalny mechanizm:
+ * cli, ograniczone komunikaty WYLACZNIE przez port szeregowy (serial_wypisz: tylko outb, stale teksty z .rodata,
+ * bufor na stosie), petla hlt. Bez grafiki, sterty, diag_log, HHDM i dynamicznego magazynu diagnostycznego -
+ * kazdy z nich zalezy od podsystemu, ktory wlasnie zawiodl.
+ */
+[[noreturn]]
+static void zatrzymaj_start_pamieci(const VmmInicjalizacja::Wynik& w) {
+    asm volatile("cli" ::: "memory");
+    char liczba[19] = {'0', 'x'};
+    auto hex = [&](uint64_t v) {
+        for (int i = 0; i < 16; ++i) liczba[2 + i] = "0123456789ABCDEF"[(v >> (60 - 4 * i)) & 0xFU];
+        liczba[18] = 0;
+        return static_cast<const char*>(liczba);
+    };
+    serial_wypisz("\n[VMM] KRYTYCZNY BLAD INICJALIZACJI PAMIECI: etap=");
+    serial_wypisz(hex(static_cast<uint64_t>(w.etap)));
+    serial_wypisz(" kod=");
+    serial_wypisz(hex(w.kod));
+    serial_wypisz(" szczegol=");
+    serial_wypisz(hex(w.szczegol));
+    serial_wypisz("\n[VMM] ");
+    serial_wypisz(VmmInicjalizacja::opis_etapu(w.etap));
+    serial_wypisz("\n[KERNEL-PANIC] Start zatrzymany: VMM nie opublikowal gotowosci, podsystemy zalezne nie startuja.\n");
+    while (true)
+        asm volatile("cli; hlt" ::: "memory");
 }
 
 void przeladuj_cr3() {
@@ -3489,7 +3518,24 @@ extern "C" [[noreturn]] void kernel_main_natywny(const KontraktPamieci::Kontrakt
 
     InicjalizujIDT();
 
-    InicjalizujVMM();
+    {
+        /* BOOT-SAFE (H1): porazka obowiazkowej inicjalizacji VMM zatrzymuje start (bez fail-open). */
+        const VmmInicjalizacja::Wynik wynik_vmm = InicjalizujVMM();
+        if (wynik_vmm.etap != VmmInicjalizacja::Etap::OK) {
+            zatrzymaj_start_pamieci(wynik_vmm);
+        }
+        /* H4: ramki zwalniane przed publikacja HHDM nie mogly zostac wyzerowane - pozostaly zajete (jawny raport). */
+        PmmStatystykiZwalniania st{};
+        PmmPobierzStatystykiZwalniania(&st);
+        if (st.zatrzymane_ramki != 0) {
+            char b[96] = "[PAMIEC] ramki zatrzymane bez sanityzacji przed publikacja HHDM: 0x";
+            const size_t n = sizeof("[PAMIEC] ramki zatrzymane bez sanityzacji przed publikacja HHDM: 0x") - 1;
+            for (int i = 0; i < 16; ++i) b[n + i] = "0123456789ABCDEF"[(st.zatrzymane_ramki >> (60 - 4 * i)) & 0xFU];
+            b[n + 16] = '\n';
+            b[n + 17] = 0;
+            serial_wypisz(b);
+        }
+    }
 
     if (!PobierzAktualnePML4()) {
         zatrzymaj_start(

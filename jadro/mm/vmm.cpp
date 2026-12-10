@@ -38,6 +38,8 @@
 #include "obraz_jadra.h"
 #include "ramki_kodu.h"
 #include "vmm_odmapowanie_shm.h"
+#include "vmm_inicjalizacja.h"
+#include "hhdm_kontrakt.h"
 
 #include <stdint.h>
 #include <stddef.h>
@@ -234,9 +236,15 @@ uint64_t st_pt_pierwsze_2m[512];
  * R1A: tablice PT dla regionow 2 MiB, w ktorych plan ObrazJadra miesza okno obrazu, tozsamosc i dziure aliasu
  * (wylacznie obraz nie-tozsamosciowy; dla MB2 pula pozostaje nieuzywana). Musza lezec w .bss obrazu: przed
  * przelaczeniem CR3 sa osiagalne tylko przez VA okna obrazu, niezaleznie od programu rozruchowego.
- * Najgorszy przypadek: 6 regionow okna (1..14 MiB poza regionem 0) + 2 brzegi aliasu.
+ * Faza 6-S.5a-BOOT-SAFE (H3): pojemnosc WYPROWADZONA z kontraktu granicy obrazu (vmm_inicjalizacja.h -
+ * dowod: ceil(KERNEL_MAX_END_ALLOWED / 2 MiB) - 1 regionow okna + 2 brzegi podkladu = 6 + 2 = 8). Granice wymusza
+ * linker (granica_obrazu.ld z pamiec.h), bramka po linkowaniu i etap GRANICA_OBRAZU; zapotrzebowanie planu jest
+ * sprawdzane PRZED budowa (POJEMNOSC_PT_OKNA). Pula nie jest powiekszana - static_assert pilnuje obu wartosci.
  */
-constexpr size_t MAKS_PT_OKNA_OBRAZU = 8;
+constexpr size_t MAKS_PT_OKNA_OBRAZU = VmmInicjalizacja::maks_pt_okna_dla_granicy(KERNEL_MAX_END_ALLOWED);
+static_assert(MAKS_PT_OKNA_OBRAZU == 8,
+              "H3: pula PT okna obrazu = 6 regionow okna (do KERNEL_MAX_END_ALLOWED) + 2 brzegi podkladu; "
+              "zmiana granicy wymaga osobnej decyzji (koszt statyczny 4 KiB na tablice)");
 
 alignas(4096)
 uint64_t st_pt_okna_obrazu[MAKS_PT_OKNA_OBRAZU][512];
@@ -717,6 +725,18 @@ static bool va_w_oknie_obrazu(
     return !uklad || ObrazJadra::okno_przecina(*uklad, va, ROZMIAR_STRONY_4K);
 }
 
+/*
+ * Faza 6-S.5a-BOOT-SAFE (H4, niezmiennik utrzymania HHDM - hhdm_kontrakt.h): liscie okna HHDM buduje wylacznie
+ * InicjalizujVMM; potem zmienia je tylko rozbicie (te same PA/uprawnienia) i strefa kodu (OpsRamekKodu, bezposrednio).
+ * Ogolne API mapowania i odmapowania stron jadra odmawia VA w tym oknie - inaczej alias ramki z rejestru moglby
+ * zniknac, zmienic ramke albo uprawnienia, a PMM zerowalby przez niego przy zwalnianiu.
+ */
+static bool va_w_oknie_hhdm(
+    uint64_t va
+) {
+    return va >= BAZA_MAPOWANIA_FIZYCZNEGO && va - BAZA_MAPOWANIA_FIZYCZNEGO < ROZMIAR_MAPOWANIA_FIZYCZNEGO;
+}
+
 /* =========================================================================
  * INDEKSY TABLIC
  * ========================================================================= */
@@ -790,8 +810,9 @@ static uint64_t g_tablice_przydzielone = 0;
 static uint64_t g_tablice_zwolnione = 0;
 static void zwolnij_ramke_tablicy(uint64_t fiz) {
     if (!fiz) return;
-    ++g_tablice_zwolnione;
-    ZwolnijRamke(reinterpret_cast<void*>(fiz));
+    /* BOOT-SAFE (H4): licznik tylko dla FAKTYCZNEGO zwolnienia - ramka zatrzymana przez PMM (brak sanityzacji)
+     * pozostaje zajeta i jest widoczna w PmmStatystykiZwalniania, nie jako zwolniona tablica. */
+    if (PmmZwolnijRamke(fiz) == WynikZwolnieniaRamki::ZWOLNIONA) ++g_tablice_zwolnione;
 }
 
 static uint64_t* alokuj_tabele_stron() {
@@ -1226,7 +1247,7 @@ static bool mapuj_strone_wewnetrznie(
     const bool user =
         (flagi & PTE_USER) != 0;
 
-    if (va_w_oknie_obrazu(adres_wirtualny)) {
+    if (va_w_oknie_obrazu(adres_wirtualny) || va_w_oknie_hhdm(adres_wirtualny)) {
         return false;
     }
 
@@ -1980,7 +2001,8 @@ static void zniszcz_hierarchie_procesu(
  * BUDOWA BAZOWEJ PRZESTRZENI JADRA
  * ========================================================================= */
 
-static bool przygotuj_mapowania_jadra() {
+static VmmInicjalizacja::Wynik przygotuj_mapowania_jadra() {
+    using VmmInicjalizacja::Etap;
     WyzerujStrone(st_pml4);
     WyzerujStrone(st_pdp);
     WyzerujStrone(st_hhdm_pdp);
@@ -2011,13 +2033,13 @@ static bool przygotuj_mapowania_jadra() {
     const ObrazJadra::Uklad* uklad = ObrazJadraAktywny();
 
     if (!uklad) {
-        return false;
+        return {Etap::PMM_NIEGOTOWY, 0, 0};
     }
 
     const uint64_t pa_pdp = pa_tabeli_statycznej(st_pdp);
 
     if (pa_pdp == 0) {
-        return false;
+        return {Etap::PA_TABELI_STATYCZNEJ, 0, 0};
     }
 
     /*
@@ -2038,7 +2060,7 @@ static bool przygotuj_mapowania_jadra() {
         const uint64_t pa_pd = pa_tabeli_statycznej(st_pd[gigabajt]);
 
         if (pa_pd == 0) {
-            return false;
+            return {Etap::PA_TABELI_STATYCZNEJ, 1, gigabajt};
         }
 
         st_pdp[gigabajt] =
@@ -2069,7 +2091,7 @@ static bool przygotuj_mapowania_jadra() {
             tablice,
             [](const uint64_t* tabela) { return pa_tabeli_statycznej(tabela); },
             nx_aktywny ? PTE_NX : 0ULL)) {
-        return false;
+        return {Etap::BUDOWA_DOLNYCH_4GIB, static_cast<uint32_t>(tablice.uzyte_pt), tablice.uzyte_pt};
     }
 
     /*
@@ -2143,7 +2165,7 @@ static bool przygotuj_mapowania_jadra() {
 
                 if (uzyte_pt_hhdm >=
                     MAKS_CZESCIOWYCH_PT_HHDM) {
-                    return false;
+                    return {Etap::POJEMNOSC_PT_HHDM, static_cast<uint32_t>(uzyte_pt_hhdm), strona};
                 }
 
                 st_hhdm_pt[uzyte_pt_hhdm][j] =
@@ -2157,7 +2179,7 @@ static bool przygotuj_mapowania_jadra() {
             if (pt_ma_wpis) {
                 const uint64_t pa_pt = pa_tabeli_statycznej(st_hhdm_pt[uzyte_pt_hhdm]);
                 if (pa_pt == 0) {
-                    return false;
+                    return {Etap::PA_TABELI_STATYCZNEJ, 2, fiz};
                 }
                 st_hhdm_pd[gigabajt][i] =
                     (pa_pt &
@@ -2173,7 +2195,7 @@ static bool przygotuj_mapowania_jadra() {
         if (pd_ma_wpis) {
             const uint64_t pa_pd = pa_tabeli_statycznej(st_hhdm_pd[gigabajt]);
             if (pa_pd == 0) {
-                return false;
+                return {Etap::PA_TABELI_STATYCZNEJ, 3, gigabajt};
             }
             st_hhdm_pdp[gigabajt] =
                 (pa_pd &
@@ -2184,13 +2206,13 @@ static bool przygotuj_mapowania_jadra() {
     }
 
     if (!znaleziono_ram) {
-        return false;
+        return {Etap::BRAK_RAM_HHDM, 0, 0};
     }
 
     const uint64_t pa_hhdm_pdp = pa_tabeli_statycznej(st_hhdm_pdp);
 
     if (pa_hhdm_pdp == 0) {
-        return false;
+        return {Etap::PA_TABELI_STATYCZNEJ, 4, 0};
     }
 
     st_pml4[256] =
@@ -2199,7 +2221,7 @@ static bool przygotuj_mapowania_jadra() {
         PTE_PRESENT |
         PTE_WRITE;
 
-    return true;
+    return {Etap::OK, 0, 0};
 }
 
 } // namespace
@@ -2493,8 +2515,9 @@ extern "C" bool VmmZwolnijRamkeKodu(void* ramka) {
     } else {
         return false;
     }
-    ZwolnijRamke(ramka);
-    return true;
+    /* BOOT-SAFE (H4): sukces wylacznie, gdy PMM rzeczywiscie przyjal (wyzerowal) ramke; inaczej ramka ZWYKLA
+     * pozostaje zajeta (zatrzymana, PmmStatystykiZwalniania) - bez falszywego sukcesu. */
+    return PmmZwolnijRamke(pa) == WynikZwolnieniaRamki::ZWOLNIONA;
 }
 
 /* Diagnostyka: stan (bity 0..2) i licznik odwolan (bity 3..7) ramki; 0 = ZWYKLA albo spoza strefy. */
@@ -2665,74 +2688,101 @@ extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* adres
  * INICJALIZACJA
  * ========================================================================= */
 
-void InicjalizujVMM() {
-    BlokadaVMM blokada;
-
-    /*
-     * Ponowna inicjalizacja VMM podczas pracy procesow bylaby destrukcyjna.
-     */
-    if (vmm_zainicjalizowany) {
-        return;
+/*
+ * BOOT-SAFE (H1): rozwiazanie PA -> statyczna tablica stron .bss obrazu (walidacja przed przelaczeniem CR3 nie moze
+ * czytac przez HHDM). Wylacznie tablice zbudowane przez przygotuj_mapowania_jadra; inny PA = nullptr (TABELA_NIEZNANA).
+ */
+static const uint64_t* statyczna_tabela_z_pa(uint64_t pa) {
+    if (pa == 0) return nullptr;
+    auto zgodna = [pa](const uint64_t* t) { return pa_tabeli_statycznej(t) == pa; };
+    if (zgodna(st_pml4)) return st_pml4;
+    if (zgodna(st_pdp)) return st_pdp;
+    if (zgodna(st_hhdm_pdp)) return st_hhdm_pdp;
+    if (zgodna(st_pt_pierwsze_2m)) return st_pt_pierwsze_2m;
+    for (size_t i = 0; i < 4; ++i) {
+        if (zgodna(st_pd[i])) return st_pd[i];
+        if (zgodna(st_hhdm_pd[i])) return st_hhdm_pd[i];
     }
+    for (size_t i = 0; i < MAKS_CZESCIOWYCH_PT_HHDM; ++i) if (zgodna(st_hhdm_pt[i])) return st_hhdm_pt[i];
+    for (size_t i = 0; i < MAKS_PT_OKNA_OBRAZU; ++i) if (zgodna(st_pt_okna_obrazu[i])) return st_pt_okna_obrazu[i];
+    return nullptr;
+}
 
-    wlacz_nx_jezeli_obslugiwane();
+static inline void zapisz_cr3_fizyczny(uint64_t pa) {
+    asm volatile("mov %0, %%cr3" : : "r"(pa) : "memory");
+}
 
-    wlacz_smep_smap_jezeli_obslugiwane();
+/*
+ * Faza 6-S.5a-BOOT-SAFE (H1): fail-closed inicjalizacja VMM - kontrakt etapow i sekwencja w vmm_inicjalizacja.h
+ * (VmmInicjalizacja::inicjalizuj, testowana na hoscie). Ponizej wylacznie operacje na sprzecie i stanie VMM.
+ * Pierwszy niespelniony etap konczy funkcje BEZ publikacji (vmm_zainicjalizowany, HHDM w PMM, straznik zwalniania,
+ * bazowe_pml4_jadra nieustawione); po zapisie CR3 porazka przywraca poprzedni CR3 (tablice rozruchu mapuja okno
+ * obrazu, w ktorym wykonuje sie kod). Wywolujacy zatrzymuje start (kernel.cpp: zatrzymaj_start_pamieci).
+ */
+struct OpsInicjalizacjiVmm {
+    uint64_t* pml4_hhdm = nullptr;
 
-    if (!przygotuj_mapowania_jadra()) {
-        return;
+    bool juz_gotowy() const { return vmm_zainicjalizowany; }
+    bool pmm_gotowy() const { return PmmGotowyDlaVmm(); }
+    const ObrazJadra::Uklad* uklad() const { return ObrazJadraAktywny(); }
+    void wlacz_ochrony() {
+        wlacz_nx_jezeli_obslugiwane();
+        wlacz_smep_smap_jezeli_obslugiwane();
     }
-
-    /*
-     * R1A: PA bazowego PML4 pochodzi z okna obrazu (nie z VA .bss), a CR3 dostaje go przez
-     * WirtualnyDoFizycznego(HHDM) w zapisz_cr3().
-     */
-    bazowe_pml4_jadra =
-        static_cast<uint64_t*>(
-            FizycznyZakresDoWirtualnego(
-                pa_tabeli_statycznej(st_pml4),
-                ROZMIAR_STRONY_4K
-            )
-        );
-
-    if (!bazowe_pml4_jadra) {
-        return;
+    VmmInicjalizacja::Wynik przygotuj() { return przygotuj_mapowania_jadra(); }
+    /* R1A: PA bazowego PML4 pochodzi z okna obrazu (nie z VA .bss). */
+    uint64_t pa_pml4() const { return pa_tabeli_statycznej(st_pml4); }
+    VmmInicjalizacja::WynikWalidacji waliduj_hhdm() const {
+        const ObrazJadra::Uklad* u = ObrazJadraAktywny();
+        if (!u) return {VmmInicjalizacja::BladTablic::KORZEN, 0};
+        return VmmInicjalizacja::waliduj_hhdm(
+            st_pml4, statyczna_tabela_z_pa, PmmRejestrHhdm(),
+            [u](uint64_t pa) { return ObrazJadra::ramka_dopuszcza_zapis(*u, pa); }, nx_aktywny ? PTE_NX : 0ULL);
     }
-
-    globalne_pml4 =
-        bazowe_pml4_jadra;
-
-    /*
-     * Wszystkie tablice statyczne znajduja sie w obrazie jadra, ktory
-     * boot.S mapuje przed wejsciem tutaj.
-     */
-    zapisz_cr3(
-        bazowe_pml4_jadra
-    );
-
-    /*
-     * Bez CR0.WP zapis z Ring 0 omija read-only PTE. Loader mapuje kod
-     * aplikacji bez PTE_WRITE, wiec WP jest potrzebny, aby ten zakaz byl
-     * rzeczywiscie respektowany rowniez przez jadro.
-     */
-    wlacz_cr0_wp();
-
-    vmm_zainicjalizowany = true;
-
-    {   /* Faza 4C-S2: identyfikacja przestrzeni jadra dla zewnetrznego audytu globalnego (PA korzenia). */
-        const uint64_t pa = pa_tabeli_statycznej(st_pml4);
+    VmmInicjalizacja::WynikWalidacji waliduj_okno() const {
+        const ObrazJadra::Uklad* u = ObrazJadraAktywny();
+        if (!u) return {VmmInicjalizacja::BladTablic::KORZEN, 0};
+        return VmmInicjalizacja::waliduj_okno_obrazu(st_pml4, statyczna_tabela_z_pa, *u, nx_aktywny ? PTE_NX : 0ULL);
+    }
+    uint64_t czytaj_cr3() const { return odczytaj_cr3(); }
+    void zapisz_cr3(uint64_t pa) { zapisz_cr3_fizyczny(pa); }
+    /* Etap 7: bazowy PML4 przez alias HHDM (w juz aktywnym CR3) == przez okno obrazu. */
+    bool hhdm_czytelny(uint64_t pa) {
+        uint64_t* p = static_cast<uint64_t*>(FizycznyZakresDoWirtualnego(pa, ROZMIAR_STRONY_4K));
+        if (!p) return false;
+        const volatile uint64_t* v = p;
+        if (v[0] != st_pml4[0] ||
+            v[VmmInicjalizacja::INDEKS_PML4_HHDM] != st_pml4[VmmInicjalizacja::INDEKS_PML4_HHDM]) {
+            return false;
+        }
+        pml4_hhdm = p;
+        return true;
+    }
+    /* Bez CR0.WP zapis z Ring 0 omija read-only PTE (kod aplikacji bez PTE_WRITE, aliasy R/O ramek kodu). */
+    void publikuj_wp() { wlacz_cr0_wp(); }
+    /* Faza 4C-S2: PMM nie przyjmie z powrotem ramki kodu w stanie innym niz ZWYKLA. */
+    void publikuj_straznika() { pmm_ustaw_straznika_zwalniania(straznik_zwalniania_ramek); }
+    void publikuj_gotowosc(uint64_t) {
+        bazowe_pml4_jadra = pml4_hhdm;
+        globalne_pml4 = bazowe_pml4_jadra;
+        vmm_zainicjalizowany = true;
+    }
+    /* R1B / BOOT-SAFE: od teraz PamiecFizycznaDoOdczytu moze uzywac HHDM, a PMM zerowac przez HHDM przy zwalnianiu. */
+    void publikuj_hhdm_pmm() { PmmUstawDirectMapAktywny(); }
+    void zglos_gotowosc(uint64_t pa) {
+        /* Faza 4C-S2: identyfikacja przestrzeni jadra dla zewnetrznego audytu globalnego (PA korzenia). */
         char b[64] = "[VMM] przestrzen jadra baza-cr3=0x";   // 34 znaki + 16 cyfr
         for (int i = 0; i < 16; ++i) b[34 + i] = "0123456789ABCDEF"[(pa >> (60 - 4 * i)) & 0xF];
         b[50] = '\n';
         b[51] = 0;
         SerialLog(b);
     }
+};
 
-    /* Faza 4C-S2: PMM nie przyjmie z powrotem ramki kodu w stanie innym niz ZWYKLA. */
-    pmm_ustaw_straznika_zwalniania(straznik_zwalniania_ramek);
-
-    /* R1B: od teraz PamiecFizycznaDoOdczytu moze uzywac HHDM i planu tozsamosci jadra. */
-    PmmUstawDirectMapAktywny();
+VmmInicjalizacja::Wynik InicjalizujVMM() {
+    BlokadaVMM blokada;
+    OpsInicjalizacjiVmm o;
+    return VmmInicjalizacja::inicjalizuj(o, KERNEL_MAX_END_ALLOWED, MAKS_PT_OKNA_OBRAZU);
 }
 
 /* =========================================================================
@@ -3125,7 +3175,7 @@ extern "C" void* VmmOdmapujBuforGrafiki(void* adres) {
 
 extern "C" void* VmmOdmapujStroneJadra(void* adres) {
     const uint64_t va = reinterpret_cast<uint64_t>(adres);
-    if (!adres_strony_poprawny(va) || va_w_oknie_obrazu(va)) return nullptr;
+    if (!adres_strony_poprawny(va) || va_w_oknie_obrazu(va) || va_w_oknie_hhdm(va)) return nullptr;
     BlokadaVMM guard;
     uint64_t* tab = pml4_z_cr3();
     const unsigned indeksy[4] = {

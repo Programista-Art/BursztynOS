@@ -38,6 +38,7 @@
 #include "pamiec.h"
 #include "pmm_diagnostics.h"
 #include "kontrakt_pamieci.h"
+#include "hhdm_kontrakt.h"
 #ifdef BURSZTYN_LOCK_HOST_TEST
 extern uint64_t host_memory_irq_save();
 extern void host_memory_irq_restore(uint64_t);
@@ -134,10 +135,8 @@ uint8_t mapa_bitowa[ROZMIAR_MAPY_BITOWEJ] = {};
 alignas(64)
 uint8_t mapa_dostepnosci[ROZMIAR_MAPY_BITOWEJ] = {};
 
-struct ZakresHHDM {
-    uint64_t poczatek;
-    uint64_t koniec;
-};
+/* Faza 6-S.5a-BOOT-SAFE: ten sam typ co widok rejestru w hhdm_kontrakt.h (walidacja VMM i sanityzacja zwalniania). */
+using ZakresHHDM = HhdmKontrakt::Zakres;
 
 constexpr size_t MAKS_ZAKRESOW_HHDM = 128;
 constexpr size_t MAKS_WYLACZEN_HHDM = 16;
@@ -147,6 +146,24 @@ ZakresHHDM wylaczenia_hhdm[MAKS_WYLACZEN_HHDM] = {};
 size_t liczba_zakresow_hhdm = 0;
 size_t liczba_wylaczen_hhdm = 0;
 bool zakresy_hhdm_przepelnione = false;
+
+/*
+ * R1B / BOOT-SAFE: HHDM opublikowany przez VMM (InicjalizujVMM, ostatni krok publikacji - po walidacji tablic,
+ * aktywacji CR3 i probie odczytu przez HHDM). Do tej chwili PMM nie pisze przez HHDM (sanityzacja niemozliwa = ramka
+ * zostaje zajeta). Reset przy kazdej inicjalizacji PMM (nowy rejestr = nowa publikacja).
+ */
+bool direct_map_aktywny = false;
+
+/* BOOT-SAFE (H4): rozliczenie zwolnien bez sanityzacji (ramki pozostawione zajete - nigdy nie wracaja do puli). */
+uint64_t g_zatrzymane_ramki = 0;
+uint64_t g_zatrzymane_przed_hhdm = 0;
+uint64_t g_odmowy_sanityzacji = 0;
+uint32_t g_ostatnia_decyzja = 0;
+uint64_t g_ostatnia_bledna_pa = 0;
+
+HhdmKontrakt::Rejestr rejestr_hhdm() {
+    return {zakresy_hhdm, liczba_zakresow_hhdm, wylaczenia_hhdm, liczba_wylaczen_hhdm, zakresy_hhdm_przepelnione};
+}
 
 uint64_t ostatnia_alokacja = 0;
 
@@ -1070,6 +1087,12 @@ static void wyzeruj_stan_pmm() {
     liczba_zakresow_hhdm = 0;
     liczba_wylaczen_hhdm = 0;
     zakresy_hhdm_przepelnione = false;
+    direct_map_aktywny = false;
+    g_zatrzymane_ramki = 0;
+    g_zatrzymane_przed_hhdm = 0;
+    g_odmowy_sanityzacji = 0;
+    g_ostatnia_decyzja = 0;
+    g_ostatnia_bledna_pa = 0;
 
     najwyzsza_znaleziona_ramka = 0;
     ostatnia_alokacja = 0;
@@ -1389,6 +1412,9 @@ KontraktPamieci::SymboleObrazu symbole = {0x100000ULL, 0x100050ULL, 0x101000ULL,
 bool (*tlumacz)(uint64_t va, uint64_t* pa) = nullptr;            // nullptr = PA == VA
 const uint8_t* (*dostep)(uint64_t pa, uint64_t n) = nullptr;   // nullptr = adres hosta (dotychczasowe testy)
 uint64_t cr3 = 0;
+/* BOOT-SAFE: host nie ma HHDM - zerowanie przy zwalnianiu trafia tu (nullptr = brak efektu, jak dawniej). Wolane
+ * WYLACZNIE po decyzji ZWOLNIJ kontraktu sanityzacji, z tym samym zakresem, ktory jadro zeruje przez HHDM. */
+void (*zeruj)(uint64_t pa, uint64_t bajty) = nullptr;
 } // namespace PmmHost
 #endif
 
@@ -1504,7 +1530,6 @@ bool wymaga_pokrycia_ram(uint32_t rodzaj) {
  * ========================================================================= */
 
 namespace {
-bool direct_map_aktywny = false;
 #ifdef BURSZTYN_PMM_HOST_TEST
 bool host_tlumacz_kontraktu(const KontraktPamieci::KontraktV1&, uint64_t va, uint64_t* pa) {
     return tlumacz_obraz(va, pa);
@@ -2007,166 +2032,166 @@ void* ZaalokujCiagleRamki(size_t liczba_ramek) {
 }
 
 /* =========================================================================
- * ZWALNIANIE
+ * ZWALNIANIE (Faza 6-S.5a-BOOT-SAFE, H4: kontrakt sanityzacji - hhdm_kontrakt.h)
+ *
+ * Higiena pamieci: zwalniana ramka nie moze zachowac tresci poprzedniego wlasciciela (klucze, fragmenty plikow,
+ * hasla innego procesu). Ramka wraca do puli WYLACZNIE po wyzerowaniu. Zerowanie przez HHDM jest dozwolone
+ * wylacznie, gdy ocen_sanityzacje() == ZWOLNIJ: VMM opublikowal HHDM (po walidacji tablic wobec tego samego
+ * rejestru, aktywacji CR3 i probie odczytu) i KAZDA strona zakresu ma w tym rejestrze zapisywalny alias. Ksiegowosc
+ * PMM (numer ramki < 4 GiB) NIE jest dowodem istnienia mapowania - tak powstal #PF sesji KVM-3 v3.
+ * Bez zgody ramki POZOSTAJA zajete (ZATRZYMANA_BEZ_SANITYZACJI, liczniki), nigdy nie wracaja do puli bez zerowania.
+ *
+ * Calosc pod BlokadaPMM (cli + spinlock): decyzja, zerowanie i zmiana bitow sa jedna sekcja krytyczna - zaden inny
+ * kod nie moze w tym czasie zaalokowac ramki (bit zajety do konca zerowania). Rejestr HHDM jest niezmienny po
+ * inicjalizacji PMM, publikacja HHDM jest monotoniczna, a liscie HHDM ramek z rejestru zmienia po publikacji tylko
+ * rozbicie (te same PA/uprawnienia) i strefa kodu (ramka != ZWYKLA - odmowa straznika PRZED decyzja), wiec decyzja
+ * nie moze sie zdezaktualizowac przed zapisem (brak TOCTOU). Straznik czyta bajt stanu bez blokady VMM (kolejnosc
+ * VMM -> PMM). Nie wolno tu wolac FizycznyZakresDoWirtualnego / CzyZakresWMapowaniuFizycznym (BlokadaPMM bez
+ * reentrancji) ani niczego, co bierze BlokadaVMM.
  * ========================================================================= */
 
-void ZwolnijRamke(
-    void* adres_fizyczny
-) {
-    if (!adres_fizyczny) {
-        return;
+namespace {
+
+void zeruj_przez_hhdm(uint64_t adres, uint64_t bajty) {
+#ifdef BURSZTYN_PMM_HOST_TEST
+    if (PmmHost::zeruj) PmmHost::zeruj(adres, bajty);
+#else
+    volatile uint64_t* slowa = reinterpret_cast<volatile uint64_t*>(BAZA_MAPOWANIA_FIZYCZNEGO + adres);
+    const uint64_t liczba_slow = bajty / sizeof(uint64_t);
+    for (uint64_t i = 0; i < liczba_slow; ++i) slowa[i] = 0;
+#endif
+}
+
+/* Pod BlokadaPMM. Zapis dozwolony = ta sama regula, ktora VMM nadal W lisciom HHDM (ObrazJadra::flagi_hhdm_ramki). */
+HhdmKontrakt::Decyzja decyzja_sanityzacji(uint64_t adres, uint64_t liczba_ramek) {
+    const ObrazJadra::Uklad* u = uklad_obrazu.poprawny ? &uklad_obrazu : nullptr;
+    uint64_t bledna = adres;
+    const HhdmKontrakt::Decyzja d = HhdmKontrakt::ocen_sanityzacje(
+        direct_map_aktywny, rejestr_hhdm(), adres, liczba_ramek,
+        [u](uint64_t pa) { return u != nullptr && ObrazJadra::ramka_dopuszcza_zapis(*u, pa); }, &bledna);
+    if (d != HhdmKontrakt::Decyzja::ZWOLNIJ) {
+        ++g_odmowy_sanityzacji;
+        g_zatrzymane_ramki += liczba_ramek;
+        if (!direct_map_aktywny) g_zatrzymane_przed_hhdm += liczba_ramek;
+        g_ostatnia_decyzja = static_cast<uint32_t>(d);
+        g_ostatnia_bledna_pa = bledna;
     }
+    return d;
+}
 
-    const uint64_t adres =
-        reinterpret_cast<uint64_t>(
-            adres_fizyczny
-        );
+} // namespace
 
+WynikZwolnieniaRamki PmmZwolnijRamke(uint64_t adres) {
     /*
-     * ZwolnijRamke wymaga dokladnego adresu poczatku ramki.
-     * Nie zaokraglamy uszkodzonego wskaznika, bo moglibysmy zwolnic
-     * inna ramke niz ta, ktora wywolujacy rzeczywiscie posiada.
+     * Wymagany dokladny adres poczatku ramki: nie zaokraglamy uszkodzonego wskaznika (inna ramka niz posiadana).
      */
-    if ((adres &
-         (ROZMIAR_STRONY - 1ULL)) != 0) {
-        return;
-    }
+    if (adres == 0 || (adres & (ROZMIAR_STRONY - 1ULL)) != 0) return WynikZwolnieniaRamki::ADRES_NIEPOPRAWNY;
 
     BlokadaPMM blokada;
-
-    if (!pmm_zainicjalizowany) {
-        return;
-    }
+    if (!pmm_zainicjalizowany) return WynikZwolnieniaRamki::PMM_NIEGOTOWY;
 
     uint64_t numer_ramki = 0;
+    if (!adres_na_numer_ramki(adres, &numer_ramki)) return WynikZwolnieniaRamki::ADRES_NIEPOPRAWNY;
 
-    if (!adres_na_numer_ramki(
-            adres,
-            &numer_ramki)) {
-        return;
-    }
+    /* Ramka spoza MEMORY_AVAILABLE albo stale zarezerwowana (mapa_dostepnosci == 0) nie moze zostac zwolniona. */
+    if (!ramka_dostepna(numer_ramki)) return WynikZwolnieniaRamki::NIE_ZARZADZANA;
 
-    /*
-     * Ramka spoza MEMORY_AVAILABLE albo stale zarezerwowana ma
-     * mapa_dostepnosci == 0 i nie moze zostac zwolniona.
-     */
-    if (!ramka_dostepna(
-            numer_ramki)) {
-        return;
-    }
-
-    /*
-     * Double-free: ramka jest juz wolna.
-     * Nie zmieniamy stanu drugi raz.
-     */
-    if (ramka_wolna(
-            numer_ramki)) {
-        return;
-    }
+    /* Powtorne zwolnienie: stan bez zmian (nigdy drugi raz do puli). */
+    if (ramka_wolna(numer_ramki)) return WynikZwolnieniaRamki::JUZ_WOLNA;
 
     /* Faza 4C-S2: ramka kodu zapieczetowana / w przejsciu / w kwarantannie nie wraca do puli (i nie jest zerowana
      * przez alias HHDM, ktory moze byc tylko do odczytu). */
-    if (straznik_odmawia(adres)) {
-        return;
+    if (straznik_odmawia(adres)) return WynikZwolnieniaRamki::ODMOWA_STRAZNIKA;
+
+    if (decyzja_sanityzacji(adres, 1) != HhdmKontrakt::Decyzja::ZWOLNIJ) {
+        return WynikZwolnieniaRamki::ZATRZYMANA_BEZ_SANITYZACJI;
     }
 
-    /*
-     * Higiena pamieci: zwalniana ramka nie moze zachowac tresci poprzedniego
-     * wlasciciela. Bez tego kolejny proces dostaje strone z danymi innego
-     * procesu (klucze, fragmenty plikow, hasla), co jest realnym wyciekiem
-     * miedzyprocesowym, a nie tylko teoretycznym.
-     *
-     * Czyscimy PRZED oznaczeniem ramki jako wolnej: dopoki bit jest zajety,
-     * zaden inny kod nie moze jej zaalokowac rownolegle.
-     *
-     * UWAGA: nie wolno tu uzyc FizycznyZakresDoWirtualnego(), bo bierze
-     * BlokadaPMM, ktora jest juz trzymana przez te funkcje (spinlock bez
-     * reentrancji = zakleszczenie). Adres HHDM liczymy wiec wprost.
-     */
-    /*
-     * W buildzie hostowym nie istnieje HHDM, wiec zerowanie jest pomijane
-     * i weryfikowane osobno przez test QEMU. Na sprzecie zachowanie jest
-     * zawsze aktywne.
-     */
-#ifndef BURSZTYN_PMM_HOST_TEST
-    if (numer_ramki <
-            ROZMIAR_MAPOWANIA_FIZYCZNEGO / ROZMIAR_STRONY &&
-        !zakresy_hhdm_przepelnione) {
-        volatile uint64_t* slowa =
-            reinterpret_cast<volatile uint64_t*>(
-                BAZA_MAPOWANIA_FIZYCZNEGO + adres
-            );
+    /* Zerowanie PRZED oznaczeniem jako wolna: dopoki bit jest zajety, nikt inny nie zaalokuje ramki. */
+    zeruj_przez_hhdm(adres, ROZMIAR_STRONY);
+    ustaw_ramke_wolna(numer_ramki);
 
-        for (size_t i = 0;
-             i < ROZMIAR_STRONY / sizeof(uint64_t);
-             ++i) {
-            slowa[i] = 0;
-        }
+    /* Next-fit moze szybko ponownie wykorzystac nizsza zwolniona ramke. */
+    if (numer_ramki < ostatnia_alokacja) ostatnia_alokacja = numer_ramki;
+    return WynikZwolnieniaRamki::ZWOLNIONA;
+}
+
+WynikZwolnieniaRamki PmmZwolnijCiagleRamki(uint64_t adres, uint64_t liczba_ramek) {
+    if (adres == 0 || liczba_ramek == 0 || (adres & (ROZMIAR_STRONY - 1ULL)) != 0 ||
+        liczba_ramek > MAX_RAMEK_ALOKOWALNYCH) {
+        return WynikZwolnieniaRamki::ADRES_NIEPOPRAWNY;
     }
-#endif
 
-    ustaw_ramke_wolna(
-        numer_ramki
-    );
-
-    /*
-     * Next-fit moze dzieki temu szybko ponownie wykorzystac nizsza
-     * zwolniona ramke zamiast czekac na pelne zawiniecie skanowania.
-     */
-    if (numer_ramki <
-        ostatnia_alokacja) {
-
-        ostatnia_alokacja =
-            numer_ramki;
+    BlokadaPMM blokada;
+    if (!pmm_zainicjalizowany) return WynikZwolnieniaRamki::PMM_NIEGOTOWY;
+    const uint64_t start = adres / ROZMIAR_STRONY;
+    const uint64_t n = liczba_ramek;
+    if (start >= MAX_RAMEK_ALOKOWALNYCH || n > MAX_RAMEK_ALOKOWALNYCH - start) {
+        return WynikZwolnieniaRamki::ADRES_NIEPOPRAWNY;
     }
+
+    /* Calosc albo nic: wlasnosc i straznik dla KAZDEJ ramki, zanim cokolwiek zostanie wyzerowane lub zwolnione. */
+    for (uint64_t i = 0; i < n; ++i) {
+        if (!ramka_dostepna(start + i)) return WynikZwolnieniaRamki::NIE_ZARZADZANA;
+        if (ramka_wolna(start + i)) return WynikZwolnieniaRamki::JUZ_WOLNA;
+        if (straznik_odmawia((start + i) * ROZMIAR_STRONY)) return WynikZwolnieniaRamki::ODMOWA_STRAZNIKA;   // 4C-S2
+    }
+
+    /* Bufor DMA / ciagly - ta sama higiena co pojedyncza ramka; zgoda dla calego zakresu (pierwsza, srodkowa i
+     * ostatnia strona tak samo) albo zadna ramka nie wraca do puli. */
+    if (decyzja_sanityzacji(adres, n) != HhdmKontrakt::Decyzja::ZWOLNIJ) {
+        return WynikZwolnieniaRamki::ZATRZYMANA_BEZ_SANITYZACJI;
+    }
+
+    zeruj_przez_hhdm(adres, n * ROZMIAR_STRONY);
+    for (uint64_t i = 0; i < n; ++i) ustaw_ramke_wolna(start + i);
+    if (start < ostatnia_alokacja) ostatnia_alokacja = start;
+    return WynikZwolnieniaRamki::ZWOLNIONA;
+}
+
+/* Interfejs zgodnosci (wywolujacy bez obslugi wyniku): ten sam kontrakt; porazka jest widoczna w statystykach
+ * (PmmPobierzStatystykiZwalniania), ramka nigdy nie wraca do puli bez sanityzacji. */
+void ZwolnijRamke(void* adres_fizyczny) {
+    (void)PmmZwolnijRamke(reinterpret_cast<uint64_t>(adres_fizyczny));
 }
 
 void ZwolnijCiagleRamki(void* adres_fizyczny, size_t liczba_ramek) {
-    if (!adres_fizyczny || liczba_ramek == 0) return;
-    const uint64_t adres = reinterpret_cast<uint64_t>(adres_fizyczny);
-    if ((adres & (ROZMIAR_STRONY - 1ULL)) != 0 ||
-        liczba_ramek > static_cast<size_t>(MAX_RAMEK_ALOKOWALNYCH)) return;
+    (void)PmmZwolnijCiagleRamki(reinterpret_cast<uint64_t>(adres_fizyczny), static_cast<uint64_t>(liczba_ramek));
+}
 
+void PmmPobierzStatystykiZwalniania(PmmStatystykiZwalniania* wynik) {
+    if (!wynik) return;
     BlokadaPMM blokada;
-    if (!pmm_zainicjalizowany) return;
-    const uint64_t start = adres / ROZMIAR_STRONY;
-    const uint64_t n = static_cast<uint64_t>(liczba_ramek);
-    if (start >= MAX_RAMEK_ALOKOWALNYCH ||
-        n > MAX_RAMEK_ALOKOWALNYCH - start) return;
-    for (uint64_t i = 0; i < n; ++i) {
-        if (!ramka_dostepna(start + i) || ramka_wolna(start + i)) return;
-        if (straznik_odmawia((start + i) * ROZMIAR_STRONY)) return;   // Faza 4C-S2
-    }
+    wynik->zatrzymane_ramki = g_zatrzymane_ramki;
+    wynik->zatrzymane_przed_hhdm = g_zatrzymane_przed_hhdm;
+    wynik->odmowy_sanityzacji = g_odmowy_sanityzacji;
+    wynik->ostatnia_decyzja = g_ostatnia_decyzja;
+    wynik->ostatnia_bledna_pa = g_ostatnia_bledna_pa;
+}
 
-    /*
-     * Ta sama higiena pamieci co w ZwolnijRamke: bufor DMA/ciagly nie moze
-     * zachowac tresci poprzedniego wlasciciela po zwolnieniu.
-     *
-     * Adres HHDM liczymy wprost, bo BlokadaPMM jest juz trzymana powyzej
-     * (FizycznyZakresDoWirtualnego zakleszczylby na spinlocku).
-     */
-#ifndef BURSZTYN_PMM_HOST_TEST
-    const uint64_t koniec_bajtow = adres + n * ROZMIAR_STRONY;
+/*
+ * H1: gotowosc PMM wymagana przez InicjalizujVMM (etap PMM_NIEGOTOWY): PMM zainicjalizowany, status rozruchu OK,
+ * rejestr HHDM niepusty i nieprzepelniony, uklad obrazu opublikowany.
+ */
+bool PmmGotowyDlaVmm() {
+    BlokadaPMM blokada;
+    return pmm_zainicjalizowany && status_rozruchu.kod == 0 && !zakresy_hhdm_przepelnione &&
+           liczba_zakresow_hhdm > 0 && uklad_obrazu.poprawny;
+}
 
-    if (koniec_bajtow <= ROZMIAR_MAPOWANIA_FIZYCZNEGO &&
-        !zakresy_hhdm_przepelnione) {
-        volatile uint64_t* slowa =
-            reinterpret_cast<volatile uint64_t*>(
-                BAZA_MAPOWANIA_FIZYCZNEGO + adres
-            );
+/*
+ * H1: widok rejestru HHDM dla walidacji tablic w InicjalizujVMM. Rejestr jest zapisywany wylacznie przy inicjalizacji
+ * PMM (potem niezmienny), wiec widok pozostaje wazny bez blokady; wolane jednowatkowo w trakcie rozruchu.
+ */
+HhdmKontrakt::Rejestr PmmRejestrHhdm() {
+    BlokadaPMM blokada;
+    return rejestr_hhdm();
+}
 
-        const size_t liczba_slow =
-            static_cast<size_t>(
-                n * (ROZMIAR_STRONY / sizeof(uint64_t)));
-
-        for (size_t i = 0; i < liczba_slow; ++i) {
-            slowa[i] = 0;
-        }
-    }
-#endif
-
-    for (uint64_t i = 0; i < n; ++i) ustaw_ramke_wolna(start + i);
-    if (start < ostatnia_alokacja) ostatnia_alokacja = start;
+/* Czy HHDM zostal opublikowany przez VMM (diagnostyka i testy). */
+bool PmmDirectMapAktywny() {
+    BlokadaPMM blokada;
+    return direct_map_aktywny;
 }
 
 extern "C" uint64_t pmm_pobierz_dostepne_ramki() {

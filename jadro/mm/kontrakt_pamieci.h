@@ -765,5 +765,7 @@ extern KontraktPamieci::SymboleObrazu symbole;
 extern bool (*tlumacz)(uint64_t va, uint64_t* pa);
 extern const uint8_t* (*dostep)(uint64_t pa, uint64_t n);
 extern uint64_t cr3;
+/* BOOT-SAFE: zerowanie zwalnianej ramki (kernel: przez HHDM); nullptr = brak efektu. */
+extern void (*zeruj)(uint64_t pa, uint64_t bajty);
 } // namespace PmmHost
 #endif

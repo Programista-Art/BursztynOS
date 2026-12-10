@@ -22,6 +22,8 @@
 #include "jadro/mm/obraz_jadra.h"
 #include "jadro/mm/kontrakt_pamieci.h"
 #include "jadro/mm/pamiec.h"
+#include "jadro/mm/pmm_diagnostics.h"
+#include "jadro/mm/hhdm_kontrakt.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -732,6 +734,14 @@ static void test_pmm(uint64_t pa0, uint32_t zrodlo) {
     // Modul wraca do puli dopiero przez OdblokujZakres.
     OdblokujZakres(0x21000000, 0x5000);
     SPRAWDZ(CzyRamkaWolna(0x21000000) && pmm_pobierz_wolne_ramki() == wolne_przed + 5);
+    // BOOT-SAFE (H4): przed publikacja HHDM przez VMM zwolnienie nie moze zerowac przez HHDM - ramka zostaje zajeta
+    // (dawniej: zerowanie wg samej ksiegowosci PMM = #PF sesji KVM-3 v3). Dalej: praca po publikacji HHDM.
+    void* r0 = ZaalokujRamke();
+    SPRAWDZ(r0 != nullptr);
+    const uint64_t przed_publikacja = pmm_pobierz_wolne_ramki();
+    SPRAWDZ(PmmZwolnijRamke(reinterpret_cast<uint64_t>(r0)) == WynikZwolnieniaRamki::ZATRZYMANA_BEZ_SANITYZACJI);
+    SPRAWDZ(pmm_pobierz_wolne_ramki() == przed_publikacja && !CzyRamkaWolna(reinterpret_cast<uint64_t>(r0)));
+    PmmUstawDirectMapAktywny();
     // Double-free.
     void* r = ZaalokujRamke();
     SPRAWDZ(r != nullptr);
@@ -758,6 +768,129 @@ static void test_pmm(uint64_t pa0, uint32_t zrodlo) {
                 zrodlo == KP::ZRODLO_MB2_ZGODNOSC ? "MB2" : "przyszle BRB", ramki.size(), czyste ? "brak" : "WYKRYTE");
     SPRAWDZ(czyste);
     for (uint64_t f : ramki) ZwolnijRamke(reinterpret_cast<void*>(f));
+    przywroc_srodowisko_pmm();
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * J. Faza 6-S.5a-BOOT-SAFE (H4): kontrakt sanityzacji i zwalniania na PRODUKCYJNYM pmm.cpp (PmmHost::zeruj = HHDM).
+ * ------------------------------------------------------------------------------------------------------------- */
+struct Zerowanie { uint64_t pa, bajty; bool pod_blokada; };
+static std::vector<Zerowanie> g_zerowania;
+static uint64_t g_straznik_odmawia = 0;
+static unsigned g_straznik_bez_blokady = 0;
+static void zeruj_host(uint64_t pa, uint64_t bajty) { g_zerowania.push_back({pa, bajty, pmm_diagnostic_lock_state() != 0}); }
+static bool straznik_host(uint64_t pa) {
+    if (pmm_diagnostic_lock_state() == 0) ++g_straznik_bez_blokady;   // kontrakt: wolany pod BlokadaPMM
+    return pa != g_straznik_odmawia;
+}
+
+static void test_boot_safe_zwalnianie(uint64_t pa0, uint32_t zrodlo) {
+    using W = WynikZwolnieniaRamki;
+    przygotuj_srodowisko_pmm(SYMBOLE_PRODUKCYJNE);
+    std::vector<WpisMapyPamieciMB2> mapa = {{0x0, 0x9F000, 1, 0}, {0x100000, 0x3FF00000, 1, 0},
+                                            {0x40000000, 0x10000, 3, 0}, {0x40010000, 0x3FFF0000, 1, 0}};
+    KP::KontraktV1 k = kontrakt_z_mapa(pa0, mapa, zrodlo);
+    SPRAWDZ(!PmmGotowyDlaVmm() || PmmStatusRozruchu().kod == 0);
+    SPRAWDZ(InicjalizujPMMZKontraktem(&k, sizeof k) && PmmStatusRozruchu().kod == 0);
+    SPRAWDZ(PmmGotowyDlaVmm() && !PmmDirectMapAktywny());   // nowa inicjalizacja = brak publikacji HHDM
+    PmmStatystykiZwalniania st{};
+    PmmPobierzStatystykiZwalniania(&st);
+    SPRAWDZ(st.zatrzymane_ramki == 0 && st.odmowy_sanityzacji == 0);
+    // Widok rejestru == odpowiedz CzyZakresWMapowaniuFizycznym strona po stronie (probka, takze brzegi i dziury).
+    const HhdmKontrakt::Rejestr rej = PmmRejestrHhdm();
+    unsigned rozne = 0;
+    for (uint64_t s = 0; s < 0x100000000ULL; s += 0x7F000) {
+        if (HhdmKontrakt::strona_w_rejestrze(rej, s) != CzyZakresWMapowaniuFizycznym(s, 0x1000)) ++rozne;
+    }
+    for (uint64_t s : std::initializer_list<uint64_t>{0x9E000ULL, 0x9F000ULL, 0xFF000ULL, 0x100000ULL, 0x3FFFF000ULL, 0x40000000ULL, 0x4000F000ULL,
+                       0x40010000ULL, 0x7FFFF000ULL, 0x80000000ULL, uint64_t(pa0), uint64_t(pa0 + 0x1000)}) {
+        if (HhdmKontrakt::strona_w_rejestrze(rej, s) != CzyZakresWMapowaniuFizycznym(s, 0x1000)) ++rozne;
+    }
+    SPRAWDZ(rozne == 0);
+
+    PmmHost::zeruj = zeruj_host;
+    g_zerowania.clear();
+    // 1. Wczesny rozruch (przed publikacja HHDM): pojedyncza i ciagla - ramki zatrzymane, zero zapisow.
+    void* a = ZaalokujRamke();
+    void* c = ZaalokujCiagleRamki(4);
+    SPRAWDZ(a && c);
+    const uint64_t pa_a = reinterpret_cast<uint64_t>(a), pa_c = reinterpret_cast<uint64_t>(c);
+    uint64_t wolne = pmm_pobierz_wolne_ramki();
+    SPRAWDZ(PmmZwolnijRamke(pa_a) == W::ZATRZYMANA_BEZ_SANITYZACJI);
+    SPRAWDZ(PmmZwolnijCiagleRamki(pa_c, 4) == W::ZATRZYMANA_BEZ_SANITYZACJI);
+    ZwolnijRamke(a);   // interfejs zgodnosci: ten sam kontrakt
+    SPRAWDZ(g_zerowania.empty() && pmm_pobierz_wolne_ramki() == wolne && !CzyRamkaWolna(pa_a) && !CzyRamkaWolna(pa_c + 0x3000));
+    PmmPobierzStatystykiZwalniania(&st);
+    SPRAWDZ(st.zatrzymane_ramki == 6 && st.zatrzymane_przed_hhdm == 6 && st.odmowy_sanityzacji == 3 &&
+            st.ostatnia_decyzja == uint32_t(HhdmKontrakt::Decyzja::HHDM_NIEOPUBLIKOWANY));
+    SPRAWDZ(pmm_diagnostic_lock_state() == 0);
+
+    // 2. Po publikacji: sanityzacja (pod blokada, dokladnie zakres ramki) i zwolnienie; powtorzenie bez efektu.
+    PmmUstawDirectMapAktywny();
+    SPRAWDZ(PmmDirectMapAktywny());
+    SPRAWDZ(PmmZwolnijRamke(pa_a) == W::ZWOLNIONA);
+    SPRAWDZ(g_zerowania.size() == 1 && g_zerowania[0].pa == pa_a && g_zerowania[0].bajty == 0x1000 && g_zerowania[0].pod_blokada);
+    SPRAWDZ(CzyRamkaWolna(pa_a) && pmm_pobierz_wolne_ramki() == wolne + 1);
+    SPRAWDZ(PmmZwolnijRamke(pa_a) == W::JUZ_WOLNA && g_zerowania.size() == 1 && pmm_pobierz_wolne_ramki() == wolne + 1);
+    SPRAWDZ(PmmZwolnijCiagleRamki(pa_c, 4) == W::ZWOLNIONA);
+    SPRAWDZ(g_zerowania.size() == 2 && g_zerowania[1].pa == pa_c && g_zerowania[1].bajty == 0x4000 && g_zerowania[1].pod_blokada);
+    SPRAWDZ(CzyRamkaWolna(pa_c) && CzyRamkaWolna(pa_c + 0x3000) && pmm_pobierz_wolne_ramki() == wolne + 5);
+    SPRAWDZ(PmmZwolnijCiagleRamki(pa_c, 4) == W::JUZ_WOLNA && g_zerowania.size() == 2);
+
+    // 3. Wlasnosc: obraz, informacje rozruchu, niewyrownany, zero, poza PMM, liczba 0 / za duza.
+    SPRAWDZ(PmmZwolnijRamke(pa0) == W::NIE_ZARZADZANA && PmmZwolnijRamke(0x20000000) == W::NIE_ZARZADZANA);
+    SPRAWDZ(PmmZwolnijRamke(0) == W::ADRES_NIEPOPRAWNY && PmmZwolnijRamke(pa_a + 8) == W::ADRES_NIEPOPRAWNY);
+    SPRAWDZ(PmmZwolnijRamke(0x100000000ULL) == W::ADRES_NIEPOPRAWNY);
+    SPRAWDZ(PmmZwolnijCiagleRamki(pa_c, 0) == W::ADRES_NIEPOPRAWNY && PmmZwolnijCiagleRamki(pa_c + 4, 1) == W::ADRES_NIEPOPRAWNY);
+    SPRAWDZ(PmmZwolnijCiagleRamki(pa_c, UINT64_MAX / 2) == W::ADRES_NIEPOPRAWNY);
+    SPRAWDZ(PmmZwolnijRamke(0x40000000) == W::NIE_ZARZADZANA);   // ACPI
+    SPRAWDZ(g_zerowania.size() == 2 && !CzyRamkaWolna(pa0));
+
+    // 4. Zakres ciagly - porazka wlasnosci na pierwszej, srodkowej, ostatniej ramce: nic nie wyzerowane ani zwolnione.
+    for (unsigned gdzie = 0; gdzie < 3; ++gdzie) {
+        void* d = ZaalokujCiagleRamki(8);
+        SPRAWDZ(d != nullptr);
+        const uint64_t pd = reinterpret_cast<uint64_t>(d);
+        const uint64_t zla = pd + (gdzie == 0 ? 0 : gdzie == 1 ? 3 : 7) * 0x1000;
+        SPRAWDZ(PmmZwolnijRamke(zla) == W::ZWOLNIONA);   // ta ramka wraca wczesniej (wlasciciel innej sciezki)
+        const size_t z0 = g_zerowania.size();
+        const uint64_t w0 = pmm_pobierz_wolne_ramki();
+        SPRAWDZ(PmmZwolnijCiagleRamki(pd, 8) == W::JUZ_WOLNA);
+        bool reszta_zajeta = true;
+        for (uint64_t i = 0; i < 8; ++i) if (pd + i * 0x1000 != zla && CzyRamkaWolna(pd + i * 0x1000)) reszta_zajeta = false;
+        SPRAWDZ(g_zerowania.size() == z0 && pmm_pobierz_wolne_ramki() == w0 && reszta_zajeta);
+        // Straznik (ramka kodu != ZWYKLA) na pierwszej / srodkowej / ostatniej ramce: odmowa calosci.
+        void* e = ZaalokujCiagleRamki(8);
+        SPRAWDZ(e != nullptr);
+        const uint64_t pe = reinterpret_cast<uint64_t>(e);
+        g_straznik_odmawia = pe + (gdzie == 0 ? 0 : gdzie == 1 ? 4 : 7) * 0x1000;
+        pmm_ustaw_straznika_zwalniania(straznik_host);
+        const uint64_t odmowy = pmm_odmowy_straznika_zwalniania();
+        SPRAWDZ(PmmZwolnijCiagleRamki(pe, 8) == W::ODMOWA_STRAZNIKA && pmm_odmowy_straznika_zwalniania() == odmowy + 1);
+        SPRAWDZ(PmmZwolnijRamke(g_straznik_odmawia) == W::ODMOWA_STRAZNIKA);
+        bool calosc_zajeta = true;
+        for (uint64_t i = 0; i < 8; ++i) if (CzyRamkaWolna(pe + i * 0x1000)) calosc_zajeta = false;
+        SPRAWDZ(calosc_zajeta && g_zerowania.size() == z0);
+        pmm_ustaw_straznika_zwalniania(nullptr);
+        SPRAWDZ(PmmZwolnijCiagleRamki(pe, 8) == W::ZWOLNIONA && g_zerowania.back().pa == pe && g_zerowania.back().bajty == 0x8000);
+        for (uint64_t i = 0; i < 8; ++i) if (pd + i * 0x1000 != zla) SPRAWDZ(PmmZwolnijRamke(pd + i * 0x1000) == W::ZWOLNIONA);
+    }
+    SPRAWDZ(g_straznik_bez_blokady == 0 && pmm_diagnostic_lock_state() == 0);
+    // Zakres przecinajacy pamiec niezarzadzana (koniec RAM pod ACPI): NIE_ZARZADZANA, bez zapisu.
+    const size_t z1 = g_zerowania.size();
+    SPRAWDZ(PmmZwolnijCiagleRamki(0x3FFFE000, 4) != W::ZWOLNIONA && g_zerowania.size() == z1);
+
+    // 5. Ponowna inicjalizacja PMM: publikacja HHDM i liczniki wyzerowane (nowy rejestr wymaga nowej publikacji).
+    SPRAWDZ(InicjalizujPMMZKontraktem(&k, sizeof k) && !PmmDirectMapAktywny());
+    PmmPobierzStatystykiZwalniania(&st);
+    SPRAWDZ(st.zatrzymane_ramki == 0 && st.odmowy_sanityzacji == 0);
+    // Nieudana inicjalizacja: PMM niegotowy dla VMM, zwalnianie odrzucone (PMM_NIEGOTOWY), bez zapisu.
+    KP::KontraktV1 zly = k;
+    zly.wersja = 99;
+    SPRAWDZ(!InicjalizujPMMZKontraktem(&zly, sizeof zly) && !PmmGotowyDlaVmm());
+    SPRAWDZ(PmmZwolnijRamke(0x5000000) == W::PMM_NIEGOTOWY && PmmZwolnijCiagleRamki(0x5000000, 2) == W::PMM_NIEGOTOWY);
+    SPRAWDZ(g_zerowania.size() == z1);
+    PmmHost::zeruj = nullptr;
     przywroc_srodowisko_pmm();
 }
 
@@ -868,6 +1001,9 @@ int main(int argc, char** argv) {
         test_pmm(b, KP::ZRODLO_BRB_NATYWNE_PRZYSZLE);
     test_pmm_odmowy();
     test_pmm_mb2();
+    std::printf("[R1A] J: BOOT-SAFE - kontrakt sanityzacji i zwalniania (produkcyjny PMM)\n");
+    test_boot_safe_zwalnianie(0x100000, KP::ZRODLO_MB2_ZGODNOSC);
+    test_boot_safe_zwalnianie(0x3000000, KP::ZRODLO_BRB_NATYWNE_PRZYSZLE);
     std::printf("[R1A] H: rzeczywiste MBI z GRUB (4A-R)\n");
     unsigned mbi = 0;
     for (int i = 1; i + 1 < argc; ++i) {

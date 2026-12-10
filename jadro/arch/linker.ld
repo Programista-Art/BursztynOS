@@ -61,6 +61,13 @@ KERNEL_VMA_START = 0x00100000;
  */
 BOOT_IDENTITY_LIMIT = 0x0000000100000000;
 
+/*
+ * Faza 6-S.5a-BOOT-SAFE (H2): jedyny kontrakt granicy obrazu - jadro/mm/pamiec.h (KERNEL_MAX_END_ALLOWED =
+ * RING3_BASE - KERNEL_RING3_GUARD_MIN). Plik generuje narzedzia/granica_obrazu_ld.py (ten sam parser co bramka
+ * po linkowaniu); Makefile przebudowuje go przy zmianie pamiec.h i dodaje jego katalog do sciezki -L.
+ */
+INCLUDE granica_obrazu.ld
+
 BOOT_PAGE_SIZE_4K = 0x1000;
 BOOT_HUGE_PAGE_2M = 0x200000;
 
@@ -586,13 +593,24 @@ SECTIONS
     )
 
     /*
-     * KANONICZNA ASERCJA GRANICY JĄDRA:
-     * Obraz jądra (__kernel_end) NIE MOŻE przekroczyć 15 MiB (0x00F00000).
-     * Zostaje >= 1 MiB marginesu przed bazą Ring 3 (RING3_BASE = 0x01000000 = 16 MiB).
-     * Limit podniesiony z 14 MiB po wzroscie osadzonego Husarza (TEXT ~0xD6160).
+     * KANONICZNA ASERCJA GRANICY JĄDRA (Faza 6-S.5a-BOOT-SAFE, H2):
+     * Obraz jądra (__kernel_end = koniec .bss zaokrąglony do strony) NIE MOŻE przekroczyć KERNEL_MAX_END_ALLOWED
+     * = RING3_BASE - KERNEL_RING3_GUARD_MIN = 14 MiB (jadro/mm/pamiec.h, granica_obrazu.ld). Dawna asercja 15 MiB
+     * (RING3_BASE - 1 MiB) była słabsza od kontraktu C++ i przepuściła obrazy diag v2/v3 (pula PT okna 9 > 8).
+     * Bramka po linkowaniu (granica_obrazu_kvm3v4.py, PT_LOAD z BSS) sprawdza to samo niezależnie przed ISO.
      */
     ASSERT(
-        __kernel_end <= (0x01000000 - 0x00100000),
-        "Bursztyn OS: __kernel_end przekracza limit 15 MiB (__kernel_end <= RING3_BASE - 1 MiB guard)!"
+        __bursztyn_granica_kernel_max_end == __bursztyn_granica_ring3_base - __bursztyn_granica_straz_min,
+        "Bursztyn OS: granica_obrazu.ld niespojny (KERNEL_MAX_END_ALLOWED != RING3_BASE - KERNEL_RING3_GUARD_MIN)"
+    )
+
+    ASSERT(
+        __bursztyn_granica_straz_min >= 0x00200000,
+        "Bursztyn OS: KERNEL_RING3_GUARD_MIN ponizej 2 MiB"
+    )
+
+    ASSERT(
+        __kernel_end <= __bursztyn_granica_kernel_max_end,
+        "Bursztyn OS: __kernel_end przekracza KERNEL_MAX_END_ALLOWED (RING3_BASE - KERNEL_RING3_GUARD_MIN, jadro/mm/pamiec.h)"
     )
 }

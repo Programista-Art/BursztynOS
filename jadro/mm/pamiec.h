@@ -420,11 +420,34 @@ void* ZaalokujRamke();
 void* ZaalokujCiagleRamki(size_t liczba_ramek);
 
 /*
- * Zwraca ramke do PMM.
- * Wskaznik powinien byc adresem otrzymanym z ZaalokujRamke().
+ * Zwraca ramke do PMM (Faza 6-S.5a-BOOT-SAFE, H4 - kontrakt w jadro/mm/hhdm_kontrakt.h i pmm.cpp "ZWALNIANIE").
+ * Ramka wraca do puli WYLACZNIE po wyzerowaniu przez HHDM, a to jest dozwolone tylko po publikacji HHDM przez VMM
+ * i gdy kazda strona ma w rejestrze HHDM zapisywalny alias. Inaczej ramki POZOSTAJA zajete (zatrzymane) - wynik
+ * ZATRZYMANA_BEZ_SANITYZACJI i liczniki PmmStatystykiZwalniania. Ciagly zakres: calosc albo nic.
+ * Wskaznik powinien byc adresem otrzymanym z ZaalokujRamke() / ZaalokujCiagleRamki().
  */
+enum class WynikZwolnieniaRamki : uint32_t {
+    ZWOLNIONA = 0,                    // wyzerowana i wolna
+    ADRES_NIEPOPRAWNY = 1,            // 0, niewyrownany, poza PMM, przepelnienie, liczba 0 / za duza
+    PMM_NIEGOTOWY = 2,
+    NIE_ZARZADZANA = 3,               // poza pamiecia dostepna albo zarezerwowana na stale (obraz, firmware, MMIO)
+    JUZ_WOLNA = 4,                    // powtorne zwolnienie - stan bez zmian
+    ODMOWA_STRAZNIKA = 5,             // ramka kodu w stanie != ZWYKLA (Faza 4C-S2)
+    ZATRZYMANA_BEZ_SANITYZACJI = 6,   // brak potwierdzonego zapisywalnego aliasu HHDM - ramka pozostaje zajeta
+};
+WynikZwolnieniaRamki PmmZwolnijRamke(uint64_t adres_fizyczny);
+WynikZwolnieniaRamki PmmZwolnijCiagleRamki(uint64_t adres_fizyczny, uint64_t liczba_ramek);
+/* Interfejs zgodnosci: ten sam kontrakt, wynik tylko w statystykach. */
 void ZwolnijRamke(void* adres_fizyczny);
 void ZwolnijCiagleRamki(void* adres_fizyczny, size_t liczba_ramek);
+struct PmmStatystykiZwalniania {
+    uint64_t zatrzymane_ramki;        // ramki pozostawione zajete (sanityzacja niemozliwa) od inicjalizacji PMM
+    uint64_t zatrzymane_przed_hhdm;   // w tym przed publikacja HHDM
+    uint64_t odmowy_sanityzacji;      // liczba odmow (wywolan)
+    uint32_t ostatnia_decyzja;        // HhdmKontrakt::Decyzja
+    uint64_t ostatnia_bledna_pa;      // pierwsza strona, ktora zablokowala ostatnia zgode
+};
+void PmmPobierzStatystykiZwalniania(PmmStatystykiZwalniania* wynik);
 /*
  * Faza 4C-S2 (strefa kodu, ramki_kodu.h): wolna ramka z [pa_od, pa_do) wedlug tych samych regul co ZaalokujRamke
  * (dostepnosc, limit DMA, ramka 0). nullptr = brak wolnej ramki w zakresie.
@@ -474,6 +497,11 @@ StatusPamieciRozruchu PmmStatusRozruchu();
 namespace KontraktPamieci { struct KontraktV1; }
 const KontraktPamieci::KontraktV1* PrzyjmijKontraktNatywny(uint64_t pa_kontraktu, uint64_t cr3_aktywny);
 void PmmUstawDirectMapAktywny();
+/* BOOT-SAFE (H1): gotowosc PMM wymagana przez VMM, widok niezmiennego rejestru HHDM, stan publikacji HHDM. */
+namespace HhdmKontrakt { struct Rejestr; }
+bool PmmGotowyDlaVmm();
+HhdmKontrakt::Rejestr PmmRejestrHhdm();
+bool PmmDirectMapAktywny();
 const void* PamiecFizycznaDoOdczytu(uint64_t pa, uint64_t n);
 bool PmmZasobyRozruchuTozsamosciowe(uint64_t* adres_bledu);
 
@@ -574,9 +602,12 @@ extern "C" int VmmZniszczPrzestrzenProcesuSprawdzona(void* pml4);
  * bez NX, gdzie ochrona jest niedostepna sprzetowo. */
 extern "C" bool vmm_nx_aktywny();
 /*
- * Inicjalizuje docelowe tablice stron jadra.
+ * Inicjalizuje docelowe tablice stron jadra (Faza 6-S.5a-BOOT-SAFE, H1 - kontrakt etapow w jadro/mm/vmm_inicjalizacja.h).
+ * Wynik.etap != OK: gotowosc VMM NIE zostala opublikowana, HHDM nie jest aktywny dla PMM; wywolujacy MUSI zatrzymac
+ * start (kernel.cpp: zatrzymaj_start_pamieci) - zaden podsystem zalezny od pamieci nie moze kontynuowac.
  */
-void InicjalizujVMM();
+namespace VmmInicjalizacja { struct Wynik; }
+[[nodiscard]] VmmInicjalizacja::Wynik InicjalizujVMM();
 
 /*
  * Zwraca adres aktualnej tablicy PML4 / wartosc bazowa przestrzeni adresowej

@@ -434,8 +434,14 @@ ASM_FLAGS := \
 	-fno-pic \
 	-fno-pie
 
+# Faza 6-S.5a-BOOT-SAFE (H2): kontrakt granicy obrazu dla linkera generowany z jadro/mm/pamiec.h (jedyne zrodlo).
+GRANICA_DIR := .granica-obrazu
+GRANICA_LD := $(GRANICA_DIR)/granica_obrazu.ld
+GRANICA_JSON := $(GRANICA_DIR)/granica-obrazu.json
+
 KERNEL_LDFLAGS := \
 	-T jadro/arch/linker.ld \
+	-Wl,-L,$(GRANICA_DIR) \
 	-nostdlib \
 	-no-pie \
 	-static \
@@ -1292,8 +1298,18 @@ kernel.o aktualizacja.o: jadro/rdzen/wersja_systemu.h
 # 18. LINKOWANIE JADRA
 # ============================================================================
 
-$(KERNEL): $(OBJS) jadro/arch/linker.ld
-	$(CXX) $(KERNEL_LDFLAGS) -o $@ $(OBJS) -lgcc
+$(GRANICA_LD): jadro/mm/pamiec.h narzedzia/granica_obrazu_ld.py narzedzia/brb/granica_obrazu_kvm3v4.py
+	$(PYTHON) narzedzia/granica_obrazu_ld.py jadro/mm/pamiec.h $@
+
+# BOOT-SAFE (H2): obraz po linkowaniu przechodzi bramke granicy (PT_LOAD z BSS, zaokraglenie do strony, symbole
+# __kernel_start/__kernel_end, limit z pamiec.h) ZANIM stanie sie celem $(KERNEL) - zaden konsument (ISO, CI,
+# instalator) nie dostanie obrazu przekraczajacego kontrakt. Porazka usuwa obraz tymczasowy.
+$(KERNEL): $(OBJS) jadro/arch/linker.ld $(GRANICA_LD) jadro/mm/pamiec.h narzedzia/brb/granica_obrazu_kvm3v4.py
+	$(CXX) $(KERNEL_LDFLAGS) -o $@.tmp $(OBJS) -lgcc
+	@$(PYTHON) narzedzia/brb/granica_obrazu_kvm3v4.py $@.tmp --pamiec-h jadro/mm/pamiec.h --wyjscie $(GRANICA_JSON) >/dev/null \
+		|| { echo "[GRANICA] BLAD: obraz jadra narusza kontrakt granicy (szczegoly: $(GRANICA_JSON))"; rm -f $@.tmp; exit 1; }
+	@mv -f $@.tmp $@
+	@echo "[GRANICA] PASS: $(KERNEL) miesci sie w KERNEL_MAX_END_ALLOWED ($(GRANICA_JSON))"
 
 # ============================================================================
 # 19. KONTROLA MULTIBOOT2
@@ -3555,6 +3571,17 @@ test-r1a-pamiec-host:
 		testy/test_r1a_pamiec_host.cpp jadro/mm/pmm.cpp -o .brb-build/r1a/test-r1a-pamiec-host
 	$(PYTHON) narzedzia/skan_instrukcji_uprzywilejowanych.py .brb-build/r1a/test-r1a-pamiec-host
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/r1a/test-r1a-pamiec-host $(R1A_MBI_ARGS)
+
+# Faza 6-S.5a-BOOT-SAFE: kontrakt inicjalizacji pamieci (H1), granica obrazu (H2), pula PT (H3), sanityzacja
+# zwalnianych ramek (H4) - naglowki produkcyjne (ASan/UBSan), GNU ld + linker.ld + bramka, niezmienniki integracji.
+# Produkcyjny PMM (sekcja J) w test-r1a-pamiec-host. Bez QEMU.
+.PHONY: test-6s5a-boot-safe-host
+test-6s5a-boot-safe-host:
+	@mkdir -p .brb-build/6s5a-boot-safe/host
+	g++ $(BRB_HOST_CXXFLAGS) -I. -Ijadro/mm testy/test_6s5a_boot_safe_host.cpp -o .brb-build/6s5a-boot-safe/host/test-bs
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/6s5a-boot-safe/host/test-bs
+	$(PYTHON) -I testy/test_6s5a_boot_safe_granica.py .brb-build/6s5a-boot-safe/host/granica
+	$(PYTHON) -I testy/test_6s5a_boot_safe_struktura.py
 
 # Faza R1B: natywne wejscie 64-bit - kontrakt stanu CPU, metadane wejscia (na planie ELF BRB, plik okrojony i nie),
 # tablice przejscia z W^X, analiza aliasow, przyjecie kontraktu natywnego, PMM (BURSZTYN_PMM_HOST_TEST).

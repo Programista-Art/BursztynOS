@@ -64,7 +64,7 @@ def main():
         run_cmd(['ld','-r','-b','binary',app+'.bin.bz','-o',app+'_blob.o'], cwd=out)
     objects = [str(out/o) if o in ('test_blob.o','menedzer_okien_blob.o','fpu_probe_blob.o') else o
                for o in get_make_objs()]
-    run_cmd(['x86_64-linux-gnu-g++','-T','jadro/arch/linker.ld','-nostdlib','-no-pie','-static',
+    run_cmd(['x86_64-linux-gnu-g++','-T','jadro/arch/linker.ld','-Wl,-L,.granica-obrazu','-nostdlib','-no-pie','-static',
              '-Wl,-z,noexecstack','-Wl,-z,max-page-size=0x1000','-Wl,--build-id=none',
              '-o',str(out/'kernel.elf'),*objects,'-lgcc'])
     stage = out/'iso'
