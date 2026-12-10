@@ -27,7 +27,14 @@ dowodem pelnego pochodzenia przydzialow.
 Uzycie:
   atrybucja_tablic_6s5a.py PRZED PO --tryb syntetyczny --wyjscie WYNIK.json
   atrybucja_tablic_6s5a.py PRZED PO --tryb natywny --kontrakt K.json --punkt-przed ID --punkt-po ID --wyjscie WYNIK.json
-Kody: 0 = WYJASNIONE, 1 = NIEWYJASNIONE, 2 = NIEKOMPLETNE (w tym migawka odrzucona), 3 = blad wewnetrzny, 64 = argumenty.
+Kody: 0 = WYJASNIONE, 1 = NIEWYJASNIONE, 2 = NIEKOMPLETNE (w tym migawka odrzucona), 3 = blad wewnetrzny, 64 = argumenty,
+4 = WYJASNIONE-STANOWO (6-S.5a-KVM3-P: stan wyjasniony, historia zdarzen okna CELOWO niezbierana - brak twierdzen o
+pochodzeniu przydzialow; nie jest rownowazne WYJASNIONE).
+
+6-S.5a-KVM3-P (diag v3, uklad diag.format = 3): bufor z epokami - historia okna (przed, po] = epoka zamknieta w punkcie
+po; statusy historii KOMPLETNA / NIEKOMPLETNA (awaria: brak migawki/epoki, duplikat, reset, nieciaglosc, przepelnienie,
+uszkodzony naglowek, niezgodnosc z planem) / CELOWO_NIEZBIERANA (tryb TYLKO_STAN zgodny z planem kontraktu v2).
+Atrybucja stanowa (tablica/lisc) jest oddzielona od pochodzenia ze zdarzen. Format 1 (diag v2) czytany jak dotad.
 """
 import argparse
 import json
@@ -39,7 +46,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import audyt_tablic as A  # noqa: E402
 import migawka_6s5a as M  # noqa: E402
 
-KODY = {'WYJASNIONE': 0, 'NIEWYJASNIONE': 1, 'NIEKOMPLETNE': 2}
+KODY = {'WYJASNIONE': 0, 'NIEWYJASNIONE': 1, 'NIEKOMPLETNE': 2, 'WYJASNIONE-STANOWO': 4}
 GRANICA_4G = 1 << 32
 OGRANICZENIA = ('stan netto dwoch migawek: przydzialy zwolnione w oknie i kolejnosc operacji niewidoczne bez kompletnego '
                 'bufora zdarzen; kategoria tablica/lisc mowi CZYM ramka jest w migawce PO, nie KTO ja przydzielil')
@@ -191,6 +198,248 @@ def zdarzenia_okna(ma, mb):
     return zd, []
 
 
+# ---------------------------------------------------------------- 6-S.5a-KVM3-P: bufor z epokami (diag v3, format 3)
+MAGIA_DIAG3 = 0x5A445233504F4B45   # Diag6s5aR3Bufor.magia (narzedzia/fixtures/diag6s5a_r3/diag6s5ar3_epoki.h)
+RODZAJE_V3 = {1: 'pmm-przydzial', 2: 'pmm-zadanie-zwolnienia', 3: 'vmm-tablica-przydzial', 4: 'vmm-tablica-zadanie-zwolnienia',
+              5: 'pmm-przydzial-ciagly', 6: 'pmm-zadanie-zwolnienia-ciaglego', 7: 'pmm-przydzial-nieudany',
+              8: 'pmm-wynik-zwolnienia', 9: 'pmm-wynik-zwolnienia-ciaglego'}
+BRAK_PUNKTU = (1 << 64) - 1
+MAKS_LICZNIKA = 1 << 62            # licznik wiekszy = uszkodzenie / przepelnienie licznika (nieosiagalne w sesji 300 s)
+POLA_U64_V3 = ('magia', 'epoka', 'punkt_poczatku', 'punkt_konca', 'sekwencja', 'baza_sekwencji', 'zapisane', 'odrzucone',
+               'odrzucone_lacznie', 'epoki_przepelnione', 'maska_przepelnionych', 'nieobserwowane')
+POLA_U32_V3 = ('wersja', 'pojemnosc', 'stan', 'tryb', 'uzbrojony')
+STAN_ZAMKNIETA, TRYB_PELNY, TRYB_TYLKO_STAN = 2, 1, 2
+STATUSY_HISTORII = ('KOMPLETNA', 'NIEKOMPLETNA', 'CELOWO_NIEZBIERANA')
+
+
+def naglowek_v3(b, u):
+    h = {k: struct.unpack_from('<Q', b, u['db_' + k])[0] for k in POLA_U64_V3}
+    h.update({k: struct.unpack_from('<I', b, u['db_' + k])[0] for k in POLA_U32_V3})
+    raw = bytes(b[u['db_punkt_nazwa']:u['db_punkt_nazwa'] + 64])
+    nul = raw.find(0)
+    h['punkt_nazwa'] = raw[:nul].decode('ascii', 'replace') if nul >= 0 else None
+    h['nazwa_poprawna'] = nul > 0 and not any(raw[nul:])
+    return h
+
+
+# ---------------------------------------------------------------- 6-S.5a-KVM3-V4: deskryptor + magazyn poza obrazem (format 4)
+MAGIA_DIAG4 = 0x5A445234504F4B45   # Diag6s5aR4Deskryptor.magia (narzedzia/fixtures/diag6s5a_r4/diag6s5ar4_epoki.h)
+EFER_NXE = 1 << 11
+
+
+def efektywne_mapowanie(cz, cr3, va):
+    """Niezalezne przejscie tablic migawki: (pa, user, zapis, nx) uprawnien EFEKTYWNYCH (AND U/W, OR NX) albo None."""
+    tab, user, zapis, nx = cr3 & A.MASKA_ADRESU, True, True, False
+    for poziom in (4, 3, 2, 1):
+        e = cz.tablica(tab)[(va >> (12 + 9 * (poziom - 1))) & 511]
+        if not e & 1:
+            return None
+        user, zapis, nx = user and bool(e & 4), zapis and bool(e & 2), nx or bool(e >> 63)
+        if poziom == 1 or (poziom in (2, 3) and e & A.BIT_PS):
+            rozm = 1 << (12 + 9 * (poziom - 1))
+            return (e & A.MASKA_ADRESU & ~(rozm - 1)) | (va & (rozm - 1)), user, zapis, nx
+        tab = e & A.MASKA_ADRESU
+    return None
+
+
+def kontrola_magazynu_v4(m, u, n):
+    """Magazyn rekordow v4 w migawce m: deskryptor zgodny z ukladem (M.magazyn_v4), surowy magazyn o dlugosci z ukladu,
+    KAZDA strona: tlumaczenie przez rzeczywiste tablice migawki (CR3 z rejestrow) na pa + i*4096, obecna, supervisor,
+    zapisywalna, NX (gdy EFER.NXE); KAZDA ramka: przydzielona w PMM (dostepna i niewolna). Bez wyjatkow dla ramek
+    diagnostycznych - te same reguly co dla kazdej ramki. Zwraca (problemy, pa)."""
+    pr = []
+    try:
+        pa, rozm = M.magazyn_v4(m['obszary']['diag-zdarzenia'], u)
+    except (M.BladMigawki, KeyError) as e:
+        return [f'magazyn zdarzen {n}: {e}'], None
+    o = m['obszary'].get('diag-magazyn')
+    if o is None:
+        return [f'magazyn zdarzen {n}: brak surowego magazynu w migawce (brak dowodu nie jest zerem)'], pa
+    if len(o) != rozm:
+        return [f'magazyn zdarzen {n}: dlugosc {len(o)} != {rozm}'], pa
+    rej = (m['meta'].get('rejestry') or {})
+    cr3, efer = rej.get('CR3'), rej.get('EFER')
+    if cr3 is None or efer is None:
+        return [f'magazyn zdarzen {n}: brak CR3/EFER w migawce - mapowania nie da sie zweryfikowac'], pa
+    cz = M.CzytnikMigawki(m.get('ramki') or {})
+    pmm = (m['obszary'].get('pmm-wolne'), m['obszary'].get('pmm-dostepne'))
+    if None in pmm:
+        return [f'magazyn zdarzen {n}: brak map PMM - wlasnosci ramek nie da sie zweryfikowac'], pa
+    for i in range(u['strony_magazynu']):
+        va = A.HHDM + pa + i * M.STRONA
+        try:
+            e = efektywne_mapowanie(cz, cr3, va)
+        except A.BrakDanych as x:
+            pr.append(f'magazyn zdarzen {n}: strona {i}: {x}')
+            break
+        if e is None or e[0] != pa + i * M.STRONA:
+            pr.append(f'magazyn zdarzen {n}: strona {i} (VA {va:#x}) nie tlumaczy sie na pa {pa + i * M.STRONA:#x}')
+            break
+        if e[1] or not e[2] or (efer & EFER_NXE and not e[3]):
+            pr.append(f'magazyn zdarzen {n}: strona {i} uprawnienia niezgodne (user={e[1]} zapis={e[2]} nx={e[3]})')
+            break
+        r = (pa >> 12) + i
+        if A.bit_mapy(pmm[0], r) or not A.bit_mapy(pmm[1], r):
+            pr.append(f'magazyn zdarzen {n}: ramka {(r << 12):#x} nie jest przydzielona w PMM (wolna albo poza domena)')
+            break
+    return pr, pa
+
+
+def bit_epoki(e):
+    return 1 << (e if e < 63 else 63)
+
+
+def historia_epok(ma, mb, kontrakt=None):
+    """Historia zdarzen okna (przed, po] dla bufora z epokami. Zwraca (zdarzenia|None, braki, historia).
+    KOMPLETNA tylko gdy: obie migawki maja zamkniete epoki zgodne z punktem (numer, nazwa), punkty sa KOLEJNE, epoka po =
+    epoka przed + 1, baza sekwencji po == sekwencja przed (ciaglosc globalna), brak odrzucen, historia przepelnien spojna,
+    tryb PELNY zgodny z planem kontraktu, rekordy ciagle i poprawnie sparowane (zadanie zwolnienia -> wynik).
+    CELOWO_NIEZBIERANA: epoka w trybie TYLKO_STAN (zgodnie z planem) - brak rekordow, brak twierdzen o pochodzeniu."""
+    u = mb['meta']['uklad']['diag']
+    fmt = u.get('format', 3)
+    magia_ocz, wersja_ocz = (MAGIA_DIAG4, 4) if fmt == 4 else (MAGIA_DIAG3, 3)
+    pr = []
+    hist = {'format': fmt, 'status': 'NIEKOMPLETNA'}
+    if (ma['meta']['uklad'] or {}).get('diag') != u:
+        pr.append('bufor zdarzen: rozne uklady bufora w migawkach')
+    obszary = []
+    for n, m in (('przed', ma), ('po', mb)):
+        o = m['obszary'].get('diag-zdarzenia')
+        if o is None:
+            pr.append(f'bufor zdarzen {n}: brak surowego bufora w migawce')
+        elif len(o) != u['db_rozmiar']:
+            pr.append(f'bufor zdarzen {n}: dlugosc {len(o)} != {u["db_rozmiar"]}')
+            o = None
+        obszary.append(o)
+    if pr:
+        hist['problemy'] = pr
+        return None, pr, hist
+    ha, hb = naglowek_v3(obszary[0], u), naglowek_v3(obszary[1], u)
+    aa, ab = ma['meta'].get('artefakty') or {}, mb['meta'].get('artefakty') or {}
+    na, nb = aa.get('numer_punktu'), ab.get('numer_punktu')
+    for n, h, art in (('przed', ha, aa), ('po', hb, ab)):
+        if h['magia'] != magia_ocz or h['wersja'] != wersja_ocz:
+            pr.append(f'bufor zdarzen {n}: magia/wersja (format {fmt})')
+            continue
+        if h['pojemnosc'] != u.get('pojemnosc') or not h['pojemnosc']:
+            pr.append(f'bufor zdarzen {n}: pojemnosc {h["pojemnosc"]} != uklad {u.get("pojemnosc")}')
+        if h['uzbrojony'] != 1:
+            pr.append(f'bufor zdarzen {n}: nieuzbrojony')
+        if any(h[k] >= MAKS_LICZNIKA for k in ('sekwencja', 'baza_sekwencji', 'zapisane', 'odrzucone', 'odrzucone_lacznie',
+                                                 'epoki_przepelnione', 'nieobserwowane', 'epoka')):
+            pr.append(f'bufor zdarzen {n}: licznik poza zakresem (przepelnienie licznika / uszkodzenie naglowka)')
+        if h['stan'] != STAN_ZAMKNIETA:
+            pr.append(f'bufor zdarzen {n}: epoka niezamknieta w migawce (stan {h["stan"]}) - przechwycenie poza punktem')
+        if h['tryb'] not in (TRYB_PELNY, TRYB_TYLKO_STAN):
+            pr.append(f'bufor zdarzen {n}: nieznany tryb sledzenia {h["tryb"]}')
+        if not h['nazwa_poprawna'] or h['punkt_nazwa'] != art.get('punkt'):
+            pr.append(f'bufor zdarzen {n}: nazwa punktu w epoce {h["punkt_nazwa"]!r} != punkt migawki {art.get("punkt")!r}')
+        if not isinstance(art.get('numer_punktu'), int) or h['punkt_konca'] != art['numer_punktu'] or h['epoka'] != h['punkt_konca']:
+            pr.append(f'bufor zdarzen {n}: epoka {h["epoka"]} / punkt_konca {h["punkt_konca"]} != numer punktu {art.get("numer_punktu")!r}')
+        oczek_pocz = BRAK_PUNKTU if h['epoka'] == 0 else h['epoka'] - 1
+        if h['punkt_poczatku'] != oczek_pocz:
+            pr.append(f'bufor zdarzen {n}: punkt_poczatku {h["punkt_poczatku"]} != {oczek_pocz} (nieoczekiwany reset epok)')
+        if h['zapisane'] > h['pojemnosc'] or h['sekwencja'] < h['baza_sekwencji']:
+            pr.append(f'bufor zdarzen {n}: zapisane > pojemnosc albo sekwencja < baza')
+        elif h['tryb'] == TRYB_PELNY and h['sekwencja'] - h['baza_sekwencji'] != h['zapisane'] + h['odrzucone']:
+            pr.append(f'bufor zdarzen {n}: sekwencja - baza != zapisane + odrzucone (liczniki niespojne)')
+        if h['tryb'] == TRYB_TYLKO_STAN and (h['zapisane'] or h['odrzucone'] or h['sekwencja'] != h['baza_sekwencji']):
+            pr.append(f'bufor zdarzen {n}: epoka TYLKO_STAN z rekordami / ruchem sekwencji')
+        if h['tryb'] == TRYB_PELNY and h['nieobserwowane']:
+            pr.append(f'bufor zdarzen {n}: epoka PELNY z operacjami nieobserwowanymi')
+        if h['odrzucone'] and not h['maska_przepelnionych'] & bit_epoki(h['epoka']):
+            pr.append(f'bufor zdarzen {n}: odrzucenia bez sladu w masce przepelnien')
+        if h['odrzucone_lacznie'] < h['odrzucone']:
+            pr.append(f'bufor zdarzen {n}: odrzucone_lacznie < odrzucone epoki')
+    magazyny = []
+    if fmt == 4 and not pr:
+        for n, m in (('przed', ma), ('po', mb)):
+            pm, pa = kontrola_magazynu_v4(m, u, n)
+            pr += pm
+            magazyny.append(pa)
+        if not pr and magazyny[0] != magazyny[1]:
+            pr.append(f'magazyn zdarzen: pa przed {magazyny[0]:#x} != po {magazyny[1]:#x} (magazyn zwolniony / przydzielony ponownie)')
+    if pr:
+        hist['problemy'] = pr
+        return None, pr, hist
+    if fmt == 4:
+        hist['magazyn'] = {'pa': hex(magazyny[1]), 'strony': u['strony_magazynu'], 'rozmiar': u['rozmiar_magazynu'],
+                           'weryfikacja': 'tlumaczenie tablic migawki + uprawnienia + wlasnosc PMM (obie migawki)'}
+    hist.update(epoka=hb['epoka'], tryb='PELNY' if hb['tryb'] == TRYB_PELNY else 'TYLKO_STAN', pierwszy_numer=hb['baza_sekwencji'] + 1,
+                ostatni_numer=hb['sekwencja'], zapisane=hb['zapisane'], odrzucone=hb['odrzucone'],
+                odrzucone_lacznie=hb['odrzucone_lacznie'], nieobserwowane=hb['nieobserwowane'], pojemnosc=hb['pojemnosc'],
+                wykorzystanie=round(hb['zapisane'] / hb['pojemnosc'], 4))
+    if nb != na + 1:
+        pr.append(f'brak epok posrednich: migawki nie sa kolejnymi punktami (#{na} -> #{nb}) - historia okna NIEKOMPLETNA')
+    if hb['epoka'] != ha['epoka'] + 1:
+        pr.append(f'epoka po {hb["epoka"]} != epoka przed {ha["epoka"]} + 1 (brak / duplikat / reset epoki)')
+    if hb['baza_sekwencji'] != ha['sekwencja']:
+        pr.append(f'nieciaglosc sekwencji globalnej: baza po {hb["baza_sekwencji"]} != sekwencja przed {ha["sekwencja"]} '
+                  '(zdarzenia po zamknieciu epoki albo reset)')
+    if hb['odrzucone_lacznie'] != ha['odrzucone_lacznie'] + hb['odrzucone'] or \
+            hb['epoki_przepelnione'] != ha['epoki_przepelnione'] + (1 if hb['odrzucone'] else 0) or \
+            hb['maska_przepelnionych'] != ha['maska_przepelnionych'] | (bit_epoki(hb['epoka']) if hb['odrzucone'] else 0):
+        pr.append('historia przepelnien niespojna miedzy epokami (utracona albo wyzerowana informacja o przepelnieniu)')
+    if hb['odrzucone']:
+        pr.append(f'PRZEPELNIENIE epoki {hb["epoka"]}: {hb["odrzucone"]} rekordow odrzuconych - historia okna NIEKOMPLETNA')
+    if ha['tryb'] == TRYB_TYLKO_STAN and hb['tryb'] == TRYB_PELNY:
+        pr.append('nieoczekiwany powrot z TYLKO_STAN do PELNY')
+    plan = None
+    if kontrakt is not None and kontrakt.get('wersja_kontraktu', 1) != 2:
+        pr.append('kontrakt v1 bez planu sledzenia - bufor z epokami wymaga kontraktu v2')
+    elif kontrakt is not None:
+        pk, sl = kontrakt.get('punkty') or [], kontrakt.get('sledzenie') or []
+        if isinstance(nb, int) and 0 <= nb < len(sl) and pk[nb] == ab.get('punkt'):
+            plan = sl[nb]
+        else:
+            pr.append('plan sledzenia kontraktu nie obejmuje punktu po')
+    if plan is not None and plan != hist['tryb']:
+        pr.append(f'tryb sledzenia epoki {hist["tryb"]} != plan kontraktu {plan} (nieoczekiwane przejscie trybu)')
+    if plan is None and not pr:
+        hist['plan'] = 'NIEZWERYFIKOWANY (brak kontraktu v2)'
+    if pr:
+        hist['problemy'] = pr
+        return None, pr, hist
+    if hb['tryb'] == TRYB_TYLKO_STAN:
+        hist['status'] = 'CELOWO_NIEZBIERANA'
+        return None, [], hist
+    b, baza = (mb['obszary']['diag-magazyn'], 0) if fmt == 4 else (obszary[1], u['db_zdarzenia'])
+    r = u['dz_rozmiar']
+    zd = []
+    for i in range(hb['zapisane']):
+        o = baza + i * r
+        z = {'numer': struct.unpack_from('<Q', b, o + u['dz_numer'])[0], 'pa': struct.unpack_from('<Q', b, o + u['dz_pa'])[0],
+             'zrodlo': struct.unpack_from('<Q', b, o + u['dz_zrodlo'])[0], 'cr3': struct.unpack_from('<Q', b, o + u['dz_cr3'])[0],
+             'rodzaj': struct.unpack_from('<I', b, o + u['dz_rodzaj'])[0], 'poziom': struct.unpack_from('<I', b, o + u['dz_poziom'])[0]}
+        rz, pz = z['rodzaj'], z['poziom']
+        zly = (z['numer'] != hb['baza_sekwencji'] + i + 1 or rz not in RODZAJE_V3 or
+               (rz in (1, 2, 3, 4) and pz != 0) or (rz in (5, 6) and not 0 < pz <= MAKS_RAMEK_CIAGLYCH) or
+               (rz == 7 and pz == 0) or (rz == 8 and pz not in (0, 1)) or (rz == 9 and pz > MAKS_RAMEK_CIAGLYCH) or
+               (rz != 7 and z['pa'] & 0xFFF))
+        if zly:
+            pr.append(f'bufor zdarzen: rekord {i} niespojny (numer {z["numer"]}, rodzaj {rz}, poziom {pz})')
+            break
+        zd.append(z)
+    for i, z in enumerate(zd if not pr else []):
+        nast = zd[i + 1] if i + 1 < len(zd) else None
+        pop = zd[i - 1] if i else None
+        if z['rodzaj'] in (2, 6):
+            ocz = 8 if z['rodzaj'] == 2 else 9
+            if nast is None or nast['rodzaj'] != ocz or nast['pa'] != z['pa'] or (ocz == 9 and nast['poziom'] > z['poziom']):
+                pr.append(f'bufor zdarzen: zadanie zwolnienia #{z["numer"]} bez bezposredniego wyniku (rodzaj {ocz})')
+                break
+        if z['rodzaj'] in (8, 9):
+            ocz = 2 if z['rodzaj'] == 8 else 6
+            if pop is None or pop['rodzaj'] != ocz or pop['pa'] != z['pa']:
+                pr.append(f'bufor zdarzen: wynik zwolnienia #{z["numer"]} bez poprzedzajacego zadania (rodzaj {ocz})')
+                break
+    if pr:
+        hist['problemy'] = pr
+        return None, pr, hist
+    hist['status'] = 'KOMPLETNA'
+    return zd, [], hist
+
+
 def porownaj(m_przed, m_po, tryb='syntetyczny', kontrakt=None, punkty=(None, None)):
     zg = zgodnosc(m_przed, m_po, tryb, kontrakt, punkty)
     wynik = {'tryb': tryb, 'ograniczenia': OGRANICZENIA, 'zgodnosc_migawek': zg}
@@ -203,7 +452,16 @@ def porownaj(m_przed, m_po, tryb='syntetyczny', kontrakt=None, punkty=(None, Non
     autb, bmb = model_autoryzowany(wb0)
     ta, la, _, wa, ba = struktura(m_przed, auta)
     tb, lb, alb, wb, bb = struktura(m_po, autb)
-    zd, bz = zdarzenia_okna(m_przed, m_po)
+    fmt = ((m_po['meta']['uklad'] or {}).get('diag') or {}).get('format', 1)
+    if fmt in (3, 4):
+        zd, bz, historia = historia_epok(m_przed, m_po, kontrakt)
+    elif fmt == 1:
+        zd, bz = zdarzenia_okna(m_przed, m_po)
+        historia = None if not (m_po['meta']['uklad'] or {}).get('diag') else \
+            {'format': 1, 'status': 'NIEKOMPLETNA' if bz else 'KOMPLETNA', 'problemy': bz}
+    else:
+        zd, bz, historia = None, [f'nieznany format bufora zdarzen {fmt!r}'], {'format': fmt, 'status': 'NIEKOMPLETNA'}
+    rodzaje = RODZAJE_V3 if fmt in (3, 4) else RODZAJE_ZDARZEN
     braki = ba + bb + bma + bmb + bz
     nowe = sorted(set(tb) - set(ta))
     usuniete = sorted(set(ta) - set(tb))
@@ -253,19 +511,31 @@ def porownaj(m_przed, m_po, tryb='syntetyczny', kontrakt=None, punkty=(None, Non
     zdarzenia = None
     if zd is not None:
         sp = set(przydz)
-        zdarzenia = {'liczba': len(zd), 'wg_rodzaju': {n: sum(1 for z in zd if z['rodzaj'] == r) for r, n in RODZAJE_ZDARZEN.items()},
+        zdarzenia = {'liczba': len(zd), 'wg_rodzaju': {n: sum(1 for z in zd if z['rodzaj'] == r) for r, n in rodzaje.items()},
+                     'uwaga_cr3': 'cr3 = aktywny CR3 sprzetu w chwili zdarzenia, nie korzen modyfikowanej przestrzeni',
                      'przydzielone_ramki_z_pochodzeniem': {
-                         hex(f << 12): [{'rodzaj': RODZAJE_ZDARZEN[z['rodzaj']], 'numer': z['numer'], 'zrodlo': hex(z['zrodlo']),
+                         hex(f << 12): [{'rodzaj': rodzaje[z['rodzaj']], 'numer': z['numer'], 'zrodlo': hex(z['zrodlo']),
                                          'cr3': hex(z['cr3']), 'poziom': z['poziom']} for z in przydz_zd[f]]
                          for f in przydz if f in przydz_zd},
                      'przejsciowe': sorted({hex(z['pa']) for z in zd if z['rodzaj'] in PRZYDZIALY and (z['pa'] >> 12) not in sp})}
+        if fmt in (3, 4):   # zadanie zwolnienia nie jest zwolnieniem: wynik (8/9) obserwowany osobno
+            zdarzenia['zwolnienia'] = {
+                'zadania_pojedyncze': sum(1 for z in zd if z['rodzaj'] == 2),
+                'potwierdzone_pojedyncze': sum(1 for z in zd if z['rodzaj'] == 8 and z['poziom'] == 1),
+                'bez_zwolnienia_pojedyncze': sum(1 for z in zd if z['rodzaj'] == 8 and z['poziom'] == 0),
+                'zadania_ciagle_ramek': sum(z['poziom'] for z in zd if z['rodzaj'] == 6),
+                'potwierdzone_ciagle_ramek': sum(z['poziom'] for z in zd if z['rodzaj'] == 9),
+                'tablice_zadania_zwolnienia_vmm': sum(1 for z in zd if z['rodzaj'] == 4),
+                'nieudane_przydzialy': sum(1 for z in zd if z['rodzaj'] == 7)}
     if braki:
         werdykt = 'NIEKOMPLETNE'
     elif atr['niewyjasniona'] or atr['alias-nieautoryzowany']:
         werdykt = 'NIEWYJASNIONE'
+    elif historia is not None and historia.get('status') == 'CELOWO_NIEZBIERANA':
+        werdykt = 'WYJASNIONE-STANOWO'   # stan wyjasniony; historia zdarzen celowo niezbierana - bez pochodzenia przydzialow
     else:
         werdykt = 'WYJASNIONE'
-    wynik.update(braki=braki, tablice_przed=len(ta), tablice_po=len(tb), nowe_tablice=[opis(tb, p) for p in nowe],
+    wynik.update(historia_zdarzen=historia, braki=braki, tablice_przed=len(ta), tablice_po=len(tb), nowe_tablice=[opis(tb, p) for p in nowe],
                  nowe_wg_poziomu=per_poziom, usuniete_tablice=[opis(ta, p) for p in usuniete],
                  zmienione_role=[{'przed': opis(ta, p), 'po': opis(tb, p)} for p in zmiana],
                  ramki_przydzielone=len(przydz), atrybucja_przydzielonych=atr, ramki_zwolnione=len(zwoln),

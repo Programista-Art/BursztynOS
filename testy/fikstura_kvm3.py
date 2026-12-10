@@ -41,12 +41,125 @@ HEAP = 0xD00000                       # tablice kmalloc (mapowania / ramki SHM) 
 ACPI_XSDT, ACPI_MADT = 0x7FFE1000, 0x7FFE2000
 LAPIC, IOAPIC = 0xFEE00000, 0xFEC00000
 DIAG_POJEMNOSC = 64
+# 6-S.5a-KVM3-P: bufor z epokami (format 3) - pojemnosc jak w jadrze diag v3 (8192), inny adres (327 872 B nie miesci
+# sie przed HEAP); przesuniecia wg naglowka narzedzia/fixtures/diag6s5a_r3/diag6s5ar3_epoki.h (sprawdzane z DWARF v3)
+DIAG3_POJEMNOSC = 8192
+SYMBOLE_DIAG3 = {'g_diag6s5ar_bufor': 0xE40000, 'diag6s5a_okno_audytu': 0x12d400}
+MAGIA_DIAG3 = 0x5A445233504F4B45
+BRAK_PUNKTU = (1 << 64) - 1
+UKLAD_DIAG3 = {'dz_rozmiar': 40, 'db_rozmiar': 192 + 40 * DIAG3_POJEMNOSC, 'dz_numer': 0, 'dz_pa': 8, 'dz_zrodlo': 16,
+               'dz_cr3': 24, 'dz_rodzaj': 32, 'dz_poziom': 36, 'db_magia': 0, 'db_wersja': 8, 'db_pojemnosc': 12,
+               'db_epoka': 16, 'db_punkt_poczatku': 24, 'db_punkt_konca': 32, 'db_sekwencja': 40, 'db_baza_sekwencji': 48,
+               'db_zapisane': 56, 'db_odrzucone': 64, 'db_odrzucone_lacznie': 72, 'db_epoki_przepelnione': 80,
+               'db_maska_przepelnionych': 88, 'db_nieobserwowane': 96, 'db_stan': 104, 'db_tryb': 108, 'db_uzbrojony': 112,
+               'db_punkt_nazwa': 128, 'db_zdarzenia': 192, 'format': 3, 'pojemnosc': DIAG3_POJEMNOSC}
+
+# 6-S.5a-KVM3-V4: deskryptor (256 B, w obrazie) + magazyn rekordow (80 stron, poza obrazem, HHDM) - przesuniecia wg
+# narzedzia/fixtures/diag6s5a_r4/diag6s5ar4_epoki.h (static_assert offsetof; sprawdzane z DWARF v4)
+MAGIA_DIAG4 = 0x5A445234504F4B45
+SYMBOLE_DIAG4 = {'g_diag6s5ar4_deskryptor': 0xE40000, 'diag6s5a_okno_audytu': 0x12d400}
+UKLAD_DIAG4 = dict({k: v for k, v in UKLAD_DIAG3.items() if k != 'db_zdarzenia'},
+                   db_rozmiar=256, db_stan_alokacji=116, db_kod_bledu=120, db_rozmiar_rekordu=124, db_pa_magazynu=192,
+                   db_magazyn=200, db_rozmiar_magazynu=208, db_strony_magazynu=216, mg_rozmiar=40 * DIAG3_POJEMNOSC,
+                   rozmiar_magazynu=40 * DIAG3_POJEMNOSC, strony_magazynu=80, format=4)
 
 
-def uklad(diagnostyczny=False):
+class EpokiGoscia:
+    """Model semantyki jadra diag v3 (diag6s5ar3_epoki.h + zastosuj_latke_r3.py) - generator surowego bufora do testow.
+    Niezalezny od parsera atrybucji: pisze bajty wg UKLAD_DIAG3."""
+    def __init__(self, pojemnosc=DIAG3_POJEMNOSC, cr3=0x1000):
+        self.poj, self.cr3 = pojemnosc, cr3
+        self.uzbrojony = 0
+        self.h = {}
+        self.rek = []
+
+    def uzbroj(self):
+        self.h = dict(epoka=0, punkt_poczatku=BRAK_PUNKTU, punkt_konca=BRAK_PUNKTU, sekwencja=0, baza_sekwencji=0, zapisane=0,
+                      odrzucone=0, odrzucone_lacznie=0, epoki_przepelnione=0, maska_przepelnionych=0, nieobserwowane=0,
+                      stan=1, tryb=1, punkt_nazwa='')
+        self.rek = []
+        self.uzbrojony = 1
+
+    def zapisz(self, rodzaj, pa, zrodlo=0xffffffff80123456, poziom=0):
+        h = self.h
+        if not self.uzbrojony:
+            return
+        if h['tryb'] != 1:
+            h['nieobserwowane'] += 1
+            return
+        h['sekwencja'] += 1
+        if h['zapisane'] < self.poj:
+            self.rek.append((h['sekwencja'], pa, zrodlo, self.cr3, rodzaj, poziom))
+            h['zapisane'] += 1
+        else:
+            if h['odrzucone'] == 0:
+                h['epoki_przepelnione'] += 1
+                h['maska_przepelnionych'] |= 1 << min(h['epoka'], 63)
+            h['odrzucone'] += 1
+            h['odrzucone_lacznie'] += 1
+
+    def zwolnij(self, pa, wynik=1, zrodlo=0xffffffff80123456):
+        self.zapisz(2, pa, zrodlo, 0)
+        self.zapisz(8, pa, zrodlo, wynik)
+
+    def tablica(self, pa, zrodlo=0xffffffff80154a80):
+        self.zapisz(1, pa, zrodlo, 0)
+        self.zapisz(3, pa, zrodlo, 0)
+
+    def zamknij(self, numer, nazwa):
+        self.h.update(punkt_nazwa=nazwa[:63], punkt_konca=numer, stan=2)
+
+    def otworz(self, numer, tryb=1):
+        if not self.uzbrojony:
+            return
+        self.h.update(epoka=self.h['epoka'] + 1, punkt_poczatku=numer, punkt_konca=BRAK_PUNKTU, punkt_nazwa='',
+                      baza_sekwencji=self.h['sekwencja'], zapisane=0, odrzucone=0, nieobserwowane=0, tryb=tryb, stan=1)
+        self.rek = []
+
+    def obraz4(self, pa, **nadpisz):
+        """Format 4: (deskryptor 256 B, magazyn 327 680 B). Pola alokacji nadpisywalne (testy uszkodzen)."""
+        d, h = UKLAD_DIAG4, dict(self.h, **nadpisz)
+        b = bytearray(d['db_rozmiar'])
+        struct.pack_into('<QII', b, 0, h.get('magia', MAGIA_DIAG4), h.get('wersja', 4), h.get('pojemnosc', self.poj))
+        for k in ('epoka', 'punkt_poczatku', 'punkt_konca', 'sekwencja', 'baza_sekwencji', 'zapisane', 'odrzucone',
+                  'odrzucone_lacznie', 'epoki_przepelnione', 'maska_przepelnionych', 'nieobserwowane'):
+            struct.pack_into('<Q', b, d['db_' + k], h[k])
+        for k in ('stan', 'tryb'):
+            struct.pack_into('<I', b, d['db_' + k], h[k])
+        struct.pack_into('<I', b, d['db_uzbrojony'], h.get('uzbrojony', self.uzbrojony))
+        struct.pack_into('<III', b, 116, h.get('stan_alokacji', 1), h.get('kod_bledu', 0), h.get('rozmiar_rekordu', 40))
+        nazwa = h['punkt_nazwa'].encode('ascii') if isinstance(h['punkt_nazwa'], str) else h['punkt_nazwa']
+        b[d['db_punkt_nazwa']:d['db_punkt_nazwa'] + len(nazwa)] = nazwa
+        pa_m = h.get('pa_magazynu', pa)
+        struct.pack_into('<QQQQ', b, 192, pa_m, h.get('va_magazynu', (A.HHDM + pa_m) % (1 << 64)), h.get('rozmiar_magazynu', d['rozmiar_magazynu']),
+                         h.get('strony_magazynu', d['strony_magazynu']))
+        m = bytearray(d['rozmiar_magazynu'])
+        for i, r in enumerate(nadpisz.get('rekordy', self.rek)[:self.poj]):
+            struct.pack_into('<QQQQII', m, 40 * i, *r)
+        return bytes(b), bytes(m)
+
+    def obraz(self, **nadpisz):
+        d, h = UKLAD_DIAG3, dict(self.h, **nadpisz)
+        b = bytearray(d['db_rozmiar'])
+        struct.pack_into('<QII', b, 0, h.get('magia', MAGIA_DIAG3), h.get('wersja', 3), h.get('pojemnosc', self.poj))
+        for k in ('epoka', 'punkt_poczatku', 'punkt_konca', 'sekwencja', 'baza_sekwencji', 'zapisane', 'odrzucone',
+                  'odrzucone_lacznie', 'epoki_przepelnione', 'maska_przepelnionych', 'nieobserwowane'):
+            struct.pack_into('<Q', b, d['db_' + k], h[k])
+        for k in ('stan', 'tryb'):
+            struct.pack_into('<I', b, d['db_' + k], h[k])
+        struct.pack_into('<I', b, d['db_uzbrojony'], h.get('uzbrojony', self.uzbrojony))
+        nazwa = h['punkt_nazwa'].encode('ascii') if isinstance(h['punkt_nazwa'], str) else h['punkt_nazwa']
+        b[d['db_punkt_nazwa']:d['db_punkt_nazwa'] + len(nazwa)] = nazwa
+        for i, r in enumerate(nadpisz.get('rekordy', self.rek)[:self.poj]):
+            struct.pack_into('<QQQQII', b, d['db_zdarzenia'] + 40 * i, *r)
+        return bytes(b)
+
+
+def uklad(diagnostyczny=False, format_diag=1):
     u = {'proces_rozmiar': 144, 'off_stan': 136, 'off_przestrzen': 24, 'off_cr3': 56, 'maks_procesow': 16,
          'wersja_ukladu': 'kvm3-1', 'diagnostyczny': diagnostyczny, 'elf_sha256': ('d' if diagnostyczny else 'e') * 64,
-         'symbole': dict(SYMBOLE, **(SYMBOLE_DIAG if diagnostyczny else {})), 'rozmiary_symboli': {},
+         'symbole': dict(SYMBOLE, **({3: SYMBOLE_DIAG3, 4: SYMBOLE_DIAG4}.get(format_diag, SYMBOLE_DIAG) if diagnostyczny else {})),
+         'rozmiary_symboli': {},
          'mapa_rozmiar': 131072, 'vmm_maks': 256, 'hhdm_maks_zakresow': 128, 'hhdm_maks_wylaczen': 16,
          'stosy_awaryjne_rozmiar': 0xE0, 'generacje_rozmiar': 128,
          'kontrakt': {'rozmiar': 2408, 'off_cr3_rozruchu': 48, 'off_liczba': 100, 'off_zakresy': 360, 'maks': 64,
@@ -61,6 +174,10 @@ def uklad(diagnostyczny=False):
     u['diag'] = {'dz_rozmiar': 40, 'db_rozmiar': 64 + 40 * DIAG_POJEMNOSC, 'dz_numer': 0, 'dz_pa': 8, 'dz_zrodlo': 16,
                  'dz_cr3': 24, 'dz_rodzaj': 32, 'dz_poziom': 36, 'db_magia': 0, 'db_wersja': 8, 'db_pojemnosc': 12,
                  'db_zapisane': 16, 'db_przepelnienie': 24, 'db_uzbrojony': 32, 'db_zdarzenia': 64} if diagnostyczny else None
+    if diagnostyczny and format_diag == 3:
+        u['diag'] = dict(UKLAD_DIAG3)
+    if diagnostyczny and format_diag == 4:
+        u['diag'] = dict(UKLAD_DIAG4)
     u['uklad_sha256'] = UK.kanoniczny(u)
     return u
 
@@ -81,16 +198,41 @@ def sdt(syg, tresc):
 
 
 class Natywna:
-    def __init__(self, korzenie=2, liscie=20000, wariant='legalny', diagnostyczny=False, swiat=None):
+    def __init__(self, korzenie=2, liscie=20000, wariant='legalny', diagnostyczny=False, swiat=None, format_diag=1, bufor3=None,
+                 magazyn4=None):
         if swiat is None:
             swiat = G.zbuduj(korzenie, liscie, wariant)
         self.s, self.wej = swiat
-        self.u = uklad(diagnostyczny)
+        self.format_diag = format_diag
+        self.bufor3 = bufor3               # surowy bufor v3 (EpokiGoscia.obraz) albo None = zamknieta pusta epoka 0
+        self.u = uklad(diagnostyczny, format_diag)
         self.diag = diagnostyczny
         self.pam = {}                      # pa -> bytes (bloki rozlaczne)
         self.zdarzenia = []
         self.uzbrojony = 1
+        self.magazyn4 = magazyn4           # funkcja pa -> (deskryptor, magazyn) (EpokiGoscia.obraz4) albo None = epoka 0
+        self.pa_magazynu = None
+        if diagnostyczny and format_diag == 4:
+            self.przydziel_magazyn4()
         self.zbuduj()
+
+    def przydziel_magazyn4(self, strony=80):
+        """Jak diag6s5ar4_uzbroj: pierwsza ciagla seria `strony` ramek WOLNYCH w PMM (powyzej 16 MiB) -> przydzielona
+        (bit wolne = 0, dostepne bez zmian). Mapowanie HHDM swiata (P|W|NX) juz obejmuje RAM."""
+        w = bytearray(self.wej['pmm']['wolne'])
+        d = self.wej['pmm']['dostepne']
+        f, run = 0x1000, 0
+        while run < strony:
+            if A.bit_mapy(w, f) and A.bit_mapy(d, f):
+                run += 1
+            else:
+                run = 0
+            f += 1
+        p0 = f - strony
+        for r in range(p0, f):
+            w[r >> 3] &= ~(1 << (r & 7)) & 0xFF
+        self.wej = dict(self.wej, pmm=dict(self.wej['pmm'], wolne=bytes(w)))   # kopia: swiat wspoldzielony bez zmian
+        self.pa_magazynu = p0 << 12
 
     # ---------------------------------------------------------------- koder
     def blok(self, pa, b):
@@ -251,6 +393,24 @@ class Natywna:
 
     def zakoduj_diag(self):
         d = self.u['diag']
+        if self.format_diag == 4:
+            if self.magazyn4 is None:
+                g = EpokiGoscia(cr3=self.wej['baza'])
+                g.uzbroj()
+                g.zamknij(0, 'K0-baza')
+                self.magazyn4 = g.obraz4
+            desk, mag = self.magazyn4(self.pa_magazynu)
+            self.zmienna('g_diag6s5ar4_deskryptor', desk)
+            self.blok(self.pa_magazynu, mag)
+            return
+        if self.format_diag == 3:
+            if self.bufor3 is None:
+                g = EpokiGoscia(cr3=self.wej['baza'])
+                g.uzbroj()
+                g.zamknij(0, 'K0-baza')
+                self.bufor3 = g.obraz()
+            self.zmienna('g_diag6s5ar_bufor', self.bufor3)
+            return
         b = bytearray(d['db_rozmiar'])
         zapisane = len(self.zdarzenia)
         struct.pack_into('<QIIQQI', b, 0, 0x5A44524146444941, 1, DIAG_POJEMNOSC, zapisane,
@@ -294,8 +454,11 @@ class Natywna:
         a.update(zmiany)
         return a
 
-    def kontrakt(self, punkty=('K0-baza', 'K1-A-B-zywe', 'K2-po-zakonczeniu-A'), **zmiany):
+    def kontrakt(self, punkty=('K0-baza', 'K1-A-B-zywe', 'K2-po-zakonczeniu-A'), sledzenie=None, **zmiany):
         k = {'format': 'bursztyn-kontrakt-tozsamosci-kvm3', 'wersja': 1, 'punkty': list(punkty)}
+        if sledzenie is not None:          # 6-S.5a-KVM3-P: kontrakt v2 (manifest narzedzi z katalogu modulow testu)
+            import manifest_narzedzi_kvm3p as MN
+            k.update(wersja_kontraktu=2, narzedzia_commit='b' * 40, narzedzia=MN.zbuduj(), sledzenie=list(sledzenie))
         k.update({x: v for x, v in self.artefakty().items() if x not in ('punkt', 'numer_punktu')})
         k.update(zmiany)
         return k

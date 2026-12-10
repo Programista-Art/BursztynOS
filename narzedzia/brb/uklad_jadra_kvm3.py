@@ -6,6 +6,12 @@ inspekcja_ist_6s5a.parsuj_nm - nazwy ze spacjami, np. "(anonymous namespace)::sh
 wpisanych na stale; zaden symbol nie jest zgadywany (dokladnie jedno dopasowanie, inaczej brak).
 Brak dowolnego pola wymaganego => 'braki' niepuste, kod 1 (adapter KVM-3 odmawia uzycia ukladu).
 Sekcja 'diag' (bufor zdarzen ramek 6-S.5a-AUD-R) jest wymagana tylko dla artefaktu diagnostycznego (--diagnostyczny).
+6-S.5a-KVM3-P: bufor z epokami (diag v3) wykrywany po symbolu diag6s5ar3_uzbroj -> typy Diag6s5aR3*, diag.format = 3,
+diag.pojemnosc z DWARF; dla diag v2 (format 1) wynik i tozsamosc ukladu bez zmian.
+6-S.5a-KVM3-V4: deskryptor epok + magazyn poza obrazem (diag v4) wykrywany po symbolu diag6s5ar4_uzbroj -> typy
+Diag6s5aR4*, diag.format = 4, symbol deskryptora g_diag6s5ar4_deskryptor (db_rozmiar = sizeof deskryptora), rozmiar
+magazynu = sizeof('Diag6s5aR4Magazyn') z DWARF, pojemnosc = rozmiar_magazynu / dz_rozmiar, strony = ceil(/4096);
+uklady v2/v3 bez zmian.
 
 Uzycie: uklad_jadra_kvm3.py ELF WYJSCIE.json [--diagnostyczny]
 Wyjscie zawiera 'uklad_sha256' = SHA-256 kanonicznego JSON ukladu (bez pol diagnostycznych narzedzia) - tozsamosc ukladu
@@ -42,6 +48,21 @@ TYPY_DIAG = {"'Diag6s5aRZdarzenie'": {'numer': 'dz_numer', 'pa': 'dz_pa', 'zrodl
              "'Diag6s5aRBufor'": {'magia': 'db_magia', 'wersja': 'db_wersja', 'pojemnosc': 'db_pojemnosc',
                                   'zapisane': 'db_zapisane', 'przepelnienie': 'db_przepelnienie', 'uzbrojony': 'db_uzbrojony',
                                   'zdarzenia': 'db_zdarzenia'}}
+# 6-S.5a-KVM3-P: format v3 bufora (epoki) - wykrywany po symbolu diag6s5ar3_uzbroj; uklad v1 (diag v2) bez zmian
+POLA_BUFORA_V3 = ('magia', 'wersja', 'pojemnosc', 'epoka', 'punkt_poczatku', 'punkt_konca', 'sekwencja', 'baza_sekwencji',
+                  'zapisane', 'odrzucone', 'odrzucone_lacznie', 'epoki_przepelnione', 'maska_przepelnionych', 'nieobserwowane',
+                  'stan', 'tryb', 'uzbrojony', 'punkt_nazwa', 'zdarzenia')
+TYPY_DIAG3 = {"'Diag6s5aR3Zdarzenie'": dict(TYPY_DIAG["'Diag6s5aRZdarzenie'"]),
+              "'Diag6s5aR3Bufor'": {p: 'db_' + p for p in POLA_BUFORA_V3}}
+WYRAZENIA_DIAG3 = {'dz_rozmiar': "sizeof('Diag6s5aR3Zdarzenie')", 'db_rozmiar': "sizeof('Diag6s5aR3Bufor')"}
+# 6-S.5a-KVM3-V4: deskryptor (staly, w obrazie) + magazyn rekordow (poza obrazem, opis w deskryptorze)
+POLA_DESKRYPTORA_V4 = tuple(p for p in POLA_BUFORA_V3 if p != 'zdarzenia') + (
+    'stan_alokacji', 'kod_bledu', 'rozmiar_rekordu', 'pa_magazynu', 'magazyn', 'rozmiar_magazynu', 'strony_magazynu')
+TYPY_DIAG4 = {"'Diag6s5aR4Zdarzenie'": dict(TYPY_DIAG["'Diag6s5aRZdarzenie'"]),
+              "'Diag6s5aR4Deskryptor'": {p: 'db_' + p for p in POLA_DESKRYPTORA_V4}}
+WYRAZENIA_DIAG4 = {'dz_rozmiar': "sizeof('Diag6s5aR4Zdarzenie')", 'db_rozmiar': "sizeof('Diag6s5aR4Deskryptor')",
+                   'mg_rozmiar': "sizeof('Diag6s5aR4Magazyn')"}
+SYMBOLE_DIAG4 = {'g_diag6s5ar4_deskryptor': r'(.+::)?g_diag6s5ar4_deskryptor', 'diag6s5a_okno_audytu': r'diag6s5a_okno_audytu'}
 WYRAZENIA = {
     'proces_rozmiar': 'sizeof(proces_t)',
     'off_stan': '(long)&((proces_t*)0)->stan',
@@ -126,12 +147,25 @@ def kanoniczny(u):
     return hashlib.sha256((json.dumps(t, sort_keys=True, ensure_ascii=True) + '\n').encode()).hexdigest()
 
 
+def format_diag(elf):
+    """4 = deskryptor + magazyn poza obrazem (diag v4, symbol diag6s5ar4_uzbroj), 3 = bufor z epokami (diag v3,
+    symbol diag6s5ar3_uzbroj), 1 = bufor liniowy (diag v2). Oba symbole naraz = blad (niejednoznaczny artefakt)."""
+    nm = subprocess.run(['x86_64-linux-gnu-nm', str(elf)], capture_output=True, text=True, check=True).stdout
+    v4 = bool(re.search(r'\sT diag6s5ar4_uzbroj$', nm, re.M))
+    v3 = bool(re.search(r'\sT diag6s5ar3_uzbroj$', nm, re.M))
+    if v4 and v3:
+        raise ValueError('artefakt zawiera rejestratory v3 i v4 jednoczesnie')
+    return 4 if v4 else 3 if v3 else 1
+
+
 def zbuduj(elf, diagnostyczny):
     braki = []
-    wyr = dict(WYRAZENIA, **(WYRAZENIA_DIAG if diagnostyczny else {}))
-    typy = dict(TYPY, **(TYPY_DIAG if diagnostyczny else {}))
+    fmt = format_diag(elf) if diagnostyczny else None
+    wyr_d, typy_d = {4: (WYRAZENIA_DIAG4, TYPY_DIAG4), 3: (WYRAZENIA_DIAG3, TYPY_DIAG3)}.get(fmt, (WYRAZENIA_DIAG, TYPY_DIAG))
+    wyr = dict(WYRAZENIA, **(wyr_d if diagnostyczny else {}))
+    typy = dict(TYPY, **(typy_d if diagnostyczny else {}))
     w, err = gdb(elf, wyr, typy)
-    sym, rozm, bs = symbole(elf, dict(SYMBOLE, **(SYMBOLE_DIAG if diagnostyczny else {})))
+    sym, rozm, bs = symbole(elf, dict(SYMBOLE, **((SYMBOLE_DIAG4 if fmt == 4 else SYMBOLE_DIAG) if diagnostyczny else {})))
     braki += bs
     for k in list(wyr) + [x for m in typy.values() for x in m.values()] + ['k_maks', 'rk_maks_regionow', 'rk_regionow_pa',
                                                                            'rk_ramek_w_regionie']:
@@ -174,9 +208,26 @@ def zbuduj(elf, diagnostyczny):
     if u['generacje_rozmiar'] is not None and u['maks_procesow'] is not None and u['generacje_rozmiar'] != 8 * u['maks_procesow']:
         braki.append('rozmiar g_generacja_procesu != 8 * MAKS_PROCESOW')
     if diagnostyczny:
-        u['diag'] = {k: w.get(k) for k in list(WYRAZENIA_DIAG) + [x for m in TYPY_DIAG.values() for x in m.values()]}
-        if rozm.get('g_diag6s5ar_bufor') is not None and rozm['g_diag6s5ar_bufor'] != w.get('db_rozmiar'):
-            braki.append('rozmiar g_diag6s5ar_bufor != sizeof(Diag6s5aRBufor)')
+        u['diag'] = {k: w.get(k) for k in list(wyr_d) + [x for m in typy_d.values() for x in m.values()]}
+        if fmt == 3:
+            u['diag']['format'] = 3
+            if None not in (w.get('db_rozmiar'), w.get('db_zdarzenia'), w.get('dz_rozmiar')):
+                u['diag']['pojemnosc'] = (w['db_rozmiar'] - w['db_zdarzenia']) // w['dz_rozmiar']
+                if (w['db_rozmiar'] - w['db_zdarzenia']) % w['dz_rozmiar']:
+                    braki.append('Diag6s5aR3Bufor: rozmiar tablicy zdarzen nie jest wielokrotnoscia rekordu')
+        if fmt == 4:
+            u['diag']['format'] = 4
+            mg, dz = w.get('mg_rozmiar'), w.get('dz_rozmiar')
+            if None not in (mg, dz) and dz > 0:
+                u['diag']['pojemnosc'] = mg // dz
+                u['diag']['rozmiar_magazynu'] = mg
+                u['diag']['strony_magazynu'] = (mg + 4095) // 4096
+                if mg % dz or mg == 0:
+                    braki.append('Diag6s5aR4Magazyn: rozmiar nie jest dodatnia wielokrotnoscia rekordu')
+            if rozm.get('g_diag6s5ar4_deskryptor') != w.get('db_rozmiar'):
+                braki.append('rozmiar g_diag6s5ar4_deskryptor != sizeof(Diag6s5aR4Deskryptor)')
+        elif rozm.get('g_diag6s5ar_bufor') is not None and rozm['g_diag6s5ar_bufor'] != w.get('db_rozmiar'):
+            braki.append('rozmiar g_diag6s5ar_bufor != sizeof(bufora diagnostycznego)')
     else:
         u['diag'] = None
     u['braki'] = braki

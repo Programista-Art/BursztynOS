@@ -64,6 +64,9 @@ WYMAGANE_NATYWNE = WYMAGANE_AUDYTOR + ('cpu', 'proc-generacje', 'tss', 'gdt', 'i
                                        'shm-wskazniki', 'shm-generacje', 'shm-zajete', 'shm-mapowania', 'shm-fizyczne',
                                        'ramki-kodu', 'mbi', 'acpi-sdt', 'acpi-madt')
 WYMAGANE_DIAG = ('diag-zdarzenia',)
+WYMAGANE_DIAG4 = ('diag-zdarzenia', 'diag-magazyn')   # 6-S.5a-KVM3-V4: deskryptor + magazyn poza obrazem
+# 6-S.5a-KVM3-V4: przesuniecia deskryptora odczytywane z UKLADU (DWARF), nie z deklaracji goscia; stale semantyczne:
+ALOKACJA_GOTOWY_V4 = 1
 WYMAGANE_ATRYBUCJA = ('rejestry', 'tablice', 'pmm-wolne', 'pmm-dostepne', 'rejestr-vmm', 'procesy', 'hhdm-zakresy',
                       'hhdm-wylaczenia', 'hhdm-liczby', 'kontrakt', 'mapa-mb2', 'mmio')
 RE_OBSZAR_DYN = re.compile(r'^(shm-mapowania-p|shm-fizyczne-o)(\d{1,3})$')
@@ -76,7 +79,7 @@ K_OFF_MAPA_ADRES, K_OFF_MAPA_ROZMIAR, K_OFF_MAPA_FORMAT = 56, 64, 72
 MAPA_MB2_TAG6 = 1
 OBSZARY = ('pmm-wolne', 'pmm-dostepne', 'rejestr-vmm', 'procesy', 'hhdm-zakresy', 'hhdm-wylaczenia', 'hhdm-liczby',
            'kontrakt', 'mapa-mb2', 'tss', 'gdt', 'idt', 'stosy-awaryjne', 'proc-generacje', 'shm-obiekty', 'shm-wskazniki',
-           'shm-generacje', 'shm-zajete', 'ramki-kodu', 'mbi', 'acpi-sdt', 'acpi-madt', 'diag-zdarzenia')
+           'shm-generacje', 'shm-zajete', 'ramki-kodu', 'mbi', 'acpi-sdt', 'acpi-madt', 'diag-zdarzenia', 'diag-magazyn')
 NAZWA_OBSZARU = re.compile(r'^[a-z0-9-]{1,40}$')
 
 
@@ -479,7 +482,18 @@ def zbierz_surowe(zrodlo, u, obszar, obszary, zrodla):
     zrodla['shm-mapowania'] = {'kompletne': not bl_m, 'blad': '; '.join(bl_m) or None, 'adres': None, 'dlugosc': 0}
     zrodla['shm-fizyczne'] = {'kompletne': not bl_f, 'blad': '; '.join(bl_f) or None, 'adres': None, 'dlugosc': 0}
     obszar('ramki-kodu', lambda: zrodlo.zmienna('g_ramki_kodu', u['ramki_kodu']['rozmiar']), s.get('g_ramki_kodu'))
-    if u.get('diag'):
+    if u.get('diag') and u['diag'].get('format') == 4:
+        obszar('diag-zdarzenia', lambda: zrodlo.zmienna('g_diag6s5ar4_deskryptor', u['diag']['db_rozmiar']),
+               s.get('g_diag6s5ar4_deskryptor'))
+        if 'diag-zdarzenia' in obszary:
+            try:
+                pa, n = magazyn_v4(obszary['diag-zdarzenia'], u['diag'])
+                obszar('diag-magazyn', lambda: zrodlo.fiz(pa, n), pa)
+            except BladMigawki as e:
+                zrodla['diag-magazyn'] = {'kompletne': False, 'blad': str(e), 'adres': None, 'dlugosc': 0}
+        else:
+            zrodla['diag-magazyn'] = {'kompletne': False, 'blad': 'brak deskryptora', 'adres': None, 'dlugosc': 0}
+    elif u.get('diag'):
         obszar('diag-zdarzenia', lambda: zrodlo.zmienna('g_diag6s5ar_bufor', u['diag']['db_rozmiar']), s.get('g_diag6s5ar_bufor'))
     # MBI: zakres kontraktu "informacje rozruchu"; naglowek -> total_size (limit 1 MiB)
     mbi_pa = None
@@ -524,6 +538,37 @@ def zbierz_surowe(zrodlo, u, obszar, obszary, zrodla):
             zrodla['acpi-madt'] = {'kompletne': False, 'blad': str(e), 'adres': None, 'dlugosc': 0}
     else:
         zrodla.setdefault('acpi-madt', {'kompletne': False, 'blad': 'brak XSDT/RSDT', 'adres': None, 'dlugosc': 0})
+
+
+def va_kanoniczny(va):
+    """48-bit: bity 63..47 rowne (predykat; A.kanoniczny rozszerza znak, nie sprawdza)."""
+    return 0 <= va < 1 << 64 and (va >> 47) in (0, 0x1FFFF)
+
+
+def magazyn_v4(deskryptor, ud):
+    """6-S.5a-KVM3-V4: (pa, n) magazynu rekordow z deskryptora goscia - ZAWSZE przed odczytem i ograniczone ukladem.
+    Wskaznik i rozmiar z goscia nie sa zaufane: rozmiar/strony/pojemnosc/rozmiar rekordu musza byc rowne wartosciom
+    z DWARF artefaktu; pa wyrownany, ponizej MAKS_PHYS, bez przepelnienia; VA = HHDM + pa i kanoniczny; stan GOTOWY,
+    uzbrojony. Inaczej BladMigawki (magazyn nie jest czytany)."""
+    if len(deskryptor) != ud['db_rozmiar']:
+        raise BladMigawki(f'deskryptor: dlugosc {len(deskryptor)} != {ud["db_rozmiar"]}')
+    def pole(k, n=8):
+        return int.from_bytes(deskryptor[ud[k]:ud[k] + n], 'little')
+    st, kod = pole('db_stan_alokacji', 4), pole('db_kod_bledu', 4)
+    if st != ALOKACJA_GOTOWY_V4 or kod:
+        raise BladMigawki(f'magazyn: stan alokacji {st} kod bledu {kod} (brak magazynu = brak dowodu)')
+    if pole('db_uzbrojony', 4) != 1:
+        raise BladMigawki('magazyn: rejestrator nieuzbrojony')
+    n, strony, poj = pole('db_rozmiar_magazynu'), pole('db_strony_magazynu'), pole('db_pojemnosc', 4)
+    if n != ud['rozmiar_magazynu'] or strony != ud['strony_magazynu'] or poj != ud['pojemnosc'] or \
+            pole('db_rozmiar_rekordu', 4) != ud['dz_rozmiar']:
+        raise BladMigawki(f'magazyn: rozmiar {n} strony {strony} pojemnosc {poj} niezgodne z ukladem artefaktu')
+    pa, va = pole('db_pa_magazynu'), pole('db_magazyn')
+    if pa == 0 or pa & (STRONA - 1) or pa >= A.MAKS_PHYS or pa + strony * STRONA > A.MAKS_PHYS:
+        raise BladMigawki(f'magazyn: pa {pa:#x} niepoprawny')
+    if va != A.HHDM + pa or not va_kanoniczny(va):
+        raise BladMigawki(f'magazyn: VA {va:#x} != HHDM + pa {pa:#x}')
+    return pa, n
 
 
 class ZrodloQMP:
@@ -713,7 +758,8 @@ def sprawdz_dlugosci(meta, ob, zrodla):
                      'mbi': lambda: struct.unpack_from('<I', ob['mbi'], 0)[0],
                      'acpi-sdt': lambda: struct.unpack_from('<I', ob['acpi-sdt'], 4)[0],
                      'acpi-madt': lambda: struct.unpack_from('<I', ob['acpi-madt'], 4)[0],
-                     'diag-zdarzenia': lambda: u['diag']['db_rozmiar']}
+                     'diag-zdarzenia': lambda: u['diag']['db_rozmiar'],
+                     'diag-magazyn': lambda: u['diag']['rozmiar_magazynu']}
             if n in stale:
                 return stale[n]()
             m = RE_OBSZAR_DYN.match(n)
@@ -757,7 +803,8 @@ def wymagane_zrodla(tryb, meta):
         raise ValueError(f'tryb {tryb!r}')
     if tryb == 'syntetyczny':
         return WYMAGANE_AUDYTOR
-    return WYMAGANE_NATYWNE + (WYMAGANE_DIAG if (meta.get('uklad') or {}).get('diag') else ())
+    d = (meta.get('uklad') or {}).get('diag')
+    return WYMAGANE_NATYWNE + ((WYMAGANE_DIAG4 if d.get('format') == 4 else WYMAGANE_DIAG) if d else ())
 
 
 def wej_z_migawki(m, wymagane=WYMAGANE_AUDYTOR):
@@ -1053,7 +1100,45 @@ def wczytaj_kontrakt_tozsamosci(sciezka):
     pk = k.get('punkty')
     if not isinstance(pk, list) or not pk or len(pk) != len(set(pk)) or not all(isinstance(x, str) and x for x in pk):
         b.append('kontrakt: punkty (niepusta lista unikalnych identyfikatorow)')
+    if k.get('wersja_kontraktu', 1) == 2:
+        b += bledy_kontraktu_v2(k)
+    elif 'wersja_kontraktu' in k:
+        b.append('kontrakt: nieobslugiwana wersja_kontraktu')
     return (k if not b else None), b
+
+
+# 6-S.5a-KVM3-P: kontrakt v2 (pole wersja_kontraktu = 2): manifest narzedzi hosta (z zaleznosciami przechodnimi),
+# commit narzedzi hosta ODDZIELNIE od commitu zrodla artefaktu, plan sledzenia zdarzen per punkt (epoka konczaca sie
+# w punkcie: PELNY = pelna historia wymagana, TYLKO_STAN = celowo nieobserwowana; PELNY+ TYLKO_STAN*).
+TRYBY_SLEDZENIA = ('PELNY', 'TYLKO_STAN')
+
+
+def sha256_json(obj):
+    return hashlib.sha256((json.dumps(obj, sort_keys=True, ensure_ascii=True) + '\n').encode()).hexdigest()
+
+
+def bledy_kontraktu_v2(k):
+    b = []
+    if not isinstance(k.get('narzedzia_commit'), str) or not re.fullmatch(r'[0-9a-f]{40}', k['narzedzia_commit']):
+        b.append('kontrakt v2: narzedzia_commit (40 hex)')
+    n = k.get('narzedzia')
+    if not isinstance(n, dict) or n.get('format') != 'bursztyn-manifest-narzedzi-kvm3p' or not isinstance(n.get('pliki'), dict) \
+            or not n['pliki'] or not all(isinstance(h, str) and RE_SHA.match(h) for h in n['pliki'].values()):
+        b.append('kontrakt v2: narzedzia (manifest z plikami i skrotami)')
+    sl, pk = k.get('sledzenie'), k.get('punkty')
+    if not isinstance(sl, list) or not isinstance(pk, list) or len(sl) != len(pk) or not all(x in TRYBY_SLEDZENIA for x in sl):
+        b.append('kontrakt v2: sledzenie (lista PELNY/TYLKO_STAN o dlugosci listy punktow)')
+    elif not sl or sl[0] != 'PELNY' or any(a == 'TYLKO_STAN' and c == 'PELNY' for a, c in zip(sl, sl[1:])):
+        b.append('kontrakt v2: sledzenie musi miec postac PELNY+ TYLKO_STAN* (brak powrotu do PELNY)')
+    return b
+
+
+def sprawdz_narzedzia(kontrakt):
+    """Kontrakt v2: pliki narzedzi na dysku i ZALADOWANE moduly == manifest kontraktu (lista bledow)."""
+    if kontrakt.get('wersja_kontraktu', 1) != 2:
+        return []
+    import manifest_narzedzi_kvm3p as MN
+    return MN.sprawdz(kontrakt['narzedzia']) + MN.sprawdz_zaladowane(kontrakt['narzedzia'])
 
 
 def sprawdz_tozsamosc(m, kontrakt, punkt, kat_migawki=None, sciezka_kontraktu=None):
@@ -1072,6 +1157,12 @@ def sprawdz_tozsamosc(m, kontrakt, punkt, kat_migawki=None, sciezka_kontraktu=No
     for n in ('commit', 'rodzaj_artefaktu', 'sesja', 'instrumentacja_sha256') + POLA_SHA:
         if art.get(n) != kontrakt.get(n):
             b.append(f'{n}: migawka {art.get(n)!r} != kontrakt {kontrakt.get(n)!r}')
+    if kontrakt.get('wersja_kontraktu', 1) == 2:
+        if art.get('narzedzia_manifest_sha256') != sha256_json(kontrakt.get('narzedzia')):
+            b.append('narzedzia_manifest_sha256: migawka != manifest narzedzi kontraktu')
+        if art.get('narzedzia_commit') != kontrakt.get('narzedzia_commit'):
+            b.append('narzedzia_commit: migawka != kontrakt')
+        b += [f'narzedzia audytu: {x}' for x in sprawdz_narzedzia(kontrakt)]
     u = meta.get('uklad') or {}
     try:
         import uklad_jadra_kvm3 as UK

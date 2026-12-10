@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Faza 6-S.5a-AUD-R: adapter sesji KVM-3 (WERSJA kvm3-1). Historyczne adaptery (sesja_6s5a.py, kopie w
+"""Faza 6-S.5a-AUD-R / KVM3-P: adapter sesji KVM-3 (WERSJA kvm3-2; kvm3-1 = AUD-R, zachowany w historii). Historyczne adaptery (sesja_6s5a.py, kopie w
 .brb-build/6s5a-nat/v2/) pozostaja bez zmian - ten plik ich NIE zastepuje.
 
 URUCHOMIENIE SESJI (main) WYMAGA OSOBNEJ AUTORYZACJI WLASCICIELA. Testy uzywaja wylacznie logiki punktow z atrapami QMP.
@@ -35,6 +35,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import struct
 import sys
 import time
@@ -45,7 +46,7 @@ import migawka_6s5a as M  # noqa: E402
 import inspekcja_ist_6s5a as I  # noqa: E402
 import uklad_jadra_kvm3 as UK  # noqa: E402
 
-WERSJA_ADAPTERA = 'kvm3-1'
+WERSJA_ADAPTERA = 'kvm3-3'   # 6-S.5a-KVM3-P: kontrakt v2 (manifest narzedzi, plan sledzenia), jednoznaczny kod wyjscia
 BUDZET_S = 300.0
 ZAPAS_PRZECHWYCENIA_S = 30.0
 RE_OKNO = re.compile(r'PUNKT (\S+) OKNO ms=(\d+)\r?\n')
@@ -120,6 +121,9 @@ class Kontekst:
     def artefakty(self, punkt, numer):
         a = {k: self.kontrakt.get(k) for k in ('commit', 'rodzaj_artefaktu', 'instrumentacja_sha256', 'sesja') + M.POLA_SHA}
         a.update(punkt=punkt, numer_punktu=numer, adapter_wersja=WERSJA_ADAPTERA)
+        if self.kontrakt.get('wersja_kontraktu', 1) == 2:
+            a.update(narzedzia_manifest_sha256=M.sha256_json(self.kontrakt.get('narzedzia')),
+                     narzedzia_commit=self.kontrakt.get('narzedzia_commit'))
         return a
 
 
@@ -264,7 +268,18 @@ class Przechwytywanie:
         brak = [p for p in self.oczekiwane if p not in st]
         kompletna = not brak and all(st.get(p) == 'PRZECHWYCONY' for p in self.oczekiwane) and \
             all(r['status'] == 'PRZECHWYCONY' for r in self.rekordy)
-        return {'oczekiwane': self.oczekiwane, 'statusy': st, 'nieobsluzone': brak,
+        sl = self.ktx.kontrakt.get('sledzenie') or []
+        okna = []
+        for i in range(1, len(self.oczekiwane)):
+            a, b = self.oczekiwane[i - 1], self.oczekiwane[i]
+            if st.get(a) != 'PRZECHWYCONY' or st.get(b) != 'PRZECHWYCONY':
+                h = 'NIEKOMPLETNE (brak opublikowanej migawki na granicy okna - historii nie odtwarza sie z pozniejszych migawek)'
+            elif i < len(sl) and sl[i] == 'TYLKO_STAN':
+                h = 'CELOWO-NIEZBIERANE (atrybucja wylacznie stanowa)'
+            else:
+                h = 'DO-AUDYTU-OFFLINE (kompletnosc ustala atrybucja po zatrzymaniu VM)'
+            okna.append({'przed': a, 'po': b, 'historia_zdarzen': h})
+        return {'oczekiwane': self.oczekiwane, 'statusy': st, 'nieobsluzone': brak, 'okna_zdarzen': okna,
                 'werdykt_przechwycenia': 'KOMPLETNE' if kompletna else 'NIEKOMPLETNE'}
 
     def audyty_odroczone(self, sciezka_kontraktu):
@@ -327,6 +342,62 @@ KONIEC_TESTU = '[6S5A-KVM] TESTY ZAKONCZONE'
 GOTOWY = 'System operacyjny gotowy!'
 
 
+KOD_NA_SUCHO = 10   # kontrola tozsamosci bez QEMU zakonczona zgodnie (nie jest wykonaniem natywnym)
+KOD_ODMOWY = 4      # odmowa przed wykonaniem (tozsamosc, kontrakt, bramka zasobow) albo KVM nieaktywne
+KOD_NIEKOMPLETNA = 2
+
+
+class PrzerwanieSesji(Exception):
+    """6-S.5a-KVM3-V4: wczesne zakonczenie przebiegu (KVM nieaktywne, rozruch nieudany) - ZAWSZE przez finally,
+    jeden autorytatywny wynik (poprzednio `return 1/4` w bloku try omijal kod policzony w finally)."""
+
+
+class Przerwano(BaseException):
+    """SIGTERM (np. zewnetrzny timeout) zamieniony na wyjatek: finally zatrzymuje QEMU i zapisuje wynik."""
+
+
+def mem_available_mib():
+    return int(re.search(r'MemAvailable:\s+(\d+)', pathlib.Path('/proc/meminfo').read_text())[1]) >> 10
+
+
+def odmowa(powod, **dodatkowe):
+    """Odmowa przed utworzeniem katalogu sesji: JSON na stdout z TYM SAMYM kodem, ktory zwraca proces."""
+    print(json.dumps(dict({'status_sesji': {'status': 'ODMOWA', 'powody': [powod]}, 'kod_wyjscia': KOD_ODMOWY}, **dodatkowe),
+                     ensure_ascii=False, default=str))
+    return KOD_ODMOWY
+
+
+def kod_wyjscia(w):
+    """Jednoznaczny kod sesji (6-S.5a-KVM3-P; poprzednio kod 0 takze przy BUDZET-WYCZERPANY). 0 = przechwycenie
+    KOMPLETNE (rozruch i test jadra SUKCES, wszystkie punkty kontraktu przechwycone, budzet nieprzekroczony, ISO
+    niezmienione) - NIE jest akceptacja (ta wynika wylacznie z audytow offline po zatrzymaniu VM); 2 = sesja NIEKOMPLETNA.
+    Ustawia w['status_sesji'] z powodami."""
+    pow = []
+    if w.get('kvm_nieaktywne'):
+        pow.append('KVM nieaktywne (bez powrotu do TCG)')
+    if w.get('wyjatek'):
+        pow.append(f'wyjatek wewnetrzny: {w["wyjatek"]}')
+    if w.get('przerwano'):
+        pow.append(f'przerwano: {w["przerwano"]}')
+    if w.get('wyjatek_finalizacji'):
+        pow.append(f'wyjatek finalizacji: {w["wyjatek_finalizacji"]}')
+    if w.get('budzet_przekroczony'):
+        pow.append('budzet QEMU przekroczony (proces zabity)')
+    if w.get('rozruch') != 'SUKCES':
+        pow.append(f'rozruch: {w.get("rozruch")!r}')
+    if w.get('test') != 'SUKCES':
+        pow.append(f'test jadra: {w.get("test")!r}')
+    if (w.get('rozliczenie') or {}).get('werdykt_przechwycenia') != 'KOMPLETNE':
+        pow.append('przechwycenie punktow niekompletne')
+    if w.get('iso_po') != 'NIEZMIENIONE':
+        pow.append(f'ISO po sesji: {w.get("iso_po")!r}')
+    w['status_sesji'] = {'status': 'NIEKOMPLETNA' if pow else 'PRZECHWYCENIE-KOMPLETNE', 'powody': pow,
+                         'uwaga': 'status przechwycenia nie jest akceptacja; akceptacja wylacznie z audytow offline'}
+    if w.get('kvm_nieaktywne'):
+        return KOD_ODMOWY
+    return KOD_NIEKOMPLETNA if pow else 0
+
+
 def polecenie_qemu(kod_ovmf, zmienne, iso, com1, sock):
     """Profil 6-S.5a v2 (KVM-2) bez zmian: JEDEN port szeregowy (bez COM2), 2 GiB, 1 vCPU, KVM jedynym akceleratorem."""
     return ['qemu-system-x86_64', *PROFIL_QEMU,
@@ -337,7 +408,20 @@ def polecenie_qemu(kod_ovmf, zmienne, iso, com1, sock):
             '-serial', f'file:{com1}', '-qmp', f'unix:{sock},server=on,wait=off', '-display', 'none']
 
 
-def main():  # pragma: no cover - uruchamia QEMU/KVM: WYLACZNIE po osobnej autoryzacji wlasciciela (procedura KVM-3)
+def main():
+    """Jedyny punkt wyjscia: kod procesu == kod_wyjscia w JSON na kazdej sciezce; nieobsluzony wyjatek przed sesja =
+    NIEKOMPLETNA (2) z JSON na stdout (nigdy traceback z kodem 1 sprzecznym z raportem)."""
+    try:
+        return przebieg_glowny()
+    except SystemExit:
+        raise
+    except BaseException as e:  # noqa: BLE001
+        print(json.dumps({'status_sesji': {'status': 'NIEKOMPLETNA', 'powody': [f'wyjatek wewnetrzny: {type(e).__name__}: {e}']},
+                          'kod_wyjscia': KOD_NIEKOMPLETNA}, ensure_ascii=False))
+        return KOD_NIEKOMPLETNA
+
+
+def przebieg_glowny():  # pragma: no cover - uruchamia QEMU/KVM: WYLACZNIE po osobnej autoryzacji wlasciciela (procedura KVM-3)
     a = argparse.ArgumentParser()
     for x in ('--kontrakt', '--iso', '--elf', '--stripped', '--efi', '--uklad', '--katalog'):
         a.add_argument(x, required=True)
@@ -347,33 +431,42 @@ def main():  # pragma: no cover - uruchamia QEMU/KVM: WYLACZNIE po osobnej autor
     import threading
     kontrakt, bk = M.wczytaj_kontrakt_tozsamosci(o.kontrakt)
     if bk:
-        print('ODMOWA: kontrakt:', bk)
-        return 4
+        return odmowa(f'kontrakt: {bk}')
+    if kontrakt.get('wersja_kontraktu', 1) != 2:
+        return odmowa('sesja KVM-3 wymaga kontraktu v2 (manifest narzedzi, plan sledzenia)')
+    bn = M.sprawdz_narzedzia(kontrakt)
+    if bn:
+        return odmowa(f'tozsamosc narzedzi hosta: {bn}')
     uklad = json.loads(pathlib.Path(o.uklad).read_text())
     b = sprawdz_artefakty_startowe(kontrakt, {'elf_sha256': o.elf, 'stripped_sha256': o.stripped, 'iso_sha256': o.iso,
                                               'efi_sha256': o.efi}, uklad)
     if b:
-        print('ODMOWA: tozsamosc artefaktow:', b)
-        return 4
+        return odmowa(f'tozsamosc artefaktow: {b}')
     okna = zakresy_okna(I.parsuj_nm(subprocess.run(['x86_64-linux-gnu-nm', '-C', '-S', o.elf], capture_output=True,
                                                    text=True, check=True).stdout))
     if not o.wykonaj_kvm3:
         print(json.dumps({'tozsamosc': 'ZGODNA', 'okna': {k: [hex(x), hex(y)] for k, (x, y) in okna.items()},
-                          'qemu': 'NIE URUCHOMIONO (brak --wykonaj-kvm3)'}, indent=1))
-        return 0
+                          'narzedzia': 'ZGODNE z manifestem kontraktu', 'qemu': 'NIE URUCHOMIONO (brak --wykonaj-kvm3)', 'kod_wyjscia': KOD_NA_SUCHO},
+                         indent=1))
+        return KOD_NA_SUCHO
     from blokada_qemu import WylacznoscQemu
     import uruchom_ovmf as U
     import sesja_6s4 as S4
     import sesja_6s5a as H                       # historyczny adapter: tylko segmenty_audytora (bez zmian)
-    mem = int(re.search(r'MemAvailable:\s+(\d+)', pathlib.Path('/proc/meminfo').read_text())[1]) >> 10
+    bn = M.sprawdz_narzedzia(kontrakt)           # po imporcie leniwym: wszystkie zaladowane moduly == manifest
+    if bn:
+        return odmowa(f'tozsamosc narzedzi hosta (po imporcie): {bn}')
+    mem = mem_available_mib()
     if mem < 4096:
-        print(f'SESJA: BLOCKED - MemAvailable {mem} MiB < 4096 MiB')
-        return 4
+        return odmowa(f'bramka zasobow: MemAvailable {mem} MiB < 4096 MiB')
     if not re.fullmatch(r'[A-Za-z0-9_-]+', kontrakt['sesja']):
-        print('ODMOWA: niedozwolona nazwa sesji')
-        return 4
+        return odmowa('niedozwolona nazwa sesji')
     kat = pathlib.Path(o.katalog) / kontrakt['sesja']
     kat.mkdir(parents=True, exist_ok=False)
+    kn = kat / 'kopia-narzedzi'                  # zachowane dokladne wersje modulow (manifest kontraktu)
+    kn.mkdir()
+    for nazwa in sorted(kontrakt['narzedzia']['pliki']):
+        shutil.copy2(pathlib.Path(__file__).resolve().parent / nazwa, kn / nazwa)
     S4.ELF = pathlib.Path(o.elf).resolve()
     w = {'sesja': kontrakt['sesja'], 'adapter': WERSJA_ADAPTERA, 'mem_available_mib_przed': mem, 'budzet_s': BUDZET_S,
          'kontrakt_sha256': sha256_pliku(o.kontrakt), 'okna': {k: [hex(x), hex(y)] for k, (x, y) in okna.items()}}
@@ -394,17 +487,21 @@ def main():  # pragma: no cover - uruchamia QEMU/KVM: WYLACZNIE po osobnej autor
         straznik.daemon = True
         straznik.start()
         qmp = None
+        stary_sigterm = signal.getsignal(signal.SIGTERM)
+        signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(Przerwano('SIGTERM')))
         try:
+          try:
             qmp = U.Qmp(sock, limit=30)
             w['query-kvm'] = qmp.polecenie('query-kvm').get('return')
             if not (w['query-kvm'] or {}).get('enabled') or not w['query-kvm'].get('present'):
                 w['wynik'] = 'BLOCKED: KVM nieaktywne - bez powrotu do TCG'
-                return 4
+                w['kvm_nieaktywne'] = True
+                raise PrzerwanieSesji('kvm')
             stan, _ = S4.czekaj(com1, proc, GOTOWY, max(1, termin - time.monotonic()))
             w['rozruch'] = stan
             if stan != 'SUKCES':
                 w['wynik'] = 'BLOCKED: rozruch ' + stan
-                return 1
+                raise PrzerwanieSesji('rozruch')
             while time.monotonic() < termin - ZAPAS_PRZECHWYCENIA_S:
                 log = czytaj()
                 if P is None and RE_OKNO.search(log):
@@ -431,36 +528,48 @@ def main():  # pragma: no cover - uruchamia QEMU/KVM: WYLACZNIE po osobnej autor
                     break
                 time.sleep(0.2)
             w.setdefault('test', 'BUDZET-WYCZERPANY')
-            return 0
+          except PrzerwanieSesji:
+            pass
+          except Exception as e:  # noqa: BLE001 - wyjatek wewnetrzny: wynik NIEKOMPLETNA, nigdy cichy sukces
+            w['wyjatek'] = f'{type(e).__name__}: {e}'
+          except (KeyboardInterrupt, Przerwano) as e:
+            w['przerwano'] = f'{type(e).__name__}: {e}' if str(e) else type(e).__name__
         finally:
-            if P is not None:
-                w['punkty'] = P.rekordy
-                w['rozliczenie'] = P.rozliczenie()
-            else:
-                w['rozliczenie'] = {'werdykt_przechwycenia': 'NIEKOMPLETNE', 'nieobsluzone': list(kontrakt['punkty'])}
-            try:
-                w['qemu_vmhwm_kib'] = int(re.search(r'VmHWM:\s+(\d+)', pathlib.Path(f'/proc/{proc.pid}/status').read_text())[1])
-            except Exception as e:  # noqa: BLE001
-                w['qemu_vmhwm_kib'] = f'brak: {e}'
-            if qmp is not None:
+            signal.signal(signal.SIGTERM, stary_sigterm)
+            try:   # finalizacja nie moze ominac zapisu wyniku: wyjatek -> NIEKOMPLETNA
+                if P is not None:
+                    w['punkty'] = P.rekordy
+                    w['rozliczenie'] = P.rozliczenie()
+                else:
+                    w['rozliczenie'] = {'werdykt_przechwycenia': 'NIEKOMPLETNE', 'nieobsluzone': list(kontrakt['punkty'])}
                 try:
-                    qmp.polecenie('quit')
-                except Exception:  # noqa: BLE001
-                    pass
-            try:
-                proc.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-            straznik.cancel()
-            w['qemu_kod'], w['qemu_czas_s'] = proc.returncode, round(time.monotonic() - t0, 1)
-            w['iso_po'] = 'NIEZMIENIONE' if sha256_pliku(o.iso) == kontrakt['iso_sha256'] else 'ZMIENIONE'
-            # audyty WYLACZNIE po zatrzymaniu VM (osobne obciazenia pod uruchamiaczem, budzet audytora 640 MiB)
-            if P is not None:
-                zapisz_json_atomowo(kat / 'audyty-odroczone.json', P.audyty_odroczone(pathlib.Path(o.kontrakt).resolve()))
+                    w['qemu_vmhwm_kib'] = int(re.search(r'VmHWM:\s+(\d+)', pathlib.Path(f'/proc/{proc.pid}/status').read_text())[1])
+                except Exception as e:  # noqa: BLE001
+                    w['qemu_vmhwm_kib'] = f'brak: {e}'
+                if qmp is not None:
+                    try:
+                        qmp.polecenie('quit')
+                    except Exception:  # noqa: BLE001
+                        pass
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                straznik.cancel()
+                w['qemu_kod'], w['qemu_czas_s'] = proc.returncode, round(time.monotonic() - t0, 1)
+                w['iso_po'] = 'NIEZMIENIONE' if sha256_pliku(o.iso) == kontrakt['iso_sha256'] else 'ZMIENIONE'
+                # audyty WYLACZNIE po zatrzymaniu VM (osobne obciazenia pod uruchamiaczem, budzet audytora 640 MiB)
+                if P is not None:
+                    zapisz_json_atomowo(kat / 'audyty-odroczone.json', P.audyty_odroczone(pathlib.Path(o.kontrakt).resolve()))
+            except BaseException as e:  # noqa: BLE001
+                w['wyjatek_finalizacji'] = f'{type(e).__name__}: {e}'
+            w['kod_wyjscia'] = kod_wyjscia(w)
             zapis()
             print(json.dumps({k: w.get(k) for k in ('query-kvm', 'rozruch', 'test', 'rozliczenie', 'qemu_vmhwm_kib',
-                                                    'qemu_czas_s', 'iso_po')}, indent=1, ensure_ascii=False, default=str))
+                                                    'qemu_czas_s', 'iso_po', 'status_sesji', 'kod_wyjscia')}, indent=1, ensure_ascii=False,
+                             default=str))
+    return w['kod_wyjscia']
 
 
 if __name__ == '__main__':
