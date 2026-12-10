@@ -49,6 +49,13 @@ class Swiat:
         self.shm = []
         self.segmenty = []
         self.cr3_cpu = self.baza
+        # 6-S.5a-AUD: niezalezny kontrakt HHDM (mapa programu rozruchowego, kontrakt BRB, MMIO) i twierdzenie jadra
+        self.ram_konca = RAM_RAMEK << 12
+        self.kontrakt = [{'poczatek': 0x45000, 'dlugosc': 0x1000, 'rodzaj': 1, 'flagi': 0}]
+        self.mmio = [(A.LAPIC_MMIO_ARCH, A.LAPIC_MMIO_ARCH + 0x1000), (A.IOAPIC_MMIO_ARCH, A.IOAPIC_MMIO_ARCH + 0x1000)]
+        self.mapa_pamieci = None             # None = jeden zakres RAM [0, ram_konca)
+        self.hhdm_zakresy = None             # None = zgodne z modelem niezaleznym
+        self.hhdm_wylaczenia = None
 
     def nowa(self, pa=None):
         if pa is None:
@@ -104,7 +111,14 @@ class Swiat:
         w = dict(baza=self.baza, korzenie=list(self.klony), liczba_rejestru=len(self.klony), cr3_cpu=self.cr3_cpu,
                  procesy=list(self.procesy), nxe=True, cpu=dict(CPU_OK),
                  pmm={'wolne': bytes(self.wolne), 'dostepne': bytes(self.dostepne)},
-                 segmenty=self.segmenty, shm=list(self.shm), stany_zywe={'GOTOWY', 'ZABLOKOWANY'})
+                 segmenty=self.segmenty, shm=list(self.shm), stany_zywe={'GOTOWY', 'ZABLOKOWANY'},
+                 rozruch={'mapa_pamieci': self.mapa_pamieci or [(0, self.ram_konca, 1)], 'kontrakt': list(self.kontrakt),
+                          'mmio': list(self.mmio), 'zrodla': {'fikstura': 'host'}},
+                 hhdm={'zakresy': self.hhdm_zakresy if self.hhdm_zakresy is not None else
+                       [(0, self.ram_konca)] + [(z['poczatek'], z['poczatek'] + z['dlugosc']) for z in self.kontrakt
+                                                if z['rodzaj'] == 1],
+                       'wylaczenia': self.hhdm_wylaczenia if self.hhdm_wylaczenia is not None else list(self.mmio),
+                       'przepelnione': False})
         w.update(zm)
         return w
 
@@ -362,6 +376,7 @@ t, i = s.lisc(s.baza, HHDM + 0x46000); s.t[t][i] = 0x46000 | P | U | NX
 oczekuj('F15f-HHDM-uzytkownika', s.audyt(), 'FAIL', {'hhdm-nieautoryzowany', 'wolna-ramka-zmapowana'})
 # F23: legalne duze liscie - HHDM jedna strona 1 GiB i tozsamosc stronami 2 MiB; przedzialy zamiast ramek
 s = Swiat()
+s.ram_konca = 1 << 30
 s.dostepne = bytearray(b'\xff' * ((1 << 18) // 8))   # 1 GiB RAM dostepnego w PMM (ramki 0..2^18-1)
 s.dostepne = s.dostepne + bytearray((1 << 17) - (1 << 18) // 8)
 s.mapuj(s.baza, HHDM, 0, P | W | NX, rozmiar=1 << 30, posrednie=P | W)
@@ -407,8 +422,10 @@ sprawdz(all(A.kontrakt_przedzialu(r, r) is None for r in (1 << 12, 1 << 21, 1 <<
 sprawdz(A.kontrakt_przedzialu((1 << 39) - 0x1000, 0x1000, 1 << 39) is None and
         A.kontrakt_przedzialu(1 << 39, 0x1000, 1 << 39) is not None, 'F13f: granica kontraktu z MAXPHYADDR (nie 52 bity)')
 # F26: kontrakt zasobowy - przekroczenie => NIEKOMPLETNE z opisem limitu (nigdy PASS, nigdy FAIL jako dowod)
+# 6-S.5a-AUD: MAKS_OPERACJI_RAMEK 100 -> 1 (autoryzacja HHDM nie czyta juz mapy dostepnosci per lisc; stan legalny
+# wykonuje tylko kontrole wolnych ramek dla kilku liczonych segmentow, ponizej 100)
 for nazwa, wart in (('MAKS_TABLIC', 10), ('MAKS_LISCI', 100), ('MAKS_ODWIEDZIN_WPISOW', 4096),
-                    ('MAKS_OPERACJI_RAMEK', 100), ('MAKS_KORZENI', 1), ('MAKS_SEGMENTOW_OBRAZU', 0)):
+                    ('MAKS_OPERACJI_RAMEK', 1), ('MAKS_KORZENI', 1), ('MAKS_SEGMENTOW_OBRAZU', 0)):
     stara = getattr(A, nazwa)
     setattr(A, nazwa, wart)
     try:
@@ -430,7 +447,10 @@ import time as _time
 _t0 = _time.monotonic()
 w = s.audyt()
 _dt = _time.monotonic() - _t0
-sprawdz(w['werdykt'] == 'NIEKOMPLETNE' and 'odwiedziny wpisow' in w['braki'][0], f'F27 limit odwiedzin: {w["braki"][:1]}')
+# 6-S.5a-AUD: kazda ponowna wizyta liscia jest kontekstem dodatkowym - limit kontekstow moze zadzialac przed limitem
+# odwiedzin; oba sa granicami strukturalnymi (NIEKOMPLETNE)
+sprawdz(w['werdykt'] == 'NIEKOMPLETNE' and ('odwiedziny wpisow' in w['braki'][0] or 'konteksty dodatkowe' in w['braki'][0]),
+        f'F27 limit strukturalny: {w["braki"][:1]}')
 sprawdz(_dt < 60, f'F27 czas ograniczony: {_dt:.1f} s')
 print(f'[6S5A-AUDYTOR] F27 czas={_dt:.2f}s (limit odwiedzin {A.MAKS_ODWIEDZIN_WPISOW})')
 # F28: diagnostyka ograniczona - wiele naruszen: szczegoly <= MAKS_NARUSZEN_ZAPISANYCH, liczniki pelne
@@ -485,6 +505,7 @@ sprawdz(w['klasy'].get('jadro-dynamiczne', 0) >= 2, f'F30e MMIO oceniane jako ma
 
 def swiat_duze(z_1g=True, pat_1g=False):
     s = Swiat()
+    s.ram_konca = 1 << 30
     s.dostepne = bytearray(b'\xff' * ((1 << 18) // 8)) + bytearray((1 << 17) - (1 << 18) // 8)
     if z_1g:
         s.mapuj(s.baza, HHDM, 0x1000 if pat_1g else 0, P | W | NX, rozmiar=1 << 30, posrednie=P | W)
@@ -595,8 +616,320 @@ finally:
     A.rozlicz_przedzialy = stara
 sprawdz(w['werdykt'] == 'NIEKOMPLETNE' and 'brak pamieci' in (w['braki'] or [''])[0],
         f'F36c wstrzykniety brak pamieci -> NIEKOMPLETNE: {w["werdykt"]} braki={len(w["braki"])}')
-sprawdz(A.szacunek_pamieci(A.MAKS_LISCI, A.MAKS_TABLIC) > A.BUDZET_PAMIECI_MIB << 20,
-        'F36d granice strukturalne nie mieszcza sie w budzecie - budzet pamieci jest konieczny')
+# 6-S.5a-AUD (odwrocenie F36d po przeprojektowaniu pamieci): granice strukturalne MIESZCZA sie w budzecie, wiec
+# budzet nie odrzuca juz stanow w granicach (KVM-2: K1, K2, K4-K6 NIEKOMPLETNE z budzetu); budzet nadal dziala (F36b)
+sprawdz(A.szacunek_pamieci(A.MAKS_LISCI + A.MAKS_KONTEKSTOW, A.MAKS_TABLIC) <= A.BUDZET_PAMIECI_MIB << 20,
+        'F36d granice strukturalne (liscie + konteksty, tablice) mieszcza sie w budzecie 640 MiB')
+# ================================================================ 6-S.5a-AUD: autoryzacja HHDM, przedzialy, konteksty
+FB = 0x1F0000                       # framebuffer (MMIO) wewnatrz zakresu RAM fikstury - musi byc wylaczony z HHDM
+
+
+def A_zer(mapa, f):
+    mapa[f >> 3] &= ~(1 << (f & 7))
+
+
+def z_fb(s, wylaczony_przez_jadro=True):
+    s.kontrakt.append({'poczatek': FB, 'dlugosc': 0x1000, 'rodzaj': 5, 'flagi': 1})
+    if wylaczony_przez_jadro:
+        s.hhdm_wylaczenia = list(s.mmio) + [(FB, FB + 0x1000)]
+    A_zer(s.dostepne, FB >> 12)
+    A_zer(s.wolne, FB >> 12)
+
+
+def powody(w):
+    return sorted({n.get('powod') for n in w['naruszenia'] if n['rodzaj'] == 'hhdm-nieautoryzowany'})
+
+
+# G1 (defekt KVM-2): HHDM nad RAM STALE ZAREZERWOWANYM (niski 1 MiB, podklad obrazu, struktury BRB) - bit dostepnosci
+# wyzerowany, ale ramki naleza do pokrycia HHDM -> autoryzowane (stary audytor: hhdm-nieautoryzowany)
+s, k1, k2 = legalny()
+for f in list(range(0, 256)) + [0x45000 >> 12, 0x1E0, 0x1E1]:
+    A_zer(s.dostepne, f)
+    A_zer(s.wolne, f)
+s.kontrakt.append({'poczatek': 0x1E0000, 'dlugosc': 0x2000, 'rodzaj': 6, 'flagi': 0})   # struktury BRB
+w = s.audyt()
+oczekuj('G1-HHDM-nad-RAM-stale-zarezerwowanym', w, 'PASS')
+sprawdz(w['klasy'].get('hhdm') == RAM_RAMEK and w['klasy'].get('nieautoryzowany') is None, f'G1 klasy {w["klasy"]}')
+kat = w['kategorie_pamieci']
+sprawdz(kat.get('ram') == 512 and kat.get('niska_pamiec_ram') == 256 and kat.get('obraz_podklad') == 1 and
+        kat.get('struktury_brb_odzyskiwalne') == 2 and kat.get('ram_stale_zarezerwowany') == 258 and
+        kat.get('hhdm_autoryzowane') == 512 and kat.get('mmio') == 2, f'G1 kategorie {kat}')
+# G1b: ta sama sytuacja w modelu starego audytora (mapa dostepnosci jako autorytet) bylaby FAIL - kontrola, ze fikstura
+# rozroznia: jedyna roznica wzgledem G1 to brak niezaleznego modelu => NIEKOMPLETNE (nie PASS i nie FAIL)
+oczekuj('G1b-bez-modelu-HHDM', s.audyt(rozruch=None), 'NIEKOMPLETNE')
+# G2: lisc HHDM nad WYLACZENIEM (framebuffer w kontrakcie + wylaczenie jadra) -> nieautoryzowany (powod: wylaczenie)
+s, k1, k2 = legalny()
+z_fb(s)
+w = s.audyt()
+oczekuj('G2-HHDM-nad-wylaczeniem', w, 'FAIL', {'hhdm-nieautoryzowany'})
+sprawdz(powody(w) == ['wylaczenie'] and w['rodzaje']['hhdm-nieautoryzowany'] == 1, f'G2 powody {powody(w)}')
+# G2b: wylaczenie znane TYLKO niezaleznie (jadro go nie deklaruje) -> lisc nieautoryzowany + brak wylaczenia
+s, k1, k2 = legalny()
+z_fb(s, wylaczony_przez_jadro=False)
+oczekuj('G2b-wylaczenie-tylko-niezalezne', s.audyt(), 'FAIL', {'hhdm-nieautoryzowany', 'hhdm-brak-wylaczenia'})
+# G2c: wylaczenie znane TYLKO z twierdzenia jadra (kontrakt go nie ma) -> lisc nadal nieautoryzowany (suma wylaczen)
+s, k1, k2 = legalny()
+s.hhdm_wylaczenia = list(s.mmio) + [(FB, FB + 0x1000)]
+A_zer(s.dostepne, FB >> 12); A_zer(s.wolne, FB >> 12)
+oczekuj('G2c-wylaczenie-tylko-jadra', s.audyt(), 'FAIL', {'hhdm-nieautoryzowany'})
+# G3: dziura w pokryciu (mapa programu rozruchowego: ramka 0x100000 zarezerwowana przez firmware)
+s, k1, k2 = legalny()
+s.mapa_pamieci = [(0, 0x100000, 1), (0x100000, 0x1000, 2), (0x101000, (RAM_RAMEK << 12) - 0x101000, 1)]
+s.hhdm_zakresy = [(0, 0x100000), (0x101000, RAM_RAMEK << 12), (0x45000, 0x46000)]
+A_zer(s.dostepne, 0x100); A_zer(s.wolne, 0x100)
+w = s.audyt()
+oczekuj('G3-HHDM-nad-dziura-pokrycia', w, 'FAIL', {'hhdm-nieautoryzowany'})
+sprawdz(powody(w) == ['poza-pokryciem'], f'G3 powody {powody(w)}')
+sprawdz(w['kategorie_pamieci'].get('firmware_i_zarezerwowane_mapy') == 1, f'G3 kategorie {w["kategorie_pamieci"]}')
+# G3b: jadro twierdzi, ze dziura JEST pokryta (zaufanie do jadra) -> pokrycie bez podstawy + lisc nadal nieautoryzowany
+s.hhdm_zakresy = None
+oczekuj('G3b-jadro-pokrywa-dziure', s.audyt(), 'FAIL', {'hhdm-nieautoryzowany', 'hhdm-pokrycie-bez-podstawy'})
+# G4: pokrycie jadra szersze od niezaleznego (bez lisci w nadmiarze) -> tylko rozbieznosc kontraktu
+s, k1, k2 = legalny()
+s.hhdm_zakresy = [(0, 2 * (RAM_RAMEK << 12))]
+oczekuj('G4-pokrycie-jadra-bez-podstawy', s.audyt(), 'FAIL', {'hhdm-pokrycie-bez-podstawy'})
+# G4b: pokrycie jadra WEZSZE (zachowawcze) - nie jest naruszeniem, ale lisc poza nim nie jest autoryzowany
+s, k1, k2 = legalny()
+s.hhdm_zakresy = [(0, (RAM_RAMEK << 12) - 0x1000)]
+A_zer(s.wolne, RAM_RAMEK - 1)
+w = s.audyt()
+oczekuj('G4b-pokrycie-jadra-wezsze', w, 'FAIL', {'hhdm-nieautoryzowany'})
+sprawdz(w['model_hhdm']['niedobor_jadra'] == [[hex((RAM_RAMEK << 12) - 0x1000), hex(RAM_RAMEK << 12)]],
+        f'G4b niedobor {w["model_hhdm"].get("niedobor_jadra")}')
+# G5: brak danych modelu -> NIEKOMPLETNE (nigdy PASS); przepelnienie zakresow jadra -> NIEKOMPLETNE
+s, k1, k2 = legalny()
+for nazwa, zm in (('G5a-brak-kontraktu-niezaleznego', {'rozruch': None}), ('G5b-brak-twierdzenia-jadra', {'hhdm': None}),
+                  ('G5c-przepelnienie-zakresow', {'hhdm': {'zakresy': [(0, RAM_RAMEK << 12)], 'wylaczenia': [],
+                                                           'przepelnione': True}}),
+                  ('G5d-znieksztalcona-mapa', {'rozruch': {'mapa_pamieci': [(0, 1)], 'kontrakt': [], 'mmio': []}}),
+                  ('G5e-brak-MMIO', {'rozruch': {'mapa_pamieci': [(0, RAM_RAMEK << 12, 1)], 'kontrakt': []}})):
+    w = s.audyt(**zm)
+    sprawdz(w['werdykt'] == 'NIEKOMPLETNE', f'{nazwa}: {w["werdykt"]} {w["braki"]}')
+w = s.audyt(rozruch={'mapa_pamieci': [(0, RAM_RAMEK << 12, 1)], 'kontrakt': [], 'mmio': list(s.mmio)})
+sprawdz(w['werdykt'] == 'NIEKOMPLETNE' and any('podkladu obrazu' in b for b in w['braki']), f'G5f brak podkladu obrazu {w["braki"]}')
+# G5g: zakres jadra niewyrownany -> naruszenie formatu (zachowawczo zaokraglony do wewnatrz)
+s, k1, k2 = legalny()
+s.hhdm_zakresy = [(0, (RAM_RAMEK << 12) - 0x800), (0x45000, 0x46000)]
+A_zer(s.wolne, RAM_RAMEK - 1)
+oczekuj('G5g-zakres-jadra-niewyrownany', s.audyt(), 'FAIL', {'hhdm-zakres-znieksztalcony', 'hhdm-nieautoryzowany'})
+
+
+# G6: duze liscie HHDM - CALY przedzial, nie pierwsza ramka (RAM 4 MiB, dwa liscie 2 MiB, wolne=0 dla izolacji)
+def swiat_2m():
+    s = Swiat()
+    s.ram_konca = 4 << 20
+    s.dostepne = bytearray(b'\xff' * (1024 // 8)) + bytearray((1 << 17) - 1024 // 8)
+    s.kontrakt = [{'poczatek': 0x45000, 'dlugosc': 0x1000, 'rodzaj': 1, 'flagi': 0}]
+    for m in range(2):
+        s.mapuj(s.baza, HHDM + (m << 21), m << 21, P | W | NX, rozmiar=1 << 21, posrednie=P | W)
+    return s
+
+
+s = swiat_2m()
+oczekuj('G6a-2M-HHDM-legalne', s.audyt(korzenie=[], liczba_rejestru=0, procesy=[], shm=[]), 'PASS')
+s = swiat_2m()
+for f in range(0x200, 0x3FF):                        # stale rezerwacje wewnatrz liscia: nadal autoryzowane
+    A_zer(s.dostepne, f)
+oczekuj('G6b-2M-nad-rezerwacjami', s.audyt(korzenie=[], liczba_rejestru=0, procesy=[], shm=[]), 'PASS')
+s = swiat_2m()
+s.kontrakt.append({'poczatek': 0x3FF000, 'dlugosc': 0x1000, 'rodzaj': 5, 'flagi': 1})   # OSTATNIA ramka drugiego liscia
+s.hhdm_wylaczenia = list(s.mmio) + [(0x3FF000, 0x400000)]
+w = s.audyt(korzenie=[], liczba_rejestru=0, procesy=[], shm=[])
+oczekuj('G6c-2M-wylaczenie-w-ostatniej-ramce', w, 'FAIL', {'hhdm-nieautoryzowany'})
+sprawdz(powody(w) == ['wylaczenie'] and w['_liczone'].get(0x200) == 1 and w['_liczone'].get(0x3FF) == 1,
+        f'G6c: caly lisc 2 MiB nieautoryzowany i liczony przedzialem {powody(w)}')
+s = swiat_2m()
+s.mapa_pamieci = [(0, 0x3FF000, 1)]                  # dziura w ostatniej ramce (RAM konczy sie wczesniej)
+s.hhdm_zakresy = [(0, 0x3FF000)]
+w = s.audyt(korzenie=[], liczba_rejestru=0, procesy=[], shm=[])
+oczekuj('G6d-2M-dziura-w-ostatniej-ramce', w, 'FAIL', {'hhdm-nieautoryzowany'})
+sprawdz(powody(w) == ['poza-pokryciem'], f'G6d powody {powody(w)}')
+s = swiat_2m()
+s.kontrakt.append({'poczatek': 0x200800, 'dlugosc': 0x10, 'rodzaj': 5, 'flagi': 1})     # wylaczenie niewyrownane (MMIO)
+s.hhdm_wylaczenia = list(s.mmio) + [(0x200000, 0x201000)]
+oczekuj('G6e-wylaczenie-niewyrownane-w-pierwszej-ramce', s.audyt(korzenie=[], liczba_rejestru=0, procesy=[], shm=[]),
+        'FAIL', {'hhdm-nieautoryzowany'})
+# G6f: lisc 1 GiB HHDM w RAM 1 GiB z wylaczeniem w srodku
+s = swiat_duze()
+s.kontrakt.append({'poczatek': 0x20000000, 'dlugosc': 0x1000, 'rodzaj': 5, 'flagi': 1})
+s.hhdm_wylaczenia = list(s.mmio) + [(0x20000000, 0x20001000)]
+# lisc nieautoryzowany jest liczony, wiec tablice stron fikstury (64 MiB, pod lisciem 1 GiB) maja alias niebezposredni
+oczekuj('G6f-1G-HHDM-z-wylaczeniem-w-srodku', s.audyt(shm=[]), 'FAIL', {'hhdm-nieautoryzowany',
+                                                                         'tablica-z-aliasem-niebezposrednim'})
+# G7: autoryzowany lisc HHDM 2 MiB ZAPISYWALNY nad zapieczetowana ramka kodu -> alias (mapowania bezposrednie NIE sa
+# zwolnione z kontroli uprawnien)
+s, k1, k2 = legalny()
+pdpt = s.t[s.baza][256] & A.MASKA_ADRESU
+pd = s.t[pdpt][0] & A.MASKA_ADRESU
+s.t[pd][0] = 0 | P | W | NX | PS                     # HHDM [0, 2 MiB) jednym lisciem 2 MiB RW (zastepuje PT)
+oczekuj('G7-HHDM-2M-RW-nad-kodem', s.audyt(), 'FAIL', {'alias-zapisywalny-ramki-wykonywalnej'})
+# G8: tablice stron w RAM pod lisciem HHDM 2 MiB (bezposredni) - legalne; pod lisciem jadra 2 MiB - alias tablicy
+s = Swiat()
+s.nastepna = 0x60000
+s.mapuj(s.baza, HHDM, 0, P | W | NX, rozmiar=1 << 21, posrednie=P | W)
+k = s.klon(1)
+s.mapuj(k, VA_U, DANE1, P | W | U | NX)
+oczekuj('G8a-tablice-pod-HHDM-2M', s.audyt(shm=[]), 'PASS')
+s.mapuj(s.baza, VA_STOS + (1 << 30), 0, P | W | NX, rozmiar=1 << 21, posrednie=P | W)
+w = s.audyt(shm=[])
+sprawdz('tablica-z-aliasem-niebezposrednim' in rodzaje(w) and w['werdykt'] == 'FAIL', f'G8b tablice pod lisciem jadra {w["rodzaje"]}')
+
+
+# G9: konteksty - ten sam fizyczny lisc przez dwa wpisy PML4 klonu z ROZNYMI uprawnieniami posrednimi
+F_K = 0x49000
+
+
+def swiat_kontekstow(pml4_a, pml4_b):
+    s, k1, k2 = legalny()
+    A_zer(s.wolne, F_K >> 12)
+    pdpt = s.nowa()
+    pd = s.nowa()
+    pt = s.nowa()
+    s.t[pdpt][0] = pd | P | W | U
+    s.t[pd][0] = pt | P | W | U
+    s.t[pt][0] = F_K | P | W | U                       # lisc: RW, U, bez NX
+    s.t[k2][2] = pdpt | pml4_a
+    s.t[k2][3] = pdpt | pml4_b
+    return s
+
+
+s = swiat_kontekstow(P | W | U | NX, P | W | U | NX)
+w = s.audyt()
+oczekuj('G9a-dwa-konteksty-zgodne', w, 'PASS')
+sprawdz(w['konteksty_dodatkowe'] == 1 and w['_liczone'].get(F_K >> 12) == 1 and w['liscie_fizyczne'] + 0 > 0,
+        f'G9a: lisc liczony RAZ, kontekst dodatkowy 1: konteksty={w["konteksty_dodatkowe"]} liczone={w["_liczone"].get(F_K >> 12)}')
+w0 = legalny()[0].audyt()
+sprawdz(w['wpisy_liczone_logicznie'] - w0['wpisy_liczone_logicznie'] == 2 and w['wpisy_liczone'] - w0['wpisy_liczone'] == 1,
+        f'G9a: logicznie 2 (dwa VA), fizycznie 1')
+s = swiat_kontekstow(P | U, P | W | U | NX)          # kontekst A: RO + wykonywalny; kontekst B: RW + NX
+oczekuj('G9b-konteksty-X-i-W', s.audyt(), 'FAIL', {'alias-zapisywalny-ramki-wykonywalnej'})
+s = swiat_kontekstow(P | W | U | NX, P | W | NX)     # kontekst B: nadzorca (U wyzerowane w PML4) -> klasa jadra w klonie
+w = s.audyt()
+oczekuj('G9c-kontekst-nadzorcy-w-klonie', w, 'PASS')
+sprawdz(w['klasy_kontekstow_dodatkowych'] == {'jadro-dynamiczne': 1}, f'G9c klasy kontekstow {w["klasy_kontekstow_dodatkowych"]}')
+s = swiat_kontekstow(P | W | U | NX, P | W | U | NX)
+sprawdz(s.audyt(budzet_pamieci_mib=(A.B_STALY >> 20) + 1)['werdykt'] == 'NIEKOMPLETNE', 'G9d budzet z kontekstami')
+
+
+# G10: model odniesienia (prosta implementacja per ramka) vs audytor - losowe male swiaty HHDM (powtarzalne ziarno)
+import random as _random
+
+
+def autoryzacja_odniesienia(lisc_pa, rozm, ram, obraz, wyl_n, zakr_j, wyl_j):
+    """Kazda ramka liscia: (RAM z mapy, pelne strony < 4 GiB, albo podklad obrazu) i w zakresach jadra i poza
+    wylaczeniami (niezaleznymi i jadra)."""
+    for f in range(lisc_pa >> 12, (lisc_pa + rozm) >> 12):
+        b = f << 12
+        w_ram = any(-(-a // 4096) * 4096 <= b and b + 4096 <= ((a + d) & ~0xFFF) for a, d in ram) or \
+            any(o <= b < k for o, k in obraz)
+        w_j = any(o <= b < k for o, k in zakr_j)
+        wyl = any(o <= b < k for o, k in wyl_n + wyl_j)
+        if not (w_ram and w_j) or wyl:
+            return False
+    return True
+
+
+rnd = _random.Random(0x6A5D)
+zgodne = 0
+for proba in range(60):
+    s = Swiat()
+    s.ram_konca = 4 << 20
+    ram = []
+    a = 0
+    while a < (4 << 20):
+        d = rnd.choice((0x800, 0x1000, 0x3000, 0x10000, 0x80000, 0x200000))
+        if rnd.random() < 0.8:
+            ram.append((a + rnd.choice((0, 0, 0x400)), d))
+        a += d + rnd.choice((0, 0, 0x1000))
+    s.mapa_pamieci = [(p, d, 1) for p, d in ram]
+    wyl_n = [(x, x + 0x1000) for x in rnd.sample(range(0, 4 << 20, 0x1000), 3)]
+    s.kontrakt = [{'poczatek': 0x45000, 'dlugosc': 0x1000, 'rodzaj': 1, 'flagi': 0}] + \
+        [{'poczatek': o, 'dlugosc': k - o, 'rodzaj': 5, 'flagi': 1} for o, k in wyl_n]
+    zakr_j = [(0, 4 << 20)] if rnd.random() < 0.5 else [(0, rnd.choice((2 << 20, 3 << 20)))]
+    wyl_j = list(s.mmio) + (wyl_n if rnd.random() < 0.7 else wyl_n[:1])
+    s.hhdm_zakresy, s.hhdm_wylaczenia = zakr_j, wyl_j
+    liscie = []
+    for m in range(2):
+        if rnd.random() < 0.5:
+            s.mapuj(s.baza, HHDM + (m << 21), m << 21, P | W | NX, rozmiar=1 << 21, posrednie=P | W)
+            liscie.append(((m << 21), 1 << 21))
+        else:
+            for f in rnd.sample(range(512), 20):
+                pa = (m << 21) + (f << 12)
+                s.mapuj(s.baza, HHDM + pa, pa, P | W | NX, posrednie=P | W)
+                liscie.append((pa, 0x1000))
+    s.dostepne = bytearray(1 << 17)
+    s.wolne = bytearray(1 << 17)
+    w = s.audyt(korzenie=[], liczba_rejestru=0, procesy=[], shm=[])
+    ocz = sum(1 for pa, rz in liscie if not autoryzacja_odniesienia(pa, rz, ram, [(0x45000, 0x46000)], wyl_n, zakr_j, wyl_j))
+    jest = w['rodzaje'].get('hhdm-nieautoryzowany', 0)
+    if ocz == jest and w['klasy'].get('hhdm', 0) == len(liscie) - ocz:
+        zgodne += 1
+    else:
+        print(f'G10 proba {proba}: odniesienie {ocz} audytor {jest} klasy {w["klasy"]}')
+sprawdz(zgodne == 60, f'G10 model odniesienia per ramka zgodny w {zgodne}/60 losowych swiatach')
+# G11: zbiory przedzialow vs zbiory ramek (odniesienie) - suma, przeciecie, roznica, zawiera
+for proba in range(200):
+    def losowe():
+        return [(o << 12, (o + rnd.randint(1, 6)) << 12) for o in rnd.sample(range(64), rnd.randint(0, 6))]
+    x, y = losowe(), losowe()
+    X, Y = A.Przedzialy(x), A.Przedzialy(y)
+    fx = {f for o, k in x for f in range(o >> 12, k >> 12)}
+    fy = {f for o, k in y for f in range(o >> 12, k >> 12)}
+    ramy = lambda Z: {f for o, k in Z.pary() for f in range(o >> 12, k >> 12)}
+    o, k = sorted(rnd.sample(range(70), 2))
+    ok_ = (ramy(X.suma(Y)) == fx | fy and ramy(X.przeciecie(Y)) == fx & fy and ramy(X.roznica(Y)) == fx - fy and
+           X.zawiera(o << 12, k << 12) == all(f in fx for f in range(o, k)) and
+           X.przecina(o << 12, k << 12) == any(f in fx for f in range(o, k)))
+    if not ok_:
+        sprawdz(False, f'G11 przedzialy {x} {y} [{o},{k})')
+        break
+else:
+    sprawdz(True, 'G11')
+# G9e: limit kontekstow dodatkowych (granica strukturalna) -> NIEKOMPLETNE
+stara = A.MAKS_KONTEKSTOW
+A.MAKS_KONTEKSTOW = 0
+try:
+    w = swiat_kontekstow(P | W | U | NX, P | W | U | NX).audyt()
+finally:
+    A.MAKS_KONTEKSTOW = stara
+sprawdz(w['werdykt'] == 'NIEKOMPLETNE' and 'konteksty dodatkowe' in w['braki'][0], f'G9e limit kontekstow {w["braki"][:1]}')
+# G13: podklad obrazu POZA RAM mapy (wpis zarezerwowany) - pokrycie HHDM z kontraktu obrazu, nie z mapy RAM
+s, k1, k2 = legalny()
+s.mapa_pamieci = [(0, 0x45000, 1), (0x45000, 0x1000, 2), (0x46000, (RAM_RAMEK << 12) - 0x46000, 1)]
+oczekuj('G13-obraz-poza-RAM-mapy', s.audyt(), 'PASS')
+# G14: budzet bliski szacunkowi bazy - wynik identyczny z domyslnym (zadnego korzenia nie pomija sie pod presja)
+s, k1, k2 = legalny()
+w0 = s.audyt()
+w = s.audyt(budzet_pamieci_mib=(A.B_STALY >> 20) + 2)
+sprawdz(w['werdykt'] == w0['werdykt'] == 'PASS' and w['korzenie'] == 3 and w['liscie_fizyczne'] == w0['liscie_fizyczne'] and
+        w['liscie_logiczne'] == w0['liscie_logiczne'], f'G14 budzet bliski: {w["werdykt"]} {w["liscie_fizyczne"]}/{w0["liscie_fizyczne"]}')
+# G15: MMIO wewnatrz pokrycia RAM (niezalezne zrodlo MMIO), jadro nie deklaruje wylaczenia, lisc HHDM istnieje
+s, k1, k2 = legalny()
+s.mmio = list(s.mmio) + [(0x1F8000, 0x1F9000)]
+s.hhdm_wylaczenia = [(A.LAPIC_MMIO_ARCH, A.LAPIC_MMIO_ARCH + 0x1000), (A.IOAPIC_MMIO_ARCH, A.IOAPIC_MMIO_ARCH + 0x1000)]
+A_zer(s.dostepne, 0x1F8); A_zer(s.wolne, 0x1F8)
+oczekuj('G15-MMIO-w-RAM-bez-wylaczenia-jadra', s.audyt(), 'FAIL', {'hhdm-nieautoryzowany', 'hhdm-brak-wylaczenia'})
+# G16: kontekst dodatkowy oceniany Z WLASNYM korzeniem - poddrzewo klonu 2 (slot PML4 1: lisc U i lisc SHM z rekordem)
+# podpiete takze w bazie (baza przechodzona pierwsza -> pierwsza wizyta z bazy, kontekst dodatkowy z klonu 2)
+s, k1, k2 = legalny()
+VA_S1 = 0x8000000000
+F_S1 = 0x4A000
+A_zer(s.wolne, F_S1 >> 12)
+s.mapuj(k2, VA_S1, DANE2, P | W | U | NX, posrednie=P | W | U)
+s.mapuj(k2, VA_S1 + 0x1000, F_S1, P | W | U | NX | SH, posrednie=P | W | U)
+s.shm.append((k2, VA_S1 + 0x1000, F_S1))
+s.t[s.baza][1] = s.t[k2][1]
+w = s.audyt()
+oczekuj('G16-kontekst-z-wlasnym-korzeniem', w, 'FAIL', {'wspoldzielona-struktura-prywatna', 'lisc-U-w-bazie',
+                                                         'shm-lisc-bez-rekordu'})
+sprawdz(w['konteksty_dodatkowe'] == 2 and w['rodzaje'].get('lisc-U-w-bazie') == 2 and w['rodzaje'].get('shm-lisc-bez-rekordu') == 1,
+        f'G16 konteksty={w["konteksty_dodatkowe"]} {w["rodzaje"]}')
+# G12: segmenty obrazu poza podkladem z kontraktu
+s, k1, k2 = legalny()
+s.kontrakt = [{'poczatek': 0x46000, 'dlugosc': 0x1000, 'rodzaj': 1, 'flagi': 0}]
+s.hhdm_zakresy = [(0, RAM_RAMEK << 12)]
+oczekuj('G12-obraz-poza-podkladem', s.audyt(), 'FAIL', {'obraz-poza-podkladem'})
 # Fikstury nie sa modyfikowane przez audytor
 s, k1, k2 = legalny()
 kop = copy.deepcopy(s.t)

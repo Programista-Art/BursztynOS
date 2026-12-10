@@ -1,0 +1,20 @@
+0000000000a48000 0000000000000068 B globalny_tss
+0000000000a63000 0000000000001000 b tablica_idt
+0000000000ca0260 0000000000000900 B tablica_procesow
+00000000001a8d10 000000000000001d T ahci_czytaj(unsigned int, unsigned long, unsigned int, void*)
+00000000001d6fd0 0000000000000092 T diag_get_log(unsigned int, DiagLog*)
+0000000000b0d6c0 0000000000020000 b (anonymous namespace)::mapa_bitowa
+0000000000a51000 0000000000008000 b (anonymous namespace)::stos_ist_nmi
+0000000000aecea0 0000000000000800 b (anonymous namespace)::zakresy_hhdm
+0000000000aecda0 0000000000000100 b (anonymous namespace)::wylaczenia_hhdm
+0000000000c858a0 00000000000000e0 b (anonymous namespace)::g_stosy_awaryjne
+0000000000aed6c0 0000000000020000 b (anonymous namespace)::mapa_dostepnosci
+0000000000aecd80 0000000000000008 b (anonymous namespace)::liczba_wylaczen_hhdm
+0000000000aecd88 0000000000000008 b (anonymous namespace)::liczba_zakresow_hhdm
+0000000000a59000 0000000000008000 b (anonymous namespace)::stos_ist_double_fault
+0000000000a49000 0000000000008000 b (anonymous namespace)::stos_ist_machine_check
+0000000000aecd78 0000000000000001 b (anonymous namespace)::zakresy_hhdm_przepelnione
+0000000000b36a80 0000000000000808 b (anonymous namespace)::g_rejestr_przestrzeni
+0000000000aeb920 0000000000000968 b PrzyjmijKontraktNatywny(unsigned long, unsigned long)::kopia_natywna
+000000000012b2c0 000000000000014d t diag_simple(unsigned int, char const*, char const*, unsigned int, bool, char const*, unsigned long) [clone .isra.0]
+000000000014e4b0 000000000000014d t diag_simple(unsigned int, char const*, char const*, unsigned int, bool, char const*, unsigned long) [clone .isra.0]

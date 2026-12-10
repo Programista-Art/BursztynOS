@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Faza 6-S.5a-AUD-R: uklad struktur jadra dla adaptera KVM-3 i migawki v2 - WYLACZNIE z rzeczywistego artefaktu ELF.
+
+Zrodla: DWARF (gdb -batch: sizeof, offsetof przez `ptype /o`, stale constexpr) i tablica symboli (`nm -C -S`, parser
+inspekcja_ist_6s5a.parsuj_nm - nazwy ze spacjami, np. "(anonymous namespace)::shm"). Zadnych adresow ani rozmiarow
+wpisanych na stale; zaden symbol nie jest zgadywany (dokladnie jedno dopasowanie, inaczej brak).
+Brak dowolnego pola wymaganego => 'braki' niepuste, kod 1 (adapter KVM-3 odmawia uzycia ukladu).
+Sekcja 'diag' (bufor zdarzen ramek 6-S.5a-AUD-R) jest wymagana tylko dla artefaktu diagnostycznego (--diagnostyczny).
+
+Uzycie: uklad_jadra_kvm3.py ELF WYJSCIE.json [--diagnostyczny]
+Wyjscie zawiera 'uklad_sha256' = SHA-256 kanonicznego JSON ukladu (bez pol diagnostycznych narzedzia) - tozsamosc ukladu
+w kontrakcie tozsamosci akceptacji natywnej.
+"""
+import hashlib
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import inspekcja_ist_6s5a as I  # noqa: E402
+
+WERSJA_UKLADU = 'kvm3-1'
+# typ -> {pole: klucz} ; typy z anonimowej przestrzeni nazw w cudzyslowie gdb
+TYPY = {
+    "'KontraktPamieci::KontraktV1'": {'cr3_rozruchu': 'k_off_cr3_rozruchu', 'liczba_zakresow': 'k_off_liczba', 'zakresy': 'k_off_zakresy'},
+    "'KontraktPamieci::Zakres'": {'poczatek': 'z_off_poczatek', 'dlugosc': 'z_off_dlugosc', 'rodzaj': 'z_off_rodzaj',
+                                  'czas_zycia': 'z_off_zycie'},
+    "'(anonymous namespace)::ShmObiekt'": {'aktywny': 'so_aktywny', 'generacja': 'so_generacja', 'owner_pid': 'so_wlasciciel',
+                                           'flagi': 'so_flagi', 'stron': 'so_stron', 'rozmiar': 'so_rozmiar',
+                                           'fizyczne': 'so_fizyczne', 'dostep': 'so_dostep', 'mapowania': 'so_mapowania',
+                                           'wiadomosci': 'so_wiadomosci'},
+    "'(anonymous namespace)::ShmMapowanie'": {'aktywne': 'sm_aktywne', 'handle': 'sm_handle', 'adres': 'sm_adres',
+                                              'rozmiar': 'sm_rozmiar', 'obiekt': 'sm_obiekt', 'wycofywane': 'sm_wycofywane',
+                                              'stron': 'sm_stron'},
+    "'RamkiKodu::Metadane'": {'indeks_regionu': 'rk_off_indeks', 'pa_regionu': 'rk_off_pa_regionu', 'ramki': 'rk_off_ramki',
+                              'liczba_regionow': 'rk_off_liczba'},
+}
+TYPY_DIAG = {"'Diag6s5aRZdarzenie'": {'numer': 'dz_numer', 'pa': 'dz_pa', 'zrodlo': 'dz_zrodlo', 'cr3': 'dz_cr3',
+                                      'rodzaj': 'dz_rodzaj', 'poziom': 'dz_poziom'},
+             "'Diag6s5aRBufor'": {'magia': 'db_magia', 'wersja': 'db_wersja', 'pojemnosc': 'db_pojemnosc',
+                                  'zapisane': 'db_zapisane', 'przepelnienie': 'db_przepelnienie', 'uzbrojony': 'db_uzbrojony',
+                                  'zdarzenia': 'db_zdarzenia'}}
+WYRAZENIA = {
+    'proces_rozmiar': 'sizeof(proces_t)',
+    'off_stan': '(long)&((proces_t*)0)->stan',
+    'off_przestrzen': '(long)&((proces_t*)0)->przestrzen_adresowa',
+    'off_cr3': '(long)&((proces_t*)0)->cr3',
+    'maks_procesow': 'sizeof(tablica_procesow)/sizeof(tablica_procesow[0])',
+    'k_rozmiar': "sizeof('KontraktPamieci::KontraktV1')",
+    'z_rozmiar': "sizeof('KontraktPamieci::Zakres')",
+    'shm_obiekt_rozmiar': "sizeof('(anonymous namespace)::ShmObiekt')",
+    'shm_mapowanie_rozmiar': "sizeof('(anonymous namespace)::ShmMapowanie')",
+    'shm_obiektow_max': "'(anonymous namespace)::SHM_OBIEKTOW_MAX'",
+    'shm_mapowan_na_proces': "'(anonymous namespace)::SHM_MAPOWAN_NA_PROCES'",
+    'ramki_kodu_rozmiar': "sizeof('RamkiKodu::Metadane')",
+}
+WYRAZENIA_DIAG = {'dz_rozmiar': "sizeof('Diag6s5aRZdarzenie')", 'db_rozmiar': "sizeof('Diag6s5aRBufor')"}
+# klucz -> wzorzec ostatniego czlonu nazwy (dopasowanie calej nazwy po ewentualnym "(anonymous namespace)::")
+SYMBOLE = {
+    'tablica_procesow': r'tablica_procesow', 'g_rejestr_przestrzeni': r'(.+::)?g_rejestr_przestrzeni',
+    'mapa_bitowa': r'(.+::)?mapa_bitowa', 'mapa_dostepnosci': r'(.+::)?mapa_dostepnosci',
+    'kopia_natywna': r'.+::kopia_natywna', 'zakresy_hhdm': r'(.+::)?zakresy_hhdm', 'wylaczenia_hhdm': r'(.+::)?wylaczenia_hhdm',
+    'liczba_zakresow_hhdm': r'(.+::)?liczba_zakresow_hhdm', 'liczba_wylaczen_hhdm': r'(.+::)?liczba_wylaczen_hhdm',
+    'zakresy_hhdm_przepelnione': r'(.+::)?zakresy_hhdm_przepelnione', 'globalny_tss': r'globalny_tss',
+    'tablica_idt': r'tablica_idt', 'g_stosy_awaryjne': r'(.+::)?g_stosy_awaryjne',
+    'shm': r'\(anonymous namespace\)::shm', 'shm_mapowania': r'\(anonymous namespace\)::shm_mapowania',
+    'shm_generacje': r'\(anonymous namespace\)::shm_generacje', 'shm_zajete': r'\(anonymous namespace\)::shm_zajete',
+    'g_generacja_procesu': r'g_generacja_procesu', 'g_nastepna_generacja': r'g_nastepna_generacja',
+    'g_ramki_kodu': r'(.+::)?g_ramki_kodu',
+}
+SYMBOLE_DIAG = {'g_diag6s5ar_bufor': r'(.+::)?g_diag6s5ar_bufor', 'diag6s5a_okno_audytu': r'diag6s5a_okno_audytu'}
+
+
+def pola_ptype(blok, mapa):
+    """`ptype /o` -> {klucz: przesuniecie} dla pol najwyzszego poziomu (pierwsze wystapienie nazwy)."""
+    w = {}
+    for pole, klucz in mapa.items():
+        m = re.search(r'/\*\s+(\d+)\s+\|\s+\d+\s+\*/\s+[^;/]*?\b' + re.escape(pole) + r'\b(\[[^;]*\])?;', blok)
+        if m:
+            w[klucz] = int(m[1])
+    return w
+
+
+def gdb(elf, wyrazenia, typy):
+    pol = ['gdb', '-nx', '-batch', '-ex', 'set max-value-size unlimited', str(elf)]   # bufor diag 6-S.5a-AUD-R > 64 KiB
+    for k, e in wyrazenia.items():
+        pol += ['-ex', f'printf "{k}=%ld\\n", {e}']
+    for t in typy:
+        pol += ['-ex', f'echo TYP {t}\\n', '-ex', f'ptype /o {t}']
+    out = subprocess.run(pol, capture_output=True, text=True, timeout=600)
+    w = {k: int(v) for k, v in re.findall(r'^(\w+)=(-?\d+)$', out.stdout, re.M)}
+    for blok in out.stdout.split('TYP ')[1:]:
+        t = blok.split('\n', 1)[0].strip()
+        if t in typy:
+            w.update(pola_ptype(blok, typy[t]))
+            m = re.search(r'\bzakresy\[(\d+)\];', blok)
+            if m and t == "'KontraktPamieci::KontraktV1'":
+                w['k_maks'] = int(m[1])
+            if t == "'RamkiKodu::Metadane'":    # stale inline constexpr nie sa w DWARF - wymiary tablic z typu
+                m1, m2 = re.search(r'\bpa_regionu\[(\d+)\];', blok), re.search(r'\bindeks_regionu\[(\d+)\];', blok)
+                m3 = re.search(r'\bramki\[(\d+)\]\[(\d+)\];', blok)
+                if m1 and m2 and m3 and int(m3[1]) == int(m1[1]):
+                    w['rk_maks_regionow'], w['rk_regionow_pa'], w['rk_ramek_w_regionie'] = int(m1[1]), int(m2[1]), int(m3[2])
+    return w, out.stderr[-2000:]
+
+
+def symbole(elf, wzorce):
+    nm = subprocess.run(['x86_64-linux-gnu-nm', '-C', '-S', str(elf)], capture_output=True, text=True, check=True).stdout
+    tab = I.parsuj_nm(nm)
+    sym, rozm, braki = {}, {}, []
+    for k, wz in wzorce.items():
+        r = re.compile(r'^' + wz + r'$')
+        traf = [t for t in tab if r.match(t[3]) and t[2] in 'bBdDrRtT']
+        if len(traf) != 1:
+            braki.append(f'symbol {k}: {len(traf)} dopasowan')
+            continue
+        sym[k], rozm[k] = traf[0][0], traf[0][1]
+    return sym, rozm, braki
+
+
+def kanoniczny(u):
+    """Tozsamosc ukladu: SHA-256 kanonicznego JSON bez pol narzedzia (stderr gdb, sciezki)."""
+    t = {k: v for k, v in u.items() if k not in ('gdb_stderr', 'elf', 'uklad_sha256')}
+    return hashlib.sha256((json.dumps(t, sort_keys=True, ensure_ascii=True) + '\n').encode()).hexdigest()
+
+
+def zbuduj(elf, diagnostyczny):
+    braki = []
+    wyr = dict(WYRAZENIA, **(WYRAZENIA_DIAG if diagnostyczny else {}))
+    typy = dict(TYPY, **(TYPY_DIAG if diagnostyczny else {}))
+    w, err = gdb(elf, wyr, typy)
+    sym, rozm, bs = symbole(elf, dict(SYMBOLE, **(SYMBOLE_DIAG if diagnostyczny else {})))
+    braki += bs
+    for k in list(wyr) + [x for m in typy.values() for x in m.values()] + ['k_maks', 'rk_maks_regionow', 'rk_regionow_pa',
+                                                                           'rk_ramek_w_regionie']:
+        if w.get(k) is None:
+            braki.append(f'DWARF: brak {k}')
+    u = {k: w.get(k) for k in ('proces_rozmiar', 'off_stan', 'off_przestrzen', 'off_cr3', 'maks_procesow')}
+    u['wersja_ukladu'] = WERSJA_UKLADU
+    u['diagnostyczny'] = bool(diagnostyczny)
+    u['elf_sha256'] = hashlib.sha256(pathlib.Path(elf).read_bytes()).hexdigest()
+    u['symbole'], u['rozmiary_symboli'] = sym, rozm
+    u['mapa_rozmiar'] = rozm.get('mapa_bitowa')
+    if rozm.get('mapa_bitowa') != rozm.get('mapa_dostepnosci'):
+        braki.append('rozne rozmiary map PMM')
+    u['vmm_maks'] = (rozm['g_rejestr_przestrzeni'] - 8) // 8 if rozm.get('g_rejestr_przestrzeni') else None
+    u['kontrakt'] = {'rozmiar': w.get('k_rozmiar'), 'off_cr3_rozruchu': w.get('k_off_cr3_rozruchu'), 'off_liczba': w.get('k_off_liczba'),
+                     'off_zakresy': w.get('k_off_zakresy'), 'maks': w.get('k_maks'), 'zakres_rozmiar': w.get('z_rozmiar'),
+                     'z_off_poczatek': w.get('z_off_poczatek'), 'z_off_dlugosc': w.get('z_off_dlugosc'),
+                     'z_off_rodzaj': w.get('z_off_rodzaj'), 'z_off_zycie': w.get('z_off_zycie')}
+    if rozm.get('kopia_natywna') != w.get('k_rozmiar'):
+        braki.append('rozmiar kopia_natywna != sizeof(KontraktV1)')
+    u['hhdm_maks_zakresow'] = rozm['zakresy_hhdm'] // 16 if 'zakresy_hhdm' in rozm else None
+    u['hhdm_maks_wylaczen'] = rozm['wylaczenia_hhdm'] // 16 if 'wylaczenia_hhdm' in rozm else None
+    u['stosy_awaryjne_rozmiar'] = rozm.get('g_stosy_awaryjne')
+    u['shm'] = {'obiekt_rozmiar': w.get('shm_obiekt_rozmiar'), 'mapowanie_rozmiar': w.get('shm_mapowanie_rozmiar'),
+                'obiektow_max': w.get('shm_obiektow_max'), 'mapowan_na_proces': w.get('shm_mapowan_na_proces'),
+                **{k: w.get(k) for k in TYPY["'(anonymous namespace)::ShmObiekt'"].values()},
+                **{k: w.get(k) for k in TYPY["'(anonymous namespace)::ShmMapowanie'"].values()}}
+    if None not in (rozm.get('shm'), w.get('shm_obiekt_rozmiar'), w.get('shm_obiektow_max')) and \
+            rozm['shm'] != w['shm_obiekt_rozmiar'] * w['shm_obiektow_max']:
+        braki.append('rozmiar shm != sizeof(ShmObiekt) * SHM_OBIEKTOW_MAX')
+    if rozm.get('shm_mapowania') is not None and (rozm['shm_mapowania'] % 8 or rozm['shm_mapowania'] == 0):
+        braki.append('rozmiar shm_mapowania nie jest tablica wskaznikow')
+    u['shm']['procesow'] = rozm['shm_mapowania'] // 8 if rozm.get('shm_mapowania') else None
+    u['ramki_kodu'] = {'rozmiar': w.get('ramki_kodu_rozmiar'), 'maks_regionow': w.get('rk_maks_regionow'),
+                       'regionow_pa': w.get('rk_regionow_pa'), 'ramek_w_regionie': w.get('rk_ramek_w_regionie'),
+                       **{k: w.get(k) for k in TYPY["'RamkiKodu::Metadane'"].values()}}
+    if rozm.get('g_ramki_kodu') is not None and rozm['g_ramki_kodu'] != w.get('ramki_kodu_rozmiar'):
+        braki.append('rozmiar g_ramki_kodu != sizeof(RamkiKodu::Metadane)')
+    u['generacje_rozmiar'] = rozm.get('g_generacja_procesu')
+    if u['generacje_rozmiar'] is not None and u['maks_procesow'] is not None and u['generacje_rozmiar'] != 8 * u['maks_procesow']:
+        braki.append('rozmiar g_generacja_procesu != 8 * MAKS_PROCESOW')
+    if diagnostyczny:
+        u['diag'] = {k: w.get(k) for k in list(WYRAZENIA_DIAG) + [x for m in TYPY_DIAG.values() for x in m.values()]}
+        if rozm.get('g_diag6s5ar_bufor') is not None and rozm['g_diag6s5ar_bufor'] != w.get('db_rozmiar'):
+            braki.append('rozmiar g_diag6s5ar_bufor != sizeof(Diag6s5aRBufor)')
+    else:
+        u['diag'] = None
+    u['braki'] = braki
+    u['gdb_stderr'] = err
+    u['uklad_sha256'] = kanoniczny(u)
+    return u
+
+
+def main():
+    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] != '--diagnostyczny'):
+        print(__doc__)
+        return 2
+    elf, wyj = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+    u = zbuduj(elf, len(sys.argv) == 4)
+    with open(wyj, 'x', encoding='utf-8') as f:
+        json.dump(u, f, indent=1, sort_keys=True)
+        f.write('\n')
+    print(json.dumps({k: v for k, v in u.items() if k not in ('gdb_stderr', 'symbole', 'rozmiary_symboli')}, sort_keys=True))
+    return 1 if u['braki'] else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -26,6 +26,11 @@ POLA = {'KontraktPamieci::KontraktV1': {'cr3_rozruchu': 'k_off_cr3_rozruchu', 'l
                                     'czas_zycia': 'z_off_zycie'}}
 SYMBOLE = {'tablica_procesow': r'^tablica_procesow$', 'g_rejestr_przestrzeni': r'(^|::)g_rejestr_przestrzeni$',
            'mapa_bitowa': r'(^|::)mapa_bitowa$', 'mapa_dostepnosci': r'(^|::)mapa_dostepnosci$', 'kopia_natywna': r'::kopia_natywna$'}
+# 6-S.5a-AUD: symbole migawki offline (opcjonalne - brak nie zmienia kodu wyjscia narzedzia historycznego; 'braki_aud')
+SYMBOLE_AUD = {'zakresy_hhdm': r'(^|::)zakresy_hhdm$', 'wylaczenia_hhdm': r'(^|::)wylaczenia_hhdm$',
+               'liczba_zakresow_hhdm': r'(^|::)liczba_zakresow_hhdm$', 'liczba_wylaczen_hhdm': r'(^|::)liczba_wylaczen_hhdm$',
+               'zakresy_hhdm_przepelnione': r'(^|::)zakresy_hhdm_przepelnione$', 'globalny_tss': r'^globalny_tss$',
+               'tablica_idt': r'^tablica_idt$', 'g_stosy_awaryjne': r'(^|::)g_stosy_awaryjne$'}
 
 
 def main():
@@ -71,6 +76,17 @@ def main():
                      'z_off_rodzaj': w.get('z_off_rodzaj'), 'z_off_zycie': w.get('z_off_zycie')}
     if w.get('mapa_rozmiar') != w.get('mapa_dostepnosci_rozmiar'):
         brak.append('rozne rozmiary map PMM')
+    braki_aud = []
+    for k, wz in SYMBOLE_AUD.items():
+        traf = [(int(l[:16], 16), int(l[17:33], 16)) for l in nm.splitlines() if len(l) > 36 and re.search(wz, l[36:])]
+        if len(traf) != 1:
+            braki_aud.append(f'symbol {k}: {len(traf)} dopasowan')
+        else:
+            sym[k], rozm[k] = traf[0]
+    u['hhdm_maks_zakresow'] = rozm['zakresy_hhdm'] // 16 if 'zakresy_hhdm' in rozm else None
+    u['hhdm_maks_wylaczen'] = rozm['wylaczenia_hhdm'] // 16 if 'wylaczenia_hhdm' in rozm else None
+    u['stosy_awaryjne_rozmiar'] = rozm.get('g_stosy_awaryjne')
+    u['braki_aud'] = braki_aud
     u['braki'] = brak
     u['gdb_stderr'] = out.stderr[-2000:]
     json.dump(u, open(wyj, 'w'), indent=1)
