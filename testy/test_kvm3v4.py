@@ -205,6 +205,7 @@ for opis, b, oczek in (('PASS', elf([(0x100000, 0x100, 0x1000)], sym(end=0x10100
 
 # ======================================================================== D*: deskryptor + magazyn (format 4)
 U4 = F.UKLAD_DIAG4
+MR = 131072   # mapa_rozmiar ukladu fikstury: domena PMM 4 GiB (V5: obowiazkowa granica fizyczna)
 N0 = F.Natywna(2, 2000, diagnostyczny=True, format_diag=4)
 SWIAT = F.G.zbuduj(2, 2000, 'legalny')
 PA4 = F.Natywna(swiat=SWIAT, diagnostyczny=True, format_diag=4).pa_magazynu
@@ -251,11 +252,49 @@ for opis, nad in (('stan alokacji BLAD', {'stan_alokacji': 2, 'kod_bledu': 2}), 
                   ('VA != HHDM + pa', {'va_magazynu': A.HHDM + PA4 + 0x1000}), ('VA niekanoniczny', {'va_magazynu': 0x0000900000000000}),
                   ('VA tozsamosciowy', {'va_magazynu': PA4})):
     d, _ = GB.obraz4(PA4, **nad)
-    sprawdz(isinstance(bezpiecznie(lambda: M.magazyn_v4(d, U4)), str), f'D4 deskryptor: {opis} -> magazyn NIE jest czytany')
-sprawdz(isinstance(bezpiecznie(lambda: M.magazyn_v4(GB.obraz4(PA4)[0][:-8], U4)), str), 'D4b deskryptor obciety -> odrzucony')
-sprawdz(M.magazyn_v4(GB.obraz4(PA4)[0], U4) == (PA4, U4['rozmiar_magazynu']), 'D4c poprawny deskryptor -> (pa, rozmiar z ukladu)')
+    sprawdz(isinstance(bezpiecznie(lambda: M.magazyn_v4(d, U4, MR)), str), f'D4 deskryptor: {opis} -> magazyn NIE jest czytany')
+sprawdz(isinstance(bezpiecznie(lambda: M.magazyn_v4(GB.obraz4(PA4)[0][:-8], U4, MR)), str), 'D4b deskryptor obciety -> odrzucony')
+sprawdz(M.magazyn_v4(GB.obraz4(PA4)[0], U4, MR) == (PA4, U4['rozmiar_magazynu']), 'D4c poprawny deskryptor -> (pa, rozmiar z ukladu)')
 sprawdz(not M.va_kanoniczny(0x0000800000000000) and M.va_kanoniczny(A.HHDM) and M.va_kanoniczny(0x7FFFFFFFF000) and
         not M.va_kanoniczny(1 << 64), 'D4d predykat kanonicznosci (48 bit)')
+# ---- V5 (V4N-2): pelny polotwarty przedzial VA/PA, domena PMM z ukladu, okno HHDM, koniec 2^64
+N4 = U4['rozmiar_magazynu']
+G4 = 1 << 32
+for opis, pa, mr, przyjety in (('koniec dokladnie na granicy domeny 4 GiB', G4 - N4, MR, True),
+                         ('koniec strone za domena 4 GiB', G4 - N4 + 0x1000, MR, False),
+                         ('pa == 4 GiB', G4, MR, False),
+                         ('pa ostatnia strona domeny (przedzial przecina koniec)', G4 - 0x1000, MR, False),
+                         ('dawny MG10: pa 0x7FFFFFFFF000 (VA konca > 2^64)', 0x7FFFFFFFF000, MR, False),
+                         ('pa 2^47 - n (wylaczny koniec VA == 2^64)', (1 << 47) - N4, MR, False),
+                         ('pa 2^47 (VA zawija)', 1 << 47, MR, False),
+                         ('pa MAKS_PHYS - 4K', A.MAKS_PHYS - 0x1000, MR, False),
+                         ('mniejsza domena PMM (1 GiB): koniec na granicy', (1 << 30) - N4, 32768, True),
+                         ('mniejsza domena PMM (1 GiB): koniec za granica', (1 << 30) - N4 + 0x1000, 32768, False),
+                         ('domena PMM wieksza niz okno HHDM: okno ogranicza', G4 - N4 + 0x1000, 1 << 20, False),
+                         ('domena PMM nieznana (None)', PA4, None, False), ('domena PMM zero', PA4, 0, False),
+                         ('domena PMM nie-liczba', PA4, '131072', False)):
+    d, _ = GB.obraz4(pa)
+    w = bezpiecznie(lambda: M.magazyn_v4(d, U4, mr))
+    sprawdz((w == (pa, N4)) if przyjety else (isinstance(w, str) and 'BladMigawki' in w), f'D7 przedzial: {opis} -> {"przyjety" if przyjety else "odrzucony przed odczytem"}')
+H, KH = A.HHDM, A.HHDM_KONIEC
+for opis, pa, va, n, przyjety in (('poprawny', PA4, H + PA4, N4, True),
+                            ('n == 0', PA4, H + PA4, 0, False), ('n niewyrownany', PA4, H + PA4, N4 + 8, False),
+                            ('va >= 2^64', PA4, 1 << 64, N4, False), ('pa ujemny', -0x1000, H - 0x1000, N4, False),
+                            ('n >= 2^64', PA4, H + PA4, 1 << 64, False), ('pa nie-int', float(PA4), H + PA4, N4, False),
+                            ('va == HHDM + pa + 2^64 (zawiniecie)', PA4, H + PA4 - (1 << 64), N4, False),
+                            ('ostatni bajt w oknie', KH - H - N4, KH - N4, N4, True),
+                            ('ostatni bajt za oknem', KH - H - N4 + 0x1000, KH - N4 + 0x1000, N4, False)):
+    w = M.przedzial_magazynu(pa, va, n, MR)
+    sprawdz((w is None) if przyjety else isinstance(w, str), f'D7b przedzial_magazynu: {opis}')
+sprawdz(M.OKNO_HHDM == 1 << 32 and A.HHDM_KONIEC < M.DOMENA_64, 'D7c okno HHDM 4 GiB < 2^64: koniec 2^64 nigdy w oknie')
+_n = F.Natywna(swiat=SWIAT, diagnostyczny=True, format_diag=4, magazyn4=lambda pa: GB.obraz4(pa))
+_n.u['mapa_rozmiar'] = 512   # domena PMM ukladu 16 MiB: magazyn (od 16 MiB) poza domena
+_m = M.zbierz_migawke(_n.zrodlo(), _n.u, _n.dodatki(punkt='K1-A-B-zywe', numer=1))
+sprawdz(not _m['zrodla']['diag-magazyn']['kompletne'] and 'diag-magazyn' not in _m['obszary'] and
+        'domena' in (_m['zrodla']['diag-magazyn']['blad'] or ''),
+        'D7d zbieranie: domena PMM z ukladu artefaktu ogranicza przedzial - magazyn poza domena NIE jest czytany')
+_w = bezpiecznie(lambda: M.magazyn_v4(GB.obraz4(PA4, strony_magazynu=81)[0], dict(U4, strony_magazynu=81), MR))
+sprawdz(isinstance(_w, str) and 'BladMigawki' in _w, 'D7e uklad niespojny (strony x 4096 != rozmiar) -> odrzucony')
 mbl, _ = migawka4(GB, 1, 'K1-A-B-zywe', stan_alokacji=2, kod_bledu=2)
 sprawdz(not mbl['zrodla']['diag-magazyn']['kompletne'] and 'diag-magazyn' not in mbl['obszary'] and
         T.historia_epok(MA, mbl)[2]['status'] == 'NIEKOMPLETNA', 'D5 BLAD alokacji w gosciu: brak magazynu -> NIEKOMPLETNA (nie zero)')
@@ -311,8 +350,14 @@ mm = dict(MB, ramki={k: v for k, v in MB['ramki'].items() if k != SC[-1][0]})
 sprawdz(hist_po(mm)[2]['status'] == 'NIEKOMPLETNA', 'D6c brak tablicy sciezki w migawce -> NIEKOMPLETNA (brak dowodu)')
 mm = copy.deepcopy(MB)
 mm['meta']['rejestry']['EFER'] = 0x501
-sprawdz(hist_po(zmien(mm, SC, lambda e: e & ~(1 << 63)))[2]['status'] == 'KOMPLETNA',
-        'D6d EFER.NXE = 0: brak NX nie jest naruszeniem (zgodnie z VmmNxGotowy)')
+sprawdz(hist_po(zmien(mm, SC, lambda e: e & ~(1 << 63)))[2]['status'] == 'NIEKOMPLETNA',
+        'D6d EFER.NXE = 0: wymagana ochrona NX niedostepna -> NIEKOMPLETNA (V5 fail-closed; v4 akceptowal)')
+mm = copy.deepcopy(MB)
+mm['meta']['rejestry']['EFER'] = 0x501
+sprawdz(hist_po(mm)[2]['status'] == 'NIEKOMPLETNA', 'D6g EFER.NXE = 0 przy lisciach z NX -> nadal NIEKOMPLETNA (CPU bez ochrony)')
+mm = copy.deepcopy(MB)
+del mm['meta']['uklad']['mapa_rozmiar']
+sprawdz(hist_po(mm)[2]['status'] == 'NIEKOMPLETNA', 'D6h atrybucja bez domeny PMM w ukladzie -> NIEKOMPLETNA (brak granicy)')
 mm = copy.deepcopy(MB)
 mm['meta']['rejestry']['CR3'] = None
 sprawdz(hist_po(mm)[2]['status'] == 'NIEKOMPLETNA', 'D6e brak CR3 w migawce -> NIEKOMPLETNA')

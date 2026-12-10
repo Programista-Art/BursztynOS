@@ -487,7 +487,7 @@ def zbierz_surowe(zrodlo, u, obszar, obszary, zrodla):
                s.get('g_diag6s5ar4_deskryptor'))
         if 'diag-zdarzenia' in obszary:
             try:
-                pa, n = magazyn_v4(obszary['diag-zdarzenia'], u['diag'])
+                pa, n = magazyn_v4(obszary['diag-zdarzenia'], u['diag'], u.get('mapa_rozmiar'))
                 obszar('diag-magazyn', lambda: zrodlo.fiz(pa, n), pa)
             except BladMigawki as e:
                 zrodla['diag-magazyn'] = {'kompletne': False, 'blad': str(e), 'adres': None, 'dlugosc': 0}
@@ -545,11 +545,46 @@ def va_kanoniczny(va):
     return 0 <= va < 1 << 64 and (va >> 47) in (0, 0x1FFFF)
 
 
-def magazyn_v4(deskryptor, ud):
-    """6-S.5a-KVM3-V4: (pa, n) magazynu rekordow z deskryptora goscia - ZAWSZE przed odczytem i ograniczone ukladem.
+DOMENA_64 = 1 << 64
+OKNO_HHDM = A.HHDM_KONIEC - A.HHDM          # obslugiwane okno HHDM jadra = ROZMIAR_MAPOWANIA_FIZYCZNEGO (4 GiB)
+
+
+def przedzial_magazynu(pa, va, n, mapa_rozmiar):
+    """6-S.5a-KVM3-V5 (V4N-2): pelna walidacja polotwartych przedzialow [pa, pa + n) i [va, va + n) PRZED odczytem.
+    Arytmetyka na liczbach calkowitych Pythona (bez zawijania - przepelnienie jest jawnym porownaniem z 2^64).
+    Domena 64-bit: kazdy adres 0 <= x < 2^64. Wylaczny koniec rowny dokladnie 2^64 jest arytmetycznie poprawny (ostatni
+    bajt 2^64 - 1), lecz NIGDY nie przechodzi kontroli okna HHDM (HHDM_KONIEC = HHDM + 4 GiB < 2^64) - odrzucany.
+    Wymagane: n > 0 i wielokrotnosc strony; pa > 0, wyrownany, pa + n <= min(domena PMM z ukladu, okno HHDM);
+    va == HHDM + pa (bez zawijania); va i ostatni bajt va + n - 1 kanoniczne w tej samej polowce; HHDM <= va oraz
+    va + n <= HHDM_KONIEC. MAKS_PHYS (MAXPHYADDR) NIE jest granica - granica jest rzeczywista domena. Zwraca None albo opis."""
+    if not isinstance(mapa_rozmiar, int) or mapa_rozmiar <= 0:
+        return f'domena PMM nieznana (mapa_rozmiar {mapa_rozmiar!r}) - brak granicy = brak odczytu'
+    domena = min(mapa_rozmiar * 8 * STRONA, OKNO_HHDM)
+    for nazwa, x in (('pa', pa), ('va', va), ('n', n)):
+        if not isinstance(x, int) or not 0 <= x < DOMENA_64:
+            return f'{nazwa} {x!r} poza domena 64-bit'
+    if n == 0 or n % STRONA:
+        return f'rozmiar {n:#x} nie jest dodatnia wielokrotnoscia strony'
+    if pa == 0 or pa % STRONA:
+        return f'pa {pa:#x} zerowy albo niewyrownany'
+    if pa + n > domena:
+        return f'[pa, pa + n) = [{pa:#x}, {pa + n:#x}) poza domena PMM/HHDM {domena:#x}'
+    if va != A.HHDM + pa:
+        return f'VA {va:#x} != HHDM + pa {A.HHDM + pa:#x}'
+    if va + n > DOMENA_64:
+        return f'koniec VA {va + n:#x} poza 2^64 (przepelnienie)'
+    if not va_kanoniczny(va) or not va_kanoniczny(va + n - 1) or (va >> 47) != ((va + n - 1) >> 47):
+        return f'[va, va + n) = [{va:#x}, {va + n:#x}) niekanoniczny albo przecina granice kanoniczna'
+    if not (A.HHDM <= va and va + n <= A.HHDM_KONIEC):
+        return f'[va, va + n) = [{va:#x}, {va + n:#x}) poza oknem HHDM [{A.HHDM:#x}, {A.HHDM_KONIEC:#x})'
+    return None
+
+
+def magazyn_v4(deskryptor, ud, mapa_rozmiar):
+    """6-S.5a-KVM3-V4/V5: (pa, n) magazynu rekordow z deskryptora goscia - ZAWSZE przed odczytem i ograniczone ukladem.
     Wskaznik i rozmiar z goscia nie sa zaufane: rozmiar/strony/pojemnosc/rozmiar rekordu musza byc rowne wartosciom
-    z DWARF artefaktu; pa wyrownany, ponizej MAKS_PHYS, bez przepelnienia; VA = HHDM + pa i kanoniczny; stan GOTOWY,
-    uzbrojony. Inaczej BladMigawki (magazyn nie jest czytany)."""
+    z DWARF artefaktu; stan GOTOWY, uzbrojony; przedzialy PA i VA w calosci poprawne (przedzial_magazynu: domena PMM
+    z ukladu artefaktu, okno HHDM, kanonicznosc, przepelnienie). Inaczej BladMigawki (magazyn nie jest czytany)."""
     if len(deskryptor) != ud['db_rozmiar']:
         raise BladMigawki(f'deskryptor: dlugosc {len(deskryptor)} != {ud["db_rozmiar"]}')
     def pole(k, n=8):
@@ -564,10 +599,11 @@ def magazyn_v4(deskryptor, ud):
             pole('db_rozmiar_rekordu', 4) != ud['dz_rozmiar']:
         raise BladMigawki(f'magazyn: rozmiar {n} strony {strony} pojemnosc {poj} niezgodne z ukladem artefaktu')
     pa, va = pole('db_pa_magazynu'), pole('db_magazyn')
-    if pa == 0 or pa & (STRONA - 1) or pa >= A.MAKS_PHYS or pa + strony * STRONA > A.MAKS_PHYS:
-        raise BladMigawki(f'magazyn: pa {pa:#x} niepoprawny')
-    if va != A.HHDM + pa or not va_kanoniczny(va):
-        raise BladMigawki(f'magazyn: VA {va:#x} != HHDM + pa {pa:#x}')
+    if strony * STRONA != n:
+        raise BladMigawki(f'magazyn: strony {strony} x {STRONA} != rozmiar {n}')
+    blad = przedzial_magazynu(pa, va, n, mapa_rozmiar)
+    if blad:
+        raise BladMigawki(f'magazyn: {blad}')
     return pa, n
 
 

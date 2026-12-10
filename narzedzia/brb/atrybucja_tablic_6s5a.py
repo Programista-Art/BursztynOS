@@ -245,11 +245,11 @@ def efektywne_mapowanie(cz, cr3, va):
 def kontrola_magazynu_v4(m, u, n):
     """Magazyn rekordow v4 w migawce m: deskryptor zgodny z ukladem (M.magazyn_v4), surowy magazyn o dlugosci z ukladu,
     KAZDA strona: tlumaczenie przez rzeczywiste tablice migawki (CR3 z rejestrow) na pa + i*4096, obecna, supervisor,
-    zapisywalna, NX (gdy EFER.NXE); KAZDA ramka: przydzielona w PMM (dostepna i niewolna). Bez wyjatkow dla ramek
+    zapisywalna, NX (EFER.NXE wymagane - V5 fail-closed); KAZDA ramka: przydzielona w PMM (dostepna i niewolna). Bez wyjatkow dla ramek
     diagnostycznych - te same reguly co dla kazdej ramki. Zwraca (problemy, pa)."""
     pr = []
     try:
-        pa, rozm = M.magazyn_v4(m['obszary']['diag-zdarzenia'], u)
+        pa, rozm = M.magazyn_v4(m['obszary']['diag-zdarzenia'], u, (m['meta'].get('uklad') or {}).get('mapa_rozmiar'))
     except (M.BladMigawki, KeyError) as e:
         return [f'magazyn zdarzen {n}: {e}'], None
     o = m['obszary'].get('diag-magazyn')
@@ -261,6 +261,8 @@ def kontrola_magazynu_v4(m, u, n):
     cr3, efer = rej.get('CR3'), rej.get('EFER')
     if cr3 is None or efer is None:
         return [f'magazyn zdarzen {n}: brak CR3/EFER w migawce - mapowania nie da sie zweryfikowac'], pa
+    if not efer & EFER_NXE:   # V5: ochrona NX wymagana - jej brak w CPU = brak akceptacji (fail-closed)
+        return [f'magazyn zdarzen {n}: EFER.NXE = 0 - wymagana ochrona NX niedostepna (fail-closed)'], pa
     cz = M.CzytnikMigawki(m.get('ramki') or {})
     pmm = (m['obszary'].get('pmm-wolne'), m['obszary'].get('pmm-dostepne'))
     if None in pmm:
@@ -275,7 +277,7 @@ def kontrola_magazynu_v4(m, u, n):
         if e is None or e[0] != pa + i * M.STRONA:
             pr.append(f'magazyn zdarzen {n}: strona {i} (VA {va:#x}) nie tlumaczy sie na pa {pa + i * M.STRONA:#x}')
             break
-        if e[1] or not e[2] or (efer & EFER_NXE and not e[3]):
+        if e[1] or not e[2] or not e[3]:
             pr.append(f'magazyn zdarzen {n}: strona {i} uprawnienia niezgodne (user={e[1]} zapis={e[2]} nx={e[3]})')
             break
         r = (pa >> 12) + i
