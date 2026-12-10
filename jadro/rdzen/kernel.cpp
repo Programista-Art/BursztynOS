@@ -221,6 +221,7 @@ extern "C" uint8_t _binary_ikonki_plyta_winylowa_jpg_start[], _binary_ikonki_ply
 extern "C" uint8_t _binary_ikonki_app_shell_png_start[], _binary_ikonki_app_shell_png_end[];
 extern "C" uint8_t _binary_ikonki_app_tapety_png_start[], _binary_ikonki_app_tapety_png_end[];
 extern "C" uint8_t _binary_ikonki_app_ustawienia_ekranu_png_start[], _binary_ikonki_app_ustawienia_ekranu_png_end[];
+extern "C" uint8_t _binary_dane_programisci_programisci_txt_start[], _binary_dane_programisci_programisci_txt_end[];
 extern "C" uint8_t _binary_dane_sponsorze_mecenasi_txt_start[];
 extern "C" uint8_t _binary_dane_sponsorze_mecenasi_txt_end[];
 extern "C" uint8_t _binary_dane_sponsorze_sponsorzy_txt_start[];
@@ -1805,6 +1806,7 @@ void instaluj_wbudowane_programy() {
     // Plain support data follows the same live/installed PSF file plan.
     struct SupportAsset {const char* path;const uint8_t* start;const uint8_t* end;};
     const SupportAsset support_assets[]={
+        {"/dane/programisci/programisci.txt",_binary_dane_programisci_programisci_txt_start,_binary_dane_programisci_programisci_txt_end},
         {"/dane/sponsorze/mecenasi.txt",_binary_dane_sponsorze_mecenasi_txt_start,_binary_dane_sponsorze_mecenasi_txt_end},
         {"/dane/sponsorze/sponsorzy.txt",_binary_dane_sponsorze_sponsorzy_txt_start,_binary_dane_sponsorze_sponsorzy_txt_end},
         {"/dane/sponsorze/wkladtworczy.txt",_binary_dane_sponsorze_wkladtworczy_txt_start,_binary_dane_sponsorze_wkladtworczy_txt_end},

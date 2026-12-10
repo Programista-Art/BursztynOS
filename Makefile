@@ -536,6 +536,7 @@ OBJS := entropia.o instalator.o instalator_blob.o storage_format.o blokowy.o ekr
 	dzwiek_blob.o \
 	cytaty_blob.o \
 	sponsorzy_blob.o \
+	programisci_blob.o \
 	wsparcie_mecenasi_blob.o \
 	wsparcie_sponsorzy_blob.o \
 	wsparcie_wkladtworczy_blob.o \
@@ -1297,7 +1298,7 @@ MUZYKA_STAMP := .muzyka.stamp
 $(MUZYKA_STAMP): FORCE narzedzia/package_muzyka.py narzedzia/package_galeria.py
 	@$(PYTHON) narzedzia/package_muzyka.py --stamp $@
 
-$(GRUB_CFG): narzedzia/package_release_kernel.py narzedzia/package_release_notices.py $(KERNEL) ustawienia_blob.o $(TAPETY_PAK) .installer-build/BOOTX64.EFI Makefile narzedzia/package_bsf.py narzedzia/package_support.py narzedzia/package_power_icons.py narzedzia/package_desktop_images.py narzedzia/package_galeria.py $(GALERIA_STAMP) narzedzia/package_muzyka.py $(MUZYKA_STAMP) $(DESKTOP_IMAGES) $(wildcard ikonki/przycisk*.png) $(wildcard dane/sponsorze/*.txt) czcionki/ttf czcionki/otf $(shell $(PYTHON) -c 'from pathlib import Path; from narzedzia.bsf_release_assets import assets; print(" ".join(str(p) for p in assets(Path("."))))')
+$(GRUB_CFG): narzedzia/package_release_kernel.py narzedzia/package_release_notices.py $(KERNEL) ustawienia_blob.o $(TAPETY_PAK) .installer-build/BOOTX64.EFI Makefile narzedzia/package_bsf.py narzedzia/package_support.py narzedzia/package_power_icons.py narzedzia/package_desktop_images.py narzedzia/package_galeria.py $(GALERIA_STAMP) narzedzia/package_muzyka.py $(MUZYKA_STAMP) $(DESKTOP_IMAGES) $(wildcard ikonki/przycisk*.png) $(wildcard dane/sponsorze/*.txt) dane/programisci/programisci.txt czcionki/ttf czcionki/otf $(shell $(PYTHON) -c 'from pathlib import Path; from narzedzia.bsf_release_assets import assets; print(" ".join(str(p) for p in assets(Path("."))))')
 	@rm -rf $(ISO_DIR)
 	@mkdir -p $(ISO_DIR)/boot/grub
 	$(PYTHON) narzedzia/package_release_kernel.py $(KERNEL) $(ISO_DIR)/boot/$(KERNEL) $(OBJCOPY)
@@ -3559,3 +3560,12 @@ pcm%_blob.o: pcm%_tmp.o bursztyn_gui.o programy/kalendarz/kalendarz_linker.ld
 	$(PYTHON) narzedzia/kompresuj_blob.py pcm$*.bin pcm$*.bin.bz
 	$(LD) -r -b binary pcm$*.bin.bz -o $@
 pcm440_tmp.o pcm660_tmp.o: .bur-format-config
+
+programisci_blob.o: dane/programisci/programisci.txt
+	$(LD) -r -b binary $< -o $@
+
+.PHONY: test-developers-data-host
+test-developers-data-host:
+	@mkdir -p .bsf-test
+	g++-13 -std=c++17 -I. -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_developers_data.cpp bsf/bsf.cpp -Wl,--gc-sections -o .bsf-test/developers-data
+	.bsf-test/developers-data

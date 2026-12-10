@@ -4,17 +4,9 @@
 namespace SettingsUI {
 using namespace BursztynUI;
 
-/*
- * Strona "System i energia".
- *
- * Wszystkie wartosci sa CZYTANE z rzeczywistych zrodel albo z trwalych
- * ustawien per aplikacja - nic nie jest generowane dla wygladu:
- *
- *   - rozdzielczosc i skala pochodza z BWS 62 (monitor_info),
- *   - progi wygaszania i limit pamieci z /ustawienia/system.cfg,
- *   - status dzwieku z trwalego klucza zapisanego przez Test dzwieku.
- *
- * Kazda zmiana jest natychmiast zapisywana, wiec przetrwa restart.
+/* Progi są prywatnymi ustawieniami aplikacji, nie polityką zasilania jądra.
+ * Obecne ACPI zapewnia restart i S5, bez bezpiecznej ścieżki suspend/resume.
+ * Zapis nie oznacza zastosowania progów przez system. Patrz raport audytu.
  */
 class PowerPage : public WidokPrzewijany {
 public:
@@ -40,35 +32,35 @@ public:
         content->ustaw_uklad_automatyczny(false);
         content->ustaw_wypelnienie({0, 0, 0, 0});
 
-        title = &content->dodaj<Etykieta>("System i energia");
+        title = &content->dodaj<Etykieta>("Energia");
         title->ustaw_wypelnienie({0, 0, 0, 0});
         title->ustaw_skale_czcionki(2);
 
-        info_heading = &content->dodaj<Etykieta>("Informacje o sprzecie");
+        info_heading = &content->dodaj<Etykieta>("Informacje o sprzęcie");
         info_heading->ustaw_wypelnienie({0, 0, 0, 0});
         for (auto*& row : info_rows) {
             row = &content->dodaj<Etykieta>("");
             row->ustaw_wypelnienie({0, 0, 0, 0});
         }
 
-        power_heading = &content->dodaj<Etykieta>("Zarzadzanie energia");
+        power_heading = &content->dodaj<Etykieta>("Zarządzanie energią");
         power_heading->ustaw_wypelnienie({0, 0, 0, 0});
 
         dim_label = &content->dodaj<Etykieta>("Wygaszanie ekranu");
         dim_label->ustaw_wypelnienie({0, 0, 0, 0});
         dim_choice = &content->dodaj<ListaRozwijana>();
 
-        sleep_label = &content->dodaj<Etykieta>("Usypianie po bezczynnosci");
+        sleep_label = &content->dodaj<Etykieta>("Usypianie po bezczynności");
         sleep_label->ustaw_wypelnienie({0, 0, 0, 0});
         sleep_choice = &content->dodaj<ListaRozwijana>();
 
-        audio_heading = &content->dodaj<Etykieta>("Dzwiek");
+        audio_heading = &content->dodaj<Etykieta>("Dźwięk");
         audio_heading->ustaw_wypelnienie({0, 0, 0, 0});
         audio_value = &content->dodaj<Etykieta>("");
         audio_value->ustaw_wypelnienie({0, 0, 0, 0});
 
         save = &content->dodaj<Przycisk>("Zapisz");
-        reset = &content->dodaj<Przycisk>("Przywroc domyslne");
+        reset = &content->dodaj<Przycisk>("Przywróć domyślne");
         status = &content->dodaj<Etykieta>("");
         status->ustaw_wypelnienie({0, 0, 0, 0});
 
@@ -87,6 +79,8 @@ public:
     /* Wczytuje wartosci z trwalych ustawien i z monitora. */
     void odswiez() {
         char buf[64];
+        dim_choice->ustaw_wybrany_indeks(0);
+        sleep_choice->ustaw_wybrany_indeks(0);
 
         for (auto*& row : info_rows) {
             row->ustaw_tekst("");
@@ -110,7 +104,7 @@ public:
                 for (int i = n - 1; i >= 0; --i) { if (p + 1 < static_cast<int>(sizeof(linia))) linia[p++] = tmp[i]; }
             };
 
-            dopisz("Rozdzielczosc: ");
+            dopisz("Rozdzielczość: ");
             liczba(w);
             dopisz(" x ");
             liczba(h);
@@ -120,15 +114,16 @@ public:
             int skala = m.scale_x1000 / 10;
             if (skala < 1) skala = 100;
             info_rows[1]->ustaw_tekst(skala == 100
-                ? "Skala interfejsu: 100% (domyslna)"
+                ? "Skala interfejsu: 100% (domyślna)"
                 : "Skala interfejsu: ustawiona (HiDPI)");
         } else {
-            info_rows[0]->ustaw_tekst("Rozdzielczosc: niedostepna");
+            info_rows[0]->ustaw_tekst("Rozdzielczość: niedostępna");
         }
 
         if (ustawienia_wczytaj("ustawienia", "wygaszanie", buf, sizeof(buf))) {
             int wartosc = 0;
             for (int i = 0; buf[i] >= '0' && buf[i] <= '9'; ++i) {
+                if (wartosc > 3600) { wartosc = -1; break; }
                 wartosc = wartosc * 10 + (buf[i] - '0');
             }
             const int opcje[] = {0, 60, 300, 600, 1800};
@@ -140,6 +135,7 @@ public:
         if (ustawienia_wczytaj("ustawienia", "usypianie", buf, sizeof(buf))) {
             int wartosc = 0;
             for (int i = 0; buf[i] >= '0' && buf[i] <= '9'; ++i) {
+                if (wartosc > 3600) { wartosc = -1; break; }
                 wartosc = wartosc * 10 + (buf[i] - '0');
             }
             const int opcje[] = {0, 900, 1800, 3600};
@@ -154,13 +150,13 @@ public:
             auto dopisz = [&](const char* t) {
                 while (*t && p + 1 < static_cast<int>(sizeof(linia))) linia[p++] = *t++;
             };
-            dopisz("Ostatni test dzwieku: ");
+            dopisz("Ostatni test dźwięku: ");
             dopisz(buf);
             linia[p] = '\0';
             audio_value->ustaw_tekst(linia);
         } else {
             audio_value->ustaw_tekst(
-                "Ostatni test dzwieku: brak danych (uruchom Test dzwieku)");
+                "Ostatni test dźwięku: brak danych (uruchom Test dźwięku)");
         }
     }
 
@@ -190,16 +186,15 @@ public:
         ok = ustawienia_zapisz("ustawienia", "usypianie", buf) && ok;
 
         status->ustaw_tekst(ok
-            ? "Zapisano. Ustawienia przetrwaja restart."
-            : "Nie udalo sie zapisac ustawien.");
+            ? "Zapisano progi. Automatyczne wygaszanie i uśpienie nie są obsługiwane."
+            : "Nie udało się zapisać ustawień.");
     }
 
     void przywroc_domyslne() {
-        (void)ustawienia_usun("ustawienia", "wygaszanie");
-        (void)ustawienia_usun("ustawienia", "usypianie");
+        // Persist both disabled values and report errors through the same save path.
         dim_choice->ustaw_wybrany_indeks(0);
         sleep_choice->ustaw_wybrany_indeks(0);
-        status->ustaw_tekst("Przywrocono wartosci domyslne.");
+        zapisz();
         odswiez();
     }
 
@@ -233,7 +228,7 @@ public:
         int control = dim_choice->oblicz_naturalny_rozmiar().wysokosc;
         if (control < line + 8 * s) control = line + 8 * s;
 
-        int label_w = CzcionkaUI::zmierz_tekst("Usypianie po bezczynnosci", s);
+        int label_w = CzcionkaUI::zmierz_tekst("Usypianie po bezczynności", s);
         int field_w = w - label_w - gap;
         if (field_w < 140 * s) { label_w = w / 2; field_w = w - label_w - gap; }
 
@@ -253,7 +248,7 @@ public:
         int button = save->zmierz({w, r.wysokosc}).wysokosc;
         if (button < line + 12 * s) button = line + 12 * s;
         int first = CzcionkaUI::zmierz_tekst("Zapisz", s) + 32 * s;
-        int second = CzcionkaUI::zmierz_tekst("Przywroc domyslne", s) + 32 * s;
+        int second = CzcionkaUI::zmierz_tekst("Przywróć domyślne", s) + 32 * s;
         if (first + second + gap > w) { first = (w - gap) / 2; second = w - gap - first; }
 
         save->rozmiesc({0, y, first, button});

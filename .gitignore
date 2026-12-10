@@ -1,5 +1,12 @@
 # Bursztyn OS — artefakty lokalne (nie pushować na GitHub)
+# Artefakty kompilacji BRB
+/.brb-build/
 
+# Artefakty testów stosu jądra
+/.stos-test/
+
+# Artefakty testów aplikacji Ustawienia
+/.ustawienia-test/
 # --- Kompilacja / link / zależności ---
 *.o
 *.su

@@ -42,21 +42,23 @@ inline bool parse(const char* data,size_t size,Category& out){
 }
 // The reader supplies an exact byte count; the persistent model never borrows
 // pointers into its temporary bounded buffer. Categories replace independently.
-template<class Size,class Read> bool reload(Category& current,unsigned index,Size size,Read read){
-    if(index>=3)return false;
+template<class Size,class Read> bool reload_path(Category& current,const char* path,Size size,Read read){
     uint32_t bytes=0;
-    if(!size(Paths[index],&bytes)){current.status=Status::Missing;return false;}
+    if(!size(path,&bytes)){current.status=Status::Missing;return false;}
     if(bytes>MaxFile){current.status=Status::TooLarge;return false;}
     auto* raw=new char[MaxFile];auto* next=new Category;
     if(!raw||!next){delete[] raw;delete next;current.status=Status::NoMemory;return false;}
     size_t got=0;
-    bool ok=!bytes || (read(Paths[index],raw,bytes,&got)&&got==bytes);
+    bool ok=!bytes || (read(path,raw,bytes,&got)&&got==bytes);
     uint32_t after=0;
-    if(ok && (!size(Paths[index],&after) || after!=bytes))ok=false;
+    if(ok && (!size(path,&after) || after!=bytes))ok=false;
     if(!ok)current.status=Status::ReadError;
     else if(parse(raw,bytes,*next))current=*next;
     else{current.status=next->status;ok=false;}
     delete[] raw;delete next;return ok;
+}
+template<class Size,class Read> bool reload(Category& current,unsigned index,Size size,Read read){
+    return index<3 && reload_path(current,Paths[index],size,read);
 }
 inline const char* message(const Category& c){
     switch(c.status){

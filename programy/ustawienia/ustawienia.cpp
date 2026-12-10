@@ -27,8 +27,8 @@ class Settings : public Okno {
   SettingsUI::SystemPage* system_page{};
   SettingsUI::PowerPage* power_page{};
   SettingsUI::SupportPage* support_page{};
-  Panel *placeholder{};
-  Etykieta *placeholder_text{};
+  SettingsUI::DevelopersPage* developers{};
+  SettingsUI::Body* body{};
   Etykieta *status{};
   ListaRozwijana *families{};
   ListaRozwijana *size{};
@@ -117,15 +117,15 @@ class Settings : public Okno {
     }
     if (details) update_details();
   }
-  /* Strony: 0=System, 1=Energia, 2=Wyglad, 3=Motywy, 4=Czcionki, 5=Wsparcie. */
+  /* Strony: 0=System, 1=Energia, 2=Motywy, 3=Czcionki, 4=Wsparcie, 5=Programiści. */
   void show(unsigned page) {
-    font_page->ustaw_widoczna(page == 4);
+    for(unsigned i=0;i<6;++i)body->nav[i]->ustaw_kolor_tekstu(motyw_kolor(i==page?MOTYW_KOLOR_AKCENT:MOTYW_KOLOR_TEKST));
+    font_page->ustaw_widoczna(page == 3);
     system_page->ustaw_widoczna(page==0);
     if(power_page)power_page->ustaw_widoczna(page==1);
-    placeholder->ustaw_widoczna(page==2);
-    support_page->ustaw_widoczna(page==5);
-    themes_view->ustaw_widoczna(page==3);
-    placeholder_text->ustaw_tekst("Wybierz Motywy, aby zmienić wygląd całego systemu.");
+    developers->ustaw_widoczna(page==5);
+    support_page->ustaw_widoczna(page==4);
+    themes_view->ustaw_widoczna(page==2);
     przelicz_uklad();
     uniewaznij();
   }
@@ -264,6 +264,7 @@ public:
     }
     auto &viewport = dodaj<SettingsUI::Viewport>();
     auto &root = *viewport.body;
+    body=&root;
     themes=root.themes;themes_view=root.themes_view;themes->load();
     system_page=root.system;
     power_page=root.power;
@@ -281,14 +282,14 @@ public:
         },this);
     }    support_page=root.support;support_page->on_reload=[](SettingsUI::SupportPage*,void* p){static_cast<Settings*>(p)->reload_support();};support_page->reload_context=this;
     reload_support();
-    font_page=root.fonts;placeholder=root.placeholder;placeholder_text=root.placeholder_text;
+    font_page=root.fonts;developers=root.developers;developers->refresh();
     auto* page=root.fonts;
     families=page->families;size=page->size;preview=page->preview;status=page->status;
     terminal=page->terminal;details=page->details;
     for(unsigned i=0;i<6;++i){
       root.nav[i]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(0);},this);
     }
-    /* Indeksy stron: 0=System, 1=Energia, 2=Wyglad, 3=Motywy, 4=Czcionki, 5=Wsparcie. */
+    /* Indeksy stron: 0=System, 1=Energia, 2=Motywy, 3=Czcionki, 4=Wsparcie, 5=Programiści. */
     root.nav[0]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(0);},this);
     root.nav[1]->przy_kliknieciu([](Przycisk*,void* p){
       auto*s=static_cast<Settings*>(p);
