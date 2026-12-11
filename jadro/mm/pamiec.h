@@ -22,6 +22,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "wlasnosc_ramek.h"
 
 /* =========================================================================
  * 1. ARCHITEKTURA I PODSTAWOWE STALE PAMIECI
@@ -426,18 +427,15 @@ void* ZaalokujCiagleRamki(size_t liczba_ramek);
  * ZATRZYMANA_BEZ_SANITYZACJI i liczniki PmmStatystykiZwalniania. Ciagly zakres: calosc albo nic.
  * Wskaznik powinien byc adresem otrzymanym z ZaalokujRamke() / ZaalokujCiagleRamki().
  */
-enum class WynikZwolnieniaRamki : uint32_t {
-    ZWOLNIONA = 0,                    // wyzerowana i wolna
-    ADRES_NIEPOPRAWNY = 1,            // 0, niewyrownany, poza PMM, przepelnienie, liczba 0 / za duza
-    PMM_NIEGOTOWY = 2,
-    NIE_ZARZADZANA = 3,               // poza pamiecia dostepna albo zarezerwowana na stale (obraz, firmware, MMIO)
-    JUZ_WOLNA = 4,                    // powtorne zwolnienie - stan bez zmian
-    ODMOWA_STRAZNIKA = 5,             // ramka kodu w stanie != ZWYKLA (Faza 4C-S2)
-    ZATRZYMANA_BEZ_SANITYZACJI = 6,   // brak potwierdzonego zapisywalnego aliasu HHDM - ramka pozostaje zajeta
-};
+/* Definicja WynikZwolnieniaRamki i klasyfikacja skutkow dla wlasciciela (R-A1): jadro/mm/wlasnosc_ramek.h. */
 WynikZwolnieniaRamki PmmZwolnijRamke(uint64_t adres_fizyczny);
 WynikZwolnieniaRamki PmmZwolnijCiagleRamki(uint64_t adres_fizyczny, uint64_t liczba_ramek);
-/* Interfejs zgodnosci: ten sam kontrakt, wynik tylko w statystykach. */
+/*
+ * Interfejs zgodnosci: ten sam kontrakt, wynik tylko w statystykach PMM. R-A1 (BOOT-SAFE-R): dozwolony WYLACZNIE
+ * tam, gdzie wynik nie zmienia rozliczenia ani publikacji wlasciciela - wycofanie swiezo przydzielonej, nigdy
+ * nieopublikowanej ramki (jedyne metadane to zmienna lokalna) i samotesty. Kazdy pozostaly wywolujacy jest
+ * sklasyfikowany w docs/brb/faza-6-s-5a-boot-safe-r.md; wlasciciele zasobow uzywaja PmmZwolnij* i WlasnoscRamek.
+ */
 void ZwolnijRamke(void* adres_fizyczny);
 void ZwolnijCiagleRamki(void* adres_fizyczny, size_t liczba_ramek);
 struct PmmStatystykiZwalniania {
@@ -592,7 +590,8 @@ extern "C" bool VmmOdmapujStroneWspoldzielona(
 extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* adres_wirtualny, uint64_t oczekiwana_ramka);
 
 /* Faza 6-S.4: zniszczenie przestrzeni procesu z jawnym wynikiem: 0 zniszczona, 1 aktywna w CR3 (ponow), 2 niepoprawna
- * (niezarejestrowana/baza/korzen niedostepny - bez zmian), 3 VMM niegotowy. */
+ * (niezarejestrowana/baza/korzen niedostepny - bez zmian), 3 VMM niegotowy, 4 ZATRZYMANA (BOOT-SAFE-R, R-A1: czesc ramek
+ * nieprzyjeta przez PMM - hierarchia z metadanymi zachowana i ponownie zarejestrowana; przestrzen NIE jest zniszczona). */
 extern "C" int VmmZniszczPrzestrzenProcesuSprawdzona(void* pml4);
 
 /* Czy sprzet obsluguje bit NX i czy EFER.NXE jest wlaczony.

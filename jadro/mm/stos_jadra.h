@@ -24,6 +24,7 @@
 #pragma once
 
 #include "jadro/mm/zarezerwowane_va.h"
+#include "jadro/mm/wlasnosc_ramek.h"
 #include <stdint.h>
 #include <stddef.h>
 
@@ -109,6 +110,12 @@ bool stos_jadra_inicjalizuj();
 bool stos_jadra_przydziel(int pid, uint64_t* out_baza, uint64_t* out_szczyt);
 
 // Weryfikuje kanarka, odmapowuje strony stosu i zwraca ramki fizyczne do PMM.
+// BOOT-SAFE-R (R-A1) / R2: false = nie wszystko zwolniono - tozsamosc ramki nieprzyjetej przez PMM w rekordzie
+// terminalnym slotu (bez ponownego mapowania), strony za nia nietkniete, slot nigdy nie jest ponownie przydzielany.
+// Wariant void tylko dla sciezek bledow loadera (slot i tak terminalny); scheduler uzywa wariantu z wynikiem.
+bool stos_jadra_zwolnij_sprawdzone(int pid);
+/* BOOT-SAFE-R2: kopia rekordu terminalnego slotu stosu (diagnostyka/testy; nie uprawnia do mapowania ani zwalniania). */
+bool stos_jadra_rekord(int pid, WlasnoscRamek::RekordZasobu* out);
 void stos_jadra_zwolnij(int pid);
 
 // Sprawdza, czy podany adres wirtualny (np. CR2) wpada w guard page stosu danego procesu.

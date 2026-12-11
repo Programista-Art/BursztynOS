@@ -1698,15 +1698,12 @@ void loguj_konfiguracje_trasy(
  * 14. DMA
  * ========================================================================= */
 
-void zwolnij_dma() {
-    if (hda_bdl_phys) {
-        ZwolnijRamke(
-            hda_bdl_phys
-        );
-    }
-
-    hda_bdl_phys =
-        nullptr;
+/* BOOT-SAFE-R (R-A1): ramka nieprzyjeta przez PMM (Skutek ZACHOWANA albo - R2 - NIEROZSTRZYGNIETA) zostaje we wskazniku - jedyne
+ * metadane wlasnosci; ZWOLNIONA/ANOMALIA zeruja wskaznik. false = cos zostalo zatrzymane (bez automatycznego
+ * ponowienia; kolejna alokacja odmawia zamiast nadpisac wskaznik). */
+bool zwolnij_dma() {
+    WlasnoscRamek::Bilans b{};
+    WlasnoscRamek::zwolnij_wskaznik(hda_bdl_phys, PmmZwolnijRamke, &b);
 
     hda_bdl =
         nullptr;
@@ -1715,20 +1712,14 @@ void zwolnij_dma() {
          i <
             HDA_MAKS_BUFOROW_DMA;
          ++i) {
-
-        if (hda_bufory_phys[i]) {
-            ZwolnijRamke(
-                hda_bufory_phys[i]
-            );
-
-            hda_bufory_phys[i] =
-                nullptr;
-        }
+        WlasnoscRamek::zwolnij_wskaznik(hda_bufory_phys[i], PmmZwolnijRamke, &b);
     }
+
+    return b.utrzymane() == 0;   // R2: zachowane + nierozstrzygniete
 }
 
 bool zaalokuj_dma() {
-    zwolnij_dma();
+    if (!zwolnij_dma()) return false;   // R-A1: nie nadpisuj wskaznikow ramek zatrzymanych
 
     hda_bdl_phys =
         ZaalokujRamke();

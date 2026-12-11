@@ -117,8 +117,14 @@ zt = cialo(vmm, 'zwolnij_ramke_tablicy(')
 sprawdz('PmmZwolnijRamke(' in zt and 'ZWOLNIONA' in zt and re.search(r'\bZwolnijRamke\s*\(', zt.replace('PmmZwolnijRamke', '')) is None,
         'S6 zwolnij_ramke_tablicy: licznik tylko dla ZWOLNIONA')
 zk = cialo(vmm, 'bool VmmZwolnijRamkeKodu(')
-sprawdz(re.search(r'return\s+PmmZwolnijRamke\s*\([^)]*\)\s*==\s*WynikZwolnieniaRamki::ZWOLNIONA', zk) is not None,
-        'S6b VmmZwolnijRamkeKodu: sukces tylko dla ZWOLNIONA')
+# BOOT-SAFE-R (R-A1): zwrot do PMM delegowany do zwolnij_odpieczetowana_ramke_kodu (sukces tylko dla ZWOLNIONA, ramka
+# nieprzyjeta -> kwarantanna strefy kodu). Sprawdzane: delegacja i jedyny `return true` po Skutek::ZWOLNIONA.
+zo = cialo(vmm, 'static bool zwolnij_odpieczetowana_ramke_kodu(')
+sprawdz(re.search(r'return\s+zwolnij_odpieczetowana_ramke_kodu\s*\(\s*pa\s*\)\s*;', zk) is not None and
+        'PmmZwolnijRamke(fiz)' in zo and zo.count('return true') == 1 and
+        re.search(r'if\s*\(\s*s\s*==\s*WlasnoscRamek::Skutek::ZWOLNIONA\s*\)\s*return\s+true\s*;', zo) is not None and
+        ('Stan::KWARANTANNA' in zo or 'RamkiKodu::kwarantanna_po_odmowie_pmm(g_ramki_kodu, fiz)' in zo),   # R2: przejscie w ramki_kodu.h
+        'S6b VmmZwolnijRamkeKodu: sukces tylko dla ZWOLNIONA (R-A1: ramka nieprzyjeta -> kwarantanna)')
 # S7
 mw = cialo(vmm, 'mapuj_strone_wewnetrznie(')
 od = cialo(vmm, 'VmmOdmapujStroneJadra(')

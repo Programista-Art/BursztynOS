@@ -10,7 +10,9 @@
  *                przechodzi dalej, dopoki nie zakonczy sie sukcesem.
  *   Shm        - usuniecie lisci SHM z przestrzeni procesu i dopiero potem zwolnienie referencji (moga zwolnic ramki).
  *   Przestrzen - zniszczenie przestrzeni adresowej z jawnym wynikiem VMM.
- *   Gotowe     - stos jadra i slot procesu (PID wraca do puli dopiero tutaj).
+ *   Gotowe     - stos jadra i slot procesu (PID wraca do puli dopiero tutaj). BOOT-SAFE-R2: stos Ring 0 niezwolniony
+ *                (zakoncz() == false) => BladTerminalny z etap_bledu = Gotowe - slot nie wraca do puli, a stos czesciowo
+ *                zniszczony nie moze stac sie ponownie uzywalny tylko dlatego, ze wrocil wrapper void.
  *   BladTerminalny - jawny stan bezpieczny: zasoby NIE sa zwalniane (wyciek zamiast zwolnienia mapowanych ramek),
  *                slot NIGDY nie wraca do puli (PID i generacja nie sa ponownie uzywane), jeden log.
  * Ponowienia etapow Shm/Przestrzen sa ograniczone (MAKS_PROB, po jednej probie na wejscie reapera) - brak nieograniczonej
@@ -20,7 +22,7 @@
  *   bool posprzataj_bws();              // false = ponow w nastepnym ticku (np. PCM)
  *   bool odmapuj_shm();                 // true = brak rekordow mapowan SHM procesu
  *   WynikPrzestrzeni zniszcz_przestrzen();
- *   void zakoncz();                     // stos jadra + zwolnienie slotu
+ *   bool zakoncz();                     // stos jadra (wynik stos_jadra_zwolnij_sprawdzone) + zwolnienie slotu
  *   void blad_terminalny(Etap etap);    // log + oznaczenie slotu
  */
 #include <stdint.h>
@@ -57,7 +59,7 @@ inline Krok ponow_ograniczone(Ops& o, Stan& s) {
  *   bool cr3_przestrzeni(uint64_t* cr3);     // translacja korzenia (WirtualnyDoFizycznego)
  *   uint64_t biezacy_cr3();
  *   bool vmm_dostepny();                     // slaby symbol VMM rozwiazany
- *   int zniszcz();                           // VmmZniszczPrzestrzenProcesuSprawdzona: 0/1/2/3
+ *   int zniszcz();                           // VmmZniszczPrzestrzenProcesuSprawdzona: 0/1/2/3/4 (4 = zatrzymana -> Niepoprawna)
  *   void wyczysc_przestrzen();               // zasoby.przestrzen_adresowa = nullptr (tylko po 0)
  * Niepoprawna metadana (brak translacji, CR3 = 0, brak VMM, odmowa VMM 2/3) => Niepoprawna (stan terminalny), nigdy
  * "zniszczona". Korzen rowny biezacemu CR3 => Aktywna (ponowienie, VMM i tak odmawia niszczenia aktywnych tablic).
@@ -97,7 +99,12 @@ Krok wykonaj(Ops& o, Stan& s) {
         }
         s.etap = Etap::Gotowe;
     }
-    o.zakoncz();
+    if (!o.zakoncz()) {
+        s.etap_bledu = Etap::Gotowe;
+        s.etap = Etap::BladTerminalny;
+        o.blad_terminalny(s.etap_bledu);
+        return Krok::Blad;
+    }
     return Krok::Zakonczono;
 }
 

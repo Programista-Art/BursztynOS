@@ -4,7 +4,8 @@
  * (testy/test_6s4_cykl_shm_host.cpp). Nowe: shm_odmapuj_procesu / shm_odbierz_dostep_procesu (F6).
  *
  * Wymagane przez dolaczajacego: STRONA, SHM_*, PZB_MAKS_PROCESOW, aktualny_pid, uklady_procesow, proces_t,
- * utworz_handle/dekoduj_handle, wyzeruj, kmalloc/kfree, ZaalokujRamke/ZwolnijRamke, FizycznyZakresDoWirtualnego,
+ * utworz_handle/dekoduj_handle, wyzeruj, kmalloc/kfree, ZaalokujRamke, PmmZwolnijRamke + jadro/mm/wlasnosc_ramek.h
+ * (WynikZwolnieniaRamki, WlasnoscRamek), FizycznyZakresDoWirtualnego,
  * VmmMapujStroneWspoldzielona, VmmOdmapujStroneWspoldzielona, VmmOdmapujStroneWspoldzielonaWPrzestrzeni,
  * shm_zakoncz_po_nierozstrzygnietym_wycofaniu() - [[noreturn]] zakonczenie BIEZACEGO procesu istniejaca sciezka
  * normalnego wyjscia (6-S.5a akceptacja: fail-stop; jadro: syscalls_zakoncz_proces_po_wyjatku).
@@ -25,6 +26,18 @@ struct ShmObiekt {
     bool dostep[PZB_MAKS_PROCESOW];
     uint32_t mapowania;
     uint32_t wiadomosci;
+    /* BOOT-SAFE-R (R-A1): obiekt TERMINALNIE ZATRZYMANY - co najmniej jedna ramka nie zostala przyjeta przez PMM.
+     * ramki_zatrzymane: PA nadal w fizyczne[] (jedyne metadane; ramka zajeta, bez mapowan, bez dostepu procesow);
+     * ramki_anomalne: PMM nie uznal ramki za zajeta (JUZ_WOLNA/NIE_ZARZADZANA/ADRES_NIEPOPRAWNY) - PA wyzerowany,
+     * bez ponownego zwalniania. Obiekt zatrzymany zostaje aktywny (slot nigdy nie jest ponownie uzyty), jest
+     * niewidoczny dla uchwytow (shm_z_handle) i nie jest ponawiany automatycznie. shm_zajete obejmuje jego strony
+     * niezwolnione (rozliczenie fizyczne nie jest zmniejszane przy porazce).
+     * BOOT-SAFE-R2 ramki_nierozstrzygniete: odmowa PMM bez potwierdzenia wlasnosci (PMM_NIEGOTOWY, ODMOWA_STRAZNIKA,
+     * wynik nieznany) - PA ZOSTAJE w fizyczne[] (NIEZNANE NIE JEST ZWOLNIONE), wylacznie jako tozsamosc diagnostyczna:
+     * obiekt terminalny, bez mapowan, bez dostepu, bez ponowien. */
+    uint32_t ramki_zatrzymane;
+    uint32_t ramki_anomalne;
+    uint32_t ramki_nierozstrzygniete;
 };
 
 struct ShmMapowanie {
@@ -44,11 +57,20 @@ ShmObiekt shm[SHM_OBIEKTOW_MAX] = {};
 ShmMapowanie* shm_mapowania[PZB_MAKS_PROCESOW] = {};
 uint32_t shm_generacje[SHM_OBIEKTOW_MAX] = {};
 uint64_t shm_zajete = 0;
+/* BOOT-SAFE-R (R-A1): liczniki globalne (diagnostyka i testy): ramki SHM przyjete przez PMM, zatrzymane, anomalne. */
+uint64_t shm_ramki_zwolnione = 0;
+uint64_t shm_ramki_zatrzymane = 0;
+uint64_t shm_ramki_anomalne = 0;
+uint64_t shm_ramki_nierozstrzygniete = 0;   // BOOT-SAFE-R2
+
+bool shm_zatrzymany(const ShmObiekt& o) {
+    return o.ramki_zatrzymane != 0 || o.ramki_anomalne != 0 || o.ramki_nierozstrzygniete != 0;
+}
 
 ShmObiekt* shm_z_handle(uint64_t handle, uint32_t* indeks_out = nullptr) {
     uint32_t i = 0, gen = 0;
     if (!dekoduj_handle(handle, SHM_OBIEKTOW_MAX, &i, &gen)) return nullptr;
-    if (!shm[i].aktywny || shm[i].generacja != gen) return nullptr;
+    if (!shm[i].aktywny || shm[i].generacja != gen || shm_zatrzymany(shm[i])) return nullptr;
     if (indeks_out) *indeks_out = i;
     return &shm[i];
 }
@@ -67,22 +89,67 @@ bool shm_ma_dostep(const ShmObiekt& o, int pid) {
     return pid > 0 && pid < static_cast<int>(PZB_MAKS_PROCESOW) && o.dostep[pid];
 }
 
+/*
+ * BOOT-SAFE-R (R-A1): zwolnienie ramek fizyczne[0, liczba) z rozliczeniem kazdej ramki osobno. ZWOLNIONA: PA zerowany
+ * (zadnego ponownego zwolnienia), `rozliczone` -> shm_zajete zmniejszane o strone. ZACHOWANA i (R2) NIEROZSTRZYGNIETA:
+ * PA zostaje (tozsamosc). ANOMALIA: PA zerowany, bez rozliczenia zwolnienia. Zwraca bilans; obiekt mozna zakonczyc tylko przy calkowite().
+ */
+WlasnoscRamek::Bilans shm_zwolnij_ramki(ShmObiekt& o, uint32_t liczba, bool rozliczone) {
+    WlasnoscRamek::Bilans b{};
+    for (uint32_t p = 0; p < liczba && o.fizyczne; ++p) {
+        const uint64_t pa = o.fizyczne[p];
+        if (!pa) continue;
+        SHM_HAK_PRZED_ZWOLNIENIEM_RAMKI(pa);   // diagnostyka 6-S.4 (w produkcji pusty)
+        const WlasnoscRamek::Skutek sk = WlasnoscRamek::skutek(PmmZwolnijRamke(pa));
+        b.dolicz(sk);
+        if (sk == WlasnoscRamek::Skutek::ZACHOWANA) { ++shm_ramki_zatrzymane; continue; }
+        if (sk == WlasnoscRamek::Skutek::NIEROZSTRZYGNIETA) { ++shm_ramki_nierozstrzygniete; continue; }
+        o.fizyczne[p] = 0;
+        if (sk == WlasnoscRamek::Skutek::ANOMALIA) { ++shm_ramki_anomalne; continue; }
+        ++shm_ramki_zwolnione;
+        if (rozliczone && shm_zajete >= STRONA) shm_zajete -= STRONA;
+    }
+    return b;
+}
+
 void shm_sprobuj_zwolnic(uint32_t i) {
     if (i >= SHM_OBIEKTOW_MAX) return;
     ShmObiekt& o = shm[i];
-    if (!o.aktywny || o.mapowania != 0 || o.wiadomosci != 0) return;
+    /* Obiekt zatrzymany: stan terminalny, bez automatycznego ponowienia (shm_odbierz_dostep_procesu iteruje wszystkie
+     * aktywne obiekty przy kazdym zakonczeniu procesu). */
+    if (!o.aktywny || shm_zatrzymany(o) || o.mapowania != 0 || o.wiadomosci != 0) return;
     for (uint32_t pid = 1; pid < PZB_MAKS_PROCESOW; ++pid)
         if (o.dostep[pid]) return;
-    for (uint32_t p = 0; p < o.stron; ++p)
-        if (o.fizyczne[p]) {
-            SHM_HAK_PRZED_ZWOLNIENIEM_RAMKI(o.fizyczne[p]);   // diagnostyka 6-S.4 (w produkcji pusty)
-            ZwolnijRamke(reinterpret_cast<void*>(o.fizyczne[p]));
-        }
+    const WlasnoscRamek::Bilans b = shm_zwolnij_ramki(o, o.stron, true);
+    if (!b.calkowite()) {
+        /* Logiczne zniszczenie bez fizycznego zwolnienia: metadane zachowane (fizyczne[], stron, rozmiar). */
+        o.ramki_zatrzymane = static_cast<uint32_t>(b.zachowane);
+        o.ramki_anomalne = static_cast<uint32_t>(b.anomalie);
+        o.ramki_nierozstrzygniete = static_cast<uint32_t>(b.nierozstrzygniete);
+        return;
+    }
     if (o.fizyczne) kfree(o.fizyczne);
-    if (shm_zajete >= o.stron * STRONA) shm_zajete -= o.stron * STRONA;
     const uint32_t gen = o.generacja;
     o = {};
     o.generacja = gen;
+}
+
+/* BOOT-SAFE-R (R-A1): wycofanie shm_create po porazce. Ramki [0, liczba) sa swieze, bez mapowan i bez dostepu innych
+ * procesow; nie byly rozliczone w shm_zajete. Calkowite zwolnienie: metadane usuwane jak dotad. Inaczej obiekt
+ * zostaje opublikowany w slocie jako TERMINALNIE ZATRZYMANY (bez dostepu, niewidoczny dla uchwytow), a shm_zajete
+ * obejmuje jego zatrzymane strony - jedyne metadane ramek (fizyczne[]) nie sa porzucane. */
+void shm_wycofaj_tworzenie(uint32_t slot, ShmObiekt& nowy, uint32_t liczba) {
+    const WlasnoscRamek::Bilans b = shm_zwolnij_ramki(nowy, liczba, false);
+    if (b.calkowite()) {
+        kfree(nowy.fizyczne);
+        return;
+    }
+    for (uint32_t pid = 0; pid < PZB_MAKS_PROCESOW; ++pid) nowy.dostep[pid] = false;
+    nowy.ramki_zatrzymane = static_cast<uint32_t>(b.zachowane);
+    nowy.ramki_anomalne = static_cast<uint32_t>(b.anomalie);
+    nowy.ramki_nierozstrzygniete = static_cast<uint32_t>(b.nierozstrzygniete);
+    shm_zajete += b.utrzymane() * STRONA;
+    shm[slot] = nowy;
 }
 
 uint64_t shm_create(proces_t& proces, uint64_t size, uint64_t flags64) {
@@ -119,22 +186,17 @@ uint64_t shm_create(proces_t& proces, uint64_t size, uint64_t flags64) {
     for (uint32_t p = 0; p < nowy.stron; ++p) {
         void* frame = ZaalokujRamke();
         if (!frame) {
-            for (uint32_t j = 0; j < p; ++j)
-                ZwolnijRamke(reinterpret_cast<void*>(nowy.fizyczne[j]));
-            kfree(nowy.fizyczne);
+            shm_wycofaj_tworzenie(slot, nowy, p);
             return 0;
         }
         const uint64_t pa = reinterpret_cast<uint64_t>(frame);
+        nowy.fizyczne[p] = pa;   // R-A1: ramka rozliczana od chwili przydzialu (takze w wycofaniu)
         void* kva = FizycznyZakresDoWirtualnego(pa, STRONA);
         if (!kva) {
-            ZwolnijRamke(frame);
-            for (uint32_t j = 0; j < p; ++j)
-                ZwolnijRamke(reinterpret_cast<void*>(nowy.fizyczne[j]));
-            kfree(nowy.fizyczne);
+            shm_wycofaj_tworzenie(slot, nowy, p + 1);
             return 0;
         }
         wyzeruj(kva, STRONA);
-        nowy.fizyczne[p] = pa;
     }
     shm[slot] = nowy;
     shm_zajete += rounded;

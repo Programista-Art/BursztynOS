@@ -579,7 +579,8 @@ __attribute__((noinline, cold)) static void zglos_blad_terminalny_sprzatania(int
     char b[96] = "[SPRZATANIE] BLAD TERMINALNY pid=";
     size_t n = 33;
     b[n++] = char('0' + (pid / 10) % 10); b[n++] = char('0' + pid % 10);
-    const char* t = e == SprzatanieProcesu::Etap::Shm ? " etap=shm" : " etap=przestrzen";
+    const char* t = e == SprzatanieProcesu::Etap::Shm ? " etap=shm"
+                  : e == SprzatanieProcesu::Etap::Gotowe ? " etap=stos-ring0" : " etap=przestrzen";
     while (*t) b[n++] = *t++;
     t = " - slot wycofany, zasoby niezwolnione\n";
     while (*t && n + 1 < sizeof b) b[n++] = *t++;
@@ -667,10 +668,13 @@ static void posprzataj_zakonczone_procesy(
                 } p{*this};
                 return SprzatanieProcesu::zniszcz_przestrzen_procesu(p);
             }
-            void zakoncz() {
-                /* Prywatny stos Ring 0 zwalniany z galezi chronionych stosow jadra (po zniszczeniu przestrzeni). */
-                stos_jadra_zwolnij(pid);
+            bool zakoncz() {
+                /* Prywatny stos Ring 0 zwalniany z galezi chronionych stosow jadra (po zniszczeniu przestrzeni).
+                 * BOOT-SAFE-R2: wynik propagowany - stos niezwolniony => BladTerminalny (slot KONCZACY, baza stosu
+                 * zachowana w zasobach, rekord terminalny w stos_jadra.cpp). */
+                if (!stos_jadra_zwolnij_sprawdzone(pid)) return false;
                 z.baza_stosu_jadra = nullptr;
+                return true;
             }
             void blad_terminalny(SprzatanieProcesu::Etap e) { zglos_blad_terminalny_sprzatania(pid, e); }
         } ops{pid, biezacy_cr3, zasoby};

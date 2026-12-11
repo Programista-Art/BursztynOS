@@ -1194,10 +1194,28 @@ bool CzyZakresWMapowaniuFizycznym(
     return true;
 }
 
+/*
+ * BOOT-SAFE-R (R-B1): KONTRAKT DOSTEPU HHDM. Wynik jest wskaznikiem DO DEREFERENCJI, wiec wymaga trzech warunkow:
+ *   1. HHDM opublikowany przez VMM (direct_map_aktywny - ostatnia operacja InicjalizujVMM, po walidacji H1 i
+ *      aktywacji CR3; przed nia pod BAZA_MAPOWANIA_FIZYCZNEGO + pa moze nie byc zadnego mapowania),
+ *   2. caly przedzial [pa, pa + rozmiar) w rejestrze HHDM (CzyZakresWMapowaniuFizycznym: rozmiar > 0, bez
+ *      przepelnienia, ponizej MAKS_ADRES_FIZYCZNY_PMM, w jednym zakresie RAM, bez przeciecia wylaczen),
+ *   3. PMM zainicjalizowany (sprawdzane w 2).
+ * Prawo zapisu NIE wynika z wyniku: aliasy ramek R/O podkladu obrazu sa tylko do odczytu (hhdm_kontrakt.h,
+ * ObrazJadra::ramka_dopuszcza_zapis) - zapisujacy wywolujacy uzywaja wylacznie ramek PMM (nigdy obrazu).
+ * Sama arytmetyka adresu (bez dereferencji) nie wymaga tego API. Kontrolowana walidacja rozruchowa po aktywacji CR3,
+ * a przed publikacja, jest wylacznie w vmm.cpp (OpsInicjalizacjiVmm::hhdm_czytelny) - nie przez ta funkcje.
+ * Odczyt flagi publikacji bez BlokadaPMM (jeden zapis, release/acquire); CzyZakresWMapowaniuFizycznym bierze
+ * BlokadaPMM - nie wolno wolac tej funkcji pod BlokadaPMM (kolejnosc VMM -> PMM, bez rekursji).
+ */
 void* FizycznyZakresDoWirtualnego(
     uint64_t adres_fizyczny,
     size_t rozmiar
 ) {
+    if (!__atomic_load_n(&direct_map_aktywny, __ATOMIC_ACQUIRE)) {
+        return nullptr;
+    }
+
     if (!CzyZakresWMapowaniuFizycznym(
             adres_fizyczny,
             rozmiar)) {
@@ -1577,7 +1595,7 @@ const KontraktPamieci::KontraktV1* PrzyjmijKontraktNatywny(uint64_t pa_kontraktu
 }
 
 void PmmUstawDirectMapAktywny() {
-    direct_map_aktywny = true;
+    __atomic_store_n(&direct_map_aktywny, true, __ATOMIC_RELEASE);
 }
 
 /*

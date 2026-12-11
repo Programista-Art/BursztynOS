@@ -157,6 +157,22 @@ inline bool mapowanie_dozwolone(Stan s, bool user, bool zapis, bool wykonanie) {
 /* Straznik PMM: ramka moze wrocic do puli tylko w stanie ZWYKLA. */
 inline bool zwolnienie_do_pmm_dozwolone(const Metadane& m, uint64_t pa) { return stan(m, pa) == Stan::ZWYKLA; }
 
+/*
+ * BOOT-SAFE-R2: PMM nie przyjal odpieczetowanej ramki strefy (ZACHOWANA albo NIEROZSTRZYGNIETA). ZWYKLA -> KWARANTANNA
+ * (istniejacy mechanizm: polityka mapowan odmawia kazdego nowego mapowania, straznik PMM odmawia zwrotu, pieczetuj
+ * wymaga INICJALIZACJA - ramka nigdy nie wraca do alokatora ani nie dostaje mapowania U+X). Stan juz KWARANTANNA - bez
+ * zmian. Inny stan - bez zmian (ramka pod inna transakcja strefy). true = ramka jest w KWARANTANNA (tozsamosc w bajcie).
+ */
+inline bool kwarantanna_po_odmowie_pmm(Metadane& m, uint64_t pa) {
+    uint8_t* b = wpis(m, pa);
+    if (!b) return false;
+    if (stan_z_bajtu(*b) == Stan::ZWYKLA) {
+        *b = bajt(Stan::KWARANTANNA, 0);
+        ++m.st.kwarantanna;
+    }
+    return stan_z_bajtu(*b) == Stan::KWARANTANNA;
+}
+
 /* ZWYKLA -> INICJALIZACJA (ramka swiezo zaalokowana przez alokator strefy). */
 inline Wynik rozpocznij_inicjalizacje(Metadane& m, uint64_t pa) {
     uint8_t* b = wpis(m, pa);

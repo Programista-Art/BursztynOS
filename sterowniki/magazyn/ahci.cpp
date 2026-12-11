@@ -1213,39 +1213,30 @@ bool resetuj_hba() {
  * 14. DMA - ALOKACJA
  * ========================================================================= */
 
-void zwolnij_zasoby_dma() {
-    if (dma.lista_komend_phys) {
-        ZwolnijRamke(
-            dma.lista_komend_phys
-        );
-    }
-
-    if (dma.fis_phys) {
-        ZwolnijRamke(
-            dma.fis_phys
-        );
-    }
-
-    if (dma.tablica_komendy_phys) {
-        ZwolnijRamke(
-            dma.tablica_komendy_phys
-        );
-    }
+/* BOOT-SAFE-R (R-A1): ramka nieprzyjeta przez PMM (Skutek ZACHOWANA albo - R2 - NIEROZSTRZYGNIETA) zostaje we wskazniku - jedyne
+ * metadane wlasnosci; ZWOLNIONA/ANOMALIA zeruja wskaznik. false = cos zostalo zatrzymane (bez automatycznego
+ * ponowienia; kolejna alokacja odmawia zamiast nadpisac wskaznik). */
+bool zwolnij_zasoby_dma() {
+    WlasnoscRamek::Bilans b{};
+    WlasnoscRamek::zwolnij_wskaznik(dma.lista_komend_phys, PmmZwolnijRamke, &b);
+    WlasnoscRamek::zwolnij_wskaznik(dma.fis_phys, PmmZwolnijRamke, &b);
+    WlasnoscRamek::zwolnij_wskaznik(dma.tablica_komendy_phys, PmmZwolnijRamke, &b);
 
     for (uint32_t i = 0;
          i <
             AHCI_LICZBA_STRON_DANYCH;
          ++i) {
+        WlasnoscRamek::zwolnij_wskaznik(dma.dane_phys[i], PmmZwolnijRamke, &b);
+    }
 
-        if (dma.dane_phys[i]) {
-            ZwolnijRamke(
-                dma.dane_phys[i]
-            );
-        }
+    if (b.utrzymane() != 0) {   // R2: zachowane + nierozstrzygniete
+        dma.gotowe = false;   // wskazniki ramek zatrzymanych zostaja w `dma`
+        return false;
     }
 
     dma =
         {};
+    return true;
 }
 
 bool zaalokuj_zasoby_dma() {
@@ -2613,7 +2604,7 @@ extern "C" void inicjalizuj_kontroler_ahci() {
         if (!zaalokuj_zasoby_dma()) break;
         if (!skonfiguruj_port(glowny_port) || !wykonaj_identify(glowny_port)) {
             // Nie zwalniaj ramek, jesli kontroler nie potwierdzil zatrzymania DMA.
-            if (zatrzymaj_silnik(glowny_port)) zwolnij_zasoby_dma();
+            if (zatrzymaj_silnik(glowny_port) && !zwolnij_zasoby_dma()) break;   // R-A1: bez nadpisania `dma`
             continue;
         }
         ident_info.port = port;

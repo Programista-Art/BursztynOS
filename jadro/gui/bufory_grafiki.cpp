@@ -5,6 +5,8 @@ namespace {
 size_t rozmiary[BUFORY_GRAFIKI_SLOTOW]{};
 uint64_t zajete=0, alokacje=0;
 bool gotowe=false;
+WlasnoscRamek::RekordZasobu rekordy[BUFORY_GRAFIKI_SLOTOW]{};   // R2: rekord terminalny slotu (metadane lokalne)
+BuforyGrafikiStatystyki statystyki{};
 constexpr uint64_t LIMIT=512ULL*1024*1024;
 }
 bool bufory_grafiki_inicjalizuj() {
@@ -75,18 +77,44 @@ void* bufor_grafiki_alokuj_strony(size_t n, void** out_ramki, size_t max_ramek, 
     GraphicsPerf::allocated(n);
     return reinterpret_cast<void*>(va);
 }
-void bufor_grafiki_zwolnij(void* p) {
+/*
+ * BOOT-SAFE-R (R-A1) / R2: kazda strona rozliczana osobno (WlasnoscRamek::zwolnij_strony_zmapowane): `zajete` i
+ * GraphicsPerf::freed tylko o strony przyjete przez PMM. Ramka nieprzyjeta (ZACHOWANA/NIEROZSTRZYGNIETA) NIE jest
+ * mapowana ponownie - jej dokladna tozsamosc (VA, PA, wynik) zostaje w rekordzie terminalnym slotu, a strony za nia
+ * nie sa dotykane (ich mapowania pozostaja metadanymi); anomalia nie jest mapowana ani zwalniana ponownie. Slot z
+ * jakakolwiek strona niezwolniona jest TERMINALNY: rozmiary[i] bez zmian (slot nigdy nie wraca do puli), kolejne
+ * wywolania nic nie robia (brak automatycznego ponowienia). false = nie wszystko zwolniono.
+ */
+bool bufor_grafiki_zwolnij_sprawdzone(void* p) {
     const uint64_t va=reinterpret_cast<uint64_t>(p);
     if(va<=BUFORY_GRAFIKI_BAZA||va>=BUFORY_GRAFIKI_BAZA+uint64_t(BUFORY_GRAFIKI_SLOTOW)*BUFORY_GRAFIKI_SLOT||
-        (va-BUFORY_GRAFIKI_BAZA)%BUFORY_GRAFIKI_SLOT) return;
+        (va-BUFORY_GRAFIKI_BAZA)%BUFORY_GRAFIKI_SLOT) return false;
     const unsigned i=(va-BUFORY_GRAFIKI_BAZA)/BUFORY_GRAFIKI_SLOT;
+    WlasnoscRamek::RekordZasobu& r=rekordy[i];
+    if(r.terminalny) return false;
     const size_t n=rozmiary[i];
-    for(size_t off=0;off<n;off+=4096) {
-        void* pa=VmmOdmapujBuforGrafiki(reinterpret_cast<void*>(va+off));
-        if(pa) ZwolnijRamke(pa);
-    }
-    zajete-=n; rozmiary[i]=0;
-    if(n)GraphicsPerf::freed(n);
+    struct Ops {
+        uint64_t odmapuj(uint64_t v) { return reinterpret_cast<uint64_t>(VmmOdmapujBuforGrafiki(reinterpret_cast<void*>(v))); }
+        WynikZwolnieniaRamki zwolnij(uint64_t pa) { return PmmZwolnijRamke(pa); }
+    } o;
+    WlasnoscRamek::Bilans b{};
+    const bool ok=WlasnoscRamek::zwolnij_strony_zmapowane(o, va, n/4096U, 4096U, b, r);
+    const uint64_t zwolnione=b.zwolnione*4096U;
+    zajete-=zwolnione;
+    if(zwolnione)GraphicsPerf::freed(zwolnione);
+    statystyki.ramki_zwolnione+=b.zwolnione;
+    statystyki.ramki_zatrzymane+=b.zachowane;
+    statystyki.ramki_anomalne+=b.anomalie;
+    statystyki.ramki_nierozstrzygniete+=b.nierozstrzygniete;
+    if(!ok) { ++statystyki.sloty_zatrzymane; return false; }
+    rozmiary[i]=0;
+    return true;
+}
+void bufor_grafiki_zwolnij(void* p){(void)bufor_grafiki_zwolnij_sprawdzone(p);}
+BuforyGrafikiStatystyki bufory_grafiki_statystyki(){return statystyki;}
+bool bufory_grafiki_rekord(unsigned slot, WlasnoscRamek::RekordZasobu* out){
+    if(slot>=BUFORY_GRAFIKI_SLOTOW||!out) return false;
+    *out=rekordy[slot]; return true;
 }
 uint64_t bufory_grafiki_bajty(){return zajete;}
 uint64_t bufory_grafiki_alokacje(){return alokacje;}

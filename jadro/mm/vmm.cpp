@@ -808,11 +808,14 @@ static int g_diag_alok_do_porazki = -1;   // >=0: tyle udanych alokacji tablic s
 /* Faza 4C-S2: licznik ramek tablic stron (osobno od ramek aplikacji) - testy cyklu zycia i koszt rozbic strefy kodu. */
 static uint64_t g_tablice_przydzielone = 0;
 static uint64_t g_tablice_zwolnione = 0;
-static void zwolnij_ramke_tablicy(uint64_t fiz) {
-    if (!fiz) return;
+static WynikZwolnieniaRamki zwolnij_ramke_tablicy(uint64_t fiz) {
+    if (!fiz) return WynikZwolnieniaRamki::ADRES_NIEPOPRAWNY;
     /* BOOT-SAFE (H4): licznik tylko dla FAKTYCZNEGO zwolnienia - ramka zatrzymana przez PMM (brak sanityzacji)
-     * pozostaje zajeta i jest widoczna w PmmStatystykiZwalniania, nie jako zwolniona tablica. */
-    if (PmmZwolnijRamke(fiz) == WynikZwolnieniaRamki::ZWOLNIONA) ++g_tablice_zwolnione;
+     * pozostaje zajeta i jest widoczna w PmmStatystykiZwalniania, nie jako zwolniona tablica. R-A1: wynik dla
+     * wlasciciela (zniszczenie hierarchii zatrzymuje wpis rodzica przy ZACHOWANA). */
+    const WynikZwolnieniaRamki w = PmmZwolnijRamke(fiz);
+    if (w == WynikZwolnieniaRamki::ZWOLNIONA) ++g_tablice_zwolnione;
+    return w;
 }
 
 static uint64_t* alokuj_tabele_stron() {
@@ -1630,7 +1633,7 @@ struct OpsRamekKodu {
     void uniewaznij(uint64_t va) { uniewaznij_tlb(va); }
 };
 
-static void log_ramek_kodu(const char* tekst, uint64_t a, const char* tekst2 = nullptr, uint64_t b = 0) {
+static void log_hex(const char* prefiks, const char* tekst, uint64_t a, const char* tekst2, uint64_t b) {
     char z[160];
     size_t n = 0;
     auto put = [&](const char* t) { while (t && *t && n + 1 < sizeof(z)) z[n++] = *t++; };
@@ -1638,13 +1641,38 @@ static void log_ramek_kodu(const char* tekst, uint64_t a, const char* tekst2 = n
         put("0x");
         for (int sh = 60; sh >= 0; sh -= 4) if (n + 1 < sizeof(z)) z[n++] = "0123456789ABCDEF"[(v >> sh) & 0xF];
     };
-    put("[RAMKI-KODU] ");
+    put(prefiks);
     put(tekst);
     hex(a);
     if (tekst2) { put(tekst2); hex(b); }
     put("\n");
     z[n] = 0;
     SerialLog(z);
+}
+static void log_ramek_kodu(const char* tekst, uint64_t a, const char* tekst2 = nullptr, uint64_t b = 0) {
+    log_hex("[RAMKI-KODU] ", tekst, a, tekst2, b);
+}
+
+/*
+ * BOOT-SAFE-R (R-A1) / R2: zwrot do PMM odpieczetowanej (ZWYKLA, bez odwolan) ramki kodu. ZACHOWANA albo (R2)
+ * NIEROZSTRZYGNIETA: ramka zostaje zajeta i przechodzi do ISTNIEJACEJ kwarantanny strefy kodu
+ * (RamkiKodu::kwarantanna_po_odmowie_pmm - nigdy do PMM, zadnych nowych mapowan) - tozsamosc w bajcie stanu. Alias HHDM
+ * pozostaje RW+NX nadzorcy (przywrocony przez odpieczetuj; licznik 0, brak liscia U - K15), co jest zgodne z
+ * kontraktem strefy: W^X dotyczy ramek z mapowaniem wykonywalnym, a KWARANTANNA wyklucza kazde nowe mapowanie
+ * (raport BOOT-SAFE-R2 F3). ANOMALIA: PMM nie uznaje ramki za zajeta - stan bez zmian, tylko log (nie wolno oznaczac
+ * ramki, ktora moze juz nalezec do kogos innego). true wylacznie dla ZWOLNIONA. Pod BlokadaVMM.
+ */
+static bool zwolnij_odpieczetowana_ramke_kodu(uint64_t fiz) {
+    const WynikZwolnieniaRamki w = PmmZwolnijRamke(fiz);
+    const WlasnoscRamek::Skutek s = WlasnoscRamek::skutek(w);
+    if (s == WlasnoscRamek::Skutek::ZWOLNIONA) return true;
+    if (WlasnoscRamek::tozsamosc_zachowana(s)) {
+        (void)RamkiKodu::kwarantanna_po_odmowie_pmm(g_ramki_kodu, fiz);
+        log_ramek_kodu("KWARANTANNA (PMM nie przyjal ramki kodu) pa=", fiz, " wynik=", static_cast<uint64_t>(w));
+    } else {
+        log_ramek_kodu("ANOMALIA zwolnienia ramki kodu pa=", fiz, " wynik=", static_cast<uint64_t>(w));
+    }
+    return false;
 }
 
 /* Usuniecie jednego odwolania wykonywalnego (lisc uzytkownika zostal juz wyzerowany w niszczonej, niezarejestrowanej
@@ -1669,7 +1697,7 @@ static void zwolnij_odwolanie_kodu(uint64_t fiz) {
         log_ramek_kodu("KWARANTANNA (odpieczetowanie) pa=", fiz);
         return;
     }
-    ZwolnijRamke(reinterpret_cast<void*>(fiz));
+    (void)zwolnij_odpieczetowana_ramke_kodu(fiz);
 }
 
 /* Straznik PMM (pmm_ustaw_straznika_zwalniania): bez blokady VMM, tylko odczyt bajtu stanu. */
@@ -1884,117 +1912,38 @@ static uint64_t* sklonuj_hierarchie(
  * NISZCZENIE PRZESTRZENI PROCESU
  * ========================================================================= */
 
-static void zniszcz_hierarchie_procesu(
-    uint64_t* tabela,
-    int poziom
-) {
-    if (!tabela ||
-        poziom < 1 ||
-        poziom > 4) {
-        return;
-    }
+/*
+ * BOOT-SAFE-R (R-A1): zniszczenie z zachowaniem wlasnosci - WlasnoscRamek::zniszcz_hierarchie (czysty szablon,
+ * test hosta testy/test_6s5a_boot_safe_r_host.cpp). Ramka prywatna nieprzyjeta przez PMM: lisc PRZYWROCONY, tablica i
+ * przodkowie zatrzymani (wpisy rodzicow zostaja) - zadna ramka zatrzymana nie traci metadanych. Poddrzewa zwolnione w
+ * calosci sa odpinane od rodzica (ponowne wywolanie nie zwolni ich drugi raz). Pod BlokadaVMM; przestrzen
+ * niezarejestrowana na czas operacji i nieaktywna (bez PCID: brak wpisow TLB).
+ */
+static_assert(WlasnoscRamek::BIT_P == PTE_PRESENT && WlasnoscRamek::BIT_U == PTE_USER &&
+              WlasnoscRamek::BIT_PS == PDE_PS && WlasnoscRamek::BIT_WSPOLDZIELONA == PTE_SHARED &&
+              WlasnoscRamek::MASKA_ADRESU == MASKA_ADRESU_4K, "bity WlasnoscRamek zgodne z vmm.cpp");
+static uint64_t g_ramki_procesu_zatrzymane = 0;   // R-A1: ramki prywatne procesow nieprzyjete przez PMM
+static uint64_t g_ramki_procesu_anomalne = 0;
+static uint64_t g_ramki_procesu_nierozstrzygniete = 0;   // R2: odmowa PMM bez potwierdzenia wlasnosci (lisc zostaje)
+static uint64_t g_przestrzenie_zatrzymane = 0;
+struct OpsZniszczeniaHierarchii {
+    uint64_t* tabela_z_wpisu(uint64_t wpis) { return ::tabela_z_wpisu(wpis); }
+    bool wpis_jadra(size_t i) { return pml4_wpis_jadra(i); }
+    bool ramka_kodu(uint64_t pa) { return RamkiKodu::stan(g_ramki_kodu, pa) != RamkiKodu::Stan::ZWYKLA; }
+    void zwolnij_odwolanie_kodu(uint64_t pa) { ::zwolnij_odwolanie_kodu(pa); }
+    WynikZwolnieniaRamki zwolnij_ramke(uint64_t pa) { return PmmZwolnijRamke(pa); }
+    WynikZwolnieniaRamki zwolnij_tablice(const uint64_t* t) { return zwolnij_ramke_tablicy(fizyczny_adres_tabeli(t)); }
+};
 
-    if (poziom == 1) {
-        /*
-         * Na poziomie PT zwalniamy tylko fizyczne ramki lisci oznaczonych
-         * USER. Supervisor-only liscie sa wspoldzielonymi mapowaniami jadra.
-         */
-        for (size_t i = 0;
-             i < 512;
-             ++i) {
-
-            const uint64_t wpis =
-                tabela[i];
-
-            if ((wpis & PTE_PRESENT) == 0 ||
-                (wpis & PTE_USER) == 0) {
-                continue;
-            }
-
-            /* Lifetime ramek SHM prowadzi tabela obiektow BWS. */
-            if ((wpis & PTE_SHARED) != 0) {
-                tabela[i] = 0;
-                continue;
-            }
-
-            const uint64_t fiz =
-                wpis &
-                MASKA_ADRESU_4K;
-
-            /* Faza 4C-S2: ramka kodu - najpierw usuniecie mapowania (przestrzen niezarejestrowana i nieaktywna: bez
-             * PCID brak wpisow TLB), potem licznik odwolan, odpieczetowanie i dopiero wtedy PMM. */
-            if (RamkiKodu::stan(g_ramki_kodu, fiz) != RamkiKodu::Stan::ZWYKLA) {
-                tabela[i] = 0;
-                zwolnij_odwolanie_kodu(fiz);
-                continue;
-            }
-
-            /* Faza 6-S.4: najpierw usuniecie liscia, dopiero potem zwrot ramki do PMM (ten sam niezmiennik co dla SHM i
-             * ramek kodu: ramka wolna w PMM nie ma zadnego mapowania niebezposredniego). */
-            tabela[i] = 0;
-
-            if (fiz != 0) {
-                ZwolnijRamke(
-                    reinterpret_cast<void*>(
-                        fiz
-                    )
-                );
-            }
-        }
-
-        zwolnij_ramke_tablicy(
-            fizyczny_adres_tabeli(tabela)
-        );
-        return;
-    }
-
-    for (size_t i = 0;
-         i < 512;
-         ++i) {
-
-        /*
-         * Cala dolna polowa PML4[0..255] jest prywatna dla procesu.
-         * PML4[256..511] to wspoldzielone poddrzewa jadra (HHDM, heap,
-         * grafika itd.) i nigdy nie wolno po nich rekurencyjnie zwalniac.
-         */
-        if (poziom == 4 && pml4_wpis_jadra(i)) {
-            continue;
-        }
-
-        const uint64_t wpis =
-            tabela[i];
-
-        if ((wpis & PTE_PRESENT) == 0) {
-            continue;
-        }
-
-        /*
-         * Loader Bursztyna nie tworzy user huge-pages.
-         * Nie zwalniamy fizycznej pamieci takiego liscia automatycznie,
-         * bo moglby byc mapowaniem wspoldzielonym/MMIO.
-         */
-        if ((poziom == 3 ||
-             poziom == 2) &&
-            (wpis & PDE_PS) != 0) {
-            continue;
-        }
-
-        uint64_t* dziecko =
-            tabela_z_wpisu(wpis);
-
-        if (!dziecko) {
-            continue;
-        }
-
-        zniszcz_hierarchie_procesu(
-            dziecko,
-            poziom - 1
-        );
-    }
-
-    zwolnij_ramke_tablicy(
-        fizyczny_adres_tabeli(tabela)
-    );
+static bool zniszcz_hierarchie_procesu(uint64_t* tabela, int poziom, WlasnoscRamek::BilansHierarchii* bilans) {
+    OpsZniszczeniaHierarchii o;
+    WlasnoscRamek::BilansHierarchii b{};
+    const bool ok = WlasnoscRamek::zniszcz_hierarchie(o, tabela, poziom, b);
+    g_ramki_procesu_zatrzymane += b.liscie.zachowane;
+    g_ramki_procesu_anomalne += b.liscie.anomalie;
+    g_ramki_procesu_nierozstrzygniete += b.liscie.nierozstrzygniete;
+    if (bilans) *bilans = b;
+    return ok;
 }
 
 /* =========================================================================
@@ -2515,9 +2464,10 @@ extern "C" bool VmmZwolnijRamkeKodu(void* ramka) {
     } else {
         return false;
     }
-    /* BOOT-SAFE (H4): sukces wylacznie, gdy PMM rzeczywiscie przyjal (wyzerowal) ramke; inaczej ramka ZWYKLA
-     * pozostaje zajeta (zatrzymana, PmmStatystykiZwalniania) - bez falszywego sukcesu. */
-    return PmmZwolnijRamke(pa) == WynikZwolnieniaRamki::ZWOLNIONA;
+    /* BOOT-SAFE (H4): sukces wylacznie, gdy PMM rzeczywiscie przyjal (wyzerowal) ramke - bez falszywego sukcesu.
+     * R-A1: ramka nieprzyjeta przechodzi do kwarantanny strefy kodu (metadane zachowane), a nie zostaje ZWYKLA bez
+     * wlasciciela. */
+    return zwolnij_odpieczetowana_ramke_kodu(pa);
 }
 
 /* Diagnostyka: stan (bity 0..2) i licznik odwolan (bity 3..7) ramki; 0 = ZWYKLA albo spoza strefy. */
@@ -2719,6 +2669,21 @@ static inline void zapisz_cr3_fizyczny(uint64_t pa) {
  * bazowe_pml4_jadra nieustawione); po zapisie CR3 porazka przywraca poprzedni CR3 (tablice rozruchu mapuja okno
  * obrazu, w ktorym wykonuje sie kod). Wywolujacy zatrzymuje start (kernel.cpp: zatrzymaj_start_pamieci).
  */
+/*
+ * BOOT-SAFE-R (R-B1), przypadek 3: KONTROLOWANA WALIDACJA ROZRUCHOWA HHDM. Jedyny dostep przez HHDM przed publikacja
+ * (FizycznyZakresDoWirtualnego zwraca wtedy nullptr). Warunki: InicjalizujVMM w toku (VMM nieopublikowany, PMM nie
+ * widzi publikacji HHDM), CR3 = wlasnie aktywowany bazowy PML4 o PA `pa_pml4` (tablice zwalidowane w etapie 5 wobec
+ * rejestru PMM), strona wyrownana i w rejestrze HHDM. Funkcja jest statyczna, wywolywana wylacznie z
+ * OpsInicjalizacjiVmm::hhdm_czytelny pod BlokadaVMM - po publikacji zawsze zwraca nullptr, wiec nie jest
+ * obejsciem dla kodu wykonawczego. Odczyt (porownanie wpisow PML4), bez zapisu.
+ */
+static uint64_t* hhdm_walidacji_rozruchu(uint64_t pa_pml4) {
+    if (vmm_zainicjalizowany || PmmDirectMapAktywny()) return nullptr;
+    if ((odczytaj_cr3() & MASKA_ADRESU_4K) != pa_pml4) return nullptr;
+    if (!tabela_fizyczna_bezposrednio_dostepna(pa_pml4)) return nullptr;
+    return reinterpret_cast<uint64_t*>(BAZA_MAPOWANIA_FIZYCZNEGO + pa_pml4);
+}
+
 struct OpsInicjalizacjiVmm {
     uint64_t* pml4_hhdm = nullptr;
 
@@ -2748,7 +2713,7 @@ struct OpsInicjalizacjiVmm {
     void zapisz_cr3(uint64_t pa) { zapisz_cr3_fizyczny(pa); }
     /* Etap 7: bazowy PML4 przez alias HHDM (w juz aktywnym CR3) == przez okno obrazu. */
     bool hhdm_czytelny(uint64_t pa) {
-        uint64_t* p = static_cast<uint64_t*>(FizycznyZakresDoWirtualnego(pa, ROZMIAR_STRONY_4K));
+        uint64_t* p = hhdm_walidacji_rozruchu(pa);
         if (!p) return false;
         const volatile uint64_t* v = p;
         if (v[0] != st_pml4[0] ||
@@ -2832,7 +2797,9 @@ void* UtworzPrzestrzenAdresowaProcesu() {
     /* Klon + rejestracja sa atomowe wzgledem pozniejszych mapowan jadra (obie czynnosci pod BlokadaVMM): kazde
      * mapowanie albo trafia do klonu przy klonowaniu, albo jest do niego rozgloszone po rejestracji. */
     if (nowe_pml4 && !g_rejestr_przestrzeni.dodaj(nowe_pml4)) {
-        zniszcz_hierarchie_procesu(nowe_pml4, 4);
+        /* R-A1: klon nigdy nieopublikowany (same tablice, bez lisci U). Tablica zatrzymana przez PMM nie ma tu miejsca
+         * w rejestrze (pelny) - wynik widoczny w PmmStatystykiZwalniania; udokumentowane ograniczenie BOOT-SAFE-R. */
+        (void)zniszcz_hierarchie_procesu(nowe_pml4, 4, nullptr);
         return nullptr;
     }
     if (nowe_pml4) {
@@ -2912,7 +2879,9 @@ void UstawPrzestrzenAdresowa(
 /*
  * Faza 6-S.4: zniszczenie z jawnym wynikiem (sprzatanie odroczone nie moze uznac przestrzeni za zniszczona, gdy VMM
  * odmowil). 0 = zniszczona (wyrejestrowana, tablice i ramki prywatne zwolnione), 1 = przestrzen aktywna w CR3 (ponow
- * pozniej), 2 = niepoprawna (baza, niezarejestrowana, korzen poza Direct-Map) - nic nie zmieniono, 3 = VMM niegotowy.
+ * pozniej), 2 = niepoprawna (baza, niezarejestrowana, korzen poza Direct-Map) - nic nie zmieniono, 3 = VMM niegotowy,
+ * 4 = ZATRZYMANA (BOOT-SAFE-R, R-A1): czesc ramek nieprzyjeta przez PMM - zwolnione poddrzewa odpiete, reszta
+ * hierarchii z metadanymi zachowana i ponownie zarejestrowana; przestrzen NIE jest zniszczona.
  * Kolejnosc: wyrejestrowanie (pozniejsze mapowania jadra nie dotkna tablic) -> zerowanie lisci i zwolnienie ramek
  * (zniszcz_hierarchie_procesu: lisc przed ramka) -> zwolnienie tablic. Przestrzen nieaktywna i bez PCID: brak wpisow TLB.
  */
@@ -2936,7 +2905,19 @@ extern "C" int VmmZniszczPrzestrzenProcesuSprawdzona(void* pml4) {
     }
     /* Najpierw wyrejestrowanie: pozniejsze mapowania jadra nie moga dotknac tablic w trakcie zwalniania. */
     g_rejestr_przestrzeni.usun(do_zniszczenia);
-    zniszcz_hierarchie_procesu(do_zniszczenia, 4);
+    WlasnoscRamek::BilansHierarchii bilans{};
+    if (!zniszcz_hierarchie_procesu(do_zniszczenia, 4, &bilans)) {
+        /* BOOT-SAFE-R (R-A1): co najmniej jedna ramka (lisc albo tablica) nieprzyjeta przez PMM. Hierarchia zatrzymana
+         * (liscie przywrocone, wpisy rodzicow zachowane) wraca do rejestru przestrzeni - ISTNIEJACEGO rejestru
+         * wlasnosci: audyty mapowan widza jej ramki, a synchronizacja mapowan jadra obejmuje ja dalej. Slot zostal
+         * zwolniony chwile wczesniej pod ta sama BlokadaVMM, wiec dodanie nie moze sie nie udac. Wynik 4: brak
+         * zniszczenia - wlasciciel (scheduler) przechodzi w stan terminalny i zachowuje wskaznik przestrzeni. */
+        (void)g_rejestr_przestrzeni.dodaj(do_zniszczenia);
+        ++g_przestrzenie_zatrzymane;
+        log_hex("[VMM] ", "przestrzen procesu ZATRZYMANA (R-A1, ramki nieprzyjete przez PMM) liscie=",
+                bilans.liscie.utrzymane(), " tablice=", bilans.tablice.utrzymane());
+        return 4;
+    }
     {   /* Faza 4C-S2: bilans po zniszczeniu (ramki PMM, zywe tablice stron, strefa kodu). */
         const char* sufiksy[4] = {"[VMM] po zniszczeniu wolne_ramki=", " tablice=", " zapieczetowane=", " kwarantanna="};
         const uint64_t wartosci[4] = {pmm_pobierz_wolne_ramki(), g_tablice_przydzielone - g_tablice_zwolnione,
@@ -3305,7 +3286,7 @@ extern "C" bool VmmTestujWspoldzieloneMapowanieJadra(const void* adres) {    con
             poprawne = false;
         }
 
-        zniszcz_hierarchie_procesu(proces, 4);
+        (void)zniszcz_hierarchie_procesu(proces, 4, nullptr);   // samotest: bilans sprawdzany nizej
 
         for (size_t i = 0; i < LICZBA_MAPOWAN_TESTU; ++i) {
             if (!ramki[i]) continue;

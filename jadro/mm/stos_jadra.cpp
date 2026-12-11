@@ -30,6 +30,12 @@ namespace {
 
 constexpr uint16_t PORT_COM1 = 0x3F8;
 
+#ifdef BURSZTYN_STOS_HOST_TEST
+/* BOOT-SAFE-R2: test hosta wykonuje produkcyjny kod stosow (testy/test_6s5a_boot_safe_r2_host.cpp) - wyjscie COM1
+ * przechwytuje atrapa. W jadrze makro nie jest zdefiniowane (budowa produkcyjna: ponizsza galaz asm). */
+void stos_host_com1(uint16_t port, uint8_t wartosc);
+static inline void serial_outb(uint16_t port, uint8_t wartosc) { stos_host_com1(port, wartosc); }
+#else
 static inline void serial_outb(uint16_t port, uint8_t wartosc) {
     asm volatile(
         "outb %0, %1"
@@ -38,6 +44,7 @@ static inline void serial_outb(uint16_t port, uint8_t wartosc) {
         : "memory"
     );
 }
+#endif
 
 void serial_wypisz(const char* tekst) {
     if (!tekst) return;
@@ -78,6 +85,9 @@ void uint_do_dec_str(uint64_t wartosc, char* bufor, size_t pojemnosc) {
 
 bool g_stosy_zainicjalizowane = false;
 StosMetryki g_metryki[PZB_MAKS_PROCESOW]{};
+/* BOOT-SAFE-R2: rekord terminalny slotu stosu Ring 0 (metadane lokalne wlasciciela: tozsamosc ramki nieprzyjetej przez
+ * PMM). Slot terminalny nigdy nie jest ponownie przydzielany ani przetwarzany. */
+WlasnoscRamek::RekordZasobu g_stosy_zatrzymane[PZB_MAKS_PROCESOW]{};
 
 /* 6-S.5a-IST: stan chronionych stosow awaryjnych (ramki - wlasnosc na cale zycie jadra). */
 StosyAwaryjne::Stan g_stosy_awaryjne{};
@@ -236,6 +246,13 @@ bool stos_jadra_przydziel(int pid, uint64_t* out_baza, uint64_t* out_szczyt) {
         if (!stos_jadra_inicjalizuj()) return false;
     }
 
+    // BOOT-SAFE-R2: slot z niezwolnionymi ramkami (rekord terminalny) nigdy nie jest ponownie uzyty - takze wtedy,
+    // gdy VA ramki nieprzyjetej jest juz odmapowany (mapowanie nad nia zgubiloby jej tozsamosc).
+    if (g_stosy_zatrzymane[pid].terminalny) {
+        serial_wypisz("[STACK] BLAD: slot stosu jadra terminalnie zatrzymany (ramki nieprzyjete przez PMM)\n");
+        return false;
+    }
+
     const uint64_t slot_va = BAZA_STOSOW_JADRA + static_cast<uint64_t>(pid) * ROZMIAR_SLOTU_PROCESU_BAJTY;
     const uint64_t stack_base = slot_va + ROZMIAR_GUARD_PAGE_BAJTY;
     const uint64_t stack_top = stack_base + ROZMIAR_STOSU_JADRA_BAJTY;
@@ -291,8 +308,8 @@ bool stos_jadra_przydziel(int pid, uint64_t* out_baza, uint64_t* out_szczyt) {
     return true;
 }
 
-void stos_jadra_zwolnij(int pid) {
-    if (pid < 0 || pid >= static_cast<int>(PZB_MAKS_PROCESOW)) return;
+bool stos_jadra_zwolnij_sprawdzone(int pid) {
+    if (pid < 0 || pid >= static_cast<int>(PZB_MAKS_PROCESOW)) return false;
 
     const uint64_t slot_va = BAZA_STOSOW_JADRA + static_cast<uint64_t>(pid) * ROZMIAR_SLOTU_PROCESU_BAJTY;
     const uint64_t stack_base = slot_va + ROZMIAR_GUARD_PAGE_BAJTY;
@@ -303,16 +320,38 @@ void stos_jadra_zwolnij(int pid) {
         }
     }
 
-    for (size_t i = 0; i < ROZMIAR_STOSU_JADRA_STRONY; ++i) {
-        void* va = reinterpret_cast<void*>(stack_base + i * ROZMIAR_STRONY_STOSU);
-        void* pa = VmmOdmapujStroneJadra(va);
-        if (pa) {
-            ZwolnijRamke(pa);
-        }
-    }
-
+    /* BOOT-SAFE-R (R-A1) / R2: strona po stronie (WlasnoscRamek::zwolnij_strony_zmapowane). Ramka nieprzyjeta przez
+     * PMM NIE jest mapowana ponownie: jej tozsamosc (VA, PA, wynik) trafia do rekordu terminalnego slotu, a strony za
+     * nia nie sa dotykane. Slot terminalny: stos_jadra_przydziel odmawia, ponowne wywolanie nic nie robi. Wynik
+     * propaguje do schedulera (zakoncz -> BladTerminalny: slot procesu KONCZACY, PID nie wraca do puli). */
+    WlasnoscRamek::RekordZasobu& r = g_stosy_zatrzymane[pid];
+    if (r.terminalny) return false;
+    struct Ops {
+        uint64_t odmapuj(uint64_t va) { return reinterpret_cast<uint64_t>(VmmOdmapujStroneJadra(reinterpret_cast<void*>(va))); }
+        WynikZwolnieniaRamki zwolnij(uint64_t pa) { return PmmZwolnijRamke(pa); }
+    } o;
+    WlasnoscRamek::Bilans b{};
+    const bool ok = WlasnoscRamek::zwolnij_strony_zmapowane(o, stack_base, ROZMIAR_STOSU_JADRA_STRONY,
+                                                            ROZMIAR_STRONY_STOSU, b, r);
     g_metryki[pid] = {};
+    if (!ok) {
+        serial_hex("[STACK] BLAD: stos jadra niezwolniony - slot terminalny pid=0x", static_cast<uint64_t>(pid));
+        serial_hex(" pa=0x", r.wlasnosc.pa);
+        serial_hex(" wynik=0x", static_cast<uint64_t>(r.wlasnosc.wynik));
+        serial_hex(" anomalia_pa=0x", r.anomalia.pa);
+        serial_wypisz("\n");
+        return false;
+    }
+    return true;
 }
+
+bool stos_jadra_rekord(int pid, WlasnoscRamek::RekordZasobu* out) {
+    if (pid < 0 || pid >= static_cast<int>(PZB_MAKS_PROCESOW) || !out) return false;
+    *out = g_stosy_zatrzymane[pid];
+    return true;
+}
+
+void stos_jadra_zwolnij(int pid) { (void)stos_jadra_zwolnij_sprawdzone(pid); }
 
 bool stos_czy_adres_w_guard_page(uint64_t va, int pid, uint64_t* out_base, uint64_t* out_top) {
     if (pid >= 0 && pid < static_cast<int>(PZB_MAKS_PROCESOW)) {

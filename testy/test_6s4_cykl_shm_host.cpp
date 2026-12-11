@@ -38,7 +38,11 @@ static int g_wykryte_naruszenia = 0;
 static bool ramka_zmapowana_gdziekolwiek(uint64_t pa);   // wyrocznia (nizej)
 static bool ramka_w_tlb(uint64_t pa);
 
+// BOOT-SAFE-R: wstrzykiwanie porazki przydzialu (po N udanych - nullptr).
+static int g_alokuj_porazka_po = -1;
 void* ZaalokujRamke() {
+    if (g_alokuj_porazka_po == 0) return nullptr;
+    if (g_alokuj_porazka_po > 0) --g_alokuj_porazka_po;
     uint64_t pa;
     if (!g_wolne.empty()) { pa = g_wolne.back(); g_wolne.pop_back(); }
     else { pa = g_nastepna; g_nastepna += 4096; }
@@ -62,6 +66,21 @@ void ZwolnijRamke(void* p) {
     g_wolne.push_back(pa);
 }
 void* FizycznyZakresDoWirtualnego(uint64_t, uint64_t) { static uint8_t strona[4096]; return strona; }
+
+// BOOT-SAFE-R (R-A1): PmmZwolnijRamke z jawnym wynikiem. Bez wymuszenia: wyrocznia ZwolnijRamke (lisc/TLB/double-free)
+// i ZWOLNIONA (JUZ_WOLNA dla ramki niezajetej - wyrocznia zglasza FAIL). Wymuszenie (pa -> wynik, trwale): stan PMM bez
+// zmian - ramka ZACHOWANA zostaje w g_zajete; ANOMALIA modeluje niespojne metadane wlasciciela.
+#include "jadro/mm/wlasnosc_ramek.h"
+static std::map<uint64_t, WynikZwolnieniaRamki> g_wymus_zwolnienie;
+static std::map<uint64_t, int> g_proby_zwolnienia;   // pa -> liczba wywolan PmmZwolnijRamke
+WynikZwolnieniaRamki PmmZwolnijRamke(uint64_t pa) {
+    ++g_proby_zwolnienia[pa];
+    auto it = g_wymus_zwolnienie.find(pa);
+    if (it != g_wymus_zwolnienie.end()) return it->second;
+    const bool zajeta = g_zajete.count(pa) != 0;
+    ZwolnijRamke(reinterpret_cast<void*>(pa));
+    return zajeta ? WynikZwolnieniaRamki::ZWOLNIONA : WynikZwolnieniaRamki::JUZ_WOLNA;
+}
 
 static long g_kmalloc = 0;
 static bool g_kmalloc_odmowa = false;          // 6-S.5a-SHM: fikstura braku pamieci na metadane
@@ -163,30 +182,33 @@ static uint64_t mapuj_prywatna(uint64_t* pml4, uint64_t va) {
     *lisc(pml4, va, true) = pa | PTE_P | PTE_U | PTE_W | PTE_NX;
     return pa;
 }
-// Zniszczenie wierne vmm.cpp (VmmZniszczPrzestrzenProcesuSprawdzona + zniszcz_hierarchie_procesu po poprawce 6-S.4).
+// Zniszczenie: PRODUKCYJNY szablon WlasnoscRamek::zniszcz_hierarchie (vmm.cpp: zniszcz_hierarchie_procesu) + logika
+// VmmZniszczPrzestrzenProcesuSprawdzona (wyrejestrowanie przed zwolnieniem, ponowna rejestracja i wynik 4 przy zatrzymaniu).
 static int g_wymus_wynik_zniszczenia = -1;
-static void zniszcz_rek(uint64_t* t, int poz) {
-    for (unsigned i = 0; i < 512; ++i) {
-        uint64_t& e = t[i];
-        if (!(e & PTE_P)) continue;
-        if (poz == 1) {
-            if (!(e & PTE_U)) continue;
-            if (e & PTE_SH) { e = 0; continue; }       // SHM: zywotnosc prowadzi tabela obiektow
-            const uint64_t pa = e & MASKA;
-            e = 0;                                     // lisc przed ramka
-            ZwolnijRamke(reinterpret_cast<void*>(pa));
-            continue;
-        }
-        zniszcz_rek(tabela(e), poz - 1);
+static std::map<const uint64_t*, WynikZwolnieniaRamki> g_wymus_tablice;   // tablica -> wynik zwolnienia
+static std::map<const uint64_t*, int> g_zwolnienia_tablic;
+struct OpsZniszczenia {
+    uint64_t* tabela_z_wpisu(uint64_t e) { return tabela(e); }
+    bool wpis_jadra(size_t) { return false; }          // fikstura: brak gornej polowy jadra
+    bool ramka_kodu(uint64_t) { return false; }
+    void zwolnij_odwolanie_kodu(uint64_t) {}
+    WynikZwolnieniaRamki zwolnij_ramke(uint64_t pa) { return PmmZwolnijRamke(pa); }
+    WynikZwolnieniaRamki zwolnij_tablice(const uint64_t* t) {
+        ++g_zwolnienia_tablic[t];
+        auto it = g_wymus_tablice.find(t);
+        return it != g_wymus_tablice.end() ? it->second : WynikZwolnieniaRamki::ZWOLNIONA;   // pamiec: g_tablice (koniec)
     }
-}
+};
+static WlasnoscRamek::BilansHierarchii g_ostatni_bilans{};
 static int zniszcz_przestrzen(uint64_t* p) {
     if (g_wymus_wynik_zniszczenia >= 0) return g_wymus_wynik_zniszczenia;
     if (!p) return 2;
     if (p == g_cr3) return 1;
     if (!g_rejestr.count(p)) return 2;
     g_rejestr.erase(p);                                // wyrejestrowanie przed zwolnieniem
-    zniszcz_rek(p, 4);
+    OpsZniszczenia o;
+    g_ostatni_bilans = {};
+    if (!WlasnoscRamek::zniszcz_hierarchie(o, p, 4, g_ostatni_bilans)) { g_rejestr.insert(p); return 4; }
     return 0;
 }
 
@@ -282,7 +304,9 @@ static void reset_srodowiska() {
     shm_zajete = 0;
     g_rejestr.clear(); g_cr3 = nullptr; g_tlb.clear();
     g_zajete.clear(); g_wolne.clear(); g_nastepna = 0x10000000ULL;
-    g_wymus_wynik_zniszczenia = -1; g_wstrzyknij_blad_odmapowania = 0; g_bws_bez_pcm = 0; g_metadana_przestrzeni = 0;
+    g_wymus_wynik_zniszczenia = -1; g_wstrzyknij_blad_odmapowania = 0;
+    g_wymus_zwolnienie.clear(); g_proby_zwolnienia.clear(); g_wymus_tablice.clear(); g_zwolnienia_tablic.clear();
+    g_alokuj_porazka_po = -1; shm_ramki_zwolnione = shm_ramki_zatrzymane = shm_ramki_anomalne = 0; shm_ramki_nierozstrzygniete = 0; g_bws_bez_pcm = 0; g_metadana_przestrzeni = 0;
     g_kmalloc = 0; g_wyrocznia_aktywna = true;
     g_kmalloc_odmowa = false; g_mapuj_porazka_po = -1; g_hak_porazki_mapowania = nullptr; g_blad_va.clear(); g_oczekuj_naruszenia = false; g_wykryte_naruszenia = 0;
 }
@@ -334,7 +358,7 @@ struct OpsTest {
         } p{pid, biezacy};
         return SprzatanieProcesu::zniszcz_przestrzen_procesu(p);
     }
-    void zakoncz() { P[pid].slot_wolny = true; }
+    bool zakoncz() { P[pid].slot_wolny = true; return true; }   // BOOT-SAFE-R2: wynik stosu Ring 0 (atrapa: zwolniony)
     void blad_terminalny(SprzatanieProcesu::Etap) {}
 };
 // Jeden tick schedulera: posprzataj_zakonczone_procesy(pid_biezacy) z CR3 = przestrzen pid_biezacy (0 = baza).
@@ -681,7 +705,7 @@ static void s_maszyna_stanow() {
         bool posprzataj_bws() { ++bws; return true; }
         bool odmapuj_shm() { ++shm; return shm_ok; }
         SprzatanieProcesu::WynikPrzestrzeni zniszcz_przestrzen() { ++zn; return w; }
-        void zakoncz() { ++kon; }
+        bool zakoncz() { ++kon; return true; }
         void blad_terminalny(SprzatanieProcesu::Etap) { ++blad; }
     } o;
     SprzatanieProcesu::Stan s;
@@ -1227,6 +1251,167 @@ static void s_transakcja_shm_map() {
     s_failstop_i_spojnosc_rekordow();
 }
 
+// ------------------------------------------------------------------------------------------------ BOOT-SAFE-R (R-A1)
+// Zwolnienie obiektu SHM z ramka nieprzyjeta przez PMM: rozliczenie per ramka, obiekt terminalnie zatrzymany, metadane
+// (PA) zachowane, brak automatycznego ponowienia (kolejne zakonczenia procesow iteruja aktywne obiekty), slot nieuzyty.
+static void r_zatrzymanie_ramki(const char* nazwa, uint32_t k, WynikZwolnieniaRamki w) {
+    g_scen = nazwa; reset_srodowiska();
+    start(1); start(2); jako(1);
+    const uint64_t h = shm_create(g_p, 3 * 4096, RW);
+    CHECK(h != 0 && shm_zajete == 3 * STRONA);
+    const uint32_t i = obiekt(h);
+    uint64_t f[3];
+    for (uint32_t p = 0; p < 3; ++p) f[p] = ramka_obiektu(h, p);
+    g_wymus_zwolnienie[f[k]] = w;
+    // BOOT-SAFE-R2: cztery klasy; tozsamosc (PA) zachowana dla ZACHOWANA i NIEROZSTRZYGNIETA.
+    const WlasnoscRamek::Skutek sk = WlasnoscRamek::skutek(w);
+    const bool zach = sk == WlasnoscRamek::Skutek::ZACHOWANA, nier = sk == WlasnoscRamek::Skutek::NIEROZSTRZYGNIETA;
+    const bool anom = sk == WlasnoscRamek::Skutek::ANOMALIA, zachowana = zach || nier;
+    CHECK(shm_close(h) == 1);
+    const ShmObiekt& o = shm[i];
+    CHECK(o.aktywny && shm_zatrzymany(o));                       // logiczne zniszczenie bez fizycznego zwolnienia
+    CHECK(!obiekt_zywy(h) && shm_z_handle(h) == nullptr);        // niewidoczny dla uchwytow
+    CHECK(o.ramki_zatrzymane == (zach ? 1u : 0u) && o.ramki_nierozstrzygniete == (nier ? 1u : 0u) &&
+          o.ramki_anomalne == (anom ? 1u : 0u));
+    CHECK(o.fizyczne != nullptr && g_kmalloc == 1);              // metadane nie zwolnione
+    for (uint32_t p = 0; p < 3; ++p) {
+        if (p == k) CHECK(o.fizyczne[p] == (zachowana ? f[p] : 0));   // PA zachowany tylko dla ramki zachowanej
+        else { CHECK(o.fizyczne[p] == 0); CHECK(!g_zajete.count(f[p])); }   // pozostale ramki rozliczone osobno
+        CHECK(g_proby_zwolnienia[f[p]] == 1);
+    }
+    CHECK(shm_zajete == STRONA);                                 // tylko zwolnione strony zmniejszyly rozliczenie
+    CHECK(shm_ramki_zwolnione == 2 && shm_ramki_zatrzymane == (zach ? 1u : 0u) &&
+          shm_ramki_nierozstrzygniete == (nier ? 1u : 0u) && shm_ramki_anomalne == (anom ? 1u : 0u));
+    // Brak automatycznego ponowienia: zakonczenie innego procesu iteruje wszystkie aktywne obiekty.
+    g_wymus_zwolnienie.clear();
+    samozakonczenie(2); tick(0);
+    CHECK(g_proby_zwolnienia[f[k]] == 1 && shm[i].aktywny && shm_zatrzymany(shm[i]));
+    // Slot zatrzymany nie jest ponownie uzyty.
+    const uint64_t h2 = shm_create(g_p, 4096, RW);
+    CHECK(h2 != 0 && obiekt(h2) != i);
+    CHECK(shm_close(h2) == 1 && !obiekt_zywy(h2));
+    CHECK(g_naruszenia_zwolnien == 0);
+}
+static void r_wszystkie_zatrzymane() {
+    g_scen = "R-A1-shm-wszystkie-zatrzymane"; reset_srodowiska();
+    start(1); jako(1);
+    const uint64_t h = shm_create(g_p, 2 * 4096, RW);
+    const uint64_t f0 = ramka_obiektu(h, 0), f1 = ramka_obiektu(h, 1);
+    g_wymus_zwolnienie[f0] = WynikZwolnieniaRamki::ZATRZYMANA_BEZ_SANITYZACJI;
+    g_wymus_zwolnienie[f1] = WynikZwolnieniaRamki::ODMOWA_STRAZNIKA;
+    CHECK(shm_close(h) == 1);
+    const ShmObiekt& o = shm[obiekt(h)];
+    CHECK(o.ramki_zatrzymane == 1 && o.ramki_nierozstrzygniete == 1 && o.fizyczne[0] == f0 && o.fizyczne[1] == f1);
+    CHECK(shm_zajete == 2 * STRONA && g_zajete.count(f0) && g_zajete.count(f1));   // rozliczenie bez zmian
+    CHECK(shm_ramki_zwolnione == 0);
+}
+// Wycofanie shm_create: porazka przydzialu strony 2, strona 0 nieprzyjeta przez PMM -> obiekt zatrzymany w slocie.
+static void r_wycofanie_tworzenia() {
+    g_scen = "R-A1-shm-wycofanie-tworzenia-zatrzymane"; reset_srodowiska();
+    start(1); jako(1);
+    const uint64_t nast = g_nastepna;   // swieze ramki: nast, nast+4K
+    g_wymus_zwolnienie[nast] = WynikZwolnieniaRamki::ZATRZYMANA_BEZ_SANITYZACJI;
+    g_alokuj_porazka_po = 2;
+    CHECK(shm_create(g_p, 3 * 4096, RW) == 0);
+    uint32_t zatrzymane = 0, idx = SHM_OBIEKTOW_MAX;
+    for (uint32_t i = 0; i < SHM_OBIEKTOW_MAX; ++i) if (shm[i].aktywny) { ++zatrzymane; idx = i; }
+    CHECK(zatrzymane == 1);
+    if (idx < SHM_OBIEKTOW_MAX) {
+        const ShmObiekt& o = shm[idx];
+        CHECK(shm_zatrzymany(o) && o.ramki_zatrzymane == 1 && o.fizyczne[0] == nast && o.fizyczne[1] == 0);
+        bool dostep = false;
+        for (uint32_t p = 0; p < PZB_MAKS_PROCESOW; ++p) dostep |= o.dostep[p];
+        CHECK(!dostep);
+    }
+    CHECK(shm_zajete == STRONA && g_zajete.count(nast) && !g_zajete.count(nast + 4096) && g_kmalloc == 1);
+    // Bez zatrzymania: wycofanie jak dotad (metadane zwolnione, brak obiektu, brak rozliczenia).
+    g_scen = "R-A1-shm-wycofanie-tworzenia-pelne"; reset_srodowiska();
+    start(1); jako(1);
+    g_alokuj_porazka_po = 2;
+    CHECK(shm_create(g_p, 3 * 4096, RW) == 0);
+    for (uint32_t i = 0; i < SHM_OBIEKTOW_MAX; ++i) CHECK(!shm[i].aktywny);
+    CHECK(shm_zajete == 0 && g_kmalloc == 0 && g_zajete.size() == 2);   // 2 = ramki prywatne procesu 1
+}
+// Zniszczenie przestrzeni procesu: lisc prywatny nieprzyjety przez PMM -> lisc przywrocony, przestrzen ponownie
+// zarejestrowana, wynik 4 -> stan terminalny sprzatania (slot nie wraca do puli, wskaznik przestrzeni zachowany).
+static void r_zniszczenie_przestrzeni() {
+    g_scen = "R-A1-przestrzen-lisc-zatrzymany"; reset_srodowiska();
+    start(1);
+    uint64_t* pml4 = P[1].pml4;
+    const uint64_t f0 = P[1].prywatne[0], f1 = P[1].prywatne[1];
+    g_wymus_zwolnienie[f1] = WynikZwolnieniaRamki::ZATRZYMANA_BEZ_SANITYZACJI;
+    wymuszone(1);
+    tick(0);
+    CHECK(P[1].blad_terminalny && !P[1].slot_wolny && P[1].przestrzen == pml4);
+    CHECK(g_rejestr.count(pml4));                                  // metadane: przestrzen zarejestrowana
+    uint64_t* l1 = lisc(pml4, 0x401000, false);
+    uint64_t* l0 = lisc(pml4, 0x400000, false);
+    CHECK(l1 && (*l1 & MASKA) == f1 && (*l1 & PTE_P));             // lisc przywrocony
+    CHECK(l0 && *l0 == 0);                                         // lisc zwolnionej ramki usuniety
+    CHECK(!g_zajete.count(f0) && g_zajete.count(f1));
+    CHECK(g_ostatni_bilans.liscie.zwolnione == 1 && g_ostatni_bilans.liscie.zachowane == 1);
+    CHECK(g_ostatni_bilans.tablice.zwolnione == 0);                // tablica i przodkowie zatrzymani
+    // Jawne ponowienie (nie automatyczne): bez podwojnego zwolnienia ramki juz zwolnionej.
+    g_wymus_zwolnienie.clear();
+    CHECK(zniszcz_przestrzen(pml4) == 0);
+    CHECK(g_proby_zwolnienia[f0] == 1 && g_proby_zwolnienia[f1] == 2 && !g_zajete.count(f1));
+    CHECK(!g_rejestr.count(pml4) && g_naruszenia_zwolnien == 0);
+
+    g_scen = "R-A1-przestrzen-anomalia-liscia"; reset_srodowiska();
+    start(1);
+    pml4 = P[1].pml4;
+    const uint64_t a1 = P[1].prywatne[1];
+    g_wymus_zwolnienie[a1] = WynikZwolnieniaRamki::JUZ_WOLNA;      // metadane niespojne: ramka nie nalezy do procesu
+    CHECK(zniszcz_przestrzen(pml4) == 0);                          // anomalia nie zatrzymuje przestrzeni
+    CHECK(g_ostatni_bilans.liscie.anomalie == 1 && g_ostatni_bilans.liscie.zwolnione == 1);
+    CHECK(!g_rejestr.count(pml4) && g_proby_zwolnienia[a1] == 1);
+    g_zajete.erase(a1);                                            // fikstura: ramka anomalna poza rozliczeniem testu
+
+    g_scen = "R-A1-przestrzen-tablica-zatrzymana"; reset_srodowiska();
+    start(1);
+    pml4 = P[1].pml4;
+    uint64_t* pt = nullptr;
+    { uint64_t* t = pml4; for (unsigned poz = 3; poz >= 1; --poz) t = tabela(t[idx(0x400000, poz)]); pt = t; }
+    g_wymus_tablice[pt] = WynikZwolnieniaRamki::ZATRZYMANA_BEZ_SANITYZACJI;
+    CHECK(zniszcz_przestrzen(pml4) == 4 && g_rejestr.count(pml4));
+    CHECK(g_ostatni_bilans.liscie.zwolnione == 2 && g_ostatni_bilans.tablice.zachowane == 1);
+    CHECK(g_ostatni_bilans.tablice.zwolnione == 0);                // przodkowie PT zatrzymani (wpisy rodzicow zostaja)
+    CHECK(lisc(pml4, 0x400000, false) == &pt[idx(0x400000, 0)]);   // sciezka do zatrzymanej tablicy zachowana
+    g_wymus_tablice.clear();
+    CHECK(zniszcz_przestrzen(pml4) == 0 && g_zwolnienia_tablic[pt] == 2);
+    for (uint64_t pa : P[1].prywatne) CHECK(g_proby_zwolnienia[pa] == 1);   // liscie nie zwalniane drugi raz
+
+    // BOOT-SAFE-R2: wynik nierozstrzygniety liscia (PMM_NIEGOTOWY / nieznany) - lisc = tozsamosc, przestrzen zatrzymana
+    // (wynik 4), scheduler w stanie terminalnym; bez ponowien i bez podwojnych zwolnien.
+    for (WynikZwolnieniaRamki w : {WynikZwolnieniaRamki::PMM_NIEGOTOWY, static_cast<WynikZwolnieniaRamki>(99)}) {
+        g_scen = std::string("R2-przestrzen-lisc-nierozstrzygniety-") + std::to_string(static_cast<unsigned>(w)); reset_srodowiska();
+        start(1);
+        pml4 = P[1].pml4;
+        const uint64_t n0 = P[1].prywatne[0], n1 = P[1].prywatne[1];
+        g_wymus_zwolnienie[n0] = w;
+        wymuszone(1);
+        tick(0);
+        CHECK(P[1].blad_terminalny && !P[1].slot_wolny && P[1].przestrzen == pml4 && g_rejestr.count(pml4));
+        uint64_t* ln = lisc(pml4, 0x400000, false);
+        CHECK(ln && (*ln & MASKA) == n0 && (*ln & PTE_P) && g_zajete.count(n0) && !g_zajete.count(n1));
+        CHECK(g_ostatni_bilans.liscie.nierozstrzygniete == 1 && g_ostatni_bilans.liscie.zwolnione == 1);
+        tick(0);
+        CHECK(g_proby_zwolnienia[n0] == 1 && g_proby_zwolnienia[n1] == 1 && g_naruszenia_zwolnien == 0);
+    }
+}
+static void s_boot_safe_r() {
+    r_zatrzymanie_ramki("R-A1-shm-zatrzymana-pierwsza", 0, WynikZwolnieniaRamki::ZATRZYMANA_BEZ_SANITYZACJI);
+    r_zatrzymanie_ramki("R-A1-shm-zatrzymana-srodkowa", 1, WynikZwolnieniaRamki::ODMOWA_STRAZNIKA);
+    r_zatrzymanie_ramki("R-A1-shm-zatrzymana-ostatnia", 2, WynikZwolnieniaRamki::PMM_NIEGOTOWY);
+    r_zatrzymanie_ramki("R-A1-shm-anomalia-srodkowa", 1, WynikZwolnieniaRamki::JUZ_WOLNA);
+    r_zatrzymanie_ramki("R2-shm-nieznany-srodkowa", 1, static_cast<WynikZwolnieniaRamki>(99));
+    r_zatrzymanie_ramki("R2-shm-nieznany-pierwsza", 0, static_cast<WynikZwolnieniaRamki>(7));
+    g_zajete.clear();
+    r_wszystkie_zatrzymane();
+    r_wycofanie_tworzenia();
+    r_zniszczenie_przestrzeni();
+}
+
 #include "jadro/rdzen/diag6s4_wyrocznia.h"
 // Wyrocznia cyklu przestrzeni uzywana przez sterownik natywny (kernel.cpp): pozytyw i negatyw (wyciek wykrywany).
 static void s_wyrocznia_cyklu_przestrzeni() {
@@ -1275,6 +1460,7 @@ int main() {
     scenariusz(s_tozsamosc_mapowan);
     scenariusz(s_wyrocznia_cyklu_przestrzeni);
     scenariusz(s_transakcja_shm_map);
+    scenariusz(s_boot_safe_r);
     for (uint64_t* t : g_tablice) std::free(t);
     std::printf("[6S4] asercje ok=%d fail=%d naruszenia_zwolnien=%d\n", g_ok, g_fail, g_naruszenia_zwolnien);
     return g_fail ? 1 : 0;

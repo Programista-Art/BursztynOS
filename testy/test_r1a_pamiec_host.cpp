@@ -713,7 +713,12 @@ static void test_pmm(uint64_t pa0, uint32_t zrodlo) {
     const OJ::Uklad* u = ObrazJadraAktywny();
     SPRAWDZ(u && u->pa_poczatek == pa0 && u->va_poczatek == K_START);
     // Direct-Map obejmuje podklad obrazu (statyczne tablice stron), ale ramki obrazu nie sa dostepne.
-    SPRAWDZ(FizycznyZakresDoWirtualnego(pa0, 0x1000) == reinterpret_cast<void*>(BAZA_MAPOWANIA_FIZYCZNEGO + pa0));
+    // BOOT-SAFE-R (R-B1): przed publikacja HHDM przez VMM rejestr potwierdza pokrycie, ale API NIE zwraca wskaznika do
+    // dereferencji (pod BAZA_MAPOWANIA_FIZYCZNEGO + pa moze nie byc mapowania). Po publikacji - nizej.
+    SPRAWDZ(CzyZakresWMapowaniuFizycznym(pa0, 0x1000));
+    SPRAWDZ(FizycznyZakresDoWirtualnego(pa0, 0x1000) == nullptr);
+    SPRAWDZ(FizycznyDoWirtualnego(pa0) == nullptr);
+    SPRAWDZ(!PmmDirectMapAktywny());
     uint64_t fiz = 0;
     SPRAWDZ(WirtualnyDoFizycznego(reinterpret_cast<void*>(BAZA_MAPOWANIA_FIZYCZNEGO + pa0 + 0x925000), &fiz) && fiz == pa0 + 0x925000);
     SPRAWDZ(!WirtualnyDoFizycznego(reinterpret_cast<void*>(K_START + 0x925000), &fiz));   // VA obrazu nie jest adresem DMA
@@ -742,6 +747,18 @@ static void test_pmm(uint64_t pa0, uint32_t zrodlo) {
     SPRAWDZ(PmmZwolnijRamke(reinterpret_cast<uint64_t>(r0)) == WynikZwolnieniaRamki::ZATRZYMANA_BEZ_SANITYZACJI);
     SPRAWDZ(pmm_pobierz_wolne_ramki() == przed_publikacja && !CzyRamkaWolna(reinterpret_cast<uint64_t>(r0)));
     PmmUstawDirectMapAktywny();
+    // R-B1: po publikacji - wskaznik HHDM dla przedzialu w calosci w rejestrze; przedzialy niepoprawne odrzucone.
+    SPRAWDZ(PmmDirectMapAktywny());
+    SPRAWDZ(FizycznyZakresDoWirtualnego(pa0, 0x1000) == reinterpret_cast<void*>(BAZA_MAPOWANIA_FIZYCZNEGO + pa0));
+    SPRAWDZ(FizycznyDoWirtualnego(0x100000) == reinterpret_cast<void*>(BAZA_MAPOWANIA_FIZYCZNEGO + 0x100000));
+    SPRAWDZ(FizycznyZakresDoWirtualnego(pa0, 0) == nullptr);                          // pusty przedzial
+    SPRAWDZ(FizycznyZakresDoWirtualnego(0x40000000, 0x1000) == nullptr);              // ACPI (typ 3) bez aliasu
+    SPRAWDZ(FizycznyZakresDoWirtualnego(0x3FFFF000, 0x2000) == nullptr);              // koniec przedzialu poza RAM
+    SPRAWDZ(FizycznyZakresDoWirtualnego(0x9F000, 0x1000) == nullptr);                 // dziura ponizej 1 MiB
+    SPRAWDZ(FizycznyZakresDoWirtualnego(0x900000000ULL, 0x1000) == nullptr);          // framebuffer bez Direct-Map
+    SPRAWDZ(FizycznyZakresDoWirtualnego(UINT64_MAX - 0xFFFULL, 0x1000) == nullptr);   // przepelnienie adresu
+    SPRAWDZ(FizycznyZakresDoWirtualnego(0x100000, SIZE_MAX) == nullptr);              // przepelnienie dlugosci
+    SPRAWDZ(FizycznyZakresDoWirtualnego(0x100000000ULL, 0x1000) == nullptr);          // powyzej MAKS_ADRES_FIZYCZNY_PMM / okna
     // Double-free.
     void* r = ZaalokujRamke();
     SPRAWDZ(r != nullptr);

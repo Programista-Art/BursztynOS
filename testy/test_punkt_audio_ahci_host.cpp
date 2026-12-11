@@ -21,6 +21,7 @@ bool CzyZakresWMapowaniuFizycznym(uint64_t, size_t) { return false; }
 void* FizycznyZakresDoWirtualnego(uint64_t, size_t) { return nullptr; }
 void* ZaalokujRamke() { return nullptr; }
 void ZwolnijRamke(void*) {}
+WynikZwolnieniaRamki PmmZwolnijRamke(uint64_t) { return WynikZwolnieniaRamki::ZWOLNIONA; }   // BOOT-SAFE-R (R-A1)
 void ZmapujStrone(void*, void*, uint32_t) {}
 
 namespace {
