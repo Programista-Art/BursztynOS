@@ -16,7 +16,22 @@ Klasy backingu VirtIO-GPU (GPU-SAFE):
 ZATRZYMANA TOZSAMOSC FIZYCZNA NIE JEST UPRAWNIENIEM DO ZWOLNIENIA. BRAK DANYCH NIE JEST ZEREM (brak obszaru / niespojna
 dlugosc / nieznany stan = NIEKOMPLETNE). Ten modul nie twierdzi, ze scenariusz V6 wykonal zmiane trybu ani reset GPU.
 
-Uzycie: stan_v6_6s5a.py KATALOG_MIGAWKI [--wyjscie J.json]   kody: 0 = zdekodowane spojnie, 2 = NIEKOMPLETNE / niespojne
+6-S.5a-KVM3-V6-AUD-R (D1/D2):
+  - ROZLACZNOSC (D1, zawsze dla formatu 5): oba przydzialy diagnostyczne - obraz fikstury (DOKLADNIE 128 stron, deskryptor
+    diag-obraz) i magazyn zdarzen (DOKLADNIE 80 stron, deskryptor diag-zdarzenia walidowany migawka.magazyn_v4) - kazdy
+    z PELNA kontrola przedzialu (migawka.przedzial_magazynu: domena PMM, okno HHDM, kanonicznosc, przepelnienie) i KAZDA
+    strona przez rzeczywiste tablice migawki (translacja HHDM na pa + i*4096, supervisor, RW, NX, ramka przydzielona w PMM);
+    nastepnie przedzialy fizyczne [pa, pa + strony*4096) rozlaczne (arytmetyka bez zawijania) ORAZ zbior ramek z
+    translacji = dokladnie 208 roznych ramek. Brak / obciety / niepoprawny deskryptor NIGDY nie jest pustym przedzialem.
+    WAZNOSC KAZDEGO BUFORA Z OSOBNA NIE JEST ROZLACZNA WLASNOSCIA.
+  - PROFIL 'pozytywny-v6' (D2, tylko na zadanie - punkt pozytywny kontraktu natywnej sesji V6): wymagane
+    pmm_zainicjalizowany == 1 i direct_map_aktywny == 1, tozsamosc migawki == kontrakt (migawka.sprawdz_tozsamosc),
+    rozlacznosc ZWERYFIKOWANA. Bez profilu warunki punktu nie sa narzucane (formaty historyczne, migawki wczesnego
+    rozruchu / sciezek awaryjnych). ZDEKODOWANE NIE JEST ZWALIDOWANE.
+  - statusy: ZDEKODOWANE (bez profilu, 0) | ZWALIDOWANE (profil, 0) | NARUSZENIE (wykazane naruszenie niezmiennika, 1) |
+    NIEKOMPLETNE (dowod znieksztalcony / niepelny / niezgodna tozsamosc, 2). Oba bledne statusy blokuja akceptacje.
+Uzycie: stan_v6_6s5a.py KATALOG_MIGAWKI [--wyjscie J.json] [--profil pozytywny-v6 --kontrakt K.json --punkt NAZWA]
+        kody: 0 ZDEKODOWANE/ZWALIDOWANE, 1 NARUSZENIE, 2 NIEKOMPLETNE, 64 bledne argumenty
 """
 import argparse
 import hashlib
@@ -31,6 +46,11 @@ import audyt_tablic as A  # noqa: E402
 import atrybucja_tablic_6s5a as T  # noqa: E402
 
 MAGIA_OBRAZU, WERSJA_OBRAZU, STRONY_OBRAZU, ROZMIAR_OBRAZU = 0x3652365A4152424F, 1, 128, 512 * 1024
+STRONY_MAGAZYNU_V6 = 80
+RAMKI_DIAGNOSTYCZNE_V6 = STRONY_OBRAZU + STRONY_MAGAZYNU_V6          # 208 roznych ramek
+PROFIL_POZYTYWNY = 'pozytywny-v6'
+FLAGI_PUNKTU_POZYTYWNEGO = ('pmm_zainicjalizowany', 'direct_map_aktywny')
+KODY = {'ZDEKODOWANE': 0, 'ZWALIDOWANE': 0, 'NARUSZENIE': 1, 'NIEKOMPLETNE': 2}
 
 STANY_BACKINGU = {0: 'PUSTY', 1: 'DOSTEP_MOZLIWY', 2: 'ODMOWA_PMM'}
 STANY_DMA = {0: 'PUSTY', 1: 'ZYWY', 2: 'ZWOLNIONY', 3: 'ZATRZYMANY', 4: 'NIEROZSTRZYGNIETY', 5: 'ANOMALIA'}
@@ -144,6 +164,101 @@ def virtio(b, licz, ug):
     return w, pr
 
 
+def ramki_bufora(m, pa, strony, opis):
+    """KAZDA strona [pa, pa + strony*4096) przez rzeczywiste tablice migawki: VA = HHDM + pa + i*4096 tlumaczy sie na
+    pa + i*4096, obecna, supervisor, RW, NX (EFER.NXE wymagane); KAZDA ramka przydzielona w PMM (dostepna, niewolna).
+    Zwraca (problemy, ramki z translacji). Pierwszy blad przerywa (brak dowodu dla reszty nie jest zgoda)."""
+    rej = m['meta'].get('rejestry') or {}
+    cr3, efer = rej.get('CR3'), rej.get('EFER')
+    if cr3 is None or efer is None or not efer & T.EFER_NXE:
+        return [f'{opis}: brak CR3/EFER albo EFER.NXE = 0 (fail-closed)'], []
+    pmm = (m['obszary'].get('pmm-wolne'), m['obszary'].get('pmm-dostepne'))
+    if None in pmm:
+        return [f'{opis}: brak map PMM'], []
+    cz = M.CzytnikMigawki(m.get('ramki') or {})
+    ramki = []
+    for i in range(strony):
+        try:
+            e = T.efektywne_mapowanie(cz, cr3, A.HHDM + pa + i * M.STRONA)
+        except A.BrakDanych as x:
+            return [f'{opis}: strona {i}: {x}'], ramki
+        if e is None or e[0] != pa + i * M.STRONA or e[1] or not e[2] or not e[3]:
+            return [f'{opis}: strona {i}: translacja/uprawnienia niezgodne ({e})'], ramki
+        r = e[0] >> 12
+        if A.bit_mapy(pmm[0], r) or not A.bit_mapy(pmm[1], r):
+            return [f'{opis}: ramka {(r << 12):#x} nie jest przydzielona w PMM'], ramki
+        ramki.append(r)
+    return [], ramki
+
+
+def przedzial_stron(pa, strony):
+    """Polotwarty przedzial fizyczny [pa, pa + strony*4096) - liczby calkowite bez zawijania (przepelnienie = jawne
+    porownanie z 2^64). Wymagane: int (nie bool), pa > 0 i wyrownany, strony > 0, koniec <= 2^64. ValueError inaczej."""
+    for nazwa, x in (('pa', pa), ('strony', strony)):
+        if not isinstance(x, int) or isinstance(x, bool):
+            raise ValueError(f'{nazwa} {x!r} nie jest liczba calkowita')
+    if not 0 < pa < M.DOMENA_64 or pa % M.STRONA:
+        raise ValueError(f'pa {pa:#x} zerowy, poza domena albo niewyrownany')
+    if strony <= 0:
+        raise ValueError(f'liczba stron {strony} <= 0')
+    koniec = pa + strony * M.STRONA
+    if koniec > M.DOMENA_64:
+        raise ValueError(f'koniec {koniec:#x} poza 2^64 (przepelnienie)')
+    return pa, koniec
+
+
+def rozlaczne(a, b):
+    """a, b = (poczatek, koniec) polotwarte; True gdy brak wspolnej ramki (przylegajace sa rozlaczne)."""
+    return a[1] <= b[0] or b[1] <= a[0]
+
+
+def kontrola_rozlacznosci(m, obraz):
+    """D1: rozlaczna wlasnosc fizyczna OBU przydzialow diagnostycznych formatu 5. obraz = wynik kontrola_obrazu
+    (None = obraz niezweryfikowany). Zwraca (braki, naruszenia, szczegoly). Magazyn: deskryptor diag-zdarzenia walidowany
+    migawka.magazyn_v4 (stan, uzbrojenie, rozmiary z DWARF, przedzial PA/VA), DOKLADNIE 80 stron, surowy magazyn obecny
+    i dlugosci z ukladu, kazda strona przez tablice migawki. Nastepnie przedzialy fizyczne rozlaczne i dokladnie 208
+    roznych ramek z translacji. Brak dowodu = braki (nigdy pusty przedzial)."""
+    u = (m['meta'].get('uklad') or {}).get('diag') or {}
+    sz = {'status': 'NIEZWERYFIKOWANA'}
+    if u.get('format') != 5:
+        return [f'rozlacznosc: format bufora {u.get("format")!r} != 5'], [], sz
+    if obraz is None or obraz.get('_ramki') is None:
+        return ['rozlacznosc: obraz fikstury niezweryfikowany (brak dowodu nie jest pustym przedzialem)'], [], sz
+    d = m['obszary'].get('diag-zdarzenia')
+    if d is None:
+        return ['rozlacznosc: brak deskryptora magazynu diag-zdarzenia (brak dowodu nie jest pustym przedzialem)'], [], sz
+    try:
+        pa_m, n_m = M.magazyn_v4(d, u, (m['meta'].get('uklad') or {}).get('mapa_rozmiar'))
+    except (M.BladMigawki, KeyError, TypeError) as e:
+        return [f'rozlacznosc: deskryptor magazynu odrzucony ({e})'], [], sz
+    if u.get('strony_magazynu') != STRONY_MAGAZYNU_V6 or n_m != STRONY_MAGAZYNU_V6 * M.STRONA:
+        return [f'rozlacznosc: magazyn {n_m} B / uklad {u.get("strony_magazynu")!r} stron != {STRONY_MAGAZYNU_V6} stron'], [], sz
+    o = m['obszary'].get('diag-magazyn')
+    if o is None or len(o) != n_m:
+        return ['rozlacznosc: brak surowego magazynu albo dlugosc niezgodna z ukladem'], [], sz
+    pr, ramki_m = ramki_bufora(m, pa_m, STRONY_MAGAZYNU_V6, 'magazyn zdarzen')
+    if pr:
+        return [f'rozlacznosc: {x}' for x in pr], [], sz
+    pa_o, st_o, ramki_o = int(obraz['pa'], 16), obraz['strony'], obraz['_ramki']
+    try:
+        po, pm = przedzial_stron(pa_o, st_o), przedzial_stron(pa_m, STRONY_MAGAZYNU_V6)
+    except ValueError as e:
+        return [f'rozlacznosc: przedzial niepoprawny ({e})'], [], sz
+    if st_o != STRONY_OBRAZU or len(ramki_o) != STRONY_OBRAZU or len(ramki_m) != STRONY_MAGAZYNU_V6:
+        return [f'rozlacznosc: liczby stron obraz {st_o}/{len(ramki_o)} magazyn {len(ramki_m)} != 128/80'], [], sz
+    rozne = len(set(ramki_o) | set(ramki_m))
+    sz = {'obraz': [hex(po[0]), hex(po[1]), STRONY_OBRAZU], 'magazyn': [hex(pm[0]), hex(pm[1]), STRONY_MAGAZYNU_V6],
+          'rozne_ramki': rozne, 'oczekiwane': RAMKI_DIAGNOSTYCZNE_V6}
+    nar = []
+    if not rozlaczne(po, pm):
+        nar.append(f'rozlacznosc: przedzialy fizyczne obrazu [{po[0]:#x}, {po[1]:#x}) i magazynu [{pm[0]:#x}, {pm[1]:#x}) '
+                   'nakladaja sie (podwojna wlasnosc ramek)')
+    if rozne != RAMKI_DIAGNOSTYCZNE_V6:
+        nar.append(f'rozlacznosc: {rozne} roznych ramek z translacji != {RAMKI_DIAGNOSTYCZNE_V6}')
+    sz['status'] = 'NARUSZENIE' if nar else 'ZWERYFIKOWANA'
+    return [], nar, sz
+
+
 def kontrola_obrazu(m):
     """Bufor fikstury Diag6s4::obraz (128 ramek PMM): deskryptor z ukladu (DWARF), stan GOTOWY, metadane zatrzymania ==
     opublikowany przydzial, przedzial PA/VA (migawka.przedzial_magazynu: domena PMM, okno HHDM), KAZDA strona przez
@@ -166,31 +281,30 @@ def kontrola_obrazu(m):
     blad = M.przedzial_magazynu(pa, va, n, (m['meta'].get('uklad') or {}).get('mapa_rozmiar'))
     if blad:
         return [f'obraz fikstury: {blad}'], None
-    rej = m['meta'].get('rejestry') or {}
-    cr3, efer = rej.get('CR3'), rej.get('EFER')
-    if cr3 is None or efer is None or not efer & T.EFER_NXE:
-        return ['obraz fikstury: brak CR3/EFER albo EFER.NXE = 0 (fail-closed)'], None
-    pmm = (m['obszary'].get('pmm-wolne'), m['obszary'].get('pmm-dostepne'))
-    if None in pmm:
-        return ['obraz fikstury: brak map PMM'], None
-    cz = M.CzytnikMigawki(m.get('ramki') or {})
-    for i in range(st):
-        try:
-            e = T.efektywne_mapowanie(cz, cr3, A.HHDM + pa + i * M.STRONA)
-        except A.BrakDanych as x:
-            pr.append(f'obraz fikstury: strona {i}: {x}')
-            break
-        if e is None or e[0] != pa + i * M.STRONA or e[1] or not e[2] or not e[3]:
-            pr.append(f'obraz fikstury: strona {i}: translacja/uprawnienia niezgodne ({e})')
-            break
-        r = (pa >> 12) + i
-        if A.bit_mapy(pmm[0], r) or not A.bit_mapy(pmm[1], r):
-            pr.append(f'obraz fikstury: ramka {(r << 12):#x} nie jest przydzielona w PMM')
-            break
-    return pr, {'pa': hex(pa), 'strony': st, 'rozmiar': n, 'uwaga': 'ramki zatrzymane do konca sesji; ' + UWAGA}
+    pr, ramki = ramki_bufora(m, pa, st, 'obraz fikstury')
+    return pr, {'pa': hex(pa), 'strony': st, 'rozmiar': n, 'uwaga': 'ramki zatrzymane do konca sesji; ' + UWAGA,
+                '_ramki': None if pr else ramki}
 
 
-def raport(m):
+def walidacja_punktu(dek, rozl, profil, tozsamosc):
+    """D2: warunki semantyczne punktu pozytywnego (tylko profil). Zwraca (braki, naruszenia)."""
+    if profil is None:
+        return [], []
+    if profil != PROFIL_POZYTYWNY:
+        return [f'nieznany profil walidacji {profil!r}'], []
+    braki, nar = [f'tozsamosc: {x}' for x in tozsamosc], []
+    for k in FLAGI_PUNKTU_POZYTYWNEGO:
+        v = dek['flagi'].get(k)
+        if v is None:
+            braki.append(f'punkt pozytywny: brak poprawnej wartosci {k} (brak dowodu nie jest zerem)')
+        elif v is not True:
+            nar.append(f'punkt pozytywny: {k} == 0 (wymagane 1)')
+    if rozl.get('status') == 'NIEZWERYFIKOWANA':
+        braki.append('punkt pozytywny: rozlacznosc przydzialow diagnostycznych niezweryfikowana')
+    return braki, nar
+
+
+def raport(m, profil=None, tozsamosc=()):
     s, sv = rozbij(m)
     ug, pr = sv['uklad'], []
     for k, v in ug.items():
@@ -216,8 +330,13 @@ def raport(m):
     else:
         dek['virtio'], p = virtio(s['g_virtio_devices'], struct.unpack('<I', s['g_virtio_device_count'])[0], ug)
         pr += p
-    po, dek['obraz_fikstury'] = kontrola_obrazu(m)
+    po, ob = kontrola_obrazu(m)
     pr += po
+    br_r, nar, rozl = kontrola_rozlacznosci(m, ob)
+    dek['obraz_fikstury'] = None if ob is None else {k: v for k, v in ob.items() if k != '_ramki'}
+    dek['rozlacznosc'] = rozl
+    br_p, nar_p = walidacja_punktu(dek, rozl, profil, list(tozsamosc))
+    nar += nar_p
     interp = {
         'pmm_hhdm_opublikowany': dek['flagi'].get('direct_map_aktywny'),
         'pmm_ramki_zatrzymane': dek['liczniki'].get('g_zatrzymane_ramki'),
@@ -228,25 +347,68 @@ def raport(m):
         'uwaga': UWAGA,
         'ograniczenie': 'stan w punkcie migawki; nie dowodzi wykonania zmiany trybu, kursora ani resetu GPU w scenariuszu',
     }
-    return {'surowe': surowe, 'dekodowane': dek, 'interpretacja': interp, 'problemy': pr,
-            'status': 'NIEKOMPLETNE' if pr else 'ZDEKODOWANE'}
+    braki = br_p + (br_r if profil is not None else [])
+    if nar:
+        status = 'NARUSZENIE'
+    elif pr or braki:
+        status = 'NIEKOMPLETNE'
+    else:
+        status = 'ZWALIDOWANE' if profil is not None else 'ZDEKODOWANE'
+    return {'surowe': surowe, 'dekodowane': dek, 'interpretacja': interp, 'problemy': pr + braki, 'naruszenia': nar,
+            'dekodowanie': 'NIEKOMPLETNE' if pr else 'ZDEKODOWANE',
+            'walidacja': {'profil': profil, 'braki': braki, 'naruszenia': nar,
+                          'status': 'NIEWYKONANA (brak profilu - dekodowanie nie jest walidacja)' if profil is None else status},
+            'status': status}
+
+
+def sha256_pliku(p):
+    return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
 
 
 def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     a.add_argument('migawka')
     a.add_argument('--wyjscie')
-    o = a.parse_args(argv)
+    a.add_argument('--profil', choices=(PROFIL_POZYTYWNY,))
+    a.add_argument('--kontrakt')
+    a.add_argument('--punkt')
     try:
-        w = raport(M.wczytaj_migawke(o.migawka))
-    except (Niekompletne, M.BladMigawki, KeyError, struct.error) as e:
-        w = {'status': 'NIEKOMPLETNE', 'problemy': [f'{type(e).__name__}: {e}']}
+        o = a.parse_args(argv)
+    except SystemExit:
+        return 64
+    if (o.profil is None) != (o.kontrakt is None) or (o.profil is None) != (o.punkt is None):
+        print('odmowa: --profil wymaga --kontrakt i --punkt (i odwrotnie)', file=sys.stderr)
+        return 64
+    if o.wyjscie and pathlib.Path(o.wyjscie).exists():
+        print(f'odmowa: {o.wyjscie} istnieje (wynikow nie nadpisuje sie)', file=sys.stderr)
+        return 2
+    ident = {'modul_sha256': sha256_pliku(__file__), 'migawka': {'sciezka': str(o.migawka)}, 'profil': o.profil,
+             'punkt_oczekiwany': o.punkt}
+    try:
+        m = M.wczytaj_migawke(o.migawka)
+        art = m['meta'].get('artefakty') or {}
+        ident['migawka'].update(manifest_sha256=m['manifest_sha256'], punkt=art.get('punkt'),
+                                numer_punktu=art.get('numer_punktu'), sesja=art.get('sesja'))
+        tz = []
+        if o.profil:
+            ident['kontrakt'] = {'sciezka': str(o.kontrakt), 'sha256': sha256_pliku(o.kontrakt)
+                                 if pathlib.Path(o.kontrakt).is_file() else None}
+            kontrakt, bk = M.wczytaj_kontrakt_tozsamosci(o.kontrakt)
+            if bk:
+                raise M.BladMigawki('kontrakt tozsamosci odrzucony: ' + '; '.join(bk))
+            if kontrakt.get('wersja_kontraktu', 1) != 2:
+                raise M.BladMigawki('profil pozytywny-v6 wymaga kontraktu v2')
+            tz = M.sprawdz_tozsamosc(m, kontrakt, o.punkt, o.migawka, o.kontrakt)
+        w = raport(m, o.profil, tz)
+    except (Niekompletne, M.BladMigawki, KeyError, struct.error, OSError, ValueError) as e:
+        w = {'status': 'NIEKOMPLETNE', 'problemy': [f'{type(e).__name__}: {e}'], 'naruszenia': []}
+    w.update(ident)
     t = json.dumps(w, indent=1, sort_keys=True) + '\n'
     if o.wyjscie:
         with open(o.wyjscie, 'x', encoding='utf-8') as f:
             f.write(t)
-    print(json.dumps({'status': w['status'], 'problemy': w['problemy'][:8]}, sort_keys=True))
-    return 0 if w['status'] == 'ZDEKODOWANE' else 2
+    print(json.dumps({'status': w['status'], 'problemy': w['problemy'][:8], 'naruszenia': w['naruszenia'][:8]}, sort_keys=True))
+    return KODY.get(w['status'], 2)
 
 
 if __name__ == '__main__':

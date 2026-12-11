@@ -47,6 +47,7 @@ import inspekcja_ist_6s5a as I  # noqa: E402
 import uklad_jadra_kvm3 as UK  # noqa: E402
 
 WERSJA_ADAPTERA = 'kvm3-3'   # 6-S.5a-KVM3-P: kontrakt v2 (manifest narzedzi, plan sledzenia), jednoznaczny kod wyjscia
+LANCUCH_AKCEPTACJI = 'kvm3v6-aud-r-1'   # KVM3-V6-AUD-R: format 5 -> obowiazkowy lancuch akceptacji (akceptacja_kvm3v6.py)
 BUDZET_S = 300.0
 ZAPAS_PRZECHWYCENIA_S = 30.0
 RE_OKNO = re.compile(r'PUNKT (\S+) OKNO ms=(\d+)\r?\n')
@@ -283,7 +284,18 @@ class Przechwytywanie:
                 'werdykt_przechwycenia': 'KOMPLETNE' if kompletna else 'NIEKOMPLETNE'}
 
     def audyty_odroczone(self, sciezka_kontraktu):
-        """Polecenia audytu do wykonania PO zatrzymaniu VM (pod uruchamiaczem, budzet audytora 640 MiB)."""
+        """Polecenia audytu do wykonania PO zatrzymaniu VM (pod uruchamiaczem, budzet audytora 640 MiB).
+        KVM3-V6-AUD-R (D3): artefakt formatu 5 (sekcja stan_v6) -> JEDNO obowiazkowe polecenie lancucha akceptacji
+        (akceptacja_kvm3v6.py wykonaj): pelny inwentarz z KONTRAKTU (audyt + walidacja stanu V6 kazdego punktu,
+        atrybucje kolejnych par) i decyzja koncowa - dekoder stanu nie jest krokiem recznym. Formaty historyczne bez zmian."""
+        diag = (self.ktx.uklad.get('diag') or {})
+        if diag.get('format') == 5 and self.ktx.uklad.get('stan_v6'):
+            import akceptacja_kvm3v6 as A6
+            k = str(pathlib.Path(sciezka_kontraktu).resolve())
+            return [['akceptacja_kvm3v6.py', 'wykonaj', '--katalog', str(self.kat.resolve()), '--kontrakt', k,
+                     '--elf', '<ELF>', '--stripped', '<STRIPPED>', '--iso', '<ISO>', '--efi', '<EFI>', '--uklad', '<UKLAD>'],
+                    {'inwentarz_wymagany': [x['id'] for x in A6.polecenia(self.kat, k)],
+                     'polityka': A6.POLITYKA_NATYWNA_V6.nazwa}]
         out = []
         pub = [r for r in self.rekordy if r.get('status') == 'PRZECHWYCONY']
         for r in pub:

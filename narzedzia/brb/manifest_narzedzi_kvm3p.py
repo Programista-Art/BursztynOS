@@ -24,7 +24,8 @@ WEJSCIA = ('sesja_kvm3_6s5a.py', 'migawka_6s5a.py', 'audyt_offline_6s5a.py', 'au
            'atrybucja_tablic_6s5a.py', 'uklad_jadra_kvm3.py', 'kontrakt_kvm3_6s5a.py', 'uruchom_obciazenie.py',
            'manifest_narzedzi_kvm3p.py', 'granica_obrazu_kvm3v4.py',   # KVM3-V4: bramka granicy obrazu (preflight)
            'przygotowanie_kvm3v5.py',   # KVM3-V5: utwardzone przygotowanie (przeglad PT, kontrakt, weryfikacja)
-           'stan_v6_6s5a.py')   # KVM3-V6: dekodowanie surowego stanu (GPU-SAFE backing, VirtIO DMA, obraz fikstury)
+           'stan_v6_6s5a.py',   # KVM3-V6: dekodowanie surowego stanu (GPU-SAFE backing, VirtIO DMA, obraz fikstury)
+           'akceptacja_kvm3v6.py')   # KVM3-V6-AUD-R: obowiazkowy lancuch i decyzja koncowa akceptacji natywnej V6
 RE_PY = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*\.py$')
 
 

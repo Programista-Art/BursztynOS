@@ -41,6 +41,7 @@ kod 0. Klasy skutku jak WlasnoscRamek::skutek: 6 = ZACHOWANA, 1/3/4 = ANOMALIA, 
 czytane bez zmian (oryginalna semantyka 8/9).
 """
 import argparse
+import hashlib
 import json
 import pathlib
 import struct
@@ -650,19 +651,31 @@ def main():
         print(f'odmowa: {o.wyjscie} istnieje', file=sys.stderr)
         return 2
     kod = 2
+    # KVM3-V6-AUD-R (D3): tozsamosc wyniku - migawki (manifest), punkty, kontrakt, modul; wiazanie przez decyzje koncowa
+    ident = {'modul_sha256': hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),
+             'przed': {'sciezka': str(o.przed), 'punkt_oczekiwany': o.punkt_przed},
+             'po': {'sciezka': str(o.po), 'punkt_oczekiwany': o.punkt_po},
+             'kontrakt': {'sciezka': o.kontrakt, 'sha256': hashlib.sha256(pathlib.Path(o.kontrakt).read_bytes()).hexdigest()
+                          if o.kontrakt and pathlib.Path(o.kontrakt).is_file() else None}}
     try:
         kontrakt = None
         if o.tryb == 'natywny':
             kontrakt, bk = M.wczytaj_kontrakt_tozsamosci(o.kontrakt)
             if bk:
                 raise M.BladMigawki('kontrakt tozsamosci odrzucony: ' + '; '.join(bk))
-        w = porownaj(M.wczytaj_migawke(o.przed), M.wczytaj_migawke(o.po), o.tryb, kontrakt, (o.punkt_przed, o.punkt_po))
+        mp, mq = M.wczytaj_migawke(o.przed), M.wczytaj_migawke(o.po)
+        for k, m in (('przed', mp), ('po', mq)):
+            art = m['meta'].get('artefakty') or {}
+            ident[k].update(manifest_sha256=m['manifest_sha256'], punkt=art.get('punkt'), numer_punktu=art.get('numer_punktu'),
+                            sesja=art.get('sesja'))
+        w = porownaj(mp, mq, o.tryb, kontrakt, (o.punkt_przed, o.punkt_po))
         kod = KODY[w['werdykt_atrybucji']]
     except M.BladMigawki as e:
         w = {'werdykt_atrybucji': 'NIEKOMPLETNE', 'odrzucona': str(e), 'tryb': o.tryb}
     except Exception as e:  # noqa: BLE001
         w = {'werdykt_atrybucji': 'NIEKOMPLETNE', 'blad': f'{type(e).__name__}: {e}', 'tryb': o.tryb}
         kod = 3
+    w['tozsamosc_wyniku'] = ident
     with open(o.wyjscie, 'x', encoding='utf-8') as f:
         json.dump(w, f, indent=1, ensure_ascii=False)
     print(json.dumps({k: w.get(k) for k in ('tablice_przed', 'tablice_po', 'nowe_wg_poziomu', 'ramki_przydzielone',
