@@ -65,6 +65,10 @@ WYMAGANE_NATYWNE = WYMAGANE_AUDYTOR + ('cpu', 'proc-generacje', 'tss', 'gdt', 'i
                                        'ramki-kodu', 'mbi', 'acpi-sdt', 'acpi-madt')
 WYMAGANE_DIAG = ('diag-zdarzenia',)
 WYMAGANE_DIAG4 = ('diag-zdarzenia', 'diag-magazyn')   # 6-S.5a-KVM3-V4: deskryptor + magazyn poza obrazem
+# 6-S.5a-KVM3-V6 (format 5): + deskryptor bufora fikstury (128 ramek PMM) i SUROWE dowody stanu produkcyjnego
+# ('stan-v6' = konkatenacja symboli ukladu stan_v6 w porzadku kluczy; dlugosc z ELF). Brak = NIEKOMPLETNE.
+WYMAGANE_DIAG5 = ('diag-zdarzenia', 'diag-magazyn', 'diag-obraz', 'stan-v6')
+FORMATY_MAGAZYNU = (4, 5)
 # 6-S.5a-KVM3-V4: przesuniecia deskryptora odczytywane z UKLADU (DWARF), nie z deklaracji goscia; stale semantyczne:
 ALOKACJA_GOTOWY_V4 = 1
 WYMAGANE_ATRYBUCJA = ('rejestry', 'tablice', 'pmm-wolne', 'pmm-dostepne', 'rejestr-vmm', 'procesy', 'hhdm-zakresy',
@@ -79,7 +83,8 @@ K_OFF_MAPA_ADRES, K_OFF_MAPA_ROZMIAR, K_OFF_MAPA_FORMAT = 56, 64, 72
 MAPA_MB2_TAG6 = 1
 OBSZARY = ('pmm-wolne', 'pmm-dostepne', 'rejestr-vmm', 'procesy', 'hhdm-zakresy', 'hhdm-wylaczenia', 'hhdm-liczby',
            'kontrakt', 'mapa-mb2', 'tss', 'gdt', 'idt', 'stosy-awaryjne', 'proc-generacje', 'shm-obiekty', 'shm-wskazniki',
-           'shm-generacje', 'shm-zajete', 'ramki-kodu', 'mbi', 'acpi-sdt', 'acpi-madt', 'diag-zdarzenia', 'diag-magazyn')
+           'shm-generacje', 'shm-zajete', 'ramki-kodu', 'mbi', 'acpi-sdt', 'acpi-madt', 'diag-zdarzenia', 'diag-magazyn',
+           'diag-obraz', 'stan-v6')
 NAZWA_OBSZARU = re.compile(r'^[a-z0-9-]{1,40}$')
 
 
@@ -482,9 +487,9 @@ def zbierz_surowe(zrodlo, u, obszar, obszary, zrodla):
     zrodla['shm-mapowania'] = {'kompletne': not bl_m, 'blad': '; '.join(bl_m) or None, 'adres': None, 'dlugosc': 0}
     zrodla['shm-fizyczne'] = {'kompletne': not bl_f, 'blad': '; '.join(bl_f) or None, 'adres': None, 'dlugosc': 0}
     obszar('ramki-kodu', lambda: zrodlo.zmienna('g_ramki_kodu', u['ramki_kodu']['rozmiar']), s.get('g_ramki_kodu'))
-    if u.get('diag') and u['diag'].get('format') == 4:
-        obszar('diag-zdarzenia', lambda: zrodlo.zmienna('g_diag6s5ar4_deskryptor', u['diag']['db_rozmiar']),
-               s.get('g_diag6s5ar4_deskryptor'))
+    if u.get('diag') and u['diag'].get('format') in FORMATY_MAGAZYNU:
+        sd = u['diag'].get('symbol_deskryptora', 'g_diag6s5ar4_deskryptor')
+        obszar('diag-zdarzenia', lambda: zrodlo.zmienna(sd, u['diag']['db_rozmiar']), s.get(sd))
         if 'diag-zdarzenia' in obszary:
             try:
                 pa, n = magazyn_v4(obszary['diag-zdarzenia'], u['diag'], u.get('mapa_rozmiar'))
@@ -493,6 +498,16 @@ def zbierz_surowe(zrodlo, u, obszar, obszary, zrodla):
                 zrodla['diag-magazyn'] = {'kompletne': False, 'blad': str(e), 'adres': None, 'dlugosc': 0}
         else:
             zrodla['diag-magazyn'] = {'kompletne': False, 'blad': 'brak deskryptora', 'adres': None, 'dlugosc': 0}
+        if u['diag'].get('format') == 5:
+            obszar('diag-obraz', lambda: zrodlo.zmienna('g_diag6s5ar6_obraz', u['diag']['ob_desk_rozmiar']), s.get('g_diag6s5ar6_obraz'))
+            sv = u.get('stan_v6') or {}
+
+            def stan_v6():
+                ss, sr = sv.get('symbole') or {}, sv.get('rozmiary') or {}
+                if not ss or set(ss) != set(sr):
+                    raise BladMigawki('uklad stan_v6: brak albo niespojne symbole')
+                return b''.join(zrodlo.wirt(ss[k], sr[k]) for k in sorted(ss))
+            obszar('stan-v6', stan_v6)
     elif u.get('diag'):
         obszar('diag-zdarzenia', lambda: zrodlo.zmienna('g_diag6s5ar_bufor', u['diag']['db_rozmiar']), s.get('g_diag6s5ar_bufor'))
     # MBI: zakres kontraktu "informacje rozruchu"; naglowek -> total_size (limit 1 MiB)
@@ -795,7 +810,9 @@ def sprawdz_dlugosci(meta, ob, zrodla):
                      'acpi-sdt': lambda: struct.unpack_from('<I', ob['acpi-sdt'], 4)[0],
                      'acpi-madt': lambda: struct.unpack_from('<I', ob['acpi-madt'], 4)[0],
                      'diag-zdarzenia': lambda: u['diag']['db_rozmiar'],
-                     'diag-magazyn': lambda: u['diag']['rozmiar_magazynu']}
+                     'diag-magazyn': lambda: u['diag']['rozmiar_magazynu'],
+                     'diag-obraz': lambda: u['diag']['ob_desk_rozmiar'],
+                     'stan-v6': lambda: sum(u['stan_v6']['rozmiary'][k] for k in sorted(u['stan_v6']['symbole']))}
             if n in stale:
                 return stale[n]()
             m = RE_OBSZAR_DYN.match(n)
@@ -840,7 +857,9 @@ def wymagane_zrodla(tryb, meta):
     if tryb == 'syntetyczny':
         return WYMAGANE_AUDYTOR
     d = (meta.get('uklad') or {}).get('diag')
-    return WYMAGANE_NATYWNE + ((WYMAGANE_DIAG4 if d.get('format') == 4 else WYMAGANE_DIAG) if d else ())
+    if not d:
+        return WYMAGANE_NATYWNE
+    return WYMAGANE_NATYWNE + {5: WYMAGANE_DIAG5, 4: WYMAGANE_DIAG4}.get(d.get('format'), WYMAGANE_DIAG)
 
 
 def wej_z_migawki(m, wymagane=WYMAGANE_AUDYTOR):

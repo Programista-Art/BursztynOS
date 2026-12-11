@@ -12,6 +12,11 @@ diag.pojemnosc z DWARF; dla diag v2 (format 1) wynik i tozsamosc ukladu bez zmia
 Diag6s5aR4*, diag.format = 4, symbol deskryptora g_diag6s5ar4_deskryptor (db_rozmiar = sizeof deskryptora), rozmiar
 magazynu = sizeof('Diag6s5aR4Magazyn') z DWARF, pojemnosc = rozmiar_magazynu / dz_rozmiar, strony = ceil(/4096);
 uklady v2/v3 bez zmian.
+6-S.5a-KVM3-V6: format 5 (diag v6, symbol diag6s5ar6_uzbroj) -> typy Diag6s5aR6* (uklad deskryptora/rekordu jak v4,
+nowa magia/wersja i semantyka rekordow zwolnien z kodem wyniku), symbol g_diag6s5ar6_deskryptor, dodatkowo deskryptor
+bufora fikstury g_diag6s5ar6_obraz (Diag6s5aR6Obraz) oraz sekcja 'stan_v6': SUROWE symbole stanu produkcyjnego (adres,
+rozmiar z ELF; zadnych interpretacji) i uklad DWARF VirtioGpuDriver / VirtioGpuBacking / VirtioPciDevice / DmaBuffer.
+Formaty 1/3/4 i ich 'uklad_sha256' bez zmian (sekcje v6 powstaja wylacznie dla formatu 5).
 
 Uzycie: uklad_jadra_kvm3.py ELF WYJSCIE.json [--diagnostyczny]
 Wyjscie zawiera 'uklad_sha256' = SHA-256 kanonicznego JSON ukladu (bez pol diagnostycznych narzedzia) - tozsamosc ukladu
@@ -63,6 +68,52 @@ TYPY_DIAG4 = {"'Diag6s5aR4Zdarzenie'": dict(TYPY_DIAG["'Diag6s5aRZdarzenie'"]),
 WYRAZENIA_DIAG4 = {'dz_rozmiar': "sizeof('Diag6s5aR4Zdarzenie')", 'db_rozmiar': "sizeof('Diag6s5aR4Deskryptor')",
                    'mg_rozmiar': "sizeof('Diag6s5aR4Magazyn')"}
 SYMBOLE_DIAG4 = {'g_diag6s5ar4_deskryptor': r'(.+::)?g_diag6s5ar4_deskryptor', 'diag6s5a_okno_audytu': r'diag6s5a_okno_audytu'}
+# 6-S.5a-KVM3-V6: format 5 (diag v6)
+TYPY_DIAG5 = {"'Diag6s5aR6Zdarzenie'": dict(TYPY_DIAG["'Diag6s5aRZdarzenie'"]),
+              "'Diag6s5aR6Deskryptor'": {p: 'db_' + p for p in POLA_DESKRYPTORA_V4 + ('pa_zatrzymane', 'strony_zatrzymane',
+                                                                                    'strona_bledu')},
+              "'Diag6s5aR6Obraz'": {p: 'ob_' + p for p in ('magia', 'wersja', 'stan_alokacji', 'kod_bledu', 'pa', 'dane',
+                                                           'rozmiar', 'strony', 'pa_zatrzymane', 'strony_zatrzymane',
+                                                           'strona_bledu')}}
+WYRAZENIA_DIAG5 = {'dz_rozmiar': "sizeof('Diag6s5aR6Zdarzenie')", 'db_rozmiar': "sizeof('Diag6s5aR6Deskryptor')",
+                   'mg_rozmiar': "sizeof('Diag6s5aR6Magazyn')", 'ob_desk_rozmiar': "sizeof('Diag6s5aR6Obraz')"}
+SYMBOLE_DIAG5 = {'g_diag6s5ar6_deskryptor': r'(.+::)?g_diag6s5ar6_deskryptor', 'g_diag6s5ar6_obraz': r'(.+::)?g_diag6s5ar6_obraz',
+                 'diag6s5a_okno_audytu': r'diag6s5a_okno_audytu'}
+# Surowe dowody stanu produkcyjnego (wylacznie format 5): klucz -> wzorzec nazwy (dokladnie jedno dopasowanie w nm).
+AN = r'\(anonymous namespace\)::'
+STAN_V6_SYMBOLE = {
+    'pmm_zainicjalizowany': AN + 'pmm_zainicjalizowany', 'direct_map_aktywny': AN + 'direct_map_aktywny',
+    'g_zatrzymane_ramki': AN + 'g_zatrzymane_ramki', 'g_zatrzymane_przed_hhdm': AN + 'g_zatrzymane_przed_hhdm',
+    'g_odmowy_sanityzacji': AN + 'g_odmowy_sanityzacji', 'g_odmowy_straznika': r'(.+::)?g_odmowy_straznika',
+    'shm_ramki_zatrzymane': AN + 'shm_ramki_zatrzymane', 'shm_ramki_nierozstrzygniete': AN + 'shm_ramki_nierozstrzygniete',
+    'grafika_rekordy': AN + 'rekordy', 'grafika_rozmiary': AN + 'rozmiary',
+    'g_stosy_zatrzymane': AN + 'g_stosy_zatrzymane', 'g_stosy_zainicjalizowane': AN + 'g_stosy_zainicjalizowane',
+    'g_przestrzenie_zatrzymane': AN + 'g_przestrzenie_zatrzymane', 'g_ramki_procesu_zatrzymane': AN + 'g_ramki_procesu_zatrzymane',
+    'g_tablice_przydzielone': AN + 'g_tablice_przydzielone', 'g_tablice_zwolnione': AN + 'g_tablice_zwolnione',
+    'g_dma_zatrzymane': AN + 'g_dma_zatrzymane', 'g_dma_anomalie': AN + 'g_dma_anomalie',
+    'g_dma_nierozstrzygniete': AN + 'g_dma_nierozstrzygniete', 'g_dma_odmowy_nadpisania': AN + 'g_dma_odmowy_nadpisania',
+    'g_dma_odmowy_terminalne': AN + 'g_dma_odmowy_terminalne', 'g_dma_bez_uprawnien': AN + 'g_dma_bez_uprawnien',
+    'g_dma_bez_wyciszenia': AN + 'g_dma_bez_wyciszenia',
+    'g_virtio_devices': AN + 'g_virtio_devices', 'g_virtio_device_count': AN + 'g_virtio_device_count',
+    'g_gpu_drivers': AN + 'g_gpu_drivers', 'xhci_kontrolery': AN + 'kontrolery',
+}
+POLA_GPU = ('dev', 'controlq', 'cursorq', 'resource_id', 'fb_vaddr', 'fb_pages', 'allocated_frames',
+            'cursor_resource_id', 'cursor_vaddr', 'cursor_frames', 'cursor_pages', 'old_resource_id',
+            'old_fb_vaddr', 'old_allocated_frames', 'old_fb_pages', 'initialized', 'has_error', 'backing_zatrzymane',
+            'backing_zatrzymanych', 'backing_fence_id', 'backing_licznik_zatrzymane', 'backing_licznik_zwolnione',
+            'backing_licznik_odmowy')
+TYPY_STAN_V6 = {
+    'VirtioGpuDriver': {p: 'gpu_' + p for p in POLA_GPU},
+    'VirtioGpuBacking': {p: 'gb_' + p for p in ('stan', 'resource_id', 'vaddr', 'frames', 'pages', 'mem_entries', 'nr_entries')},
+    'VirtioPciDevice': {p: 'vd_' + p for p in ('dma_moze_byc_aktywne', 'dma_terminalny', 'dma_zatrzymanych', 'dma_zatrzymane')},
+    'DmaBuffer': {p: 'dma_' + p for p in ('virtual_address', 'physical_address', 'size', 'page_count', 'stan', 'wynik', 'wlasciciel')},
+}
+WYRAZENIA_STAN_V6 = {'gpu_rozmiar': 'sizeof(VirtioGpuDriver)', 'gb_rozmiar': 'sizeof(VirtioGpuBacking)',
+                     'vd_rozmiar': 'sizeof(VirtioPciDevice)', 'dma_rozmiar': 'sizeof(DmaBuffer)',
+                     # pojedyncze osadzone struktury: `ptype /o` rozwija je (nazwa pola dopiero w linii zamykajacej) -
+                     # przesuniecie z wyrazenia (tablice struktur nie sa rozwijane i pozostaja w parserze ptype)
+                     'gpu_cmd_dma': '(long)&((VirtioGpuDriver*)0)->cmd_dma',
+                     'gpu_cursor_cmd_dma': '(long)&((VirtioGpuDriver*)0)->cursor_cmd_dma'}
 WYRAZENIA = {
     'proces_rozmiar': 'sizeof(proces_t)',
     'off_stan': '(long)&((proces_t*)0)->stan',
@@ -124,6 +175,14 @@ def gdb(elf, wyrazenia, typy):
                 m3 = re.search(r'\bramki\[(\d+)\]\[(\d+)\];', blok)
                 if m1 and m2 and m3 and int(m3[1]) == int(m1[1]):
                     w['rk_maks_regionow'], w['rk_regionow_pa'], w['rk_ramek_w_regionie'] = int(m1[1]), int(m2[1]), int(m3[2])
+            if t == 'VirtioGpuDriver':           # 6-S.5a-KVM3-V6: pojemnosc rekordow backingu z typu (nie ze stalej)
+                m = re.search(r'\bbacking_zatrzymane\[(\d+)\];', blok)
+                if m:
+                    w['gpu_backing_maks'] = int(m[1])
+            if t == 'VirtioPciDevice':
+                m = re.search(r'\bdma_zatrzymane\[(\d+)\];', blok)
+                if m:
+                    w['vd_dma_zatrzymane_maks'] = int(m[1])
     return w, out.stderr[-2000:]
 
 
@@ -151,24 +210,31 @@ def format_diag(elf):
     """4 = deskryptor + magazyn poza obrazem (diag v4, symbol diag6s5ar4_uzbroj), 3 = bufor z epokami (diag v3,
     symbol diag6s5ar3_uzbroj), 1 = bufor liniowy (diag v2). Oba symbole naraz = blad (niejednoznaczny artefakt)."""
     nm = subprocess.run(['x86_64-linux-gnu-nm', str(elf)], capture_output=True, text=True, check=True).stdout
+    v6 = bool(re.search(r'\sT diag6s5ar6_uzbroj$', nm, re.M))
     v4 = bool(re.search(r'\sT diag6s5ar4_uzbroj$', nm, re.M))
     v3 = bool(re.search(r'\sT diag6s5ar3_uzbroj$', nm, re.M))
-    if v4 and v3:
-        raise ValueError('artefakt zawiera rejestratory v3 i v4 jednoczesnie')
-    return 4 if v4 else 3 if v3 else 1
+    if v4 + v3 + v6 > 1:
+        raise ValueError('artefakt zawiera wiecej niz jeden rejestrator (v3/v4/v6)')
+    return 5 if v6 else 4 if v4 else 3 if v3 else 1
 
 
 def zbuduj(elf, diagnostyczny):
     braki = []
     fmt = format_diag(elf) if diagnostyczny else None
-    wyr_d, typy_d = {4: (WYRAZENIA_DIAG4, TYPY_DIAG4), 3: (WYRAZENIA_DIAG3, TYPY_DIAG3)}.get(fmt, (WYRAZENIA_DIAG, TYPY_DIAG))
+    wyr_d, typy_d = {5: (WYRAZENIA_DIAG5, TYPY_DIAG5), 4: (WYRAZENIA_DIAG4, TYPY_DIAG4),
+                     3: (WYRAZENIA_DIAG3, TYPY_DIAG3)}.get(fmt, (WYRAZENIA_DIAG, TYPY_DIAG))
     wyr = dict(WYRAZENIA, **(wyr_d if diagnostyczny else {}))
     typy = dict(TYPY, **(typy_d if diagnostyczny else {}))
+    if fmt == 5:
+        wyr.update(WYRAZENIA_STAN_V6)
+        typy.update(TYPY_STAN_V6)
     w, err = gdb(elf, wyr, typy)
-    sym, rozm, bs = symbole(elf, dict(SYMBOLE, **((SYMBOLE_DIAG4 if fmt == 4 else SYMBOLE_DIAG) if diagnostyczny else {})))
+    sym_d = {5: SYMBOLE_DIAG5, 4: SYMBOLE_DIAG4}.get(fmt, SYMBOLE_DIAG) if diagnostyczny else {}
+    sym, rozm, bs = symbole(elf, dict(SYMBOLE, **sym_d))
     braki += bs
+    dodatkowe = ['gpu_backing_maks', 'vd_dma_zatrzymane_maks'] if fmt == 5 else []
     for k in list(wyr) + [x for m in typy.values() for x in m.values()] + ['k_maks', 'rk_maks_regionow', 'rk_regionow_pa',
-                                                                           'rk_ramek_w_regionie']:
+                                                                           'rk_ramek_w_regionie'] + dodatkowe:
         if w.get(k) is None:
             braki.append(f'DWARF: brak {k}')
     u = {k: w.get(k) for k in ('proces_rozmiar', 'off_stan', 'off_przestrzen', 'off_cr3', 'maks_procesow')}
@@ -226,6 +292,34 @@ def zbuduj(elf, diagnostyczny):
                     braki.append('Diag6s5aR4Magazyn: rozmiar nie jest dodatnia wielokrotnoscia rekordu')
             if rozm.get('g_diag6s5ar4_deskryptor') != w.get('db_rozmiar'):
                 braki.append('rozmiar g_diag6s5ar4_deskryptor != sizeof(Diag6s5aR4Deskryptor)')
+        elif fmt == 5:
+            u['diag']['format'] = 5
+            u['diag']['symbol_deskryptora'] = 'g_diag6s5ar6_deskryptor'
+            mg, dz = w.get('mg_rozmiar'), w.get('dz_rozmiar')
+            if None not in (mg, dz) and dz > 0:
+                u['diag']['pojemnosc'] = mg // dz
+                u['diag']['rozmiar_magazynu'] = mg
+                u['diag']['strony_magazynu'] = (mg + 4095) // 4096
+                if mg % dz or mg == 0:
+                    braki.append('Diag6s5aR6Magazyn: rozmiar nie jest dodatnia wielokrotnoscia rekordu')
+            if rozm.get('g_diag6s5ar6_deskryptor') != w.get('db_rozmiar'):
+                braki.append('rozmiar g_diag6s5ar6_deskryptor != sizeof(Diag6s5aR6Deskryptor)')
+            if rozm.get('g_diag6s5ar6_obraz') != w.get('ob_desk_rozmiar'):
+                braki.append('rozmiar g_diag6s5ar6_obraz != sizeof(Diag6s5aR6Obraz)')
+            ss, sr, sb = symbole(elf, STAN_V6_SYMBOLE)
+            braki += [f'stan_v6: {b}' for b in sb]
+            u['stan_v6'] = {'symbole': ss, 'rozmiary': sr,
+                            'uklad': {k: w.get(k) for k in list(WYRAZENIA_STAN_V6) + dodatkowe +
+                                      [x for m in TYPY_STAN_V6.values() for x in m.values()]}}
+            ug = u['stan_v6']['uklad']
+            if None not in (sr.get('g_gpu_drivers'), ug.get('gpu_rozmiar')) and \
+                    (ug['gpu_rozmiar'] <= 0 or sr['g_gpu_drivers'] % ug['gpu_rozmiar']):
+                braki.append('stan_v6: rozmiar g_gpu_drivers nie jest wielokrotnoscia sizeof(VirtioGpuDriver)')
+            elif None not in (sr.get('g_gpu_drivers'), ug.get('gpu_rozmiar')):
+                ug['gpu_sterownikow'] = sr['g_gpu_drivers'] // ug['gpu_rozmiar']
+            if None not in (ug.get('gb_rozmiar'), ug.get('gpu_backing_maks')) and \
+                    ug.get('gpu_backing_zatrzymanych', 0) - ug.get('gpu_backing_zatrzymane', 0) != ug['gb_rozmiar'] * ug['gpu_backing_maks']:
+                braki.append('stan_v6: tablica backing_zatrzymane niezgodna z sizeof(VirtioGpuBacking) * pojemnosc')
         elif rozm.get('g_diag6s5ar_bufor') is not None and rozm['g_diag6s5ar_bufor'] != w.get('db_rozmiar'):
             braki.append('rozmiar g_diag6s5ar_bufor != sizeof(bufora diagnostycznego)')
     else:

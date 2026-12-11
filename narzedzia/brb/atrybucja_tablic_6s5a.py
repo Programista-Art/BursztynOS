@@ -35,6 +35,10 @@ pochodzeniu przydzialow; nie jest rownowazne WYJASNIONE).
 po; statusy historii KOMPLETNA / NIEKOMPLETNA (awaria: brak migawki/epoki, duplikat, reset, nieciaglosc, przepelnienie,
 uszkodzony naglowek, niezgodnosc z planem) / CELOWO_NIEZBIERANA (tryb TYLKO_STAN zgodny z planem kontraktu v2).
 Atrybucja stanowa (tablica/lisc) jest oddzielona od pochodzenia ze zdarzen. Format 1 (diag v2) czytany jak dotad.
+6-S.5a-KVM3-V6 (format 5): ta sama mechanika epok i magazynu co format 4; rekordy zwolnien niosa KOD wyniku PMM
+(10/11, poziom = WynikZwolnieniaRamki). Zadanie (2/6) nie jest zwolnieniem; potwierdzone fizyczne zwolnienie = wylacznie
+kod 0. Klasy skutku jak WlasnoscRamek::skutek: 6 = ZACHOWANA, 1/3/4 = ANOMALIA, 2/5 = NIEROZSTRZYGNIETA. Formaty 1/3/4
+czytane bez zmian (oryginalna semantyka 8/9).
 """
 import argparse
 import json
@@ -224,6 +228,44 @@ def naglowek_v3(b, u):
 
 # ---------------------------------------------------------------- 6-S.5a-KVM3-V4: deskryptor + magazyn poza obrazem (format 4)
 MAGIA_DIAG4 = 0x5A445234504F4B45   # Diag6s5aR4Deskryptor.magia (narzedzia/fixtures/diag6s5a_r4/diag6s5ar4_epoki.h)
+# ---------------------------------------------------------------- 6-S.5a-KVM3-V6: format 5 (kod wyniku PMM)
+MAGIA_DIAG5 = 0x5A445235504F4B45   # Diag6s5aR6Deskryptor.magia (narzedzia/fixtures/diag6s5a_r6/diag6s5ar6_epoki.h)
+RODZAJE_V5 = {1: 'pmm-przydzial', 2: 'pmm-zadanie-zwolnienia', 3: 'vmm-tablica-przydzial', 4: 'vmm-tablica-zadanie-zwolnienia',
+              5: 'pmm-przydzial-ciagly', 6: 'pmm-zadanie-zwolnienia-ciaglego', 7: 'pmm-przydzial-nieudany',
+              10: 'pmm-wynik-zwolnienia-kod', 11: 'pmm-wynik-zwolnienia-ciaglego-kod'}
+KODY_WYNIKU = {0: 'ZWOLNIONA', 1: 'ADRES_NIEPOPRAWNY', 2: 'PMM_NIEGOTOWY', 3: 'NIE_ZARZADZANA', 4: 'JUZ_WOLNA',
+               5: 'ODMOWA_STRAZNIKA', 6: 'ZATRZYMANA_BEZ_SANITYZACJI'}
+SKUTEK_KODU = {0: 'zwolnione', 6: 'zachowane', 1: 'anomalie', 3: 'anomalie', 4: 'anomalie', 2: 'nierozstrzygniete',
+               5: 'nierozstrzygniete'}   # jadro/mm/wlasnosc_ramek.h WlasnoscRamek::skutek
+FORMATY_EPOK = (3, 4, 5)
+FORMATY_MAGAZYNU = (4, 5)
+
+
+def rodzaje_formatu(fmt):
+    return RODZAJE_V5 if fmt == 5 else RODZAJE_V3 if fmt in (3, 4) else RODZAJE_ZDARZEN
+
+
+def rekord_v5_zly(z, pop):
+    """Format 5: spojnosc pojedynczego rekordu (pop = poprzedni rekord albo None). Zadania (2/6) moga miec dowolny adres
+    (rejestrowane jest KAZDE wywolanie PMM, takze niepoprawne); PMM nigdy nie potwierdza zwolnienia adresu zerowego,
+    niewyrownanego ani zakresu pustego - taki rekord jest niespojny."""
+    rz, pz, pa = z['rodzaj'], z['poziom'], z['pa']
+    if rz not in RODZAJE_V5:
+        return True
+    if rz in (1, 3, 4, 2) and pz != 0:
+        return True
+    if rz in (1, 3, 4, 5) and (pa & 0xFFF or pa == 0):
+        return True
+    if rz == 5 and not 0 < pz <= MAKS_RAMEK_CIAGLYCH:
+        return True
+    if rz == 7 and pz == 0:
+        return True
+    if rz in (10, 11):
+        if pz not in KODY_WYNIKU:
+            return True
+        if pz == 0 and (pa == 0 or pa & 0xFFF or (rz == 11 and pop is not None and pop['rodzaj'] == 6 and pop['poziom'] == 0)):
+            return True
+    return False
 EFER_NXE = 1 << 11
 
 
@@ -299,7 +341,7 @@ def historia_epok(ma, mb, kontrakt=None):
     CELOWO_NIEZBIERANA: epoka w trybie TYLKO_STAN (zgodnie z planem) - brak rekordow, brak twierdzen o pochodzeniu."""
     u = mb['meta']['uklad']['diag']
     fmt = u.get('format', 3)
-    magia_ocz, wersja_ocz = (MAGIA_DIAG4, 4) if fmt == 4 else (MAGIA_DIAG3, 3)
+    magia_ocz, wersja_ocz = {5: (MAGIA_DIAG5, 5), 4: (MAGIA_DIAG4, 4)}.get(fmt, (MAGIA_DIAG3, 3))
     pr = []
     hist = {'format': fmt, 'status': 'NIEKOMPLETNA'}
     if (ma['meta']['uklad'] or {}).get('diag') != u:
@@ -354,7 +396,7 @@ def historia_epok(ma, mb, kontrakt=None):
         if h['odrzucone_lacznie'] < h['odrzucone']:
             pr.append(f'bufor zdarzen {n}: odrzucone_lacznie < odrzucone epoki')
     magazyny = []
-    if fmt == 4 and not pr:
+    if fmt in FORMATY_MAGAZYNU and not pr:
         for n, m in (('przed', ma), ('po', mb)):
             pm, pa = kontrola_magazynu_v4(m, u, n)
             pr += pm
@@ -364,7 +406,7 @@ def historia_epok(ma, mb, kontrakt=None):
     if pr:
         hist['problemy'] = pr
         return None, pr, hist
-    if fmt == 4:
+    if fmt in FORMATY_MAGAZYNU:
         hist['magazyn'] = {'pa': hex(magazyny[1]), 'strony': u['strony_magazynu'], 'rozmiar': u['rozmiar_magazynu'],
                            'weryfikacja': 'tlumaczenie tablic migawki + uprawnienia + wlasnosc PMM (obie migawki)'}
     hist.update(epoka=hb['epoka'], tryb='PELNY' if hb['tryb'] == TRYB_PELNY else 'TYLKO_STAN', pierwszy_numer=hb['baza_sekwencji'] + 1,
@@ -405,7 +447,7 @@ def historia_epok(ma, mb, kontrakt=None):
     if hb['tryb'] == TRYB_TYLKO_STAN:
         hist['status'] = 'CELOWO_NIEZBIERANA'
         return None, [], hist
-    b, baza = (mb['obszary']['diag-magazyn'], 0) if fmt == 4 else (obszary[1], u['db_zdarzenia'])
+    b, baza = (mb['obszary']['diag-magazyn'], 0) if fmt in FORMATY_MAGAZYNU else (obszary[1], u['db_zdarzenia'])
     r = u['dz_rozmiar']
     zd = []
     for i in range(hb['zapisane']):
@@ -414,10 +456,13 @@ def historia_epok(ma, mb, kontrakt=None):
              'zrodlo': struct.unpack_from('<Q', b, o + u['dz_zrodlo'])[0], 'cr3': struct.unpack_from('<Q', b, o + u['dz_cr3'])[0],
              'rodzaj': struct.unpack_from('<I', b, o + u['dz_rodzaj'])[0], 'poziom': struct.unpack_from('<I', b, o + u['dz_poziom'])[0]}
         rz, pz = z['rodzaj'], z['poziom']
-        zly = (z['numer'] != hb['baza_sekwencji'] + i + 1 or rz not in RODZAJE_V3 or
-               (rz in (1, 2, 3, 4) and pz != 0) or (rz in (5, 6) and not 0 < pz <= MAKS_RAMEK_CIAGLYCH) or
-               (rz == 7 and pz == 0) or (rz == 8 and pz not in (0, 1)) or (rz == 9 and pz > MAKS_RAMEK_CIAGLYCH) or
-               (rz != 7 and z['pa'] & 0xFFF))
+        if fmt == 5:
+            zly = z['numer'] != hb['baza_sekwencji'] + i + 1 or rekord_v5_zly(z, zd[-1] if zd else None)
+        else:
+            zly = (z['numer'] != hb['baza_sekwencji'] + i + 1 or rz not in RODZAJE_V3 or
+                   (rz in (1, 2, 3, 4) and pz != 0) or (rz in (5, 6) and not 0 < pz <= MAKS_RAMEK_CIAGLYCH) or
+                   (rz == 7 and pz == 0) or (rz == 8 and pz not in (0, 1)) or (rz == 9 and pz > MAKS_RAMEK_CIAGLYCH) or
+                   (rz != 7 and z['pa'] & 0xFFF))
         if zly:
             pr.append(f'bufor zdarzen: rekord {i} niespojny (numer {z["numer"]}, rodzaj {rz}, poziom {pz})')
             break
@@ -425,13 +470,15 @@ def historia_epok(ma, mb, kontrakt=None):
     for i, z in enumerate(zd if not pr else []):
         nast = zd[i + 1] if i + 1 < len(zd) else None
         pop = zd[i - 1] if i else None
+        wynik_poj, wynik_ciag = (10, 11) if fmt == 5 else (8, 9)
         if z['rodzaj'] in (2, 6):
-            ocz = 8 if z['rodzaj'] == 2 else 9
-            if nast is None or nast['rodzaj'] != ocz or nast['pa'] != z['pa'] or (ocz == 9 and nast['poziom'] > z['poziom']):
+            ocz = wynik_poj if z['rodzaj'] == 2 else wynik_ciag
+            if nast is None or nast['rodzaj'] != ocz or nast['pa'] != z['pa'] or \
+                    (fmt != 5 and ocz == 9 and nast['poziom'] > z['poziom']):
                 pr.append(f'bufor zdarzen: zadanie zwolnienia #{z["numer"]} bez bezposredniego wyniku (rodzaj {ocz})')
                 break
-        if z['rodzaj'] in (8, 9):
-            ocz = 2 if z['rodzaj'] == 8 else 6
+        if z['rodzaj'] in (wynik_poj, wynik_ciag):
+            ocz = 2 if z['rodzaj'] == wynik_poj else 6
             if pop is None or pop['rodzaj'] != ocz or pop['pa'] != z['pa']:
                 pr.append(f'bufor zdarzen: wynik zwolnienia #{z["numer"]} bez poprzedzajacego zadania (rodzaj {ocz})')
                 break
@@ -440,6 +487,44 @@ def historia_epok(ma, mb, kontrakt=None):
         return None, pr, hist
     hist['status'] = 'KOMPLETNA'
     return zd, [], hist
+
+
+def zwolnienia_v5(zd):
+    """Format 5: zadania vs potwierdzone fizyczne zwolnienia (kod 0) vs zatrzymane / anomalie / nierozstrzygniete -
+    z RZECZYWISTYCH kodow PMM (pary 2+10 i 6+11 zweryfikowane wczesniej). Ciagle: PMM calosc albo nic - kod 0 = wszystkie
+    zadane ramki, kazdy inny kod = zero ramek zwolnionych. Rekord 4 (zadanie tablicy VMM) jest liczony osobno i NIE
+    dubluje pary PMM, ktora po nim nastepuje."""
+    w = {'zadania_pojedyncze': 0, 'potwierdzone_pojedyncze': 0, 'zadania_ciagle': 0, 'zadania_ciagle_ramek': 0,
+         'potwierdzone_ciagle': 0, 'potwierdzone_ciagle_ramek': 0,
+         'skutki_pojedyncze': {k: 0 for k in ('zwolnione', 'zachowane', 'anomalie', 'nierozstrzygniete')},
+         'skutki_ciagle': {k: 0 for k in ('zwolnione', 'zachowane', 'anomalie', 'nierozstrzygniete')},
+         'kody_pojedyncze': {}, 'kody_ciagle': {},
+         'tablice_zadania_zwolnienia_vmm': sum(1 for z in zd if z['rodzaj'] == 4),
+         'tablice_vmm_bez_pary_pmm': 0,
+         'nieudane_przydzialy': sum(1 for z in zd if z['rodzaj'] == 7)}
+    for i, z in enumerate(zd):
+        if z['rodzaj'] == 4:
+            n = zd[i + 1] if i + 1 < len(zd) else None
+            if n is None or n['rodzaj'] != 2 or n['pa'] != z['pa']:
+                w['tablice_vmm_bez_pary_pmm'] += 1
+        if z['rodzaj'] == 2:
+            w['zadania_pojedyncze'] += 1
+        if z['rodzaj'] == 6:
+            w['zadania_ciagle'] += 1
+            w['zadania_ciagle_ramek'] += z['poziom']
+        if z['rodzaj'] == 10:
+            k = KODY_WYNIKU[z['poziom']]
+            w['kody_pojedyncze'][k] = w['kody_pojedyncze'].get(k, 0) + 1
+            w['skutki_pojedyncze'][SKUTEK_KODU[z['poziom']]] += 1
+            w['potwierdzone_pojedyncze'] += 1 if z['poziom'] == 0 else 0
+        if z['rodzaj'] == 11:
+            k = KODY_WYNIKU[z['poziom']]
+            w['kody_ciagle'][k] = w['kody_ciagle'].get(k, 0) + 1
+            w['skutki_ciagle'][SKUTEK_KODU[z['poziom']]] += 1
+            if z['poziom'] == 0:
+                w['potwierdzone_ciagle'] += 1
+                w['potwierdzone_ciagle_ramek'] += zd[i - 1]['poziom']
+    return w
 
 
 def porownaj(m_przed, m_po, tryb='syntetyczny', kontrakt=None, punkty=(None, None)):
@@ -455,7 +540,7 @@ def porownaj(m_przed, m_po, tryb='syntetyczny', kontrakt=None, punkty=(None, Non
     ta, la, _, wa, ba = struktura(m_przed, auta)
     tb, lb, alb, wb, bb = struktura(m_po, autb)
     fmt = ((m_po['meta']['uklad'] or {}).get('diag') or {}).get('format', 1)
-    if fmt in (3, 4):
+    if fmt in FORMATY_EPOK:
         zd, bz, historia = historia_epok(m_przed, m_po, kontrakt)
     elif fmt == 1:
         zd, bz = zdarzenia_okna(m_przed, m_po)
@@ -463,7 +548,7 @@ def porownaj(m_przed, m_po, tryb='syntetyczny', kontrakt=None, punkty=(None, Non
             {'format': 1, 'status': 'NIEKOMPLETNA' if bz else 'KOMPLETNA', 'problemy': bz}
     else:
         zd, bz, historia = None, [f'nieznany format bufora zdarzen {fmt!r}'], {'format': fmt, 'status': 'NIEKOMPLETNA'}
-    rodzaje = RODZAJE_V3 if fmt in (3, 4) else RODZAJE_ZDARZEN
+    rodzaje = rodzaje_formatu(fmt)
     braki = ba + bb + bma + bmb + bz
     nowe = sorted(set(tb) - set(ta))
     usuniete = sorted(set(ta) - set(tb))
@@ -520,7 +605,9 @@ def porownaj(m_przed, m_po, tryb='syntetyczny', kontrakt=None, punkty=(None, Non
                                          'cr3': hex(z['cr3']), 'poziom': z['poziom']} for z in przydz_zd[f]]
                          for f in przydz if f in przydz_zd},
                      'przejsciowe': sorted({hex(z['pa']) for z in zd if z['rodzaj'] in PRZYDZIALY and (z['pa'] >> 12) not in sp})}
-        if fmt in (3, 4):   # zadanie zwolnienia nie jest zwolnieniem: wynik (8/9) obserwowany osobno
+        if fmt == 5:
+            zdarzenia['zwolnienia'] = zwolnienia_v5(zd)
+        elif fmt in (3, 4):   # zadanie zwolnienia nie jest zwolnieniem: wynik (8/9) obserwowany osobno
             zdarzenia['zwolnienia'] = {
                 'zadania_pojedyncze': sum(1 for z in zd if z['rodzaj'] == 2),
                 'potwierdzone_pojedyncze': sum(1 for z in zd if z['rodzaj'] == 8 and z['poziom'] == 1),

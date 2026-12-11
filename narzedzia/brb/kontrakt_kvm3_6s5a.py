@@ -44,7 +44,7 @@ def main():
         k.update(wersja_kontraktu=2, narzedzia_commit=o.narzedzia_commit, narzedzia=MN.zbuduj(),
                  sledzenie=[x for x in (o.sledzenie or '').split(',') if x])
         bledy += [f'narzedzia: {x}' for x in MN.sprawdz(k['narzedzia'])]
-    if (uklad.get('diag') or {}).get('format') in (3, 4) and k.get('wersja_kontraktu') != 2:
+    if (uklad.get('diag') or {}).get('format') in (3, 4, 5) and k.get('wersja_kontraktu') != 2:
         bledy.append('artefakt z buforem epok (diag v3) wymaga kontraktu v2 (--narzedzia-commit, --sledzenie)')
     if uklad.get('elf_sha256') != k['elf_sha256']:
         bledy.append('uklad nie pochodzi z podanego ELF')
