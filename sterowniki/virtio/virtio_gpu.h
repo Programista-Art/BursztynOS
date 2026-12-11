@@ -289,6 +289,38 @@ struct VirtioGpuRecoveryStats {
     uint64_t max_late_ns;          // najdluzsze zaobserwowane opoznienie od wysylki
 };
 
+/* 6-S.5a-GPU-SAFE: wlasnosc backingu graficznego wzgledem urzadzenia (lokalnie u wlasciciela-sterownika).
+ * Backing (strony goscia przylaczone ATTACH_BACKING) wraca do PMM wylacznie, gdy:
+ *  - nigdy nie zostal wyslany do urzadzenia (ATTACH nie wyslany), albo
+ *  - urzadzenie potwierdzilo DETACH_BACKING z VIRTIO_GPU_FLAG_FENCE (odpowiedz OK z echem flagi i fence_id dla
+ *    dokladnie tego lancucha i zasobu; spec. 5.7: tylko polecenie z fence jest zakonczone przed zwrotem), albo
+ *  - potwierdzono reset urzadzenia (status 0 odczytany) - wtedy JEDNA proba fizycznego zwolnienia.
+ * Przekroczenie czasu, odpowiedz znieksztalcona/nieoczekiwana/obca, blad kolejki, has_error, odpowiedz bledu ATTACH
+ * (spec. nie wyklucza czesciowego przylaczenia) i DETACH bez dowodu zakonczenia NIE koncza dostepu urzadzenia:
+ * backing przechodzi do zatrzymania (rekord z tozsamoscia), nowe backingi sa blokowane do potwierdzonego resetu.
+ * Odmowa fizycznego zwolnienia po resecie (slot terminalny BOOT-SAFE-R2) = rekord terminalny, bez ponowien. */
+enum class GpuBackingStan : uint8_t {
+    PUSTY = 0,
+    DOSTEP_MOZLIWY,   // urzadzenie moze miec (lub uzyskac) dostep; zwolnienie dopiero po potwierdzonym resecie
+    ODMOWA_PMM,       // reset potwierdzony, fizyczne zwolnienie odmowione: terminalny, nigdy ponawiany
+};
+
+struct VirtioGpuBacking {
+    GpuBackingStan     stan;
+    uint32_t           resource_id;   // zasob urzadzenia, do ktorego backing mogl zostac przylaczony
+    void*              vaddr;         // VA slotu graficznego (tozsamosc fizyczna: frames)
+    void**             frames;
+    size_t             pages;
+    VirtioGpuMemEntry* mem_entries;
+    uint32_t           nr_entries;
+};
+
+/* Pojemnosc z osiagalnych stanow: jednoczesnie istnieja co najwyzej 4 backingi (biezacy, stary, oczekujacy/nowy,
+ * kursor); po pierwszym zatrzymaniu nowe backingi sa blokowane, wiec kazdy rekord pochodzi z jednego z nich.
+ * Nie wykorzystuje dowodu 4 deskryptorow DMA (VIRTIO-R) - to osobna, lokalna struktura. */
+constexpr uint32_t VIRTIO_GPU_BACKING_ZATRZYMANE_MAKS = 4;
+#define GPU_SAFE_API 1   /* 6-S.5a-GPU-SAFE: kontrakt wlasnosci backingu dostepny (testy hosta) */
+
 struct VirtioGpuDriver {
     VirtioPciDevice* dev;
     VirtQueue*       controlq;
@@ -386,6 +418,14 @@ struct VirtioGpuDriver {
     bool     recovery_full_refresh; // po odzyskaniu: nastepna publikacja = pelna klatka
     const char* permanent_failure_reason;
     VirtioGpuRecoveryStats recovery;
+
+    /* 6-S.5a-GPU-SAFE: zatrzymane backingi (lokalnie, ograniczone) i rozliczenie oddzielne od udanych zwolnien */
+    VirtioGpuBacking backing_zatrzymane[VIRTIO_GPU_BACKING_ZATRZYMANE_MAKS];
+    uint32_t backing_zatrzymanych;
+    uint64_t backing_fence_id;            // ostatni fence_id polecenia backingu (ATTACH/DETACH)
+    uint64_t backing_licznik_zatrzymane;  // backingi przeniesione do zatrzymania (dostep niewykluczony)
+    uint64_t backing_licznik_zwolnione;   // udane fizyczne zwolnienia backingu
+    uint64_t backing_licznik_odmowy;      // odmowy fizycznego zwolnienia (rekord terminalny)
 };
 
 /* =========================================================================
