@@ -15,6 +15,7 @@ enum EtapPostepuInstalacji : uint32_t {
     POSTEP_BSP2,
     POSTEP_SYSTEM,
     POSTEP_TAPETY,
+    POSTEP_GALERIA,
     POSTEP_WERYFIKACJA,
     POSTEP_COMPLETE
 };

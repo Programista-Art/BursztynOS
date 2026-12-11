@@ -21,9 +21,16 @@ namespace {
 bool same_font_name(const char* a,const char* b){for(unsigned i=0;i<96;++i){if(a[i]!=b[i])return false;if(!a[i])return true;}return false;}
 constexpr int sizes[] = {12, 14, 16, 18, 20, 24};
 class Settings : public Okno {
+  OknoDialogowe informacja_zapisu{"Ustawienia", "", PrzyciskiDialogu::TylkoOk};
+  static void pokaz_wynik(bool sukces,const char* tekst,void* dane) {
+    auto* self=static_cast<Settings*>(dane);
+    self->informacja_zapisu.ustaw_wiadomosc(tekst);
+    self->informacja_zapisu.ustaw_typ_dialogu(sukces?TypDialogu::Sukces:TypDialogu::Blad);
+    self->informacja_zapisu.pokaz(self->zarzadca_popupow(),self->kontrolka_glowna());
+  }
   SettingsUI::ThemesPage* themes{};
   SettingsUI::ThemesViewport* themes_view{};
-  Panel *font_page{};
+  SettingsUI::FontViewport *font_page{};
   SettingsUI::SystemPage* system_page{};
   SettingsUI::PowerPage* power_page{};
   SettingsUI::SupportPage* support_page{};
@@ -69,7 +76,7 @@ class Settings : public Okno {
     for (unsigned i = 0; i < BSF::enumerate(); ++i) if (same_font_name(BSF::info(i)->family, f->family)) ++styles;
     append(details_text, sizeof details_text, " · style: "); append_number(details_text, sizeof details_text, styles);
     if (f->container == uint8_t(BSF::ContainerFormat::Collection)) {
-      append(details_text, sizeof details_text, " · kolekcja, twarz "); append_number(details_text, sizeof details_text, f->face_index + 1u);
+      append(details_text, sizeof details_text, " · kolekcja, odmiana "); append_number(details_text, sizeof details_text, f->face_index + 1u);
       append(details_text, sizeof details_text, "/"); append_number(details_text, sizeof details_text, f->face_count);
     }
     append(details_text, sizeof details_text, " · "); append_number(details_text, sizeof details_text, (f->file_size + 1023) / 1024);
@@ -119,7 +126,8 @@ class Settings : public Okno {
   }
   /* Strony: 0=System, 1=Energia, 2=Motywy, 3=Czcionki, 4=Wsparcie, 5=Programiści. */
   void show(unsigned page) {
-    for(unsigned i=0;i<6;++i)body->nav[i]->ustaw_kolor_tekstu(motyw_kolor(i==page?MOTYW_KOLOR_AKCENT:MOTYW_KOLOR_TEKST));
+    body->active_category=page;
+    body->odswiez_nawigacje();
     font_page->ustaw_widoczna(page == 3);
     system_page->ustaw_widoczna(page==0);
     if(power_page)power_page->ustaw_widoczna(page==1);
@@ -154,7 +162,7 @@ class Settings : public Okno {
     int column = preview->obszar().szerokosc / 2;
     for (unsigned weight = 0; weight < 2; ++weight) {
       int x = ui_skaluj(10,preview->skala_dpi().procent()) + int(weight) * column, y = ui_skaluj(8,preview->skala_dpi().procent());
-      ctx.rysuj_tekst_bsf({x, y}, weight ? "Bold" : "Regular",
+      ctx.rysuj_tekst_bsf({x, y}, weight ? "Pogrubiona" : "Zwykła",
                           motyw_kolor(MOTYW_KOLOR_AKCENT), ui_skaluj(14,preview->skala_dpi().procent()), true);
       y += ui_skaluj(22,preview->skala_dpi().procent());
       for (auto *line : lines) {
@@ -234,9 +242,25 @@ class Settings : public Okno {
   }
 
 public:
+  void obsluz_zdarzenie(const bws_zdarzenie& e) override {
+    Okno::obsluz_zdarzenie(e);
+    // Po zmianie DPI zachowaj dostępny pasek tytułu i przyciski Ustawień.
+    // Nadmiar zawartości obsługuje już istniejący Viewport.
+    if(e.typ==BWS_ZDARZENIE_EKRAN && !czy_zmaksymalizowane()) {
+      const auto work=pobierz_obszar_roboczy();
+      const int w=szerokosc()>work.szerokosc?work.szerokosc:szerokosc();
+      const int h=wysokosc()>work.wysokosc?work.wysokosc:wysokosc();
+      int nx=x(),ny=y();
+      if(nx>work.prawy()-w)nx=work.prawy()-w;if(nx<work.x)nx=work.x;
+      if(ny>work.dolny()-h)ny=work.dolny()-h;if(ny<work.y)ny=work.y;
+      ustaw_geometrie(nx,ny,w,h,false);
+    }
+  }
   void zamknij()override{if(themes)themes->cancel_preview();Okno::zamknij();}
   Settings() : Okno("Ustawienia", 950, 540) {}
+  ~Settings() override { SettingsUI::informacja_awaryjna=nullptr; SettingsUI::kontekst_informacji=nullptr; }
   void init() {
+    SettingsUI::informacja_awaryjna=pokaz_wynik; SettingsUI::kontekst_informacji=this;
     auto c = BSF::configuration();
 
     /*
@@ -282,7 +306,7 @@ public:
         },this);
     }    support_page=root.support;support_page->on_reload=[](SettingsUI::SupportPage*,void* p){static_cast<Settings*>(p)->reload_support();};support_page->reload_context=this;
     reload_support();
-    font_page=root.fonts;developers=root.developers;developers->refresh();
+    font_page=root.fonts_view;developers=root.developers;developers->refresh();
     auto* page=root.fonts;
     families=page->families;size=page->size;preview=page->preview;status=page->status;
     terminal=page->terminal;details=page->details;
@@ -308,12 +332,13 @@ public:
         missing?"Wybrana czcionka zniknęła; używana jest czcionka domyślna.":"Odświeżono listę fontów.");
       self->przelicz_uklad();self->preview->uniewaznij();},this);
     page->install->przy_kliknieciu([](Przycisk*,void* p){auto* self=static_cast<Settings*>(p);
-      auto result=BSF::install_font(self->font_page?static_cast<SettingsUI::FontPage*>(self->font_page)->import_path->tekst():nullptr);
+      auto result=BSF::install_font(self->font_page?self->font_page->page->import_path->tekst():nullptr);
       const char* message=result==BSF::InstallResult::Ok?"Zainstalowano font. Uruchom ponownie inne aplikacje, aby go wykryły.":
         result==BSF::InstallResult::Exists?"Font o tej nazwie pliku już istnieje; nie został zastąpiony.":
         result==BSF::InstallResult::BadPath?"Podaj ścieżkę do pliku .ttf, .otf, .ttc lub .otc (nazwa do 55 bajtów).":
         result==BSF::InstallResult::InvalidFont?"Plik nie jest poprawnym, obsługiwanym fontem (każda twarz jest sprawdzana; limit 16 MiB).":"Nie udało się zainstalować fontu (uprawnienia lub błąd zapisu).";
-      if(result==BSF::InstallResult::Ok)self->reload_fonts();self->status->ustaw_tekst(message);self->przelicz_uklad();self->preview->uniewaznij();
+      if(result==BSF::InstallResult::Ok) self->reload_fonts();
+      self->status->ustaw_tekst(message);self->przelicz_uklad();self->preview->uniewaznij();
     },this);
     const char *labels[] = {"12 px", "14 px", "16 px",
                             "18 px", "20 px", "24 px"};
@@ -350,9 +375,7 @@ public:
           c.size = unsigned(sizes[n >= 0 && n < 6 ? n : 2]);
           int t = s.terminal ? s.terminal->wybrany_indeks() : 0;
           c.terminal_family = t >= 0 && unsigned(t) < s.terminal_count ? s.terminal_ids[t] : 0;
-          s.status->ustaw_tekst(BSF::apply(c)
-                                    ? "Zapisano ustawienia czcionki."
-                                    : "Nie zapisano. Poprzednia czcionka jest aktywna.");
+          const bool zastosowano = BSF::apply(c);
           /*
            * Trwaly zapis preferencji per aplikacja. Dzieki temu ustawienia
            * przezywaja restart: aplikacja nie musi polegac wylacznie na
@@ -367,8 +390,9 @@ public:
             rozmiar_txt[indeks--] = char('0' + (wartosc % 10U));
             wartosc /= 10U;
           }
-          (void)ustawienia_zapisz("ustawienia", "czcionka-rozmiar",
+          const bool zapisano = zastosowano && ustawienia_zapisz("ustawienia", "czcionka-rozmiar",
                                   &rozmiar_txt[indeks + 1]);
+          SettingsUI::powiadom(zapisano, zapisano ? "Zapisano ustawienia czcionki." : "Nie udało się zapisać ustawień czcionki.");
         },
         this);
     auto &reset = *page->reset;
@@ -379,6 +403,11 @@ public:
             if (s.ids[i] == BSF::default_id())
               s.families->ustaw_wybrany_indeks(int(i));
           s.size->ustaw_wybrany_indeks(2);
+          auto c = BSF::configuration();
+          c.family = BSF::default_id(); c.size = 16; c.terminal_family = 0;
+          bool ok = BSF::apply(c) && ustawienia_zapisz("ustawienia", "czcionka-rozmiar", "16");
+          SettingsUI::powiadom(ok, ok ? "Przywrócono domyślne ustawienia czcionki." : "Nie udało się przywrócić domyślnej czcionki.");
+          s.reload_fonts();
           s.przelicz_uklad();
           s.preview->uniewaznij();
         },

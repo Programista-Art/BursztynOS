@@ -1,3 +1,4 @@
+#include "jadro/gui/bezczynnosc.h"
 #include "pcm_jadro_api.h"
 #include "uklad_procesu.h"
 #include "app_identity.h"
@@ -488,6 +489,9 @@ void powiadom_zmiane_systemu_plikow(
     for (int pid = 1; pid < static_cast<int>(PZB_MAKS_PROCESOW); ++pid)
         if (scheduler_pid_uzytkownika(pid))
             (void)scheduler_dodaj_zdarzenie(pid, &zdarzenie);
+    // Polityka jest publikowana oddzielnie, dopiero po potwierdzonym FLUSH.
+    if (Bezczynnosc::plik_polityki(sciezka) && akcja==BWS_FILE_DELETE && psf_flush_cache())
+        Bezczynnosc::zatwierdz(0);
     if (sciezka) bws_powiadom_zmiane_pliku(sciezka, akcja);
 }
 
@@ -1188,12 +1192,21 @@ __attribute__((noinline)) uint64_t bws_zapisz_plik(
         return 0;
     }
 
+#if defined(BURSZTYN_DIAG_SETTINGS_WRITE_FAIL) && BURSZTYN_DIAG_SETTINGS_WRITE_FAIL
+    // Osobny artefakt diagnostyczny, brak interfejsu runtime i brak zmiany danych.
+    if(Bezczynnosc::plik_polityki(sciezka)){wypisz_log("[SETTINGS-DIAG] write rejected before mutation");return 0;}
+#endif
     const bool wynik = zapisz_do_pliku(sciezka, dane.jako_char(), dlugosc);
+    // Potwierdzenie zapisu polityki oznacza także zapis na zamontowanym BSP2.
+    // RAM-only zachowuje dotychczasową semantykę sesji live.
+    const bool utrwalono = !wynik || !Bezczynnosc::plik_polityki(sciezka) || psf_flush_cache();
     if (wynik) {
         rozliczanie_io_pliku(static_cast<int>(proces.pid), RozliczanieIo::PlikZapis, dlugosc);
+        if(Bezczynnosc::plik_polityki(sciezka))
+            Bezczynnosc::po_zapisie(dane.jako_char(),dlugosc,wynik,utrwalono);
         powiadom_zmiane_systemu_plikow(sciezka, BWS_FILE_MODIFY);
     }
-    return wynik ? 1ULL : 0ULL;
+    return wynik && utrwalono ? 1ULL : 0ULL;
 }
 
 __attribute__((noinline)) uint64_t bws_czytaj_plik(

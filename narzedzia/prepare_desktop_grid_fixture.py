@@ -16,15 +16,16 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def refresh(directory, reset_preferences=False):
+def refresh(directory, reset_preferences=False, payload_directory=ROOT, kernel_path=None):
     directory = directory.resolve()
     disk = directory/'target.img'
     if not directory.is_relative_to((ROOT/'.bsf-test').resolve()) or not disk.is_file() or disk.is_symlink():
         raise RuntimeError('Only an offline private .bsf-test installation is accepted')
     if '[INSTALL] COMPLETE verified' not in (directory/'installer/serial.log').read_text():
         raise RuntimeError('Installation is incomplete')
-    payload = (ROOT/'menedzer_okien.bin').read_bytes()
-    kernel = ROOT/'system_operacyjny.bin'
+    payload_directory=Path(payload_directory).resolve()
+    payload = (payload_directory/'menedzer_okien.bin').read_bytes()
+    kernel = Path(kernel_path).resolve() if kernel_path else payload_directory/'system_operacyjny.bin'
     if payload[:4] not in (b'BUR\0', b'BUR\x02') or kernel.read_bytes()[:4] != b'\x7fELF':
         raise RuntimeError('Invalid final payloads')
     with disk.open('r+b') as file, mmap.mmap(file.fileno(),0) as image:
@@ -81,16 +82,20 @@ def refresh(directory, reset_preferences=False):
             struct.pack_into('<Q',image,base+(nodes+ident-1)*4096+1,len(content))
             if inode(ident)[1]!=content:raise RuntimeError('Payload readback mismatch: '+path)
         replace('/menedzer_okien.bur',payload)
-        settings=(ROOT/'ustawienia.bin').read_bytes()
+        settings=(payload_directory/'ustawienia.bin').read_bytes()
         replace('/sloty/a/programy/ustawienia.cebula/ustawienia.bur',settings)
         if reset_preferences:
             magic=0x31465342;version=1;family=0;size=16;generation=1
             config=struct.pack('<6I',magic,version,family,size,generation,magic^version^family^size^0xb5f01937)
-            replace('/sloty/a/system/bsf.cfg',config)
+            try:replace('/sloty/a/system/bsf.cfg',config)
+            except FileNotFoundError:pass  # Fresh installation uses compiled defaults.
             try:
                 ident=lookup('/ustawienia/uklad-pulpitu.cfg')
                 _,previous,_=inode(ident)
                 if previous:replace('/ustawienia/uklad-pulpitu.cfg',bytes(len(previous)))
+            except FileNotFoundError:pass
+        if reset_preferences:
+            try:replace('/uzytkownicy/domyslny/Ustawienia/ustawienia/wygaszanie',b'0')
             except FileNotFoundError:pass
         image.flush();os.fsync(file.fileno())
     subprocess.run(['mcopy','-o','-i',f'{disk}@@{esp}',str(kernel),'::/boot/system_operacyjny.bin'],check=True)
@@ -99,7 +104,7 @@ def refresh(directory, reset_preferences=False):
     if check.read_bytes()!=kernel.read_bytes():raise RuntimeError('EFI kernel readback mismatch')
     check.unlink()
     shutil.copy2(kernel,directory/'iso/boot/system_operacyjny.bin')
-    shutil.copy2(ROOT/'ustawienia.bin',directory/'iso/boot/ustawienia.bur')
+    shutil.copy2(payload_directory/'ustawienia.bin',directory/'iso/boot/ustawienia.bur')
     manifest=dict(kernel_sha256=hashlib.sha256(kernel.read_bytes()).hexdigest(),
                   wm_sha256=hashlib.sha256(payload).hexdigest(),preserved_direct_block_allocation=True,preferences_reset=reset_preferences)
     (directory/'final-payloads.json').write_text(json.dumps(manifest,indent=2)+'\n')

@@ -9,6 +9,13 @@
 namespace SettingsUI {
 using namespace BursztynUI;
 constexpr int Padding=14,Gap=12,SmallGap=4;
+inline void zaznacz_nawigacje(Przycisk& przycisk,bool aktywna) {
+ const uint32_t kolor=motyw_kolor(aktywna?MOTYW_KOLOR_AKCENT:MOTYW_KOLOR_TEKST);
+ // Focus and hover use separate theme states; selection must survive both.
+ const StanWizualny stany[]={StanWizualny::Normalny,StanWizualny::Najechany,StanWizualny::Wcisniety,StanWizualny::Fokus};
+ for(auto stan:stany)
+  przycisk.ustaw_kolor_tekstu_stanu(stan,kolor);
+}
 class FontPage : public Panel {
 public:
  Etykieta *heading,*family_label,*size_label,*status,*help,*terminal_label,*details;
@@ -25,7 +32,7 @@ public:
   preview_view=&dodaj<WidokPrzewijany>();preview_view->ustaw_tryb_paska_poziomego(TrybPaskaPrzewijania::Nigdy);preview=&preview_view->dodaj<PowierzchniaRysunkowa>();
   apply=&dodaj<Przycisk>("Zastosuj");reset=&dodaj<Przycisk>("Przywróć domyślne");refresh=&dodaj<Przycisk>("Odśwież fonty");
   import_label=&dodaj<Etykieta>("Plik fontu do zainstalowania (TTF, OTF, TTC, OTC)");import_path=&dodaj<PoleTekstowe>("/uzytkownicy/font.otf");install=&dodaj<Przycisk>("Zainstaluj font");
-  status=&dodaj<Etykieta>("Zastosuj zapisuje zmianę dla aplikacji.");help=&dodaj<Etykieta>("Terminal przyjmuje tylko czcionki o stałej szerokości znaków.");
+  status=&dodaj<Etykieta>("Zastosuj zapisuje ustawienia czcionek systemu.");help=&dodaj<Etykieta>("Terminal przyjmuje tylko czcionki o stałej szerokości znaków.");
   Etykieta* labels[]={heading,family_label,size_label,status,help,import_label,terminal_label,details};
   for(auto* label:labels)label->ustaw_wypelnienie({0,0,0,0});
  }
@@ -70,14 +77,31 @@ public:
   status->rozmiesc({inset,y,w,line});help->rozmiesc({inset,y+line+small,w,line});
  }
 };
+class FontViewport : public WidokPrzewijany {
+public:
+ FontPage* page;
+ FontViewport(){ustaw_grubosc_ramki(0);ustaw_tryb_paska_poziomego(TrybPaskaPrzewijania::Nigdy);page=&dodaj<FontPage>();}
+ void rozmiesc(Prostokat r)override{
+  WidokPrzewijany::rozmiesc(r);auto s=skala_dpi_;
+  int line=CzcionkaUI::pobierz_wysokosc(s);
+  int h=34*line+220*s;if(h<r.wysokosc)h=r.wysokosc;
+  int w=r.szerokosc-(h>r.wysokosc?18*s:0);if(w<1)w=1;
+  page->rozmiesc({0,0,w,h});ustaw_rozmiar_zawartosci({w,h});
+ }
+ void zaktualizuj_motyw()override{WidokPrzewijany::zaktualizuj_motyw();ustaw_grubosc_ramki(0);}
+};
 class Body : public Panel {
 public:
+ unsigned active_category=0;
+ FontViewport* fonts_view;
+ void odswiez_nawigacje(){for(unsigned i=0;i<6;++i)if(nav[i])zaznacz_nawigacje(*nav[i],i==active_category);}
+ void zaktualizuj_motyw()override{Panel::zaktualizuj_motyw();odswiez_nawigacje();}
  Etykieta* title;Przycisk* nav[6]{};ThemesPage* themes;ThemesViewport* themes_view;FontPage* fonts;SupportPage* support;SystemPage* system;PowerPage* power;DevelopersPage* developers;
  Body(){
   ustaw_uklad_automatyczny(false);ustaw_wypelnienie({0,0,0,0});
   title=&dodaj<Etykieta>("Ustawienia");title->ustaw_wypelnienie({0,0,0,0});
   const char* names[]={"System","Energia","Motywy","Czcionki","Wsparcie","Programiści"};for(int i=0;i<6;++i)nav[i]=&dodaj<Przycisk>(names[i]);
-  themes_view=&dodaj<ThemesViewport>();themes=themes_view->page;themes_view->ustaw_widoczna(false);system=&dodaj<SystemPage>();power=&dodaj<PowerPage>();power->ustaw_widoczna(false);fonts=&dodaj<FontPage>();fonts->ustaw_widoczna(false);support=&dodaj<SupportPage>();support->ustaw_widoczna(false);developers=&dodaj<DevelopersPage>();developers->ustaw_widoczna(false);
+  themes_view=&dodaj<ThemesViewport>();themes=themes_view->page;themes_view->ustaw_widoczna(false);system=&dodaj<SystemPage>();power=&dodaj<PowerPage>();power->ustaw_widoczna(false);fonts_view=&dodaj<FontViewport>();fonts=fonts_view->page;fonts_view->ustaw_widoczna(false);support=&dodaj<SupportPage>();support->ustaw_widoczna(false);developers=&dodaj<DevelopersPage>();developers->ustaw_widoczna(false);
   ustaw_minimalny_rozmiar({800,480});
  }
  void rozmiesc(Prostokat r)override{
@@ -87,7 +111,7 @@ public:
   title->rozmiesc({pad,pad,nav_width,line});
   for(int i=0;i<6;++i)nav[i]->rozmiesc({pad,pad+line+gap+i*(button+gap),nav_width,button});
   int x=pad+nav_width+gap,w=r.szerokosc-x-pad,h=r.wysokosc-2*pad;if(w<0)w=0;if(h<0)h=0;
-  themes_view->rozmiesc({x,pad,w,h});system->rozmiesc({x,pad,w,h});power->rozmiesc({x,pad,w,h});fonts->rozmiesc({x,pad,w,h});support->rozmiesc({x,pad,w,h});developers->rozmiesc({x,pad,w,h});
+  themes_view->rozmiesc({x,pad,w,h});system->rozmiesc({x,pad,w,h});power->rozmiesc({x,pad,w,h});fonts_view->rozmiesc({x,pad,w,h});support->rozmiesc({x,pad,w,h});developers->rozmiesc({x,pad,w,h});
  }
 };
 // Below the measured minimum, preserve usable controls in a scrollable client.
@@ -98,6 +122,8 @@ public:
  void zaktualizuj_motyw()override{WidokPrzewijany::zaktualizuj_motyw();ustaw_grubosc_ramki(0);}
  void rozmiesc(Prostokat r)override{
   WidokPrzewijany::rozmiesc(r);auto s=skala_dpi_;
+  pasek_pionowy().ustaw_maly_krok(CzcionkaUI::pobierz_wysokosc(s));
+  pasek_poziomy().ustaw_maly_krok(24*s);
   int h=r.wysokosc>480*s?r.wysokosc:480*s;
   int available=r.szerokosc-(h>r.wysokosc?14*s:0);
   int w=available>800*s?available:800*s;

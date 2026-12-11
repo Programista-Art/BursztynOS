@@ -116,10 +116,12 @@ static void popup_restoration_cases() {
     // Replacing the surface with transparent pixels must erase old popup pixels.
     std::fill(pixels.begin(),pixels.end(),0);
     assert(skladacz_obrazu_blit_popup(1,x,y,w,h,pixels.data()));++popup_checks;
+    assert(skladacz_obrazu_ustaw_popup_aplikacji(1,false,0,0,0,0,true));++popup_checks;
     for(int py=0;py<h;++py)for(int px=0;px<w;++px) {
         assert(scene[(y+py)*sw+x+px]==baseline[py*w+px]);++popup_checks;
     }
     assert(skladacz_obrazu_ustaw_popup_aplikacji(1,false,0,0,0,0));++popup_checks;
+    assert(skladacz_obrazu_ustaw_popup_aplikacji(1,false,0,0,0,0,true));++popup_checks;
     for(int py=0;py<h;++py)for(int px=0;px<w;++px) {
         assert(scene[(y+py)*sw+x+px]==baseline[py*w+px]);++popup_checks;
     }
@@ -134,15 +136,17 @@ static void popup_restoration_cases() {
     assert(skladacz_obrazu_ustaw_popup_aplikacji(1,true,x,y,w,h,false));++popup_checks;
     assert(skladacz_obrazu_overlay_pod_punktem(x+1,y+1)==1);++popup_checks;
     assert(skladacz_obrazu_ustaw_popup_aplikacji(1,true,x,y,w,h,true));++popup_checks;
-    assert(skladacz_obrazu_overlay_pod_punktem(x+1,y+1)==-1);++popup_checks;
-    // Interaktywny popup innej aplikacji zastepuje dymek; dymek nie zastepuje popupu.
+    assert(skladacz_obrazu_overlay_pod_punktem(x+1,y+1)==1);++popup_checks;
+    assert(skladacz_obrazu_ustaw_popup_aplikacji(1,false,0,0,0,0));++popup_checks;
+    // Toast i interaktywny popup innej aplikacji współistnieją.
     assert(utworz_warstwe(2,0,0,320,240,10)==2);assert(skladacz_obrazu_publikuj_klatke(2));
     assert(skladacz_obrazu_ustaw_popup_aplikacji(2,true,10,10,40,30,false));++popup_checks;
     assert(skladacz_obrazu_overlay_pod_punktem(0,0)==2);++popup_checks;
-    assert(!skladacz_obrazu_ustaw_popup_aplikacji(1,true,x,y,w,h,true));++popup_checks;
+    assert(skladacz_obrazu_ustaw_popup_aplikacji(1,true,x,y,w,h,true));++popup_checks;
     assert(!skladacz_obrazu_ustaw_popup_aplikacji(1,false,0,0,0,0));++popup_checks;   // nie jego popup
     assert(skladacz_obrazu_ustaw_popup_aplikacji(2,false,0,0,0,0));++popup_checks;
     assert(skladacz_obrazu_overlay_pod_punktem(0,0)==-1);++popup_checks;
+    assert(skladacz_obrazu_ustaw_popup_aplikacji(1,false,0,0,0,0,true));++popup_checks;
     for(int py=0;py<h;++py)for(int px=0;px<w;++px) {
         assert(scene[(y+py)*sw+x+px]==baseline[py*w+px]);++popup_checks;            // dymek usuniety z ekranu
     }
@@ -256,17 +260,21 @@ static bool ustaw_popup_licznik(int pid,bool o,int x,int y,int w,int h,bool b){
 }
 static uint64_t para(int a,int b){return (uint64_t(uint32_t(a))<<32)|uint32_t(b);}
 struct ZrzutPopupu {
-    ApplicationPopupState s{};std::vector<uint32_t> tlo,scena;uint32_t dirty=0;int pod=-1;uint64_t gen=0;
+    ApplicationPopupState s{},v{};std::vector<uint32_t> tlo,visual,scena;uint32_t dirty=0;int pod=-1;uint64_t gen=0;
 };
 static ZrzutPopupu zrzut_popupu(){
-    ZrzutPopupu z;z.s=application_popup;z.scena=scene;z.dirty=dirty_count;
+    ZrzutPopupu z;z.s=application_popup;z.v=visual_popup;
+    if(visual_popup.tlo)z.visual.assign(visual_popup.tlo,visual_popup.tlo+visual_popup.piksele);z.scena=scene;z.dirty=dirty_count;
     z.pod=skladacz_obrazu_overlay_pod_punktem(0,0);
     if(application_popup.tlo)z.tlo.assign(application_popup.tlo,application_popup.tlo+application_popup.piksele);
     if(application_popup.pid>0&&application_popup.pid<MAKS_WARSTW)z.gen=generacja_okna[application_popup.pid];
     return z;
 }
 static bool zrzuty_rowne(const ZrzutPopupu& a,const ZrzutPopupu& b){
-    return a.s.otwarty==b.s.otwarty&&a.s.pid==b.s.pid&&a.s.generacja==b.s.generacja&&
+    return a.v.otwarty==b.v.otwarty && a.v.pid==b.v.pid && a.v.generacja==b.v.generacja &&
+           a.v.tlo==b.v.tlo && a.v.rect.x==b.v.rect.x && a.v.rect.y==b.v.rect.y &&
+           a.v.rect.width==b.v.rect.width && a.v.rect.height==b.v.rect.height && a.visual==b.visual &&
+           a.s.otwarty==b.s.otwarty&&a.s.pid==b.s.pid&&a.s.generacja==b.s.generacja&&
            a.s.rect.x==b.s.rect.x&&a.s.rect.y==b.s.rect.y&&a.s.rect.width==b.s.rect.width&&
            a.s.rect.height==b.s.rect.height&&a.s.tlo==b.s.tlo&&a.s.piksele==b.s.piksele&&
            a.s.bez_wejscia==b.s.bez_wejscia&&a.tlo==b.tlo&&a.scena==b.scena&&a.dirty==b.dirty&&
@@ -390,7 +398,7 @@ static void bws56_security_cases(){
     assert(bws56(wm,1,poz,roz,BWS_POPUP_BEZ_WEJSCIA)==1);++bws56_checks;
     std::vector<uint32_t> px(120*26,0xff446688U);
     assert(skladacz_obrazu_blit_popup(1,200,300,120,26,px.data()));
-    assert(application_popup.otwarty&&application_popup.pid==1&&application_popup.bez_wejscia);
+    assert(visual_popup.otwarty&&visual_popup.pid==1&&visual_popup.bez_wejscia);
     assert(scene[310*sw+250]==0x446688U);
     assert(skladacz_obrazu_overlay_pod_punktem(250,310)==-1);bws56_checks+=3;
     // Ten sam WM bez fokusu nie moze zamienic dymka w popup interaktywny (modalny).
@@ -407,7 +415,8 @@ static void bws56_security_cases(){
     // Obcy proces (nawet z fokusem) nie zamknie ani nie przejmie dymka flaga.
     auto notatnik=proces_testowy(2,"/programy/notatnik.cebula/notatnik.bur",PZB_UZYTKOWNIK,PRAWA_APLIKACJI,true);
     odmowa(notatnik,0,0,0,BWS_POPUP_BEZ_WEJSCIA);
-    odmowa(notatnik,0,0,0,0,false);                           // zamkniecie cudzego popupu
+    assert(bws56(notatnik,0,0,0,0)==1); // brak własnego popupu: wizualny WM pozostaje
+    assert(visual_popup.otwarty);bws56_checks+=2;
     // Focused app z blednym rozmiarem nie moze usunac dymka (wypieranie dopiero po walidacji).
     for(uint64_t r:zle_rozmiary)odmowa(notatnik,1,para(50,50),r,0,false);
     for(uint64_t p:zle_polozenia)odmowa(notatnik,1,p,para(40,30),0,false);
@@ -420,14 +429,15 @@ static void bws56_security_cases(){
         }
         assert(zrzuty_rowne(przed,zrzut_popupu()));++bws56_checks;
     }
-    // Poprawny interaktywny popup aplikacji z fokusem wypiera dymek (model bez zmian).
+    // Interaktywny popup i wizualny toast współistnieją; wejście należy do aplikacji.
     assert(bws56(notatnik,1,para(50,50),para(40,30),0)==1);
     assert(application_popup.pid==2&&!application_popup.bez_wejscia);
     assert(skladacz_obrazu_overlay_pod_punktem(0,0)==2);
-    assert(scene[310*sw+250]!=0x446688U);bws56_checks+=3;               // dymek zniknal z ekranu
+    assert(scene[310*sw+250]==0x446688U);bws56_checks+=3; // toast nadal widoczny
     // Teraz WM nie moze nadpisac ani zamknac cudzego popupu interaktywnego.
-    odmowa(wm,1,poz,roz,BWS_POPUP_BEZ_WEJSCIA,false);
-    odmowa(wm,0,0,0,BWS_POPUP_BEZ_WEJSCIA,false);
+    assert(bws56(wm,1,poz,roz,BWS_POPUP_BEZ_WEJSCIA)==1);
+    assert(bws56(wm,0,0,0,BWS_POPUP_BEZ_WEJSCIA)==1);
+    assert(application_popup.otwarty&&application_popup.pid==2);bws56_checks+=3;
     odmowa(wm,0,0,0,0,false);
     // Inna aplikacja z fokusem nie przejmie popupu pid 2.
     auto snake=proces_testowy(3,"/gry/snake.cebula/snake.bur",PZB_UZYTKOWNIK,PRAWA_APLIKACJI,true);
@@ -443,7 +453,7 @@ static void bws56_security_cases(){
     assert(skladacz_obrazu_blit_popup(1,200,300,120,26,px.data()));
     assert(scene[310*sw+250]==0x446688U);
     usun_warstwe(1);skladacz_obrazu_obsluz_dirty();
-    assert(!application_popup.otwarty&&application_popup.pid==-1&&!application_popup.tlo);
+    assert(!visual_popup.otwarty&&visual_popup.pid==-1&&!visual_popup.tlo);
     assert(scene[310*sw+250]!=0x446688U);bws56_checks+=3;
     // Ponowne uzycie pid 1 przez zwykly proces: dziedziczy numer, nie prawa.
     assert(utworz_warstwe(1,0,0,sw,sh,0)==1);assert(skladacz_obrazu_publikuj_klatke(1));
@@ -454,7 +464,7 @@ static void bws56_security_cases(){
     assert(bws56(wm,1,poz,roz,BWS_POPUP_BEZ_WEJSCIA)==1);
     assert(skladacz_obrazu_blit_popup(1,200,300,120,26,px.data()));
     if(++generacja_okna[1]==0)++generacja_okna[1];
-    assert(!popup_aplikacji_spojny());
+    assert(!popup_aplikacji_spojny(visual_popup));
     assert(skladacz_obrazu_overlay_pod_punktem(0,0)==-1);bws56_checks+=2;
     usun_warstwe(1);skladacz_obrazu_obsluz_dirty();
     assert(!application_popup.otwarty);++bws56_checks;
@@ -537,7 +547,7 @@ static void taskbar_registration_cases(){
     std::fill(pp.begin(),pp.end(),0xffff8800U);assert(skladacz_obrazu_blit_popup(1,150,ty-30,60,20,pp.data()));
     assert(scene[(ty-25)*sw+160]==0xff8800U);               // dymek nad oknem 5
     assert(skladacz_obrazu_overlay_pod_punktem(160,ty-25)==-1);   // bez przechwytywania myszy
-    assert(skladacz_obrazu_ustaw_popup_aplikacji(1,false,0,0,0,0));pasek_checks+=6;
+    assert(skladacz_obrazu_ustaw_popup_aplikacji(1,false,0,0,0,0,true));pasek_checks+=6;
     // Zmiana fokusu/kolejnosci okien nie dotyka rejestracji paska.
     for(int k=0;k<3;++k){
         skladacz_obrazu_podnies_warstwe(k%2?5:1);skladacz_obrazu_obsluz_dirty();

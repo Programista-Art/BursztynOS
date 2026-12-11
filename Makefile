@@ -1301,7 +1301,7 @@ $(MUZYKA_STAMP): FORCE narzedzia/package_muzyka.py narzedzia/package_galeria.py
 $(GRUB_CFG): narzedzia/package_release_kernel.py narzedzia/package_release_notices.py $(KERNEL) ustawienia_blob.o $(TAPETY_PAK) .installer-build/BOOTX64.EFI Makefile narzedzia/package_bsf.py narzedzia/package_support.py narzedzia/package_power_icons.py narzedzia/package_desktop_images.py narzedzia/package_galeria.py $(GALERIA_STAMP) narzedzia/package_muzyka.py $(MUZYKA_STAMP) $(DESKTOP_IMAGES) $(wildcard ikonki/przycisk*.png) $(wildcard dane/sponsorze/*.txt) dane/programisci/programisci.txt czcionki/ttf czcionki/otf $(shell $(PYTHON) -c 'from pathlib import Path; from narzedzia.bsf_release_assets import assets; print(" ".join(str(p) for p in assets(Path("."))))')
 	@rm -rf $(ISO_DIR)
 	@mkdir -p $(ISO_DIR)/boot/grub
-	$(PYTHON) narzedzia/package_release_kernel.py $(KERNEL) $(ISO_DIR)/boot/$(KERNEL) $(OBJCOPY)
+	$(PYTHON) narzedzia/package_release_kernel.py $(KERNEL) $(ISO_DIR)/boot/system_operacyjny.bin $(OBJCOPY)
 	$(PYTHON) narzedzia/package_release_notices.py $(ISO_DIR)
 	@echo "[ISO] Kopiuje $(TAPETY_PAK) jako /boot/tapety.pak (modul Multiboot2)."
 	@cp $(TAPETY_PAK) $(ISO_DIR)/boot/tapety.pak
@@ -3569,3 +3569,20 @@ test-developers-data-host:
 	@mkdir -p .bsf-test
 	g++-13 -std=c++17 -I. -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_developers_data.cpp bsf/bsf.cpp -Wl,--gc-sections -o .bsf-test/developers-data
 	.bsf-test/developers-data
+
+.PHONY: test-settings-stage2-host
+test-settings-stage2-host:
+	@mkdir -p .bsf-test
+	g++-13 $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_settings_stage2.cpp -Wl,--gc-sections -o .bsf-test/settings-stage2
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/settings-stage2
+
+.PHONY: test-settings-stage2b-host
+test-settings-stage2b-host:
+	@mkdir -p .bsf-test
+	g++-13 $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie testy/test_settings_stage2b_core.cpp -o .bsf-test/settings-stage2b-core
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/settings-stage2b-core
+
+.bsf-test/settings-stage2-layout.json: narzedzia/ustawienia_stage2_layout.cpp $(wildcard programy/ustawienia/*.h) $(wildcard bursztyn_ui/*.h)
+	@mkdir -p .bsf-test
+	g++-13 $(HOST_INCLUDES) -std=c++17 -fcoroutines -O0 -ffunction-sections -fdata-sections $< -Wl,--gc-sections -o .bsf-test/settings-stage2-layout
+	.bsf-test/settings-stage2-layout > $@

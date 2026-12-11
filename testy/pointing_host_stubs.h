@@ -11,6 +11,10 @@ static unsigned checks{},motions{},clicks{},logs{};
 static int width=1280,height=720,px=640,py=360;
 static uint8_t last_buttons{};
 #define CHECK(x) do { ++checks; if(!(x)){std::fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#x);std::abort();} } while(0)
+void powiadomienie_systemowe(uint32_t poziom,const char* tytul,const char* tresc){
+    CHECK(poziom<=3);CHECK(tytul&&tresc);
+    std::printf("NOTIFY %u %s | %s\n",poziom,tytul,tresc);
+}
 void klog_serial(const char*){++logs;}
 void wypisz_log(const char*){++logs;}
 int grafika_pobierz_szerokosc(){return width;}

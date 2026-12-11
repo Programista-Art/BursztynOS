@@ -23,7 +23,7 @@ FAULTS = ('[PF]', '[KERNEL-PANIC]', '[GP]', 'KRYTYCZNY BLAD SYSTEMU',
 
 class Guest:
     def __init__(self, iso, out, build=ROOT, bios=False, resolution='1280x720', pages=None,
-                 timeout=1500, accel='tcg', extra_args=(), https=False, tablet=False, audio_wav=None):
+                 timeout=1500, accel='tcg', extra_args=(), https=False, tablet=False, audio_wav=None, installed_disk=None, installed_backend="virtio") :
         self.iso, self.out, self.build = Path(iso).resolve(), Path(out), Path(build).resolve()
         self.out.mkdir(parents=True, exist_ok=True)
         self.bios, self.timeout = bios, timeout
@@ -46,7 +46,19 @@ class Guest:
                '-device', 'qemu-xhci,id=usb', '-device', 'usb-kbd,bus=usb.0'] + (['-device', 'virtio-tablet-pci,disable-legacy=on'] if tablet else ['-device', 'usb-mouse,bus=usb.0']) + [
                '-audiodev', ('wav,id=snd,path=' + str(audio_wav)) if audio_wav else 'none,id=snd',
                '-device', 'intel-hda', '-device', 'hda-output,audiodev=snd']
-        if bios:
+        if installed_disk is not None:
+            disk = Path(installed_disk).resolve()
+            if bios or not disk.is_file() or not disk.is_relative_to((ROOT / '.bsf-test').resolve()):
+                raise RuntimeError('Installed tests require a private .bsf-test disk and UEFI')
+            cmd += ['-bios', '/usr/share/ovmf/OVMF.fd', '-vga', 'none',
+                    '-device', f'virtio-vga,disable-legacy=on,xres={self.w},yres={self.h}',
+                    '-drive', f'file={disk},id=installed,if=none,format=raw',
+                    '-device', 'virtio-blk-pci,drive=installed,disable-legacy=on,bootindex=1']
+            if installed_backend == 'ahci':
+                at=cmd.index('-device',cmd.index(f'file={disk},id=installed,if=none,format=raw'))
+                cmd[at:at+2]=['-device','ich9-ahci,id=installed-ahci','-device','ide-hd,drive=installed,bus=installed-ahci.0,bootindex=1']
+            elif installed_backend != 'virtio':raise ValueError('Unknown installed backend')
+        elif bios:
             cmd += ['-vga', 'std', '-global', 'VGA.vgamem_mb=64', '-cdrom', str(self.iso), '-boot', 'd']
         else:
             cmd += ['-bios', '/usr/share/ovmf/OVMF.fd', '-vga', 'none',
@@ -93,7 +105,7 @@ class Guest:
 
     # ---- observation -------------------------------------------------
     def symbol(self, name):
-        m = re.search(r'^([0-9a-f]+) [bBdDrR] ' + re.escape(name) + r'$', self._symbols, re.M)
+        m = re.search(r'^([0-9a-f]+) [bBdDrRu] ' + re.escape(name) + r'$', self._symbols, re.M)
         if not m:
             raise RuntimeError('Missing kernel symbol ' + name)
         return int(m[1], 16)
@@ -132,8 +144,8 @@ class Guest:
         return self.word(self._ticks, 'g')
 
     # ---- boot ---------------------------------------------------------
-    def boot_to_desktop(self):
-        self.wait(lambda: '[DIAG APP] First frame submitted' in self.log(), 'native desktop ready', 900)
+    def boot_to_desktop(self, ready_marker='[DIAG APP] First frame submitted'):
+        self.wait(lambda: ready_marker in self.log(), 'native desktop ready', 900)
         self.desktop_seconds = round(time.monotonic() - self.boot_started, 1)
         self.wait(lambda: all(f'role={r} result=interrupt IN armed' in self.log()
                               for r in (('boot-keyboard',) if self.tablet else ('boot-keyboard', 'boot-mouse'))), 'USB HID ready', 300)

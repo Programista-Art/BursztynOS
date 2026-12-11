@@ -132,7 +132,7 @@ struct BwsPowiadomienieV1 {
     uint64_t czas_ms;              // zegar monotoniczny jadra
     uint32_t zrodlo;               // BWS_POW_ZRODLO_*
     uint32_t poziom;               // BWS_POW_INFO..BLAD
-    uint32_t flagi;
+    uint32_t flagi;               // bit 0: przeczytane; bity 16..31: czas toastu w ms (0 = 4000)
     int32_t pid;                   // nadawca (APLIKACJA), 0 dla systemu
     char nadawca[BWS_POW_NADAWCA]; // "System" albo nazwa programu ustalona przez jadro
     char tytul[BWS_POW_TYTUL];

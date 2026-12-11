@@ -6,7 +6,7 @@ namespace SettingsUI {
 using namespace BursztynUI;
 class SystemPage : public WidokPrzewijany {
 public:
-    Panel* content;
+    Panel* content=nullptr;
     Etykieta* title;
     Etykieta* sections[SystemIdentity::PropertyCount]{};
     Etykieta* labels[SystemIdentity::PropertyCount]{};
@@ -14,7 +14,7 @@ public:
     SystemPage(){
         ustaw_grubosc_ramki(0);
         ustaw_tryb_paska_poziomego(TrybPaskaPrzewijania::Nigdy);
-        content=&dodaj<Panel>();content->ustaw_uklad_automatyczny(false);content->ustaw_wypelnienie({0,0,0,0});
+        content=&dodaj<Panel>();content->ustaw_grubosc_ramki(0);content->ustaw_uklad_automatyczny(false);content->ustaw_wypelnienie({0,0,0,0});
         title=&content->dodaj<Etykieta>(SystemIdentity::Name);
         title->ustaw_wypelnienie({0,0,0,0});title->ustaw_skale_czcionki(2);
         for(size_t i=0;i<SystemIdentity::PropertyCount;++i){
@@ -25,7 +25,7 @@ public:
             for(auto* label:row){label->ustaw_wypelnienie({0,0,0,0});label->ustaw_zawijanie(true);}
         }
     }
-    void zaktualizuj_motyw()override{WidokPrzewijany::zaktualizuj_motyw();ustaw_grubosc_ramki(0);}
+    void zaktualizuj_motyw()override{WidokPrzewijany::zaktualizuj_motyw();ustaw_grubosc_ramki(0);if(content)content->ustaw_grubosc_ramki(0);}
     void rozmiesc(Prostokat r)override{
         WidokPrzewijany::rozmiesc(r);auto s=skala_dpi_;
         int line=CzcionkaUI::pobierz_wysokosc(s),gap=12*s,pad=ContentInset*s,w=r.szerokosc-18*s-2*pad;

@@ -1,3 +1,4 @@
+#include "jadro/gui/bezczynnosc.h"
 #include "jadro/gui/display_mode_policy.h"
 #include "jadro/mm/zarezerwowane_va.h"
 #include "jadro/gui/graphics_perf.h"
@@ -1389,7 +1390,10 @@ static bool przygotuj_wlasnosc_sceny(){
     return true;
 }
 
+static bool ekran_wygaszony = false;
+
 void PrzeniesNaEkran() {
+    if (ekran_wygaszony) return;
     if(!przygotuj_wlasnosc_sceny())return;
     if (grafika_wyciszona || !backbuffer || !aktywny_ekran)
         return;
@@ -1414,6 +1418,7 @@ void PrzeniesFragmentNaEkran(int x,
                              int y,
                              int szer,
                              int wys) {
+    if (ekran_wygaszony) return;
     if (grafika_wyciszona || !backbuffer || !aktywny_ekran)
         return;
 
@@ -1740,6 +1745,7 @@ bool grafika_czy_kursor_sprzetowy() {
 
 void grafika_prezentuj_scene_z_kursorem(const GuiDirtyRect* dirty, uint32_t count,
                                       int cursor_x, int cursor_y) {
+    if (ekran_wygaszony) return;
     if (!aktywny_ekran || !backbuffer) return;
     const int sw=grafika_pobierz_szerokosc(),sh=grafika_pobierz_wysokosc();
     if(sw<=0||sh<=0||count>SKLADACZ_MAKS_DIRTY_RECT)return;
@@ -2713,6 +2719,7 @@ static void przelacz_okno_klawiatura(bool odwrotnie) {
 }
 
 extern "C" bool zaktualizuj_klawiature_gui(char znak) {
+    if(Bezczynnosc::tlum_tekst())return true;
     if(system_tab_down && znak=='\t')return true;
     if (aktywny_pid_gui <= 0)
         return false;
@@ -2735,6 +2742,9 @@ extern "C" bool zaktualizuj_klawisz_fizyczny_gui(
     bool wcisniety,
     uint32_t modyfikatory
 ) {
+    bool tlum = Bezczynnosc::klawisz_wybudzenia((kod&255U)+((kod&BWS_KEY_SOURCE_USB)?512U:(kod&BWS_KEY_SOURCE_E0)?256U:0U),wcisniety);
+    Bezczynnosc::wejscie(czas_monotoniczny_ns());
+    if(tlum)return true;
     const bool tab=(kod&BWS_KEY_SOURCE_USB)?(kod&255U)==43U:
         !(kod&BWS_KEY_SOURCE_E0) && (kod&127U)==15U;
     if(tab && !wcisniety && system_tab_down){system_tab_down=false;return true;}
@@ -2772,6 +2782,7 @@ extern "C" bool zaktualizuj_tekst_gui(
     uint32_t codepoint,
     uint32_t modyfikatory
 ) {
+    if(Bezczynnosc::tlum_tekst())return true;
     if(system_tab_down && codepoint=='\t')return true;
     if (aktywny_pid_gui <= 0 || codepoint == 0 || codepoint > 0x10FFFFU ||
         (codepoint >= 0xD800U && codepoint <= 0xDFFFU)) return false;
@@ -2989,6 +3000,11 @@ static void zaktualizuj_mysze_wspolne(int64_t dx,
     if (!backbuffer || !aktywny_ekran)
         return;
 
+    static uint8_t ostatnie_przyciski = 0;
+    if (dx || dy || przyciski != ostatnie_przyciski)
+        Bezczynnosc::wejscie(czas_monotoniczny_ns());
+    ostatnie_przyciski = przyciski;
+    const bool tlum_wybudzenie = Bezczynnosc::mysz_wybudzenia(przyciski);
     GraphicsPerf::input();
     skladacz_obrazu_zarejestruj_raport_myszy(dx != 0 || dy != 0);
 
@@ -3008,6 +3024,7 @@ static void zaktualizuj_mysze_wspolne(int64_t dx,
     pointing_count(pointing_counters.gui_consumed);
     mysz_x = static_cast<int>(nowy_x);
     mysz_y = static_cast<int>(nowy_y);
+    if(tlum_wybudzenie)return;
     pointing_count(pointing_counters.cursor_commits);
     kursor_diag_logical();
 
@@ -3395,6 +3412,8 @@ extern "C" void zaktualizuj_kolo_myszy(
     int poziom,
     uint8_t przyciski
 ) {
+    if (pion || poziom) Bezczynnosc::wejscie(czas_monotoniczny_ns());
+    if(Bezczynnosc::mysz_wybudzenia(przyciski))return;
     if ((pion == 0 && poziom == 0) || aktywny_pid_gui <= 0) return;
     const int cel = capture_pid_gui > 0 ? capture_pid_gui : aktywny_pid_gui;
     if (cel <= 0) return;
@@ -5011,4 +5030,60 @@ bool grafika_test_kursor_suite(VirtioGpuDriver* gpu_drv) {
     mysz_y = 300;
     grafika_prezentuj_kursor_w(500, 300);
     return true;
+}
+
+// Wywoływane wyłącznie przez istniejącą pętlę prezentacji PID 0.
+void grafika_obsluz_bezczynnosc() {
+    static uint32_t prog = 0;
+    static uint32_t generacja = 0;
+    static bool wczytano = false;
+    if(!hpet_dostepny()) {
+        static bool zgloszono=false;
+        if(!zgloszono){klog_serial("[IDLE] unavailable: HPET monotonic clock missing\n");zgloszono=true;}
+        prog=0;return;
+    }
+    if (!aktywny_ekran || !backbuffer ||
+        powitanie_aktywne()) return;
+    const uint64_t teraz = czas_monotoniczny_ns();
+    const bool opublikowano = Bezczynnosc::odbierz(prog);
+    if (!wczytano || opublikowano) {
+        if(!wczytano && !opublikowano) {
+            char dane[5]{};
+            const uint32_t n=rozmiar_pliku(Bezczynnosc::SCIEZKA);
+            prog=n && n<sizeof(dane) && czytaj_z_pliku(Bezczynnosc::SCIEZKA,dane,n)?Bezczynnosc::parsuj(dane,n):0;
+        }
+        wczytano=true;
+        // Po starcie tylko zatwierdzone publikacje. Spóźniona flaga zmiany nie
+        // może zastosować kandydata pozostawionego w cache po błędzie FLUSH.
+        // Nowa polityka liczy czas od jej zastosowania, bez natychmiastowego zgaszenia.
+        Bezczynnosc::wejscie(teraz);
+        klog_serial("[IDLE] configuration applied\n");
+    }
+    const bool zgas = !__atomic_load_n(&Bezczynnosc::przyciski_fizyczne,__ATOMIC_ACQUIRE) && !__atomic_load_n(&Bezczynnosc::liczba_klawiszy_fizycznych,__ATOMIC_ACQUIRE) && !(klawiatura_modyfikatory()&(BWS_MOD_SHIFT|BWS_MOD_CTRL|BWS_MOD_ALT|BWS_MOD_ALTGR|BWS_MOD_SUPER)) && Bezczynnosc::termin(teraz,
+        __atomic_load_n(&Bezczynnosc::ostatnie_wejscie_ns, __ATOMIC_ACQUIRE), prog);
+    const uint32_t aktualna_generacja = aktywny_stan.generacja;
+    if (zgas && (!ekran_wygaszony || generacja != aktualna_generacja)) {
+        ekran_wygaszony = true;
+        __atomic_store_n(&Bezczynnosc::wygaszony,true,__ATOMIC_RELEASE);
+        generacja = aktualna_generacja;
+        aktywny_ekran->UkryjKursor();
+        kursor_plane_aktywny = false;
+        kursor_plane_ksztalt_brudny = true;
+        kursor_overlay_widoczny = false;
+        volatile uint8_t* fb = aktywny_ekran->PobierzBuforFizyczny();
+        const uint32_t pitch = aktywny_ekran->PobierzPitch();
+        for (uint32_t y = 0; y < aktywny_ekran->PobierzWysokosc(); ++y) {
+            auto* row = reinterpret_cast<volatile uint32_t*>(fb + size_t(y) * pitch);
+            for (uint32_t x = 0; x < aktywny_ekran->PobierzSzerokosc(); ++x) row[x] = 0;
+        }
+        aktywny_ekran->KopiujNaEkran(const_cast<uint8_t*>(fb));
+        klog_serial("[IDLE] screen blank\n");
+    } else if (!zgas && ekran_wygaszony) {
+        ekran_wygaszony = false;
+        __atomic_store_n(&Bezczynnosc::wygaszony,false,__ATOMIC_RELEASE);
+        skladacz_obrazu_oznacz_dirty();
+        PrzeniesNaEkran();
+        grafika_prezentuj_kursor();
+        klog_serial("[IDLE] screen awake\n");
+    }
 }

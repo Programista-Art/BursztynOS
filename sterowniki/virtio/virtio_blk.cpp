@@ -488,6 +488,15 @@ static BlockError virtio_blk_submit_request_locked(VirtioBlkDriver* drv,
                         "elapsed_ms", (teraz_ns > start_ns ? teraz_ns - start_ns : 0) / 1000000ULL,
                         "limit_ms", VIRTIO_BLK_DEFAULT_TIMEOUT_MS,
                         spin_guard == 0 ? "spin-guard" : (teraz_ns == 0 ? "no-clock" : "deadline"));
+        // Ograniczony zapis tylko przy bledzie, przed resetem; bez adresow DMA.
+        blk_log_zadania("[VIRTIO-BLK] QUEUE",op,lba,count,
+                        "avail",drv->vq->avail->idx,"used",drv->vq->used->idx);
+        blk_log_zadania("[VIRTIO-BLK] QUEUE",op,lba,count,
+                        "lastused",drv->vq->last_used_idx,"free",drv->vq->num_free);
+        blk_log_zadania("[VIRTIO-BLK] QUEUE",op,lba,count,
+                        "irqs",__atomic_load_n(&drv->irq_count,__ATOMIC_RELAXED),"msix",drv->use_msix);
+        blk_log_zadania("[VIRTIO-BLK] QUEUE",op,lba,count,
+                        "capacity",drv->total_sectors,"outstanding",drv->vq->outstanding_heads);
         drv->has_error = true;
         virtio_blk_reset_locked(drv);
         if (op == BlkReqOp::Read && buf) blk_secure_zero(buf, data_bytes);

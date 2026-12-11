@@ -118,6 +118,15 @@ jadro/gui/kursor_rozciagania.generated.h
 .tls-fixture/
 jadro/siec/tls_test_ca.generated.h
 
+# Artefakty kompilacji etapu 2B
+/.stage2b-build/
+
+# Obrazy i artefakty testowe BSP2
+/.bsf-test/
+/.ustawienia-test/
+# Wygenerowane dowody testowe Ustawień
+/docs/ustawienia/dowody-*/
+/docs/ustawienia/dowody-*.zip
 .galeria.stamp
 .muzyka.stamp
 

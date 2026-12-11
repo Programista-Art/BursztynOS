@@ -1,3 +1,4 @@
+#include "jadro/gui/bezczynnosc.h"
 extern "C" unsigned char _binary_pcm440_bin_bz_start[], _binary_pcm440_bin_bz_end[], _binary_pcm660_bin_bz_start[], _binary_pcm660_bin_bz_end[];
 #include "powiadomienia_jadra.h"
 #include "galeria_pak.h"
@@ -3536,6 +3537,8 @@ extern "C" void kernel_main(uint64_t multiboot_magic,
         virtio_input_obsluz();
         ekran_obsluz_timeout();
         zablokuj_ekran();
+        if (__atomic_load_n(&system_pulpit_gotowy, __ATOMIC_ACQUIRE))
+            grafika_obsluz_bezczynnosc();
         skladacz_obrazu_obsluz_dirty();
         odblokuj_ekran();
         /*

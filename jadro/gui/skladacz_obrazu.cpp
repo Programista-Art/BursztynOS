@@ -184,6 +184,9 @@ struct ApplicationPopupState {
 };
 ApplicationPopupState application_popup = {
     false, -1, 0, {0, 0, 0, 0}, nullptr, 0, false};
+// Osobna powierzchnia wizualna z tego samego mechanizmu popupów; bez przejmowania wejścia.
+ApplicationPopupState visual_popup = {false, -1, 0, {0,0,0,0}, nullptr, 0, true};
+
 
 struct DragOverlayState { bool aktywny; int pid; int x; int y; };
 struct PendingDragOverlay {
@@ -1498,6 +1501,8 @@ void usun_warstwe(
 ) {
     zmieniono_tresc_warstw();
     if(pid_poprawny(pid)){kfree(title_coverage[pid].alpha);title_coverage[pid]=TitleCoverage{};}
+    if (visual_popup.pid == pid)
+        skladacz_obrazu_ustaw_popup_aplikacji(pid, false, 0, 0, 0, 0, true);
     if (application_popup.pid == pid)
         skladacz_obrazu_ustaw_popup_aplikacji(pid, false, 0, 0, 0, 0);
     if (drag_overlay.pid == pid ||
@@ -1857,7 +1862,7 @@ void rysuj_drag_overlay_region(const GuiDirtyRect& region) {
     }
 }
 
-bool popup_aplikacji_spojny() {
+bool popup_aplikacji_spojny(const ApplicationPopupState& application_popup = ::application_popup) {
     if (!application_popup.otwarty ||
         application_popup.pid <= 0 ||
         application_popup.pid >= MAKS_WARSTW ||
@@ -1867,9 +1872,9 @@ bool popup_aplikacji_spojny() {
            application_popup.tlo && application_popup.piksele != 0;
 }
 
-void zloz_popup_aplikacji(LayerRenderInfo* layers, int count,
-                          const GuiDirtyRect& region) {
-    if (!popup_aplikacji_spojny()) return;
+void zloz_jeden_popup(LayerRenderInfo* layers, int count,
+                          const GuiDirtyRect& region, const ApplicationPopupState& application_popup) {
+    if (!popup_aplikacji_spojny(application_popup)) return;
     const GuiDirtyRect& p = application_popup.rect;
     const int x0 = p.x > region.x ? p.x : region.x;
     const int y0 = p.y > region.y ? p.y : region.y;
@@ -1884,6 +1889,11 @@ void zloz_popup_aplikacji(LayerRenderInfo* layers, int count,
                           0x7FFFFFFF, application_popup.pid,
                           application_popup.piksele};
     zloz_snapshot_region(popup, clip);
+}
+
+void zloz_popup_aplikacji(LayerRenderInfo* layers, int count, const GuiDirtyRect& region) {
+    zloz_jeden_popup(layers, count, region, application_popup);
+    zloz_jeden_popup(layers, count, region, visual_popup);
 }
 
 // Kolejnosc: zwykle okna -> PASEK ZADAN -> okna z zezwoleniem "nad paskiem" -> popup -> overlay.
@@ -2035,13 +2045,7 @@ void skladacz_obrazu_zloz_klatke() {
     }
     const GuiDirtyRect caly_ekran{0, 0, ekran_szer, ekran_wys};
     rysuj_drag_overlay_region(caly_ekran);
-    if (popup_aplikacji_spojny()) {
-        const GuiDirtyRect& p = application_popup.rect;
-        LayerRenderInfo popup{application_popup.tlo, p.x, p.y, p.width, p.height,
-                              0x7FFFFFFF, application_popup.pid,
-                              application_popup.piksele};
-        zloz_snapshot_region(popup, p);
-    }
+    zloz_popup_aplikacji(nullptr, 0, caly_ekran);
 
     if (system_overlay.otwarty &&
         warstwa_ma_spojny_bufor(system_overlay.pid)) {
@@ -2508,6 +2512,8 @@ static bool minimalizuj_jedna_warstwe(int pid) {
         irq_restore(f);
     }
     widocznosc_warstwy[pid] = false;
+    if (visual_popup.pid == pid)
+        skladacz_obrazu_ustaw_popup_aplikacji(pid, false, 0, 0, 0, 0, true);
     if (application_popup.pid == pid)
         skladacz_obrazu_ustaw_popup_aplikacji(pid, false, 0, 0, 0, 0);
     if (drag_overlay.pid == pid ||
@@ -2686,6 +2692,7 @@ bool skladacz_obrazu_ustaw_nad_paskiem(uint64_t window_id, bool wlaczone) {
 bool skladacz_obrazu_ustaw_popup_aplikacji(int pid, bool otwarty,
                                            int x, int y, int szer, int wys,
                                            bool bez_wejscia) {
+    auto& application_popup = bez_wejscia ? visual_popup : ::application_popup;
     if (!pid_poprawny(pid)) return false;
     if (!otwarty) {
         if (application_popup.otwarty) {
@@ -2767,6 +2774,12 @@ bool skladacz_obrazu_ustaw_popup_aplikacji(int pid, bool otwarty,
 
 bool skladacz_obrazu_blit_popup(int pid, int x, int y, int szer, int wys,
                                 const uint32_t* src) {
+    // Popupy UI publikują cały zarejestrowany prostokąt. Rozdzielamy bufor
+    // wizualny i interaktywny bez nowego ABI i bez dostępu do cudzego PID.
+    auto& application_popup = visual_popup.otwarty && visual_popup.pid == pid &&
+        x == visual_popup.rect.x && y == visual_popup.rect.y &&
+        szer == visual_popup.rect.width && wys == visual_popup.rect.height
+        ? visual_popup : ::application_popup;
     if (!src || !application_popup.otwarty || application_popup.pid != pid ||
         !application_popup.tlo) return false;
     const GuiDirtyRect& p = application_popup.rect;
@@ -2863,6 +2876,7 @@ bool skladacz_przygotuj_ekran(const DisplayGeometry& next,ZmianaWarstwEkranu* z)
 }
 void skladacz_reset_ekranu(){
     powitanie_reset_ekranu();
+    if(visual_popup.otwarty)skladacz_obrazu_ustaw_popup_aplikacji(visual_popup.pid,false,0,0,0,0,true);
     if(application_popup.otwarty)skladacz_obrazu_ustaw_popup_aplikacji(application_popup.pid,false,0,0,0,0);
     system_overlay={false,-1,{0,0,0,0}};drag_overlay={false,-1,0,0};pending_drag_overlay={};
     uint64_t f=irq_off();dirty_count=0;cursor_pending=false;

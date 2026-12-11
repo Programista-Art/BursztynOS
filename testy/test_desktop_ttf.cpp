@@ -70,7 +70,6 @@ bool czytaj_plik(const char *path, char *out, uint32_t capacity) {
 void wypisz(const char *) {}
 bool gui_rejestruj_cele_drop(const BwsCelDrop*,uint32_t){return true;}
 bool przenies_twor_uzytkownika(const char*,const char*){return false;}
-bool ipc_send(uint64_t,const BwsIpcWyslij*){return false;}
 bool ipc_receive(uint64_t,BwsIpcOdbierz*){return false;}
 
 #define _start desktop_test_entry
@@ -176,7 +175,9 @@ int main(){
    Prostokat bounds{0,0,ui_skaluj(dimensions.szerokosc,scale),ui_skaluj(dimensions.wysokosc,scale)};body.zmierz(bounds.rozmiar());body.rozmiesc(bounds);
    auto* page=body.fonts;CHECK(page->families->obszar().y==page->size->obszar().y);CHECK(page->families->wysokosc()==page->size->wysokosc());
    CHECK(page->family_label->obszar().y==page->size_label->obszar().y);
-   CHECK(body.title->obszar().y==page->obszar().y);
+   CHECK(body.title->obszar().y==body.fonts_view->obszar().y);
+   CHECK(body.fonts_view->rozmiar_zawartosci().wysokosc>=body.fonts_view->wysokosc());
+   CHECK(page->wysokosc()==body.fonts_view->rozmiar_zawartosci().wysokosc);
    CHECK(body.nav[0]->szerokosc()==body.nav[1]->szerokosc());
    auto* themes=body.themes;themes->description->ustaw_tekst(SettingsUI::theme_description("bursztynnocny"));body.themes_view->rozmiesc(body.themes_view->obszar());
    CHECK(themes->preview->obszar().y==themes->apply->obszar().y);CHECK(themes->apply->obszar().y==themes->cancel->obszar().y);
@@ -284,7 +285,7 @@ int main(){
   auto config=BSF::configuration();config.size=px;CHECK(BSF::apply(config));
   SettingsUI::Body body;body.ustaw_skale_dpi(SkalaUI::procent(dpi));
   CHECK(!strcmp(body.nav[0]->tekst(),"System"));CHECK(!strcmp(body.nav[1]->tekst(),"Energia"));CHECK(!strcmp(body.nav[2]->tekst(),"Motywy"));CHECK(!strcmp(body.nav[3]->tekst(),"Czcionki"));CHECK(!strcmp(body.nav[4]->tekst(),"Wsparcie"));CHECK(!strcmp(body.nav[5]->tekst(),"Programiści"));CHECK(!body.power->czy_widoczna());CHECK(!body.developers->czy_widoczna());CHECK(!strcmp(body.developers->pane->rows.naglowek_kolumny(0),"Imię i nazwisko"));
-  CHECK(body.system->czy_widoczna());CHECK(!body.fonts->czy_widoczna());CHECK(!body.support->czy_widoczna());
+  CHECK(body.system->czy_widoczna());CHECK(!body.fonts_view->czy_widoczna());CHECK(!body.support->czy_widoczna());
   for(int width:{800,950,1100}){
    body.rozmiesc({0,0,ui_skaluj(width,dpi),ui_skaluj(512,dpi)});auto* page=body.system;
    int bottom=0;

@@ -17,7 +17,7 @@ class ProcessObserver:
         except RuntimeError:self.layouts=None
         self.layout=process_layout() if self.layouts is not None else dict(process_size=144,cr3_offset=0x38)
     def address(self,name):
-        m=re.search(r'^([0-9a-f]+) [bBdDvVrRtT] '+re.escape(name)+r'$',self.symbols,re.M)
+        m=re.search(r'^([0-9a-f]+) [bBdDvVrRtTu] '+re.escape(name)+r'$',self.symbols,re.M)
         if not m:raise AssertionError('Missing observer symbol '+name)
         address=int(m[1],16)
         if self.layouts is not None:

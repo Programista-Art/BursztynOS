@@ -359,6 +359,13 @@ int main(){
     CHECK(instalator_postep_nowy(99,100,true)==100);
     CHECK(instalator_postep_nowy(63,100,false)==99);
     CHECK(instalator_etap_postepu_poprawny(POSTEP_GPT,POSTEP_ESP));
+    CHECK(instalator_etap_postepu_poprawny(POSTEP_TAPETY,POSTEP_GALERIA));
+    CHECK(instalator_etap_postepu_poprawny(POSTEP_GALERIA,POSTEP_WERYFIKACJA));
+    CHECK(!instalator_etap_postepu_poprawny(POSTEP_GALERIA,POSTEP_TAPETY));
+    uint32_t previous=75;
+    for(uint32_t i=0;i<=100;++i){auto n=instalator_podpostep(75,90,i,100);CHECK(n>=previous&&n<=90);previous=n;}
+    for(uint32_t i=0;i<=100;++i){auto n=instalator_podpostep(90,92,i,100);CHECK(n>=previous&&n<=92);previous=n;}
+    CHECK(instalator_postep_nowy(previous,100,false)==99);
     CHECK(!instalator_etap_postepu_poprawny(POSTEP_TAPETY,POSTEP_SYSTEM));
     CHECK(instalator_podpostep(45,75,0,13)==45);
     CHECK(instalator_podpostep(45,75,7,13)>=45&&instalator_podpostep(45,75,7,13)<=75);

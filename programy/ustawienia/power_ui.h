@@ -1,16 +1,13 @@
 #pragma once
 #include "../../bursztyn_ui/bursztyn_ui.h"
 #include "content_metrics.h"
+#include "notifications.h"
 namespace SettingsUI {
 using namespace BursztynUI;
 
-/* Progi są prywatnymi ustawieniami aplikacji, nie polityką zasilania jądra.
- * Obecne ACPI zapewnia restart i S5, bez bezpiecznej ścieżki suspend/resume.
- * Zapis nie oznacza zastosowania progów przez system. Patrz raport audytu.
- */
 class PowerPage : public WidokPrzewijany {
 public:
-    Panel* content;
+    Panel* content=nullptr;
     Etykieta* title;
     Etykieta* info_heading;
     Etykieta* info_rows[4]{};
@@ -21,7 +18,7 @@ public:
     ListaRozwijana* sleep_choice;
     Etykieta* audio_heading;
     Etykieta* audio_value;
-    Etykieta* status;
+    Etykieta* sleep_info;
     Przycisk* save;
     Przycisk* reset;
 
@@ -29,6 +26,7 @@ public:
         ustaw_grubosc_ramki(0);
         ustaw_tryb_paska_poziomego(TrybPaskaPrzewijania::Nigdy);
         content = &dodaj<Panel>();
+        content->ustaw_grubosc_ramki(0);
         content->ustaw_uklad_automatyczny(false);
         content->ustaw_wypelnienie({0, 0, 0, 0});
 
@@ -58,11 +56,14 @@ public:
         audio_heading->ustaw_wypelnienie({0, 0, 0, 0});
         audio_value = &content->dodaj<Etykieta>("");
         audio_value->ustaw_wypelnienie({0, 0, 0, 0});
+        audio_value->ustaw_zawijanie(true);
 
         save = &content->dodaj<Przycisk>("Zapisz");
         reset = &content->dodaj<Przycisk>("Przywróć domyślne");
-        status = &content->dodaj<Etykieta>("");
-        status->ustaw_wypelnienie({0, 0, 0, 0});
+        sleep_choice->ustaw_wlaczona(false);
+        sleep_info = &content->dodaj<Etykieta>("Usypianie jest niedostępne: system nie obsługuje bezpiecznego uśpienia i wznowienia.");
+        sleep_info->ustaw_wypelnienie({0, 0, 0, 0});
+        sleep_info->ustaw_zawijanie(true);
 
         dim_choice->dodaj_element("Nigdy", 0);
         dim_choice->dodaj_element("1 minuta", 60);
@@ -132,18 +133,6 @@ public:
             }
         }
 
-        if (ustawienia_wczytaj("ustawienia", "usypianie", buf, sizeof(buf))) {
-            int wartosc = 0;
-            for (int i = 0; buf[i] >= '0' && buf[i] <= '9'; ++i) {
-                if (wartosc > 3600) { wartosc = -1; break; }
-                wartosc = wartosc * 10 + (buf[i] - '0');
-            }
-            const int opcje[] = {0, 900, 1800, 3600};
-            for (int i = 0; i < 4; ++i) {
-                if (opcje[i] == wartosc) { sleep_choice->ustaw_wybrany_indeks(i); break; }
-            }
-        }
-
         if (ustawienia_wczytaj("test_dzwieku", "wynik", buf, sizeof(buf))) {
             char linia[128];
             int p = 0;
@@ -160,7 +149,7 @@ public:
         }
     }
 
-    void zapisz() {
+    void zapisz(bool domyslne = false) {
         char buf[16];
 
         auto liczba_na_tekst = [](int v, char* out) {
@@ -179,28 +168,21 @@ public:
         liczba_na_tekst(dim_opcje[di], buf);
         bool ok = ustawienia_zapisz("ustawienia", "wygaszanie", buf);
 
-        const int sleep_opcje[] = {0, 900, 1800, 3600};
-        int si = sleep_choice->wybrany_indeks();
-        if (si < 0 || si > 3) si = 0;
-        liczba_na_tekst(sleep_opcje[si], buf);
-        ok = ustawienia_zapisz("ustawienia", "usypianie", buf) && ok;
-
-        status->ustaw_tekst(ok
-            ? "Zapisano progi. Automatyczne wygaszanie i uśpienie nie są obsługiwane."
-            : "Nie udało się zapisać ustawień.");
+        powiadom(ok, ok
+            ? (domyslne ? "Przywrócono domyślne ustawienia energii." : "Zapisano ustawienia energii.")
+            : "Nie udało się zapisać ustawień energii.");
     }
 
     void przywroc_domyslne() {
-        // Persist both disabled values and report errors through the same save path.
         dim_choice->ustaw_wybrany_indeks(0);
-        sleep_choice->ustaw_wybrany_indeks(0);
-        zapisz();
+        zapisz(true);
         odswiez();
     }
 
     void zaktualizuj_motyw() override {
         WidokPrzewijany::zaktualizuj_motyw();
         ustaw_grubosc_ramki(0);
+        if(content)content->ustaw_grubosc_ramki(0);
     }
 
     void rozmiesc(Prostokat r) override {
@@ -217,6 +199,7 @@ public:
         info_heading->rozmiesc({0, y, w, line});
         y += line + small;
         for (auto* row : info_rows) {
+            if (!row->tekst()[0]) { row->rozmiesc({0,y,w,0}); continue; }
             row->rozmiesc({0, y, w, line});
             y += line + small / 2;
         }
@@ -232,18 +215,22 @@ public:
         int field_w = w - label_w - gap;
         if (field_w < 140 * s) { label_w = w / 2; field_w = w - label_w - gap; }
 
-        dim_label->rozmiesc({0, y, label_w, line});
+        dim_label->rozmiesc({0, y+(control-line)/2, label_w, line});
         dim_choice->rozmiesc({label_w + gap, y, field_w, control});
         y += control + small;
 
-        sleep_label->rozmiesc({0, y, label_w, line});
+        sleep_label->rozmiesc({0, y+(control-line)/2, label_w, line});
         sleep_choice->rozmiesc({label_w + gap, y, field_w, control});
-        y += control + gap;
+        y += control + small;
+        int info_h = sleep_info->zmierz({w, 1000 * s}).wysokosc;
+        sleep_info->rozmiesc({0, y, w, info_h});
+        y += info_h + gap;
 
         audio_heading->rozmiesc({0, y, w, line});
         y += line + small;
-        audio_value->rozmiesc({0, y, w, line});
-        y += line + gap;
+        int audio_h = audio_value->zmierz({w, 1000*s}).wysokosc;
+        audio_value->rozmiesc({0, y, w, audio_h});
+        y += audio_h + gap;
 
         int button = save->zmierz({w, r.wysokosc}).wysokosc;
         if (button < line + 12 * s) button = line + 12 * s;
@@ -255,8 +242,6 @@ public:
         reset->rozmiesc({first + gap, y, second, button});
         y += button + small;
 
-        status->rozmiesc({0, y, w, line});
-        y += line;
 
         content->rozmiesc({pad, pad, w, y + gap});
         ustaw_rozmiar_zawartosci({w + 2 * pad, y + gap + 2 * pad});

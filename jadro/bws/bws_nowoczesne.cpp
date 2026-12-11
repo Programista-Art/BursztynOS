@@ -1,3 +1,4 @@
+#include "bursztyn_ui/usluga_ui_protokol.h"
 #include "uklad_procesu.h"
 #include "diagnostyka_systemu.h"
 #include "ekran.h"
@@ -1966,6 +1967,35 @@ uint64_t zasobnik_polecenie(const proces_t& p, uint64_t pol, uint64_t arg) {
     return ZasobnikJadro::polecenie_powiadomien(g_powiadomienia, pol, arg);
 }
 
+// Stały endpoint usług UI: korzysta z istniejącej autoryzacji i kolejki zasobnika.
+uint64_t ipc_powiadomienie(const proces_t& p, uint64_t user) {
+    if (!ZasobnikJadro::moze_zglaszac(zasobnik_wywolujacy(p))) return 0;
+    BwsIpcWyslij d{};
+    BursztynUI::UslugaUi::PowiadomienieZadanie z{};
+    if (!skopiuj_z_przestrzeni_uzytkownika(&d, reinterpret_cast<const void*>(user), sizeof(d)) ||
+        !BursztynUI::UslugaUi::koperta_poprawna(d.wersja,d.flagi,d.zarezerwowane,d.shm_handle,d.rozmiar) ||
+        !d.dane || !skopiuj_z_przestrzeni_uzytkownika(&z, reinterpret_cast<const void*>(d.dane), sizeof(z)) ||
+        !BursztynUI::UslugaUi::powiadomienie_poprawne(z)) return 0;
+    char nazwa[BWS_POW_NADAWCA]{};
+    Powiadomienia::nazwa_programu(nazwa, sizeof(nazwa), p.sciezka_pliku, sizeof(p.sciezka_pliku));
+    bool dostepny=false;
+    for(int pid=1;pid<int(PZB_MAKS_PROCESOW);++pid)
+        dostepny |= scheduler_pid_uzytkownika(pid) && ZasobnikJadro::menedzer_okien(zasobnik_wywolujacy(tablica_procesow[pid]));
+    if(!dostepny)return 0;
+    const uint64_t teraz = zasobnik_czas_ms();
+    BezPrzerwan guard;
+    // Błąd aplikacji pozostaje ostrzeżeniem, nigdy alarmem systemowym.
+    const bool ok = g_powiadomienia.dodaj_aplikacji(aktualny_pid, nazwa, z.typ > 2 ? 2 : z.typ,
+        z.tytul, sizeof(z.tytul), z.tresc, sizeof(z.tresc), teraz, nullptr, z.timeout_ms, scheduler_generacja_procesu(aktualny_pid)) == BWS_ZAS_OK;
+    if (ok) {
+        bws_zdarzenie e{};e.typ=BWS_ZDARZENIE_IPC_READY;e.timestamp=timestamp();
+        for (int pid=1;pid<int(PZB_MAKS_PROCESOW);++pid)
+            if (scheduler_pid_uzytkownika(pid) && ZasobnikJadro::menedzer_okien(zasobnik_wywolujacy(tablica_procesow[pid])))
+                (void)scheduler_dodaj_zdarzenie(pid,&e);
+    }
+    return ok;
+}
+
 uint64_t powiadomienia_bws(const proces_t& p, int pid, uint64_t pol, uint64_t bufor, uint64_t rozmiar) {
     const PopupAutoryzacja::Wywolujacy w = zasobnik_wywolujacy(p);
     if (pol == BWS_POW_POL_POBIERZ) {
@@ -1988,7 +2018,7 @@ uint64_t powiadomienia_bws(const proces_t& p, int pid, uint64_t pol, uint64_t bu
         Powiadomienia::nazwa_programu(nazwa, sizeof(nazwa), p.sciezka_pliku, sizeof(p.sciezka_pliku));
         const uint64_t teraz = zasobnik_czas_ms();
         BezPrzerwan bez_przerwan;
-        return g_powiadomienia.dodaj_aplikacji(pid, nazwa, z.poziom, z.tytul, sizeof(z.tytul), z.tresc, sizeof(z.tresc), teraz);
+        return g_powiadomienia.dodaj_aplikacji(pid, nazwa, z.poziom, z.tytul, sizeof(z.tytul), z.tresc, sizeof(z.tresc), teraz, nullptr, 4000, scheduler_generacja_procesu(pid));
     }
     return BWS_ZAS_ZLE_ARGUMENTY;
 }
@@ -2035,7 +2065,8 @@ extern "C" uint64_t bws_nowoczesne_obsluz(
         case BWS_SHM_CLOSE: return shm_close(a1);
         case BWS_IPC_CREATE: return ipc_create();
         case BWS_IPC_SEND:
-            return a1 == SYSTEM_IPC ? bws_potwierdz_pulpit_gotowy(*proces)
+            return a1 == BursztynUI::UslugaUi::ENDPOINT ? ipc_powiadomienie(*proces, a2)
+                 : a1 == SYSTEM_IPC ? bws_potwierdz_pulpit_gotowy(*proces)
                  : (a1 == INSTALATOR_IPC ? ipc_instalator(*proces, a2)
                  : (a1 == EKRAN_IPC ? ipc_ekran(*proces, a2)
                  : (a1 == TAPETY_IPC ? ipc_tapety(*proces, a2)

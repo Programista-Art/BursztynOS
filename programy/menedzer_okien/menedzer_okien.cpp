@@ -21,7 +21,9 @@
 #include "taskbar_clock.h"
 #include "kalendarz_paska.h"
 #include "zasobnik_panele.h"
+#include "zasobnik_toast.h"
 #include "bursztyn_ui/data_systemowa.h"
+#include "bursztyn_ui/powiadomienie.h"
 
 // Opt-in native repaint profiling. No clock reads or extra paints in release.
 #ifndef BSF_PROFILE
@@ -2012,7 +2014,9 @@ void anuluj_dymek_paska() {
 }
 
 // Termin opoznienia (wywolywane po kazdym zdarzeniu i po timeoucie oczekiwania).
+bool toasty_aktywne();
 void obsluz_termin_dymka(uint64_t teraz) {
+    if (toasty_aktywne()) return;
     if (dymek_paska.czas_pokazac(teraz)) (void)pokaz_dymek_paska();
 }
 
@@ -2330,6 +2334,51 @@ void odswiez_zasobnik(uint64_t teraz) {
     if (!zasobnik->odswiez(teraz)) return;
     if (poczatek_zasobnika() != przed) RysujTaskbar(); else (void)RysujZasobnik(false);
     wm_gui_odswiez();
+}
+
+// Jeden broker pulpitu dla istniejącej kolejki BWS i natywnych powierzchni UI.
+PlikiUI::ObslugaPopup* toast_events = nullptr;
+BursztynUI::MenedzerPowiadomien* toasty = nullptr;
+uint64_t ostatni_toast_id = 0;
+bool toasty_aktywne() { return toasty && toasty->liczba_aktywnych(); }
+void obsluz_toasty(const bws_zdarzenie* e = nullptr) {
+    if (!toast_events) toast_events = new PlikiUI::ObslugaPopup;
+    if (!toasty) {
+        toasty = new BursztynUI::MenedzerPowiadomien;
+        if (toasty) for (size_t i=0;i<toasty->MAKS_TOASTOW;++i)
+            toasty->powiadomienie(i).ustaw_zamykanie_reczne(false);
+    }
+    if (!toast_events || !toasty || !zasobnik) return;
+    auto& z = toast_events->popups;
+    z.ustaw_rejestrator(gui_ustaw_dymek_systemowy);
+    toast_events->geometria({0,0,screen_w,screen_h}, {0,0,screen_w,screen_h-PASEK_WYS});
+    static int poprzednia_szer=0,poprzednia_wys=0,poprzednia_skala=0;
+    if (poprzednia_szer!=screen_w || poprzednia_wys!=screen_h || poprzednia_skala!=ui_skala().procent()) {
+        poprzednia_szer=screen_w;poprzednia_wys=screen_h;poprzednia_skala=ui_skala().procent();
+        toasty->odswiez_geometrie(ui_skala());
+    }
+    if (e && e->typ==BWS_ZDARZENIE_MOTYW_ZMIENIONY) z.zaktualizuj_motyw();
+    const uint64_t teraz = gui_czas_monotoniczny_ns();
+    // Migawka jest już pobierana przez kontroler zasobnika; bez drugiej kolejki.
+    if (zasobnik->dane.lista_ok) {
+        const auto& l = zasobnik->dane.lista;
+        for (int i = int(l.liczba)-1; i >= 0; --i) {
+            const auto& p = l.wpisy[i];
+            if (p.id <= ostatni_toast_id) continue;
+            ostatni_toast_id = p.id;
+            uint32_t ms = p.flagi >> 16; if (!ms) ms = 4000;
+            if ((p.flagi & BWS_POW_PRZECZYTANE) || teraz/1000000ULL < p.czas_ms ||
+                teraz/1000000ULL-p.czas_ms >= ms) continue;
+            const auto typ = static_cast<BursztynUI::TypPowiadomienia>(p.poziom <= 3 ? p.poziom : 0);
+            anuluj_dymek_paska();
+            const auto tekst = Zasobnik::tekst_toastu(p);
+            toasty->pokaz(z, typ, tekst.tytul, tekst.tresc, ms, nullptr, nullptr, nullptr, ui_skala());
+            wypisz("[TOAST] desktop notification\n");
+        }
+    }
+    z.krok_animacji(teraz);
+    (void)e; // Toast wizualny nie przechwytuje klawiatury ani kliknięć aplikacji.
+    if (z.odrysuj_popupy()) wm_gui_odswiez();
 }
 
 void zarejestruj_pulpit_jako_cel_drop() {
@@ -3344,11 +3393,15 @@ extern "C" __attribute__((noreturn)) void _start() {
         bws_zdarzenie zdarzenie{};
         // Tylko gdy dymek paska czeka na opoznienie: krotkie oczekiwanie z
         // limitem (kilka tykniec), bez okresowego odrysowywania.
-        const bool jest_zdarzenie = dymek_paska.czeka()
-            ? gui_czekaj_na_zdarzenie_z_timeoutem(&zdarzenie, 5)
+        const bool jest_zdarzenie = dymek_paska.czeka() || toasty_aktywne()
+            ? gui_czekaj_na_zdarzenie_z_timeoutem(&zdarzenie, 10)
             : gui_czekaj_na_zdarzenie(&zdarzenie);
-        if (!jest_zdarzenie) { obsluz_termin_dymka(gui_czas_monotoniczny_ns()); continue; }
+        if (!jest_zdarzenie) { obsluz_termin_dymka(gui_czas_monotoniczny_ns()); odswiez_zasobnik(gui_czas_monotoniczny_ns()); obsluz_toasty(); continue; }
         WmRefreshBatch frame_batch;
+        if (zdarzenie.typ==BWS_ZDARZENIE_IPC_READY && zasobnik)
+            zasobnik->odswiez(gui_czas_monotoniczny_ns(),true);
+        odswiez_zasobnik(gui_czas_monotoniczny_ns());
+        obsluz_toasty(&zdarzenie);
         if(zdarzenie.typ==BWS_ZDARZENIE_KLAWISZ_FIZYCZNY)desktop_modifiers=zdarzenie.przyciski;
         if(zdarzenie.typ==BWS_ZDARZENIE_BLUR)obsluz_gest_pulpitu(zdarzenie);
         if(zdarzenie.typ==BWS_ZDARZENIE_EKRAN){
