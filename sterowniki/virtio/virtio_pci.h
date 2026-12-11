@@ -27,6 +27,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include "pci.h"
+#include "sterowniki/dma.h"
 
 /* =========================================================================
  * 1. IDENTYFIKATORY PCI I TYPY STRUKTUR VIRTIO
@@ -153,6 +154,8 @@ struct VirtioPciBarInfo {
     bool is_64bit;
 };
 
+#define VIRTIO_DMA_ZATRZYMANE_MAKS 8U
+
 struct VirtioPciDevice {
     uint8_t bus;
     uint8_t slot;
@@ -208,6 +211,21 @@ struct VirtioPciDevice {
     uint8_t msix_table_bar;
 
     bool initialized;
+
+    /*
+     * VIRTIO-R: wlasnosc DMA urzadzenia. DEVICE STOP REQUEST IS NOT DMA QUIESCENCE.
+     * dma_moze_byc_aktywne: ustawiane przy KAZDYM zapisie statusu z DRIVER_OK; kasowane WYLACZNIE gdy odczyt
+     * device_status zwraca 0 (VirtIO 1.x 2.4.1: zakonczony reset). Do tego czasu bufory DMA nie sa zwalniane.
+     * Przed DRIVER_OK urzadzenie nie konsumuje buforow (VirtIO 1.x 3.1.1), wiec wycofanie inicjalizacji jest dozwolone.
+     * dma_terminalny: zasob DMA nieprzyjety (PMM: zatrzymany/nierozstrzygniety/anomalia) albo zwolnienie bez wyciszenia
+     * -> deskryptor w dma_zatrzymane (lokalnie u wlasciciela-urzadzenia, ograniczone), brak nowych alokacji, kolejek i
+     * ponownego probe. Pojemnosc: po pierwszym zdarzeniu terminalnym urzadzenie nie przydziela nowych buforow, wiec
+     * zaparkowac mozna najwyzej bufory zywe w tej chwili (<= 6 na sterownik).
+     */
+    mutable bool dma_moze_byc_aktywne;
+    bool dma_terminalny;
+    uint8_t dma_zatrzymanych;
+    DmaBuffer dma_zatrzymane[VIRTIO_DMA_ZATRZYMANE_MAKS];
 };
 
 /* =========================================================================
@@ -242,6 +260,17 @@ void virtio_pci_cleanup(VirtioPciDevice* dev);
  */
 uint8_t virtio_pci_get_status(const VirtioPciDevice* dev);
 void virtio_pci_set_status(VirtioPciDevice* dev, uint8_t status);
+
+/*
+ * VIRTIO-R: wspolna wlasnosc DMA sterownikow VirtIO (virtqueue.cpp; host: host_dma_alloc/host_dma_free).
+ * virtio_dma_przydziel: odmawia dla urzadzenia terminalnego i deskryptora niewolnego.
+ * virtio_dma_zwolnij: zwalnia WYLACZNIE gdy virtio_pci_dma_wyciszone(dev); true = zwolnienie potwierdzone (albo
+ * deskryptor pusty). false = deskryptor ZAPARKOWANY w dev->dma_zatrzymane (wolajacy moze wyzerowac widoki; deskryptor
+ * w wolajacym zostaje wyczyszczony tylko po zaparkowaniu), urzadzenie terminalne. Bez ponowien.
+ */
+bool virtio_pci_dma_wyciszone(const VirtioPciDevice* dev);
+bool virtio_dma_przydziel(VirtioPciDevice* dev, size_t size, size_t alignment, DmaBuffer* out);
+bool virtio_dma_zwolnij(VirtioPciDevice* dev, DmaBuffer* buffer);
 bool virtio_pci_reset(VirtioPciDevice* dev);
 
 /*

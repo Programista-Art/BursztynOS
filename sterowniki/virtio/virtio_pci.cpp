@@ -406,7 +406,15 @@ void virtio_pci_diag_trace_queue(const VirtioPciDevice* dev, uint16_t queue_inde
 
 uint8_t virtio_pci_get_status(const VirtioPciDevice* dev) {
     if (!dev || !dev->common_cfg) return 0;
-    return virtio_read8(&dev->common_cfg->device_status);
+    const uint8_t s = virtio_read8(&dev->common_cfg->device_status);
+    if (s == 0) dev->dma_moze_byc_aktywne = false;   // VIRTIO-R: reset zakonczony (VirtIO 1.x 2.4.1)
+    return s;
+}
+
+bool virtio_pci_dma_wyciszone(const VirtioPciDevice* dev) {
+    if (!dev) return true;
+    if (!dev->dma_moze_byc_aktywne) return true;
+    return dev->common_cfg && virtio_pci_get_status(dev) == 0;
 }
 
 void virtio_pci_set_status(VirtioPciDevice* dev, uint8_t status) {
@@ -482,6 +490,7 @@ void virtio_pci_set_status(VirtioPciDevice* dev, uint8_t status) {
     } else {
         virtio_write8(&dev->common_cfg->device_status, status);
     }
+    if (status & VIRTIO_STATUS_DRIVER_OK) dev->dma_moze_byc_aktywne = true;   // VIRTIO-R: od tej chwili DMA mozliwe
     virtio_pci_input_init_trace(dev, "status store done", status);
     if (dev->input_init_active) {
         virtio_pci_input_init_trace(dev, "status after transition read begin");
@@ -955,6 +964,7 @@ void virtio_pci_cleanup(VirtioPciDevice* dev) {
     if (dev->common_cfg) {
         virtio_pci_reset(dev);
     }
+    if (dev->dma_terminalny || dev->dma_zatrzymanych) return;   // VIRTIO-R: deskryptory zaparkowane zostaja
     *dev = {};
 }
 
@@ -967,6 +977,7 @@ bool virtio_pci_probe(uint8_t bus, uint8_t slot, uint8_t func,
     KlatkiStartuDiag::Sciezka diagnostic_path("PCI/probe");
     pci_trace_bdf(bus, slot, func, "virtio probe entered");
     if (!dev) return false;
+    if (dev->dma_terminalny || dev->dma_zatrzymanych) return false;   // VIRTIO-R: nie zerujemy zaparkowanych deskryptorow
     *dev = {};
     dev->bus = bus;
     dev->slot = slot;

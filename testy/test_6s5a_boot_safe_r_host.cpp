@@ -323,7 +323,10 @@ static void t_dma() {
     CHECK(z.physical_address == kopia.physical_address && z.page_count == 2 && z.virtual_address == kopia.virtual_address);
     CHECK(dma_bufory_zatrzymane() == przed + 1 && g_zajete.size() == 2);   // calosc albo nic: obie ramki zajete
     g_wymus.clear();
-    CHECK(dma_release_wynik(&z) == WynikZwolnieniaRamki::ZWOLNIONA && z.page_count == 0 && g_zajete.empty());
+    // 6-S.5a-VIRTIO-R (zmiana kontraktu): deskryptor terminalny NIE staje sie zwalnialny po zmianie warunkow PMM -
+    // jawna ponowna proba zwraca zapamietany wynik bez wywolania PMM (wczesniej: drugie wywolanie zwalnialo).
+    CHECK(dma_release_wynik(&z) == WynikZwolnieniaRamki::ZATRZYMANA_BEZ_SANITYZACJI && z.stan == DmaStan::ZATRZYMANY);
+    CHECK(z.page_count == 2 && g_zajete.size() == 2 && dma_odmowy_terminalne() > 0);
     g_scen = "dma-anomalia"; reset();
     DmaBuffer a{};
     CHECK(dma_allocate(4096, 64, &a));

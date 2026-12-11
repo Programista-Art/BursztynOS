@@ -7,8 +7,12 @@
 #include <cstring>
 static Controller& xhc=controllers[0];
 static uint64_t dma_next=0x100000;
-bool dma_allocate(size_t n,size_t alignment,DmaBuffer* b){n=(n+4095)&~size_t(4095);void* p=std::aligned_alloc(alignment,n);if(!p)return false;std::memset(p,0,n);*b={p,dma_next,n,n/4096};dma_next+=n;return true;}
+static inline void dma_atrapa_oznacz_zywy(DmaBuffer* b);
+bool dma_allocate(size_t n,size_t alignment,DmaBuffer* b){if(!dma_wolny(*b))return false;n=(n+4095)&~size_t(4095);void* p=std::aligned_alloc(alignment,n);if(!p)return false;std::memset(p,0,n);*b={p,dma_next,n,n/4096};dma_atrapa_oznacz_zywy(b);dma_next+=n;return true;}
 void dma_release(DmaBuffer* b){std::free(b->virtual_address);*b={};}
+#include "testy/dma_atrapa_kontraktu.h"
+// VIRTIO-R: atrapa powiadomien BWS (5ec2065 dodal wolanie w enumeracji; test nie linkowal sie juz na HEAD 06ded47).
+void powiadomienie_systemowe(uint32_t, const char*, const char*) {}
 extern "C" void usb_hid_przetworz_raport(const uint8_t*){}
 void ohci_service(){}
 void ZmapujStrone(void*,void*,unsigned int){CHECK(false);}

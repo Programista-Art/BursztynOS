@@ -29,6 +29,7 @@
 #include <string>
 #include <chrono>
 #include <thread>
+#include <map>
 
 #include "idt.h"
 #include "apic.h"
@@ -384,53 +385,102 @@ static void reset_virtqueue_counters() {
     g_virtqueue_wmb_count = 0;
 }
 
-bool host_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    g_mock_dma_alloc_count++;
-    if (g_mock_dma_alloc_fail || (g_mock_dma_alloc_fail_at > 0 && g_mock_dma_alloc_count == g_mock_dma_alloc_fail_at)) {
-        return false;
-    }
-    if (size == 0) return false;
-    if (alignment < 4096) alignment = 4096;
+/*
+ * VIRTIO-R: warstwa DMA fikstury.
+ *  - tryb PMM (g_use_pmm_dma): PRODUKCYJNE dma.cpp (dma_allocate / dma_release_wynik) + pmm.cpp; pamiec hosta dla
+ *    zakresu udostepnionego przez HHDM dostarcza dma_host_okno (BURSZTYN_DMA_HOST_TEST). Liczniki dowodza, ze sciezka
+ *    PMM faktycznie sie wykonala.
+ *  - tryb mock (domyslny, istniejace testy): emulacja kontraktu stanu deskryptora z sterowniki/dma.h; wynik zwolnienia
+ *    mozna wymusic dla PA (g_host_dma_wymus) - polityka sterownika, nie zachowanie sprzetu.
+ */
+static std::map<uint64_t, WynikZwolnieniaRamki> g_host_dma_wymus;
+static uint64_t g_host_dma_przydzialy_pmm = 0, g_host_dma_zwolnienia_pmm = 0, g_host_dma_okna = 0;
 
+static void* host_dma_pamiec(uint64_t phys, size_t size, size_t num_pages) {
     void* ptr = nullptr;
-    const size_t num_pages = (size + 4095) / 4096;
-    if (posix_memalign(&ptr, alignment, num_pages * 4096 + 64) != 0) {
-        return false;
-    }
+    if (posix_memalign(&ptr, 4096, num_pages * 4096 + 64) != 0) return nullptr;
     std::memset(ptr, 0, num_pages * 4096);
     std::memset(static_cast<uint8_t*>(ptr) + num_pages * 4096, 0xD3, 64);
-
-    uint64_t phys = g_use_pmm_dma ? reinterpret_cast<uintptr_t>(ZaalokujCiagleRamki(num_pages)) : g_next_dma_phys;
-    if (!phys) { std::free(ptr); return false; }
-    for (const auto& reserved : g_host_reserved_memory)
-        assert(phys + num_pages * 4096 <= reserved.physical ||
-               phys >= reserved.physical + reserved.bytes.size());
-    if (!g_use_pmm_dma) g_next_dma_phys += num_pages * 4096;
-
-    *vaddr = ptr;
-    *paddr = phys;
-    *pages = num_pages;
-
     g_host_dma_allocs.push_back({ptr, phys, size, num_pages});
-    return true;
+    return ptr;
 }
 
-void host_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    (void)paddr;
-    (void)pages;
+static void host_dma_pamiec_zwolnij(void* vaddr) {
     for (auto it = g_host_dma_allocs.begin(); it != g_host_dma_allocs.end(); ++it) {
         if (it->vaddr == vaddr) {
             for (unsigned i=0; i<64; ++i)
                 assert(static_cast<uint8_t*>(vaddr)[it->pages * 4096+i]==0xD3);
-            if (g_use_pmm_dma) ZwolnijCiagleRamki(reinterpret_cast<void*>(paddr), pages);
             std::free(vaddr);
             g_host_dma_allocs.erase(it);
             return;
         }
     }
-    if (vaddr) {
-        std::free(vaddr);
+    if (vaddr) std::free(vaddr);   // jak dawniej: test mogl wyczyscic liste kwarantanny (g_host_dma_allocs.clear())
+}
+
+void* dma_host_okno(uint64_t pa, size_t bajty) {
+    ++g_host_dma_okna;
+    for (const auto& reserved : g_host_reserved_memory)
+        assert(pa + bajty <= reserved.physical || pa >= reserved.physical + reserved.bytes.size());
+    return host_dma_pamiec(pa, bajty, (bajty + 4095) / 4096);
+}
+
+bool host_dma_alloc(size_t size, size_t alignment, DmaBuffer* out) {
+    g_mock_dma_alloc_count++;
+    if (g_mock_dma_alloc_fail || (g_mock_dma_alloc_fail_at > 0 && g_mock_dma_alloc_count == g_mock_dma_alloc_fail_at)) {
+        return false;
     }
+    if (g_use_pmm_dma) {
+        ++g_host_dma_przydzialy_pmm;
+        return dma_allocate(size, alignment, out);
+    }
+    if (size == 0) return false;
+    if (alignment < 4096) alignment = 4096;
+
+    if (!dma_wolny(*out)) return false;
+    (void)alignment;
+    const size_t num_pages = (size + 4095) / 4096;
+    const uint64_t phys = g_next_dma_phys;
+    for (const auto& reserved : g_host_reserved_memory)
+        assert(phys + num_pages * 4096 <= reserved.physical ||
+               phys >= reserved.physical + reserved.bytes.size());
+    void* ptr = host_dma_pamiec(phys, size, num_pages);
+    if (!ptr) return false;
+    g_next_dma_phys += num_pages * 4096;
+    *out = DmaBuffer{ptr, phys, size, num_pages};
+    out->stan = DmaStan::ZYWY;
+    out->wlasciciel = out;
+    return true;
+}
+
+WynikZwolnieniaRamki host_dma_free(DmaBuffer* b) {
+    if (g_use_pmm_dma) {
+        void* const va = b->virtual_address;
+        ++g_host_dma_zwolnienia_pmm;
+        const WynikZwolnieniaRamki w = dma_release_wynik(b);   // produkcyjny kontrakt + PMM
+        if (w == WynikZwolnieniaRamki::ZWOLNIONA) host_dma_pamiec_zwolnij(va);
+        return w;
+    }
+    // Emulacja kontraktu sterowniki/dma.h (tryb mock).
+    if (dma_terminalny(*b)) return static_cast<WynikZwolnieniaRamki>(b->wynik);
+    if (!dma_zywy(*b)) return WynikZwolnieniaRamki::ADRES_NIEPOPRAWNY;   // kopia / odtworzony: bez prawa zwolnienia
+    auto it = g_host_dma_wymus.find(b->physical_address);
+    const WynikZwolnieniaRamki w = it != g_host_dma_wymus.end() ? it->second : WynikZwolnieniaRamki::ZWOLNIONA;
+    const WlasnoscRamek::Skutek s = WlasnoscRamek::skutek(w);
+    if (s == WlasnoscRamek::Skutek::ZWOLNIONA) {
+        host_dma_pamiec_zwolnij(b->virtual_address);
+        *b = DmaBuffer{};
+        b->stan = DmaStan::ZWOLNIONY;
+        return w;
+    }
+    b->wynik = static_cast<uint32_t>(w);
+    if (s == WlasnoscRamek::Skutek::ZACHOWANA) { b->stan = DmaStan::ZATRZYMANY; return w; }
+    if (s == WlasnoscRamek::Skutek::NIEROZSTRZYGNIETA) { b->stan = DmaStan::NIEROZSTRZYGNIETY; return w; }
+    host_dma_pamiec_zwolnij(b->virtual_address);   // anomalia: pamiec nie byla wlasnoscia (model)
+    b->virtual_address = nullptr;
+    b->page_count = 0;
+    b->stan = DmaStan::ANOMALIA;
+    return w;
 }
 
 bool host_fb_alloc(size_t total_bytes, void** out_vaddr, void** out_frames, size_t max_pages, size_t* out_page_count) {
@@ -1309,6 +1359,9 @@ static int g_fail_count = 0;
     do { \
         const char* filter = std::getenv("BURSZTYN_HOST_TEST_FILTER"); \
         if (filter && !std::strstr(#fn, filter)) break; \
+        /* VIRTIO-R: dokladna nazwa (podzial na niezalezne procesy bez dublowania przypadkow) */ \
+        const char* dokladnie = std::getenv("BURSZTYN_HOST_TEST_DOKLADNIE"); \
+        if (dokladnie && std::strcmp(#fn, dokladnie) != 0) break; \
         std::printf("[RUN] %s...\n", #fn); \
         const int before_fail = g_fail_count; \
         fn(); \
@@ -6765,7 +6818,7 @@ void test_input_same_key_ps2_usb_virtio() {
     VirtioPciDevice dev{};
     TEST_ASSERT(setup_mock_input_device_msix(&dev, 0), "Probe VirtIO kbd");
     VirtioInputDriver& drv = s_shared_input_drv;
-    std::memset(&drv, 0, sizeof(drv));
+    std::memset(static_cast<void*>(&drv), 0, sizeof(drv));
     TEST_ASSERT(host_input_prepare_and_activate(&drv, &dev), "Init VirtIO kbd");
 
     // 1. Klawisz 'A' (Linux keycode 30 == INPUT_KEY_A)
@@ -6840,7 +6893,7 @@ void test_input_press_release() {
     VirtioPciDevice dev{};
     TEST_ASSERT(setup_mock_input_device_msix(&dev, 0), "Probe VirtIO kbd");
     VirtioInputDriver& drv = s_shared_input_drv;
-    std::memset(&drv, 0, sizeof(drv));
+    std::memset(static_cast<void*>(&drv), 0, sizeof(drv));
     TEST_ASSERT(host_input_prepare_and_activate(&drv, &dev), "Init VirtIO kbd");
 
     // PS/2: Q (0x10 / 0x90)
@@ -6885,7 +6938,7 @@ void test_input_modifiers() {
     VirtioPciDevice dev{};
     TEST_ASSERT(setup_mock_input_device_msix(&dev, 0), "Probe VirtIO kbd");
     VirtioInputDriver& drv = s_shared_input_drv;
-    std::memset(&drv, 0, sizeof(drv));
+    std::memset(static_cast<void*>(&drv), 0, sizeof(drv));
     TEST_ASSERT(host_input_prepare_and_activate(&drv, &dev), "Init VirtIO kbd");
 
     // 1. Shift (LeftShift, RightShift)
@@ -7034,7 +7087,7 @@ void test_input_extended_keys() {
     VirtioPciDevice dev{};
     TEST_ASSERT(setup_mock_input_device_msix(&dev, 0), "Probe VirtIO kbd");
     VirtioInputDriver& drv = s_shared_input_drv;
-    std::memset(&drv, 0, sizeof(drv));
+    std::memset(static_cast<void*>(&drv), 0, sizeof(drv));
     TEST_ASSERT(host_input_prepare_and_activate(&drv, &dev), "Init VirtIO kbd");
 
     uint8_t rep_empty[8] = { 0 };
@@ -7144,7 +7197,7 @@ void test_input_repeat() {
     VirtioPciDevice dev{};
     TEST_ASSERT(setup_mock_input_device_msix(&dev, 0), "Probe VirtIO kbd");
     VirtioInputDriver& drv = s_shared_input_drv;
-    std::memset(&drv, 0, sizeof(drv));
+    std::memset(static_cast<void*>(&drv), 0, sizeof(drv));
     TEST_ASSERT(host_input_prepare_and_activate(&drv, &dev), "Init VirtIO kbd");
 
     // 1. PS/2 repeat: powtorne nadejscie scancode make (0x1E) bez up (0x9E)
@@ -7293,7 +7346,7 @@ void test_bursztyn_keyboard_layout_preserved() {
     VirtioPciDevice dev{};
     TEST_ASSERT(setup_mock_input_device_msix(&dev, 0), "Probe VirtIO kbd");
     VirtioInputDriver& drv = s_shared_input_drv;
-    std::memset(&drv, 0, sizeof(drv));
+    std::memset(static_cast<void*>(&drv), 0, sizeof(drv));
     TEST_ASSERT(host_input_prepare_and_activate(&drv, &dev), "Init VirtIO kbd");
 
     uint8_t rep_empty[8] = { 0 };
@@ -7475,6 +7528,7 @@ void test_input_pointer_ownership_and_no_duplicate_motion() {
 #include "../sterowniki/virtio/virtio_input_qemu_diag.h"
 #include "test_virtio_input_qemu_checkpoints.inc"
 #include "test_virtio_gpu_recovery.inc"
+#include "test_virtio_r_dma.inc"
 
 int main() {
     input_set_pointer_ready(true);
@@ -7638,6 +7692,14 @@ int main() {
     RUN_TEST(test_input_installer_pmm_dma_addresses);
     RUN_TEST(test_input_pmm_module_page_boundaries);
     RUN_TEST(test_input_pmm_exhaustion_and_lock_release);
+    RUN_TEST(test_virtio_r_descriptor_states_mock);
+    RUN_TEST(test_virtio_r_quiescence_flag);
+    RUN_TEST(test_virtio_r_blk_partial_cleanup_and_no_restart);
+    RUN_TEST(test_virtio_r_pmm_backed_driver_lifecycle);
+    RUN_TEST(test_virtio_r_pmm_stale_descriptor_other_owner);
+    RUN_TEST(test_virtio_r_pmm_terminal_and_anomaly);
+    RUN_TEST(test_virtio_r_pmm_before_hhdm_rollback);
+    RUN_TEST(test_virtio_r_driver_ok_rejected_reset_before_release);
 #if BURSZTYNDIAGVIRTIOINPUTINIT
     RUN_TEST(test_input_activation_emergency_exception_record);
 #endif

@@ -28,8 +28,6 @@
 #include <cstdlib>
 #include <cstring>
 
-extern bool host_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages);
-extern void host_dma_free(void* vaddr, uint64_t paddr, size_t pages);
 extern void host_klog(const char* msg);
 extern uint64_t host_czas_monotoniczny_ns(void);
 
@@ -39,13 +37,6 @@ extern void grafika_pobierz_boot_rozmiar(uint32_t* out_w, uint32_t* out_h);
 
 #define gpu_klog host_klog
 
-static bool gpu_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    return host_dma_alloc(size, alignment, vaddr, paddr, pages);
-}
-
-static void gpu_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    host_dma_free(vaddr, paddr, pages);
-}
 
 static inline void* gpu_heap_alloc(size_t size) {
     return std::malloc(size);
@@ -59,8 +50,9 @@ static inline bool gpu_fb_alloc(size_t total_bytes, void** out_vaddr, void** out
     return host_fb_alloc(total_bytes, out_vaddr, out_frames, max_pages, out_page_count);
 }
 
-static inline void gpu_fb_free(void* vaddr, void** frames, size_t page_count) {
+static inline bool gpu_fb_free(void* vaddr, void** frames, size_t page_count) {
     host_fb_free(vaddr, frames, page_count);
+    return true;
 }
 
 static inline uint64_t gpu_monotonic_ns(void) {
@@ -77,24 +69,6 @@ static inline uint64_t gpu_monotonic_ns(void) {
 
 #define gpu_klog klog_serial
 
-static bool gpu_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    DmaBuffer dma{};
-    if (!dma_allocate(size, alignment, &dma)) {
-        return false;
-    }
-    *vaddr = dma.virtual_address;
-    *paddr = dma.physical_address;
-    *pages = dma.page_count;
-    return true;
-}
-
-static void gpu_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    DmaBuffer dma{};
-    dma.virtual_address = vaddr;
-    dma.physical_address = paddr;
-    dma.page_count = pages;
-    dma_release(&dma);
-}
 
 static inline void* gpu_heap_alloc(size_t size) {
     return kmalloc(static_cast<uint64_t>(size));
@@ -112,12 +86,11 @@ static inline bool gpu_fb_alloc(size_t total_bytes, void** out_vaddr, void** out
     return true;
 }
 
-static inline void gpu_fb_free(void* vaddr, void** frames, size_t page_count) {
+/* VIRTIO-R: wariant sprawdzany (BOOT-SAFE-R2: slot terminalny zachowuje tozsamosc ramek i nie wraca do puli). */
+static inline bool gpu_fb_free(void* vaddr, void** frames, size_t page_count) {
     (void)frames;
     (void)page_count;
-    if (vaddr) {
-        bufor_grafiki_zwolnij(vaddr);
-    }
+    return !vaddr || bufor_grafiki_zwolnij_sprawdzone(vaddr);
 }
 
 static inline uint64_t gpu_monotonic_ns(void) {
@@ -127,6 +100,20 @@ static inline uint64_t gpu_monotonic_ns(void) {
     return 0;
 }
 #endif
+
+/* VIRTIO-R: deskryptor DmaBuffer wlasciciela = jedyne prawo zwolnienia; vaddr/paddr/pages to widoki. */
+static bool gpu_dma_alloc(VirtioPciDevice* dev, DmaBuffer* d, size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
+    if (!virtio_dma_przydziel(dev, size, alignment, d)) return false;
+    *vaddr = d->virtual_address;
+    *paddr = d->physical_address;
+    *pages = d->page_count;
+    return true;
+}
+
+/* true = zwolnienie potwierdzone; false = deskryptor zaparkowany w urzadzeniu (terminalnym). Widoki zeruje wolajacy. */
+static bool gpu_dma_free(VirtioPciDevice* dev, DmaBuffer* d) {
+    return virtio_dma_zwolnij(dev, d);
+}
 
 /*
  * Prawdziwe, nieoptymalizowalne przez kompilator zerowanie pamieci.
@@ -1072,8 +1059,7 @@ static void virtio_gpu_cursor_release_locked(VirtioGpuDriver* drv,
     }
     drv->cursor_resource_id = 0;
     if (drv->cursor_cmd_vaddr) {
-        gpu_dma_free(drv->cursor_cmd_vaddr, drv->cursor_cmd_paddr,
-                     drv->cursor_cmd_pages);
+        gpu_dma_free(drv->dev, &drv->cursor_cmd_dma);
     }
     drv->cursor_cmd_vaddr = nullptr;
     drv->cursor_cmd_paddr = 0;
@@ -1099,7 +1085,7 @@ static void virtio_gpu_cursor_release_locked(VirtioGpuDriver* drv,
     constexpr size_t CURSOR_BYTES = CURSOR_W * CURSOR_H * sizeof(uint32_t);
     constexpr size_t CURSOR_PAGES = (CURSOR_BYTES + 4095U) / 4096U;
 
-    if (!gpu_dma_alloc(4096, 4096, &drv->cursor_cmd_vaddr,
+    if (!gpu_dma_alloc(drv->dev, &drv->cursor_cmd_dma, 4096, 4096, &drv->cursor_cmd_vaddr,
                        &drv->cursor_cmd_paddr, &drv->cursor_cmd_pages)) {
         virtqueue_destroy(drv->cursorq);
         drv->cursorq = nullptr;
@@ -1118,8 +1104,7 @@ static void virtio_gpu_cursor_release_locked(VirtioGpuDriver* drv,
         if (pixels) gpu_fb_free(pixels, frames, actual_pages);
         if (entries) gpu_heap_free(entries);
         if (frames) gpu_heap_free(frames);
-        gpu_dma_free(drv->cursor_cmd_vaddr, drv->cursor_cmd_paddr,
-                     drv->cursor_cmd_pages);
+        gpu_dma_free(drv->dev, &drv->cursor_cmd_dma);
         drv->cursor_cmd_vaddr = nullptr;
         drv->cursor_cmd_paddr = 0;
         drv->cursor_cmd_pages = 0;
@@ -1155,8 +1140,7 @@ static void virtio_gpu_cursor_release_locked(VirtioGpuDriver* drv,
         gpu_fb_free(pixels, frames, actual_pages);
         gpu_heap_free(entries);
         gpu_heap_free(frames);
-        gpu_dma_free(drv->cursor_cmd_vaddr, drv->cursor_cmd_paddr,
-                     drv->cursor_cmd_pages);
+        gpu_dma_free(drv->dev, &drv->cursor_cmd_dma);
         drv->cursor_cmd_vaddr = nullptr;
         drv->cursor_cmd_paddr = 0;
         drv->cursor_cmd_pages = 0;
@@ -1774,7 +1758,7 @@ bool virtio_gpu_init(VirtioPciDevice* dev) {
     }
 
     /* Alokacja bufora DMA dla polecen i odpowiedzi (64 KiB) */
-    if (!gpu_dma_alloc(VIRTIO_GPU_CMD_BUFFER_SIZE, 4096, &drv->cmd_vaddr, &drv->cmd_paddr, &drv->cmd_pages)) {
+    if (!gpu_dma_alloc(dev, &drv->cmd_dma, VIRTIO_GPU_CMD_BUFFER_SIZE, 4096, &drv->cmd_vaddr, &drv->cmd_paddr, &drv->cmd_pages)) {
         gpu_klog("[VIRTIO-GPU] BLAD: Nie mozna zaalokowac pamieci DMA dla polecen!");
         virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
         return false;
@@ -1784,7 +1768,7 @@ bool virtio_gpu_init(VirtioPciDevice* dev) {
     drv->controlq = virtqueue_create(dev, 0);
     if (!drv->controlq) {
         gpu_klog("[VIRTIO-GPU] BLAD: virtqueue_create failed dla controlq (queue 0)!");
-        gpu_dma_free(drv->cmd_vaddr, drv->cmd_paddr, drv->cmd_pages);
+        gpu_dma_free(dev, &drv->cmd_dma);
         drv->cmd_vaddr = nullptr;
         virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
         return false;
@@ -1849,13 +1833,15 @@ bool virtio_gpu_init(VirtioPciDevice* dev) {
             }
             drv->use_msix = false;
         }
+        // VIRTIO-R: zapis DRIVER_OK mogl uaktywnic DMA; zwolnienie dopiero po potwierdzonym resecie.
+        (void)virtio_pci_reset(dev);
         virtqueue_destroy(drv->controlq);
         drv->controlq = nullptr;
         if (drv->cursorq) {
             virtqueue_destroy(drv->cursorq);
             drv->cursorq = nullptr;
         }
-        gpu_dma_free(drv->cmd_vaddr, drv->cmd_paddr, drv->cmd_pages);
+        gpu_dma_free(dev, &drv->cmd_dma);
         drv->cmd_vaddr = nullptr;
         virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
         return false;
@@ -2245,24 +2231,25 @@ bool virtio_gpu_reset(VirtioGpuDriver* drv) {
     /* Sprzet potwierdzil reset: mozemy bezpiecznie zwolnic kolejki i DMA */
     virtio_gpu_free_stale_resource_locked(drv,true);
     virtio_gpu_cursor_release_locked(drv,true);
+    bool dma_ok = true;   // VIRTIO-R: wynik zwolnienia DMA/bufora ramki propagowany do wolajacego
     if (drv->controlq) {
-        virtqueue_destroy(drv->controlq);
+        dma_ok = virtqueue_destroy(drv->controlq) && dma_ok;
         drv->controlq = nullptr;
     }
     if (drv->cursorq) {
-        virtqueue_destroy(drv->cursorq);
+        dma_ok = virtqueue_destroy(drv->cursorq) && dma_ok;
         drv->cursorq = nullptr;
     }
 
     if (drv->cmd_vaddr) {
-        gpu_dma_free(drv->cmd_vaddr, drv->cmd_paddr, drv->cmd_pages);
+        dma_ok = gpu_dma_free(drv->dev, &drv->cmd_dma) && dma_ok;
         drv->cmd_vaddr = nullptr;
         drv->cmd_paddr = 0;
         drv->cmd_pages = 0;
     }
 
     if (drv->fb_vaddr) {
-        gpu_fb_free(drv->fb_vaddr, drv->allocated_frames, drv->fb_pages);
+        dma_ok = gpu_fb_free(drv->fb_vaddr, drv->allocated_frames, drv->fb_pages) && dma_ok;
         drv->fb_vaddr = nullptr;
         drv->fb_size = 0;
         drv->fb_pages = 0;
@@ -2302,9 +2289,10 @@ bool virtio_gpu_reset(VirtioGpuDriver* drv) {
     drv->pending_head = -1;
     drv->recovery_full_refresh = false;
     drv->permanent_failure_reason = nullptr;
+    dma_ok = dma_ok && !(drv->dev && drv->dev->dma_terminalny);   // m.in. bufor kursora zaparkowany w urzadzeniu
     drv->dev = nullptr;
 
-    return true;
+    return dma_ok;
 }
 
 void virtio_gpu_reset_all(void) {

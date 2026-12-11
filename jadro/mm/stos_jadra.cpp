@@ -351,6 +351,11 @@ bool stos_jadra_rekord(int pid, WlasnoscRamek::RekordZasobu* out) {
     return true;
 }
 
+bool stos_jadra_slot_terminalny(int pid) {
+    if (pid < 0 || pid >= static_cast<int>(PZB_MAKS_PROCESOW)) return false;
+    return g_stosy_zatrzymane[pid].terminalny;
+}
+
 void stos_jadra_zwolnij(int pid) { (void)stos_jadra_zwolnij_sprawdzone(pid); }
 
 bool stos_czy_adres_w_guard_page(uint64_t va, int pid, uint64_t* out_base, uint64_t* out_top) {

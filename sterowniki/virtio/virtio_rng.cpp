@@ -13,20 +13,11 @@
 #include <cstdlib>
 #include <cstring>
 
-extern bool host_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages);
-extern void host_dma_free(void* vaddr, uint64_t paddr, size_t pages);
 extern void host_klog(const char* msg);
 extern uint64_t host_czas_monotoniczny_ns(void);
 
 #define klog_impl host_klog
 
-static bool rng_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    return host_dma_alloc(size, alignment, vaddr, paddr, pages);
-}
-
-static void rng_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    host_dma_free(vaddr, paddr, pages);
-}
 
 static inline uint64_t rng_monotonic_ns(void) {
     return host_czas_monotoniczny_ns();
@@ -40,24 +31,6 @@ static inline uint64_t rng_monotonic_ns(void) {
 
 #define klog_impl klog_serial
 
-static bool rng_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    DmaBuffer dma{};
-    if (!dma_allocate(size, alignment, &dma)) {
-        return false;
-    }
-    *vaddr = dma.virtual_address;
-    *paddr = dma.physical_address;
-    *pages = dma.page_count;
-    return true;
-}
-
-static void rng_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    DmaBuffer dma{};
-    dma.virtual_address = vaddr;
-    dma.physical_address = paddr;
-    dma.page_count = pages;
-    dma_release(&dma);
-}
 
 static inline uint64_t rng_monotonic_ns(void) {
     if (hpet_dostepny()) {
@@ -66,6 +39,20 @@ static inline uint64_t rng_monotonic_ns(void) {
     return 0;
 }
 #endif
+
+/* VIRTIO-R: deskryptor DmaBuffer wlasciciela = jedyne prawo zwolnienia; vaddr/paddr/pages to widoki. */
+static bool rng_dma_alloc(VirtioPciDevice* dev, DmaBuffer* d, size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
+    if (!virtio_dma_przydziel(dev, size, alignment, d)) return false;
+    *vaddr = d->virtual_address;
+    *paddr = d->physical_address;
+    *pages = d->page_count;
+    return true;
+}
+
+/* true = zwolnienie potwierdzone; false = deskryptor zaparkowany w urzadzeniu (terminalnym). Widoki zeruje wolajacy. */
+static bool rng_dma_free(VirtioPciDevice* dev, DmaBuffer* d) {
+    return virtio_dma_zwolnij(dev, d);
+}
 
 /*
  * Prawdziwe, nieoptymalizowalne przez kompilator zerowanie pamieci z danymi wrazliwymi.
@@ -252,16 +239,17 @@ static bool virtio_rng_reset_locked(void) {
         reset_confirmed = true;
     }
 
+    bool dma_ok = true;   // VIRTIO-R
     if (reset_confirmed) {
         // Bezpieczne zwolnienie struktur kolejki po potwierdzeniu zatrzymania urzadzenia
         if (g_virtio_rng.vq) {
-            virtqueue_destroy(g_virtio_rng.vq);
+            dma_ok = virtqueue_destroy(g_virtio_rng.vq) && dma_ok;
             g_virtio_rng.vq = nullptr;
         }
         // Bezpieczne wyczyszczenie i zwolnienie bufora DMA
         if (g_virtio_rng.dma_virtual) {
             virtio_rng_secure_zero(g_virtio_rng.dma_virtual, g_virtio_rng.buffer_size);
-            rng_dma_free(g_virtio_rng.dma_virtual, g_virtio_rng.dma_physical, g_virtio_rng.dma_pages);
+            dma_ok = rng_dma_free(g_virtio_rng.dev, &g_virtio_rng.dma) && dma_ok;
             g_virtio_rng.dma_virtual = nullptr;
             g_virtio_rng.dma_physical = 0;
             g_virtio_rng.dma_pages = 0;
@@ -272,7 +260,7 @@ static bool virtio_rng_reset_locked(void) {
         g_virtio_rng.has_error = false;
         g_virtio_rng.total_bytes_read = 0;
         g_virtio_rng.total_requests = 0;
-        return true;
+        return dma_ok;
     } else {
         // KWARANTANNA DMA:
         // Jezeli urzadzenie nie zresetowalo sie do statusu 0, pamiec DMA NIE MOZE
@@ -349,7 +337,8 @@ bool virtio_rng_init(VirtioPciDevice* dev) {
     void* dma_v = nullptr;
     uint64_t dma_p = 0;
     size_t dma_pages = 0;
-    if (!rng_dma_alloc(VIRTIO_RNG_BUFFER_SIZE, 64, &dma_v, &dma_p, &dma_pages)) {
+    DmaBuffer bufor_dma{};   // VIRTIO-R: jedyny deskryptor do chwili publikacji w g_virtio_rng.dma
+    if (!rng_dma_alloc(dev, &bufor_dma, VIRTIO_RNG_BUFFER_SIZE, 64, &dma_v, &dma_p, &dma_pages)) {
         klog_impl("[VIRTIO-RNG] ERROR: DMA allocation failed for entropy buffer");
         virtqueue_destroy(vq);
         return false;
@@ -389,7 +378,7 @@ bool virtio_rng_init(VirtioPciDevice* dev) {
         klog_impl("[VIRTIO-RNG] ERROR: failed to set DRIVER_OK");
         virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
         virtio_pci_set_status(dev, VIRTIO_STATUS_RESET);
-        rng_dma_free(dma_v, dma_p, dma_pages);
+        rng_dma_free(dev, &bufor_dma);
         virtqueue_destroy(vq);
         return false;
     }
@@ -399,6 +388,7 @@ bool virtio_rng_init(VirtioPciDevice* dev) {
     g_virtio_rng.dma_virtual = dma_v;
     g_virtio_rng.dma_physical = dma_p;
     g_virtio_rng.dma_pages = dma_pages;
+    (void)dma_przenies(&g_virtio_rng.dma, &bufor_dma);   // przeniesienie deskryptora do wlasciciela
     g_virtio_rng.buffer_size = VIRTIO_RNG_BUFFER_SIZE;
     g_virtio_rng.initialized = true;
     g_virtio_rng.has_error = false;

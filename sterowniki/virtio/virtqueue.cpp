@@ -9,9 +9,10 @@
 #ifdef BURSZTYN_VIRTIO_HOST_TEST
 #include <cstdlib>
 #include <cstring>
+#include "jadro/mm/wlasnosc_ramek.h"
 
-extern bool host_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages);
-extern void host_dma_free(void* vaddr, uint64_t paddr, size_t pages);
+extern bool host_dma_alloc(size_t size, size_t alignment, DmaBuffer* out);
+extern WynikZwolnieniaRamki host_dma_free(DmaBuffer* buffer);
 extern void host_virtqueue_mb_hook();
 extern void host_virtqueue_rmb_hook();
 extern void host_virtqueue_wmb_hook();
@@ -24,12 +25,13 @@ static void kernel_kfree(void* ptr) {
     std::free(ptr);
 }
 
-static bool virtq_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    return host_dma_alloc(size, alignment, vaddr, paddr, pages);
+static bool platforma_dma_przydziel(size_t size, size_t alignment, DmaBuffer* out) {
+    return host_dma_alloc(size, alignment, out);
 }
 
-static void virtq_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    host_dma_free(vaddr, paddr, pages);
+static bool platforma_dma_zwolnij(DmaBuffer* buffer) {
+    if (dma_wolny(*buffer)) return true;
+    return host_dma_free(buffer) == WynikZwolnieniaRamki::ZWOLNIONA;
 }
 
 #else
@@ -45,25 +47,46 @@ static void kernel_kfree(void* ptr) {
     kfree(ptr);
 }
 
-static bool virtq_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    DmaBuffer dma{};
-    if (!dma_allocate(size, alignment, &dma)) {
-        return false;
-    }
-    *vaddr = dma.virtual_address;
-    *paddr = dma.physical_address;
-    *pages = dma.page_count;
-    return true;
+static bool platforma_dma_przydziel(size_t size, size_t alignment, DmaBuffer* out) {
+    return dma_allocate(size, alignment, out);
 }
 
-static void virtq_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    DmaBuffer dma{};
-    dma.virtual_address = vaddr;
-    dma.physical_address = paddr;
-    dma.page_count = pages;
-    dma_release(&dma);
+static bool platforma_dma_zwolnij(DmaBuffer* buffer) {
+    return dma_zwolnij_potwierdzone(buffer);
 }
 #endif
+
+/* =========================================================================
+ * VIRTIO-R: WSPOLNA WLASNOSC DMA URZADZEN VIRTIO
+ * ========================================================================= */
+
+static void virtio_dma_zaparkuj(VirtioPciDevice* dev, DmaBuffer* buffer) {
+    dev->dma_terminalny = true;
+    if (dma_wolny(*buffer)) return;
+    if (dev->dma_zatrzymanych >= VIRTIO_DMA_ZATRZYMANE_MAKS) return;   // nieosiagalne; deskryptor zostaje u wolajacego
+    if (dma_przenies(&dev->dma_zatrzymane[dev->dma_zatrzymanych], buffer)) ++dev->dma_zatrzymanych;
+}
+
+bool virtio_dma_przydziel(VirtioPciDevice* dev, size_t size, size_t alignment, DmaBuffer* out) {
+    if (!out || (dev && dev->dma_terminalny)) return false;
+    if (!dma_wolny(*out)) return false;
+    if (platforma_dma_przydziel(size, alignment, out)) return true;
+    if (dev && !dma_wolny(*out)) virtio_dma_zaparkuj(dev, out);   // wycofanie przydzialu nieprzyjete przez PMM
+    return false;
+}
+
+bool virtio_dma_zwolnij(VirtioPciDevice* dev, DmaBuffer* buffer) {
+    if (!buffer || dma_wolny(*buffer)) return true;
+    if (dev && !virtio_pci_dma_wyciszone(dev)) {
+        // Brak potwierdzonego resetu po DRIVER_OK: urzadzenie moze jeszcze czytac/pisac bufor.
+        dma_zatrzymaj_bez_wyciszenia(buffer);
+        virtio_dma_zaparkuj(dev, buffer);
+        return false;
+    }
+    if (platforma_dma_zwolnij(buffer)) return true;
+    if (dev) virtio_dma_zaparkuj(dev, buffer);
+    return false;
+}
 
 namespace {
 
@@ -103,6 +126,7 @@ static inline void virtqueue_wmb() {
 
 VirtQueue* virtqueue_create(VirtioPciDevice* dev, uint16_t queue_index) {
     if (!dev || !dev->common_cfg) return nullptr;
+    if (dev->dma_terminalny) return nullptr;   // VIRTIO-R: brak nowych kolejek na urzadzeniu z DMA terminalnym
 
     // 1. Wybor kolejki w kontrolerze transportu
     virtio_pci_diag_trace_queue(dev, queue_index, "queue discovery");
@@ -136,14 +160,15 @@ VirtQueue* virtqueue_create(VirtioPciDevice* dev, uint16_t queue_index) {
     const size_t total_dma_size = used_offset + used_size;
 
     // 5. Alokacja bufora DMA dla struktur pierscienia
-    void* dma_virt = nullptr;
-    uint64_t dma_phys = 0;
-    size_t dma_pages = 0;
-
+    // VIRTIO-R: jedyny deskryptor bufora pierscieni; wycofanie przez virtio_dma_zwolnij (wynik PMM, wyciszenie).
+    DmaBuffer dma{};
     virtio_pci_input_init_trace(dev, "queue DMA allocate begin", total_dma_size);
-    if (!virtq_dma_alloc(total_dma_size, 4096, &dma_virt, &dma_phys, &dma_pages)) {
+    if (!virtio_dma_przydziel(dev, total_dma_size, 4096, &dma)) {
         return nullptr;
     }
+    void* const dma_virt = dma.virtual_address;
+    const uint64_t dma_phys = dma.physical_address;
+    const size_t dma_pages = dma.page_count;
     virtio_pci_diag_trace_queue(dev, queue_index, "queue allocation");
 
     virtio_pci_input_init_trace(dev, "queue DMA allocate done", dma_phys);
@@ -151,7 +176,7 @@ VirtQueue* virtqueue_create(VirtioPciDevice* dev, uint16_t queue_index) {
     virtio_pci_input_init_trace(dev, "queue heap allocate begin");
     VirtQueue* vq = static_cast<VirtQueue*>(kernel_kmalloc(sizeof(VirtQueue)));
     if (!vq) {
-        virtq_dma_free(dma_virt, dma_phys, dma_pages);
+        (void)virtio_dma_zwolnij(dev, &dma);   // false: zaparkowany w urzadzeniu
         return nullptr;
     }
     *vq = {};
@@ -161,7 +186,7 @@ VirtQueue* virtqueue_create(VirtioPciDevice* dev, uint16_t queue_index) {
     virtio_pci_input_init_trace(dev, "queue descriptor state allocate done");
     if (!vq->desc_state) {
         kernel_kfree(vq);
-        virtq_dma_free(dma_virt, dma_phys, dma_pages);
+        (void)virtio_dma_zwolnij(dev, &dma);   // false: zaparkowany w urzadzeniu
         return nullptr;
     }
 
@@ -171,7 +196,7 @@ VirtQueue* virtqueue_create(VirtioPciDevice* dev, uint16_t queue_index) {
     if (!vq->free_desc_next) {
         kernel_kfree(vq->desc_state);
         kernel_kfree(vq);
-        virtq_dma_free(dma_virt, dma_phys, dma_pages);
+        (void)virtio_dma_zwolnij(dev, &dma);   // false: zaparkowany w urzadzeniu
         return nullptr;
     }
 
@@ -215,7 +240,7 @@ VirtQueue* virtqueue_create(VirtioPciDevice* dev, uint16_t queue_index) {
         kernel_kfree(vq->free_desc_next);
         kernel_kfree(vq->desc_state);
         kernel_kfree(vq);
-        virtq_dma_free(dma_virt, dma_phys, dma_pages);
+        (void)virtio_dma_zwolnij(dev, &dma);   // false: zaparkowany w urzadzeniu
         return nullptr;
     }
 
@@ -250,16 +275,22 @@ VirtQueue* virtqueue_create(VirtioPciDevice* dev, uint16_t queue_index) {
         kernel_kfree(vq->free_desc_next);
         kernel_kfree(vq->desc_state);
         kernel_kfree(vq);
-        virtq_dma_free(dma_virt, dma_phys, dma_pages);
+        (void)virtio_dma_zwolnij(dev, &dma);   // false: zaparkowany w urzadzeniu
         return nullptr;
     }
 
+    (void)dma_przenies(&vq->dma, &dma);   // jedyny deskryptor przechodzi do wlasciciela-kolejki (vq po *vq = {})
     vq->initialized = true;
     return vq;
 }
 
-void virtqueue_destroy(VirtQueue* vq) {
-    if (!vq) return;
+/*
+ * VIRTIO-R: bufor pierscieni zwalniany tylko przy wyciszonym urzadzeniu (reset potwierdzony albo DRIVER_OK nigdy nie
+ * zapisany) i potwierdzeniu PMM. false = deskryptor zaparkowany w vq->dev (urzadzenie terminalne); obiekt kolejki i tak
+ * jest zwalniany (to pamiec sterty, nie DMA), wiec wolajacy zawsze zeruje swoj wskaznik.
+ */
+bool virtqueue_destroy(VirtQueue* vq) {
+    if (!vq) return true;
 
     if (vq->dev && vq->initialized) {
         virtio_pci_select_queue(vq->dev, vq->queue_index);
@@ -270,8 +301,10 @@ void virtqueue_destroy(VirtQueue* vq) {
         virtio_pci_set_queue_device(vq->dev, 0);
     }
 
-    if (vq->dma_virtual) {
-        virtq_dma_free(vq->dma_virtual, vq->dma_physical, vq->dma_pages);
+    bool ok = true;
+    if (!dma_wolny(vq->dma)) {
+        ok = virtio_dma_zwolnij(vq->dev, &vq->dma);
+        if (!ok && !dma_wolny(vq->dma)) return false;   // nieosiagalne (brak miejsca w urzadzeniu): kolejka zostaje
     }
 
     if (vq->free_desc_next) {
@@ -281,6 +314,7 @@ void virtqueue_destroy(VirtQueue* vq) {
         kernel_kfree(vq->desc_state);
     }
     kernel_kfree(vq);
+    return ok;
 }
 
 int virtqueue_submit(VirtQueue* vq, const VirtqBuffer* bufs, uint32_t num_bufs, void* cookie) {

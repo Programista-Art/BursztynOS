@@ -28,6 +28,7 @@
 #include "scheduler.h"
 #include "fpu.h"
 #include "stos_jadra.h"
+#include "jadro/fs/wybor_slotu_procesu.h"
 #include "stack_protector.h"
 #include "bur_v2.h"
 #include "entropia.h"
@@ -561,14 +562,11 @@ static int zarezerwuj_slot_procesu(
         return -2;
     }
 
-    int pid = -1;
-
-    for (int i = 1; i < MAKS_PROCESOW; ++i) {
-        if (tablica_procesow[i].stan == PROCES_PUSTY) {
-            pid = i;
-            break;
-        }
-    }
+    /* VIRTIO-R: slot PUSTY z terminalnym stosem Ring 0 nie jest wybierany (wybor_slotu_procesu.h). */
+    const int pid = WyborSlotuProcesu::wybierz(
+        MAKS_PROCESOW,
+        [](int i) { return tablica_procesow[i].stan == PROCES_PUSTY; },
+        [](int i) { return stos_jadra_slot_terminalny(i); });
 
     if (pid >= 0) {
         proces_t& proces = tablica_procesow[pid];

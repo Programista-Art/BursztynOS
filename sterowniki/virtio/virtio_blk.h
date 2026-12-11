@@ -117,11 +117,13 @@ struct VirtioBlkDriver {
     void*            ctrl_vaddr;
     uint64_t         ctrl_paddr;
     size_t           ctrl_pages;
+    DmaBuffer        ctrl_dma;     /* VIRTIO-R: jedyny deskryptor; pola ctrl_* to widoki */
 
     // Bufor DMA dla danych (bounce buffer dla operacji wejscia/wyjscia)
     void*            data_vaddr;
     uint64_t         data_paddr;
     size_t           data_pages;
+    DmaBuffer        data_dma;     /* VIRTIO-R */
     size_t           data_size;
 
     uint64_t         raw_capacity_512;

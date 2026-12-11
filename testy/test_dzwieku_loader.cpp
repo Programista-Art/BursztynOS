@@ -203,6 +203,7 @@ bool stos_jadra_przydziel(int pid, uint64_t* base, uint64_t* top) {
     *base = reinterpret_cast<uint64_t>(p); *top = *base + 65536; return true;
 }
 void stos_jadra_zwolnij(int pid) { std::free(stacks.at(pid)); stacks.erase(pid); }
+bool stos_jadra_slot_terminalny(int) { return false; }   // VIRTIO-R: atrapa - brak slotow terminalnych w tym tescie
 
 static BlobZ::Strumien blob_strumien;
 void powitanie_punkt_startu() {}

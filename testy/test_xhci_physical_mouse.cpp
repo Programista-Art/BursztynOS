@@ -24,12 +24,17 @@ static void trace_write(const char* kind,uint64_t offset,uint64_t value){
 static uint64_t next_dma=0x100000;
 static unsigned allocated,released,publication_checks;
 static std::vector<DmaBuffer> dma_map;
+static inline void dma_atrapa_oznacz_zywy(DmaBuffer* b);
 bool dma_allocate(size_t n,size_t alignment,DmaBuffer* b){
+    if(!dma_wolny(*b))return false;
     size_t bytes=(n+4095)&~size_t(4095);void* p=std::aligned_alloc(std::max(alignment,size_t(4096)),bytes);
     if(!p)return false;
-    std::memset(p,0,bytes);*b={p,next_dma,n,bytes/4096};trace_write("DMA",next_dma,n);next_dma+=bytes;++allocated;dma_map.push_back(*b);return true;
+    std::memset(p,0,bytes);*b={p,next_dma,n,bytes/4096};dma_atrapa_oznacz_zywy(b);trace_write("DMA",next_dma,n);next_dma+=bytes;++allocated;dma_map.push_back(*b);return true;
 }
 void dma_release(DmaBuffer* b){if(b->virtual_address){trace_write("FREE",b->physical_address,b->size);std::free(b->virtual_address);++released;}*b={};}
+#include "testy/dma_atrapa_kontraktu.h"
+// VIRTIO-R: atrapa powiadomien BWS (5ec2065 dodal wolanie w enumeracji; test nie linkowal sie juz na HEAD 06ded47).
+void powiadomienie_systemowe(uint32_t, const char*, const char*) {}
 extern "C" void usb_hid_przetworz_raport(const uint8_t*){}
 void ohci_service(){}
 void ZmapujStrone(void*,void*,unsigned int){CHECK(false);}
@@ -413,5 +418,32 @@ static void coldplug_test(){unsigned start=checks;fixture();touchpad={};touchpad
     report_complete({0,0xf9,13});CHECK(px==633&&py==373);CHECK(xhc.devices[2].pointer_device.pointer_state==INPUT_POINTER_PROVEN_ACTIVE);
     clean();section("Connected-at-boot mouse/first live report",start);
 }
-int main(){caps_tests();control_trb_tests();descriptor_tests();ring_full_test();runtime_tests();control_and_ports_tests();coldplug_test();
+// VIRTIO-R: wlasnosc DMA urzadzenia przy niepotwierdzonym zwolnieniu (atrapa: g_dma_atrapa_odmowa_pa). Polityka
+// sterownika, nie zachowanie PMM/sprzetu. Uruchamiane jako ostatnie (urzadzenie terminalne zostaje w kontrolerze).
+static void dma_ownership_tests(){
+    const unsigned start=checks;
+    boot_and_insert(false);
+    hid_wynik_konfiguracji h{};h.znaleziono=true;h.endpoint=0x83;h.dci=7;h.maksymalny_rozmiar=64;h.interwal=1;
+    h.companion=true;h.burst=1;h.bytes_per_interval=96;h.type=USB_HID_POINTER;
+    // 1. Kontekst niezwolniony: free_device zwraca false, slot NIE jest zerowany, deskryptor zachowany, brak ponowien.
+    XhciDevice& a=xhc.devices[3];CHECK(prepare_device(a,3,15,{USB_SUPER_SPEED,5000000000ULL,4}));
+    CHECK(xhci_skonfiguruj_endpoint(a,h));
+    a.enabled=false;const uint64_t pa=a.input_context.physical_address;void* const va=a.input_context.virtual_address;
+    g_dma_atrapa_odmowa_pa=pa;
+    CHECK(!free_device(a));CHECK(a.dma_terminalny&&a.slot_id==3&&a.input_context.physical_address==pa&&dma_terminalny(a.input_context));
+    CHECK(dma_wolny(a.output_context)&&dma_wolny(hid_at(a,0).hid_raport));          // pozostale zasoby zwolnione
+    g_dma_atrapa_odmowa_pa=0;
+    CHECK(!free_device(a));CHECK(a.input_context.physical_address==pa&&a.slot_id==3);  // terminalny: bez zerowania i ponowien
+    std::free(va);a=XhciDevice{};                                                      // sprzatanie fikstury hosta
+    // 2. Pierscien HID niezwolniony: pamiec interface_storage (opis HID dodatkowych) NIE jest zwalniana.
+    XhciDevice& b=xhc.devices[4];CHECK(prepare_device(b,4,15,{USB_SUPER_SPEED,5000000000ULL,4}));
+    CHECK(xhci_skonfiguruj_endpoint(b,h));CHECK(allocate_dma(256,64,&b.interface_storage));
+    b.enabled=false;void* const rv=hid_at(b,0).hid_ring.dma.virtual_address;
+    g_dma_atrapa_odmowa_pa=hid_at(b,0).hid_ring.dma.physical_address;
+    CHECK(!free_device(b));CHECK(b.dma_terminalny&&dma_zywy(b.interface_storage));
+    g_dma_atrapa_odmowa_pa=0;
+    std::free(rv);dma_release(&b.interface_storage);b=XhciDevice{};
+    section("VIRTIO-R DMA ownership (free_device)",start);
+}
+int main(){caps_tests();control_trb_tests();descriptor_tests();ring_full_test();runtime_tests();control_and_ports_tests();coldplug_test();dma_ownership_tests();
     printf("Physical xHCI mouse total: %u checks PASS; allocations %u releases %u\n",checks,allocated,released);return 0;}

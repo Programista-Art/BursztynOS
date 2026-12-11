@@ -15,16 +15,7 @@
 #include "virtio_pci.h"
 #include "virtqueue.h"
 
-#ifndef BURSZTYN_VIRTIO_HOST_TEST
-#include "sterowniki/dma.h"
-#else
-struct DmaBuffer {
-    void* virtual_address;
-    uint64_t physical_address;
-    size_t size;
-    size_t page_count;
-};
-#endif
+#include "sterowniki/dma.h"   // VIRTIO-R: jeden kontrakt deskryptora takze w tescie hosta
 
 #ifdef __cplusplus
 extern "C" {
@@ -313,6 +304,7 @@ struct VirtioGpuDriver {
     void*    cmd_vaddr;
     uint64_t cmd_paddr;
     size_t   cmd_pages;
+    DmaBuffer cmd_dma;          /* VIRTIO-R: jedyny deskryptor; cmd_* to widoki */
 
     /* Informacje o ekranie */
     uint32_t display_width;
@@ -342,6 +334,7 @@ struct VirtioGpuDriver {
     void*    cursor_cmd_vaddr;
     uint64_t cursor_cmd_paddr;
     size_t   cursor_cmd_pages;
+    DmaBuffer cursor_cmd_dma;   /* VIRTIO-R */
     void*    cursor_vaddr;
     void**   cursor_frames;
     size_t   cursor_pages;

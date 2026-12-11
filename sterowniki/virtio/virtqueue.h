@@ -147,6 +147,8 @@ struct VirtQueue {
     uint64_t dma_physical;
     size_t   dma_size;
     size_t   dma_pages;
+    /* VIRTIO-R: jedyny deskryptor (prawo zwolnienia); pola powyzej to widoki. */
+    DmaBuffer dma;
 
     /* Wskazniki wirtualne do struktur pierscienia: */
     volatile VirtqDesc*  desc;
@@ -186,7 +188,7 @@ VirtQueue* virtqueue_create(VirtioPciDevice* dev, uint16_t queue_index);
 /*
  * Zwalnia zasoby kolejki, wylacza kolejke w kontrolerze i zwalnia pamiec DMA.
  */
-void virtqueue_destroy(VirtQueue* vq);
+bool virtqueue_destroy(VirtQueue* vq);   /* VIRTIO-R: false = bufor zaparkowany w urzadzeniu */
 
 /*
  * Zglasza lancuch buforow do kolejki.

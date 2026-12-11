@@ -2,6 +2,7 @@
 
 bool xhci_command_ring_create(XhciProducerRing* ring, uint16_t trb_count) {
     if (!ring || trb_count < 16U || trb_count > 256U) return false;
+    if (!dma_wolny(ring->dma)) return false;   // VIRTIO-R: nie nadpisujemy pierscienia z zywym/terminalnym buforem
     *ring = {};
     const size_t bytes = static_cast<size_t>(trb_count) * sizeof(XhciTrb);
     if (!dma_allocate(bytes, 64U, &ring->dma)) return false;
@@ -65,8 +66,9 @@ void xhci_ring_complete(XhciProducerRing* ring, uint16_t count) {
         ? 0U : static_cast<uint16_t>(ring->outstanding - count);
 }
 
-void xhci_command_ring_destroy(XhciProducerRing* ring) {
-    if (!ring) return;
-    dma_release(&ring->dma);
+bool xhci_command_ring_destroy(XhciProducerRing* ring) {
+    if (!ring) return true;
+    if (!dma_zwolnij_potwierdzone(&ring->dma)) return false;   // tozsamosc zostaje w ring->dma
     *ring = {};
+    return true;
 }

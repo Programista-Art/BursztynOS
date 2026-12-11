@@ -43,16 +43,39 @@ struct PlatformaJadra {
         while (czas_monotoniczny_ns() < koniec) asm volatile("pause" ::: "memory");
     }
     void bariera() { asm volatile("sfence" ::: "memory"); }
+    /*
+     * VIRTIO-R: platforma trzyma JEDYNY deskryptor DmaBuffer kazdego bufora (BDL, bufory PCM); rdzen dostaje tylko widok
+     * Ac97::Dma (bez prawa zwolnienia - deskryptor nie jest odtwarzany z pol). Zwolnienie niepotwierdzone: deskryptor
+     * zostaje (terminalny), urzadzenie terminalne - dma_przydziel odmawia na zawsze (brak restartu z zasobami
+     * nierozstrzygnietymi). Rdzen zwalnia wylacznie bez wlasnosci sprzetu (ac97_rdzen.h zwolnij_dma).
+     */
+    static constexpr int BUFORY_DMA = 2;
+    DmaBuffer deskryptory[BUFORY_DMA]{};
+    const Ac97::Dma* widoki[BUFORY_DMA]{};
+    bool dma_terminalne = false;
     bool dma_przydziel(uint32_t rozmiar, Ac97::Dma* out) {
-        DmaBuffer b{};
-        if (!dma_allocate(rozmiar, 4096, &b)) return false;
-        *out = {b.virtual_address, b.physical_address, static_cast<uint32_t>(b.page_count * 4096U)};
-        return true;
+        if (dma_terminalne || !out) return false;
+        for (int i = 0; i < BUFORY_DMA; ++i) {
+            if (widoki[i] || !dma_wolny(deskryptory[i])) continue;
+            if (!dma_allocate(rozmiar, 4096, &deskryptory[i])) {
+                if (!dma_wolny(deskryptory[i])) dma_terminalne = true;   // wycofanie przydzialu nieprzyjete przez PMM
+                return false;
+            }
+            widoki[i] = out;
+            *out = {deskryptory[i].virtual_address, deskryptory[i].physical_address,
+                    static_cast<uint32_t>(deskryptory[i].page_count * 4096U)};
+            return true;
+        }
+        return false;
     }
     void dma_zwolnij(Ac97::Dma* d) {
-        DmaBuffer b{d->wirtualny, d->fizyczny, d->rozmiar, (d->rozmiar + 4095U) / 4096U};
-        dma_release(&b);
-        *d = {};
+        for (int i = 0; i < BUFORY_DMA; ++i) {
+            if (widoki[i] != d) continue;
+            widoki[i] = nullptr;
+            if (!dma_zwolnij_potwierdzone(&deskryptory[i])) dma_terminalne = true;   // deskryptor zostaje w platformie
+            break;
+        }
+        *d = {};   // widok rdzenia; tozsamosc zasobu zatrzymanego zostaje w deskryptory[i]
     }
 };
 

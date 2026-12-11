@@ -93,7 +93,8 @@ OCZEKIWANE = {
     'sterowniki/siec/e1000.cpp': ['zaalokuj_rx', 'zaalokuj_tx'],                     # W: ramka poza zasiegiem DMA
     'jadro/fs/loader.cpp': ['mapuj_segment_z_pliku', 'mapuj_stos_uzytkownika', 'mapuj_stos_uzytkownika',
                             'mapuj_segment_v2'],                                     # W: ramka przed mapowaniem U
-    'sterowniki/dma.cpp': ['dma_allocate', 'dma_allocate'],                          # W: zakres przed wydaniem
+    # 6-S.5a-VIRTIO-R: sterowniki/dma.cpp nie uzywa juz interfejsu zgodnosci (wycofanie dma_allocate rozlicza jawny
+    # wynik PmmZwolnijCiagleRamki w deskryptorze) - wpis ['dma_allocate', 'dma_allocate'] usuniety, lacznie 30 -> 28.
     'sterowniki/grafika/grafika.cpp': ['mapuj_bufor_tapety'],                        # W: mapowanie nieudane
 }
 WSZYSTKIE = sorted({str(p.relative_to(KORZEN)) for d in ('jadro', 'sterowniki')
@@ -110,7 +111,7 @@ sprawdz(set(znalezione) == set(OCZEKIWANE),
 for f, oczek in OCZEKIWANE.items():
     sprawdz(sorted(znalezione.get(f, [])) == sorted(oczek), f'I1 {f}: {len(oczek)} sklasyfikowanych wywolan '
             f'(znalezione: {sorted(znalezione.get(f, []))})')
-sprawdz(sum(len(v) for v in znalezione.values()) == 30, 'I1 lacznie 30 pozostalych wywolan (49 przed BOOT-SAFE-R)')
+sprawdz(sum(len(v) for v in znalezione.values()) == 28, 'I1 lacznie 28 pozostalych wywolan (49 przed BOOT-SAFE-R, 30 przed VIRTIO-R)')
 
 # --------------------------------------------------------------------------------------------- I2 migracja wlascicieli
 shm = bez_komentarzy(czytaj('jadro/bws/shm_obiekty.inc'))
@@ -140,7 +141,11 @@ sprawdz('WlasnoscRamek::zwolnij_strony_zmapowane' in zg and not WZORZEC_STARY.se
 zt = cialo(stos, 'bool stos_jadra_zwolnij_sprawdzone(')
 sprawdz('WlasnoscRamek::zwolnij_strony_zmapowane' in zt and not WZORZEC_STARY.search(zt), 'I2 stos Ring 0: zwolnienie z zachowaniem')
 zd = cialo(dma, 'WynikZwolnieniaRamki dma_release_wynik(')
-sprawdz('PmmZwolnijCiagleRamki(' in zd and zd.find('Skutek::ZACHOWANA') < zd.find('*buffer = {}'),
+# 6-S.5a-VIRTIO-R: rozliczenie wyniku przeniesione do rozlicz() (wspolne z wycofaniem dma_allocate); ten sam niezmiennik.
+zr = cialo(dma, 'void rozlicz(DmaBuffer* b, WynikZwolnieniaRamki w)')
+sprawdz('= PmmZwolnijCiagleRamki(buffer->physical_address' in zd and 'rozlicz(buffer, w);' in zd and zr.count('*b = {};') == 1 and
+        0 <= zr.find('if (s == WlasnoscRamek::Skutek::ZWOLNIONA) {') < zr.find('*b = {};') < zr.find('return;') <
+        zr.find('Skutek::ZACHOWANA) { b->stan = DmaStan::ZATRZYMANY;'),
         'I2 DMA: zakres ciagly z wynikiem, deskryptor zachowany przy ZACHOWANA')
 zk = cialo(vmm, 'static void zwolnij_odwolanie_kodu(')
 sprawdz(not WZORZEC_STARY.search(zk) and 'zwolnij_odpieczetowana_ramke_kodu(fiz)' in zk,

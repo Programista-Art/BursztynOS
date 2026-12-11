@@ -127,8 +127,10 @@ sprawdz(not blad, f'K5 konsumenci ZACHOWANA obejmuja NIEROZSTRZYGNIETA ({blad})'
 sprawdz('if (sk == WlasnoscRamek::Skutek::NIEROZSTRZYGNIETA) { ++shm_ramki_nierozstrzygniete; continue; }' in shm and
         shm.find('NIEROZSTRZYGNIETA) { ++shm_ramki_nierozstrzygniete; continue; }') < shm.find('o.fizyczne[p] = 0;'),
         'K5 SHM: PA zachowany dla NIEROZSTRZYGNIETA (przed zerowaniem)')
-zd = cialo(dma, 'WynikZwolnieniaRamki dma_release_wynik(')
-sprawdz(0 <= zd.find('Skutek::NIEROZSTRZYGNIETA) { ++g_dma_nierozstrzygniete; return w; }') < zd.find('*buffer = {};'),
+# 6-S.5a-VIRTIO-R: rozliczenie wyniku w rozlicz() (wspolne z wycofaniem dma_allocate); zerowanie tylko w galezi ZWOLNIONA.
+zr = cialo(dma, 'void rozlicz(DmaBuffer* b, WynikZwolnieniaRamki w)')
+sprawdz('Skutek::NIEROZSTRZYGNIETA) { b->stan = DmaStan::NIEROZSTRZYGNIETY; ++g_dma_nierozstrzygniete; return; }' in zr and
+        zr.count('*b = {};') == 1 and zr.find('*b = {};') < zr.find('return;') < zr.find('NIEROZSTRZYGNIETA)'),
         'K5 DMA: deskryptor zachowany dla NIEROZSTRZYGNIETA')
 sprawdz('return !tozsamosc_zachowana(s);' in cialo(wr, 'bool zniszcz_hierarchie(') and
         'if (tozsamosc_zachowana(s)) { tabela[i] = wpis; zatrzymana = true; }' in wr,

@@ -22,8 +22,6 @@
 #ifdef BURSZTYN_VIRTIO_HOST_TEST
 #include <cstring>
 #include <cstdio>
-extern bool host_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages);
-extern void host_dma_free(void* vaddr, uint64_t paddr, size_t pages);
 extern void mock_virtio_input_on_config_select(VirtioPciDevice* dev, uint8_t select, uint8_t subsel);
 extern void host_virtio_input_log(const char*) __attribute__((weak));
 extern uint64_t host_virtio_input_time_ns() __attribute__((weak));
@@ -31,13 +29,6 @@ extern uint64_t host_virtio_input_geometry_generation() __attribute__((weak));
 extern bool host_virtio_input_splash_active() __attribute__((weak));
 static void input_klog(const char* msg) { if(host_virtio_input_log)host_virtio_input_log(msg); }
 
-static bool input_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    return host_dma_alloc(size, alignment, vaddr, paddr, pages);
-}
-
-static void input_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    host_dma_free(vaddr, paddr, pages);
-}
 
 #else
 #include "sterowniki/dma.h"
@@ -50,25 +41,21 @@ extern "C" void* memcpy(void* dest, const void* src, size_t n);
 extern "C" size_t strlen(const char* s);
 #define input_klog klog_serial
 
-static bool input_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    DmaBuffer dma{};
-    if (!dma_allocate(size, alignment, &dma)) {
-        return false;
-    }
-    *vaddr = dma.virtual_address;
-    *paddr = dma.physical_address;
-    *pages = dma.page_count;
+#endif
+
+/* VIRTIO-R: deskryptor DmaBuffer wlasciciela = jedyne prawo zwolnienia; vaddr/paddr/pages to widoki. */
+static bool input_dma_alloc(VirtioPciDevice* dev, DmaBuffer* d, size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
+    if (!virtio_dma_przydziel(dev, size, alignment, d)) return false;
+    *vaddr = d->virtual_address;
+    *paddr = d->physical_address;
+    *pages = d->page_count;
     return true;
 }
 
-static void input_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    DmaBuffer dma{};
-    dma.virtual_address = vaddr;
-    dma.physical_address = paddr;
-    dma.page_count = pages;
-    dma_release(&dma);
+/* true = zwolnienie potwierdzone; false = deskryptor zaparkowany w urzadzeniu (terminalnym). Widoki zeruje wolajacy. */
+static bool input_dma_free(VirtioPciDevice* dev, DmaBuffer* d) {
+    return virtio_dma_zwolnij(dev, d);
 }
-#endif
 
 extern "C" int grafika_pobierz_mysz_x();
 extern "C" int grafika_pobierz_mysz_y();
@@ -496,15 +483,15 @@ bool virtio_input_prepare(VirtioInputDriver* drv, VirtioPciDevice* dev) {
         return false;
     }
     // Never overwrite an active instance or DMA quarantined after reset failure.
-    if (drv->dev || drv->eventq || drv->dma_virt) return false;
+    if (drv->dev || drv->eventq || drv->dma_virt || !dma_wolny(drv->dma)) return false;   // VIRTIO-R
     DiagPciAttempt diagnostic(DIAG_VIRTIO_INPUT,"Kontroler VirtIO Input","virtio-input",
         dev->bus,dev->slot,dev->func,dev->pci_vendor_id,dev->pci_device_id);
 
     // Zerowanie struktury sterownika
 #ifdef BURSZTYN_VIRTIO_HOST_TEST
-    std::memset(drv, 0, sizeof(VirtioInputDriver));
+    std::memset(static_cast<void*>(drv), 0, sizeof(VirtioInputDriver));   // zero = DmaBuffer PUSTY
 #else
-    memset(drv, 0, sizeof(VirtioInputDriver));
+    memset(static_cast<void*>(drv), 0, sizeof(VirtioInputDriver));   // zero = DmaBuffer PUSTY
 #endif
     drv->dev = dev;
     drv->irq_vector = -1;
@@ -600,7 +587,7 @@ bool virtio_input_prepare(VirtioInputDriver* drv, VirtioPciDevice* dev) {
     // 6. Alokacja stabilnego bufora DMA na pre-postowane deskryptory zdarzen
     const size_t dma_bytes = num_bufs * sizeof(VirtioInputEvent);
     virtio_pci_input_init_trace(dev, "event DMA allocate begin", dma_bytes);
-    if (!input_dma_alloc(dma_bytes, 4096, &drv->dma_virt, &drv->dma_phys, &drv->dma_pages)) {
+    if (!input_dma_alloc(dev, &drv->dma, dma_bytes, 4096, &drv->dma_virt, &drv->dma_phys, &drv->dma_pages)) {
         return input_init_failure(drv, "event DMA allocation failed");
     }
     virtio_pci_input_init_trace(dev, "event DMA allocate done/physical", drv->dma_phys);
@@ -1042,17 +1029,18 @@ bool virtio_input_reset(VirtioInputDriver* drv) {
     }
 
     // 4. Zwalnianie kolejek i pamieci DMA tylko w razie potwierdzonego resetu
+    bool dma_ok = true;   // VIRTIO-R
     if (reset_ok) {
         if (drv->eventq) {
-            virtqueue_destroy(drv->eventq);
+            dma_ok = virtqueue_destroy(drv->eventq) && dma_ok;
             drv->eventq = nullptr;
         }
         if (drv->statusq) {
-            virtqueue_destroy(drv->statusq);
+            dma_ok = virtqueue_destroy(drv->statusq) && dma_ok;
             drv->statusq = nullptr;
         }
         if (drv->dma_virt) {
-            input_dma_free(drv->dma_virt, drv->dma_phys, drv->dma_pages);
+            dma_ok = input_dma_free(drv->dev, &drv->dma) && dma_ok;
             drv->dma_virt = nullptr;
             drv->dma_phys = 0;
             drv->dma_pages = 0;
@@ -1070,7 +1058,7 @@ bool virtio_input_reset(VirtioInputDriver* drv) {
 
     __atomic_store_n(&drv->has_pending_events, false, __ATOMIC_RELEASE);
     __atomic_store_n(&drv->service_lock, 0U, __ATOMIC_RELEASE);
-    return reset_ok;
+    return reset_ok && dma_ok;   // VIRTIO-R
 }
 
 void virtio_input_reset_all(void) {

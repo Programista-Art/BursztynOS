@@ -23,9 +23,23 @@ int command_ready(Controller& xhc,uint8_t expected_slot=0) {
         xhc.enumeration.diagnostic_status=DIAG_TIMEOUT;log_controller(xhc,"command timeout");log_values("[USB command timeout] port=",xhc.enumeration.port," type=",xhc.enumeration.command_type);return -2;}
     return 0;
 }
+// VIRTIO-R: bufor enumeracji, ktorego nie wolno albo nie udalo sie zwolnic, NIE jest porzucany (dawniej data={} gubilo
+// jedyny deskryptor). Zywy bufor bez potwierdzonego Disable Slot -> ZATRZYMANY bez wyciszenia; deskryptor przechodzi do
+// urzadzenia (slot pozostaje enabled - nigdy nie zwalniany) albo do kontrolera (brak slotu) i kontroler przestaje
+// rozpoczynac nowe enumeracje. Jeden bufor enumeracji naraz, wiec jedno miejsce na wlasciciela wystarcza.
+void zachowaj_dane_enumeracji(Controller& xhc) {
+    DmaBuffer& b=xhc.enumeration.data;
+    if(dma_wolny(b))return;
+    dma_zatrzymaj_bez_wyciszenia(&b);
+    const uint8_t s=xhc.enumeration.slot;
+    if(s&&s<=xhc.enabled_slots&&dma_przenies(&xhc.devices[s].enum_zatrzymane,&b)) xhc.devices[s].dma_terminalny=true;
+    else if(dma_przenies(&xhc.enum_zatrzymane,&b)) xhc.dma_terminalny=true;
+    else return;   // nieosiagalne (kontroler terminalny nie enumeruje); deskryptor zostaje w xhc.enumeration
+    wypisz_log("[xHCI-ERR] Bufor enumeracji zatrzymany terminalnie (brak potwierdzonego zwolnienia lub wyciszenia).");
+}
 void enumeration_idle(Controller& xhc,bool safe_to_free) {
-    if(safe_to_free)dma_release(&xhc.enumeration.data);
-    else xhc.enumeration.data={}; // quarantine pending DMA until a confirmed Disable Slot
+    if(!safe_to_free || !dma_zwolnij_potwierdzone(&xhc.enumeration.data)) zachowaj_dane_enumeracji(xhc);
+    if(!dma_wolny(xhc.enumeration.data))return;   // nieosiagalne: deskryptora nie porzucamy
     xhc.wanted_transfer=xhc.wanted_setup=xhc.wanted_data=0;xhc.control_slot=0;
     xhc.enumeration=Enumeration{};
 }
@@ -52,7 +66,7 @@ bool enum_control(Controller& xhc,UsbSetupPacket setup,EnumStep next) {
     xhc.enumeration.due=deadline();xhc.enumeration.step=EnumStep::ControlWait;return true;
 }
 bool enum_buffer(Controller& xhc,size_t bytes) {
-    dma_release(&xhc.enumeration.data);
+    if(!dma_zwolnij_potwierdzone(&xhc.enumeration.data)){enumeration_fail(xhc);return false;}   // VIRTIO-R
     if(!bytes||bytes>USB_MAKSYMALNY_ROZMIAR_KONFIGURACJI||!allocate_dma(xhc,bytes,64,&xhc.enumeration.data)){
         enumeration_fail(xhc);return false;}
     return true;
@@ -91,6 +105,7 @@ void enumeration_step(Controller& xhc) {
         // command submission or waits in this scan. Retirement takes priority.
         for(uint32_t port=1;port<=xhc.max_ports;++port)if(xhc.ports[port].state==PortState::Retiring){
             e.port=uint8_t(port);e.slot=xhc.ports[port].slot;e.step=EnumStep::Retire;return;}
+        if(xhc.dma_terminalny)return;   // VIRTIO-R: kontroler z zasobem DMA terminalnym nie rozpoczyna nowych enumeracji
         for(uint32_t port=1;port<=xhc.max_ports;++port)if(xhc.ports[port].state==PortState::Queued){
             e.port=uint8_t(port);e.generation=xhc.ports[port].generation;xhc.ports[port].state=PortState::Enumerating;e.step=EnumStep::Reset;
             BootTiming::mark("connected port selected",port);return;}
@@ -232,8 +247,7 @@ void enumeration_step(Controller& xhc) {
         e.step=EnumStep::ReportDescriptor;return;
     case EnumStep::ReportDescriptor:
         if(!e.hid.raport_dlugosc||e.hid.raport_dlugosc>USB_MAKSYMALNY_ROZMIAR_KONFIGURACJI){e.step=EnumStep::Activate;return;}
-        dma_release(&e.data);
-        if(!allocate_dma(xhc,e.hid.raport_dlugosc,64,&e.data)){
+        if(!dma_zwolnij_potwierdzone(&e.data)||!allocate_dma(xhc,e.hid.raport_dlugosc,64,&e.data)){   // VIRTIO-R
             e.step=EnumStep::Activate;return;
         }
         enum_control(xhc,{0x81,6,0x2200,e.hid.interfejs,e.hid.raport_dlugosc},EnumStep::ReportDescriptorDone);return;
@@ -310,7 +324,7 @@ void enumeration_step(Controller& xhc) {
     }
     case EnumStep::RetireWait: {
         const int r=command_ready(xhc,e.slot);if(!r)return;
-        if(r>0){d.enabled=false;free_device(xhc,d);p.slot=0;
+        if(r>0){d.enabled=false;(void)free_device(xhc,d);p.slot=0;   // VIRTIO-R: porazka -> d.dma_terminalny, d nie zerowane
             p.state=p.reconnect?PortState::Queued:p.connection_seen?PortState::Failed:PortState::Empty;p.reconnect=false;}
         else p.state=PortState::Failed; // retain slot and all DMA on failed Disable
         enumeration_idle(xhc,r>0);return;

@@ -116,6 +116,9 @@ bool stos_jadra_przydziel(int pid, uint64_t* out_baza, uint64_t* out_szczyt);
 bool stos_jadra_zwolnij_sprawdzone(int pid);
 /* BOOT-SAFE-R2: kopia rekordu terminalnego slotu stosu (diagnostyka/testy; nie uprawnia do mapowania ani zwalniania). */
 bool stos_jadra_rekord(int pid, WlasnoscRamek::RekordZasobu* out);
+/* VIRTIO-R: true = slot stosu terminalny (nigdy nie przydzielany); loader nie wybiera takiego PID dla nowego procesu.
+ * Odczyt bez skutkow ubocznych; rekordu nie kasuje. PID poza zakresem: false. */
+bool stos_jadra_slot_terminalny(int pid);
 void stos_jadra_zwolnij(int pid);
 
 // Sprawdza, czy podany adres wirtualny (np. CR2) wpada w guard page stosu danego procesu.

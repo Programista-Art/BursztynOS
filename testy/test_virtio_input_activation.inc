@@ -2,6 +2,7 @@
 bool CzyRamkaWolna(uint64_t);
 struct InitMultiboot {
     std::vector<uint64_t> words{0};
+    bool publikuj_hhdm = true;   // VIRTIO-R: false = stan wczesnego rozruchu (przed publikacja HHDM przez VMM)
     void append(const void* bytes, size_t size) {
         const auto old=words.size(); words.resize(old+(size+7)/8,0);
         std::memcpy(words.data()+old,bytes,size);
@@ -24,6 +25,9 @@ struct InitMultiboot {
         const uint32_t end[]={0,8};append(end,sizeof(end));
         words[0]=words.size()*8;
         InicjalizujPMM(reinterpret_cast<uintptr_t>(words.data()));
+        // VIRTIO-R: sterowniki dzialaja po publikacji HHDM przez VMM (BOOT-SAFE R-B1: przed publikacja PMM zatrzymuje
+        // zwalniane ramki). Bez publikacji fikstura testowala stan nieosiagalny dla sterownikow.
+        if (publikuj_hhdm) PmmUstawDirectMapAktywny();
     }
 };
 

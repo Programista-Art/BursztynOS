@@ -22,20 +22,11 @@
 #include <cstdlib>
 #include <cstring>
 
-extern bool host_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages);
-extern void host_dma_free(void* vaddr, uint64_t paddr, size_t pages);
 extern void host_klog(const char* msg);
 extern uint64_t host_czas_monotoniczny_ns(void);
 
 #define blk_klog host_klog
 
-static bool blk_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    return host_dma_alloc(size, alignment, vaddr, paddr, pages);
-}
-
-static void blk_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    host_dma_free(vaddr, paddr, pages);
-}
 
 static inline uint64_t blk_monotonic_ns(void) {
     return host_czas_monotoniczny_ns();
@@ -52,24 +43,6 @@ static inline uint64_t blk_monotonic_ns(void) {
 
 #define blk_klog klog_serial
 
-static bool blk_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    DmaBuffer dma{};
-    if (!dma_allocate(size, alignment, &dma)) {
-        return false;
-    }
-    *vaddr = dma.virtual_address;
-    *paddr = dma.physical_address;
-    *pages = dma.page_count;
-    return true;
-}
-
-static void blk_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    DmaBuffer dma{};
-    dma.virtual_address = vaddr;
-    dma.physical_address = paddr;
-    dma.page_count = pages;
-    dma_release(&dma);
-}
 
 static inline uint64_t blk_monotonic_ns(void) {
     if (hpet_dostepny()) {
@@ -78,6 +51,20 @@ static inline uint64_t blk_monotonic_ns(void) {
     return 0;
 }
 #endif
+
+/* VIRTIO-R: deskryptor DmaBuffer wlasciciela = jedyne prawo zwolnienia; vaddr/paddr/pages to widoki. */
+static bool blk_dma_alloc(VirtioPciDevice* dev, DmaBuffer* d, size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
+    if (!virtio_dma_przydziel(dev, size, alignment, d)) return false;
+    *vaddr = d->virtual_address;
+    *paddr = d->physical_address;
+    *pages = d->page_count;
+    return true;
+}
+
+/* true = zwolnienie potwierdzone; false = deskryptor zaparkowany w urzadzeniu (terminalnym). Widoki zeruje wolajacy. */
+static bool blk_dma_free(VirtioPciDevice* dev, DmaBuffer* d) {
+    return virtio_dma_zwolnij(dev, d);
+}
 
 // Punkt kontrolny audio w petli oczekiwania na urzadzenie (jadro/dzwiek/punkt_kontrolny_audio.h). Czas pracy
 // audio nie jest czasem odpytywania urzadzenia: termin przesuwa sie o niego (lacznie najwyzej o `limit_ns`), wiec
@@ -239,21 +226,22 @@ static bool virtio_blk_reset_locked(VirtioBlkDriver* drv) {
         reset_confirmed = true;
     }
 
+    bool dma_ok = true;   // VIRTIO-R: wynik zwolnienia DMA propagowany do wolajacego
     if (reset_confirmed) {
         if (drv->vq) {
-            virtqueue_destroy(drv->vq);
+            dma_ok = virtqueue_destroy(drv->vq) && dma_ok;
             drv->vq = nullptr;
         }
         if (drv->ctrl_vaddr) {
             blk_secure_zero(drv->ctrl_vaddr, sizeof(VirtioBlkControl));
-            blk_dma_free(drv->ctrl_vaddr, drv->ctrl_paddr, drv->ctrl_pages);
+            dma_ok = blk_dma_free(drv->dev, &drv->ctrl_dma) && dma_ok;
             drv->ctrl_vaddr = nullptr;
             drv->ctrl_paddr = 0;
             drv->ctrl_pages = 0;
         }
         if (drv->data_vaddr) {
             blk_secure_zero(drv->data_vaddr, drv->data_size);
-            blk_dma_free(drv->data_vaddr, drv->data_paddr, drv->data_pages);
+            dma_ok = blk_dma_free(drv->dev, &drv->data_dma) && dma_ok;
             drv->data_vaddr = nullptr;
             drv->data_paddr = 0;
             drv->data_pages = 0;
@@ -271,7 +259,7 @@ static bool virtio_blk_reset_locked(VirtioBlkDriver* drv) {
         drv->total_flushes = 0;
         drv->total_sectors_read = 0;
         drv->total_sectors_written = 0;
-        return true;
+        return dma_ok;
     } else {
         // KWARANTANNA DMA:
         // Brak potwierdzenia zatrzymania silnika urzadzenia. Zwalnianie pamieci do puli ogolnej
@@ -852,7 +840,7 @@ bool virtio_blk_init(VirtioPciDevice* dev) {
 
     // Krok 3: Alokacja buforow DMA
     if (!drv->ctrl_vaddr) {
-        if (!blk_dma_alloc(sizeof(VirtioBlkControl), 64, &drv->ctrl_vaddr, &drv->ctrl_paddr, &drv->ctrl_pages)) {
+        if (!blk_dma_alloc(dev, &drv->ctrl_dma, sizeof(VirtioBlkControl), 64, &drv->ctrl_vaddr, &drv->ctrl_paddr, &drv->ctrl_pages)) {
             blk_klog("[VIRTIO-BLK] DMA alloc failed for ctrl buffer");
             virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
             return false;
@@ -862,9 +850,9 @@ bool virtio_blk_init(VirtioPciDevice* dev) {
 
     if (!drv->data_vaddr) {
         drv->data_size = VIRTIO_BLK_BOUNCE_BUFFER_SIZE;
-        if (!blk_dma_alloc(drv->data_size, 4096, &drv->data_vaddr, &drv->data_paddr, &drv->data_pages)) {
+        if (!blk_dma_alloc(dev, &drv->data_dma, drv->data_size, 4096, &drv->data_vaddr, &drv->data_paddr, &drv->data_pages)) {
             blk_klog("[VIRTIO-BLK] DMA alloc failed for data bounce buffer");
-            blk_dma_free(drv->ctrl_vaddr, drv->ctrl_paddr, drv->ctrl_pages);
+            blk_dma_free(dev, &drv->ctrl_dma);
             drv->ctrl_vaddr = nullptr;
             virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
             return false;
@@ -880,9 +868,9 @@ bool virtio_blk_init(VirtioPciDevice* dev) {
     drv->vq = virtqueue_create(dev, 0);
     if (!drv->vq) {
         blk_klog("[VIRTIO-BLK] virtqueue_create failed for queue 0");
-        blk_dma_free(drv->data_vaddr, drv->data_paddr, drv->data_pages);
+        blk_dma_free(dev, &drv->data_dma);
         drv->data_vaddr = nullptr;
-        blk_dma_free(drv->ctrl_vaddr, drv->ctrl_paddr, drv->ctrl_pages);
+        blk_dma_free(dev, &drv->ctrl_dma);
         drv->ctrl_vaddr = nullptr;
         virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
         return false;
@@ -930,11 +918,14 @@ bool virtio_blk_init(VirtioPciDevice* dev) {
             }
             drv->use_msix = false;
         }
+        // VIRTIO-R: zapis DRIVER_OK mogl uaktywnic DMA; zwolnienie dopiero po potwierdzonym resecie (inaczej
+        // virtio_dma_zwolnij zatrzymuje bufory w urzadzeniu, ktore staje sie terminalne).
+        (void)virtio_pci_reset(dev);
         virtqueue_destroy(drv->vq);
         drv->vq = nullptr;
-        blk_dma_free(drv->data_vaddr, drv->data_paddr, drv->data_pages);
+        blk_dma_free(dev, &drv->data_dma);
         drv->data_vaddr = nullptr;
-        blk_dma_free(drv->ctrl_vaddr, drv->ctrl_paddr, drv->ctrl_pages);
+        blk_dma_free(dev, &drv->ctrl_dma);
         drv->ctrl_vaddr = nullptr;
         virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
         return false;
