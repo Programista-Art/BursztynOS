@@ -135,3 +135,6 @@ jadro/siec/tls_test_ca.generated.h
 # Lokalne artefakty testowe Bursztynowej Tarczy
 /.tarcza-test/
 .granica-obrazu/
+
+# --- kontenery UAK (F1) ---
+/.uak-test/

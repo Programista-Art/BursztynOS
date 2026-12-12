@@ -1,0 +1,12 @@
+nazwa = "Mikro Edytor (kontener)"
+autor = "Programista Art"
+wersja = "0.1"
+poziom_zaufania = 5
+plik_startowy = "jd/edytor.bur"
+kontener = "1"
+uprawnienia = [
+    "okna",
+    "pliki_czytaj",
+    "ustawienia_aplikacji",
+    "kontener"
+]

@@ -32,6 +32,7 @@ Artefakty lokalne (`*.o`, `*.iso`, `isodir/`, katalogi `.*-test`) są w `.gitign
 | `bsf/` | System czcionek BSF |
 | `biblioteki/` | Zależności zewnętrzne (mbedTLS) |
 | `obrazy/` | Dekodery obrazów, tapety źródłowe |
+| `kontenery/` | Bundle wzorcowe kontenerów UAK (`.uak`): specyfikacja `kontener.cfg`, manifest, zasoby — patrz `docs/kontenery-uak.md` |
 | `czcionki/`, `dane/`, `ikonki/` | Zasoby pakowane do ISO |
 | `gry/` | Gry (np. snake) |
 | `image/` | Zrzuty / materiały README (marketing) |
@@ -49,6 +50,7 @@ Artefakty lokalne (`*.o`, `*.iso`, `isodir/`, katalogi `.*-test`) są w `.gitign
 | `siec/` | stos sieci jądra, TLS / port mbedTLS |
 | `aktualizacja/` | OTA / aktualizacja systemu (strona jądra) |
 | `diag/` | diagnostyka systemu (Ring 0) |
+| `kontener/` | parser `kontener.cfg` dla kontenerów UAK (nagłówek współdzielony z narzędziami hosta; brak integracji z jądrem do F2/F3) |
 | `rdzen/` | `kernel.cpp` i wspólne nagłówki startu / tożsamości |
 
 Aplikacje Ring 3 dla ekranu/tapet/instalatora nadal leżą w `programy/{ekran,tapety,instalator}/` — jednostki w `jadro/gui/` to strona jądra / formaty linkowane do blobów.

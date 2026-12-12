@@ -1,0 +1,21 @@
+# Polityka startu (.cebula). Plik czyta jadro/fs/loader.cpp:pakiet_parsuj_manifest_tekst.
+# Klucze rozpoznawane przez loader: poziom_zaufania, nazwa, autor, wersja, plik_startowy, uprawnienia.
+# Nazwy uprawnien rozpoznawane: okna, pliki_czytaj, pliki_zapisz, ustawienia_aplikacji,
+# okno_podrzedne, system_config, siec, uruchom_program, sterownik, debug (loader.cpp:1923-1942).
+
+nazwa = "Alpine Linux (kontener)"
+autor = "UNITRONIX"
+wersja = "0.1"
+poziom_zaufania = 5
+plik_startowy = "mikro/gosc.cfg"
+uprawnienia = [
+    "okna",
+    "pliki_czytaj",
+    "ustawienia_aplikacji"
+]
+
+# Dwa pola ponizej sa swiadomie pozorne: loader je POMIJA (zna tylko szesc kluczy wyzej), a prawa
+# "kontener" nie ma jeszcze w zbiorze PRAWO_* (bit 11 dochodzi w F3). To materialny dowod ryzyka R7
+# z planu - manifest moze deklarowac wiecej, niz jadro egzekwuje. Nie usuwac bez F3.
+kontener = "1"
+ikona = "ikona.png"

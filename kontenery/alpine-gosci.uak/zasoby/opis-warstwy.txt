@@ -1,0 +1,8 @@
+Warstwa tylko-do-odczytu kontenera alpine-gosci.
+
+Ten katalog trafia do widoku goSCIA jako /zasoby z mapowaniem "/zasoby=readonly"
+(kontener.cfg). Zapis w te warstwe musi byc odrzucany przez widok sciezek z F2 -
+jezeli gosc cos tu zapisze, kontener wyszedl poza bundle.
+
+Obraz Alpine celowo NIE lezy tutaj: przekracza MAKS_PLIK (64 MiB) i nie ma dozwolonego
+rozszerzenia. Opis i wiazanie skrotem sa w mikro/gosc.cfg.

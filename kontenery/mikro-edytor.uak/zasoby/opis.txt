@@ -1,0 +1,2 @@
+Zasoba tylko-do-odczytu wewnatrz kontenera. Sluzy jako przyklad warstwy "zasoby" i jako wejscie
+testu obiegu bundli (narzedzia/kontener_pak.py obieg).

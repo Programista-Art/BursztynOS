@@ -3658,6 +3658,52 @@ test-ustawienia-aplikacji-host:
 	g++ -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_ustawienia_aplikacji_host.cpp -o .bsf-test/ustawienia-aplikacji
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/ustawienia-aplikacji
 
+# --- Kontenery UAK (F1): glowa "kontener.cfg", bundla .uak jako kontener BZP3, walidator bundli.
+# Walidator czyta TEN SAM naglowek co jadro (jadro/kontener/kontener_manifest.h), wiec kontener,
+# ktory przyjmie kontener_pak.py, przyjmie tez parser jadra.
+.PHONY: kontener-walidator kontener-archiwum test-kontener-manifest-host test-kontener-archiwum-host test-kontener-obieg-host test-kontener-tier-v-host test-kontenery-host
+
+kontener-walidator:
+	@mkdir -p .bsf-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -static-libstdc++ -static-libgcc testy/kontener_walidator_host.cpp -o .bsf-test/kontener-walidator
+
+test-kontener-manifest-host:
+	@mkdir -p .bsf-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_kontener_manifest_host.cpp -o .bsf-test/kontener-manifest
+	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/kontener-manifest
+
+# Bundla wzorcowa: kontenery/mikro-edytor.uak + wygenerowany jd/edytor.bur (placeholder; wlasciwy
+# binary microBursztyn dochodzi w F3). Nie trafia do gita - .bsf-test jest ignorowany.
+.bsf-test/mikro-edytor.uak/jd/edytor.bur: kontenery/mikro-edytor.uak/kontener.cfg kontenery/mikro-edytor.uak/opis.aplikacji kontenery/mikro-edytor.uak/ikona.png kontenery/mikro-edytor.uak/zasoby/opis.txt
+	@mkdir -p .bsf-test
+	rm -rf .bsf-test/mikro-edytor.uak && cp -r kontenery/mikro-edytor.uak .bsf-test/mikro-edytor.uak
+	$(PYTHON) -c "import pathlib; p=pathlib.Path('.bsf-test/mikro-edytor.uak/jd'); p.mkdir(); (p/'edytor.bur').write_bytes(b'BUR\x00'+bytes((i*7+3)&0xFF for i in range(4096)))"
+
+test-kontener-archiwum-host: kontener-archiwum kontener-walidator .bsf-test/mikro-edytor.uak/jd/edytor.bur
+	$(PYTHON) narzedzia/kontener_pak.py spakuj .bsf-test/mikro-edytor.uak .bsf-test/mikro-edytor.bzp3
+	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/kontener-archiwum .bsf-test/mikro-edytor.bzp3
+
+# Budowa testu archiwum raz; dwoje konsumentow (tier N i tier V) odpala te sama glowa GaleriaPak.
+kontener-archiwum:
+	@mkdir -p .bsf-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_kontener_archiwum_host.cpp -o .bsf-test/kontener-archiwum
+
+test-kontener-obieg-host: kontener-walidator .bsf-test/mikro-edytor.uak/jd/edytor.bur
+	$(PYTHON) narzedzia/kontener_pak.py obieg .bsf-test/mikro-edytor.uak
+
+# Bundla tier V (Alpine): cala zawartosc jest w gicie, wiec walidacja i obieg ida prosto na
+# kontenery/alpine-gosci.uak. Tier V NIE startuje w systemie - ten cel dowodzi formatu i polityki.
+test-kontener-tier-v-host: kontener-archiwum kontener-walidator
+	$(PYTHON) narzedzia/kontener_pak.py sprawdz kontenery/alpine-gosci.uak
+	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/kontener-walidator --print kontenery/alpine-gosci.uak
+	$(PYTHON) narzedzia/kontener_pak.py spakuj kontenery/alpine-gosci.uak .bsf-test/alpine-gosci.bzp3
+	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/kontener-archiwum .bsf-test/alpine-gosci.bzp3
+	$(PYTHON) narzedzia/kontener_pak.py obieg kontenery/alpine-gosci.uak
+
+# Ochrona sciezki kontenera to decyzja jądra, nie tylko narzedzia: test-ochrona-sciezek-host dokleja sie
+# do celu zbiorczego, zeby "make test-kontenery-host" byla cala weryfikacja podwalin naraz.
+test-kontenery-host: test-kontener-manifest-host test-kontener-archiwum-host test-kontener-obieg-host test-kontener-tier-v-host test-ochrona-sciezek-host
+
 .PHONY: test-galeria-pak-host
 test-galeria-pak-host:
 	@mkdir -p .bsf-test
