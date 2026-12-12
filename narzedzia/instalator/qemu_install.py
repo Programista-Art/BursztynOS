@@ -120,8 +120,9 @@ class Qmp:
                     ppm.replace(path)
 
 class Guest:
-    def __init__(self, directory, target, sentinel, iso=None, usb=False, visible=False, target_backend="virtio"):
+    def __init__(self, directory, target, sentinel, iso=None, usb=False, visible=False, target_backend="virtio", trace_block=False):
         self.dir=directory;directory.mkdir()
+        self.trace_block=trace_block
         self.log=directory/'serial.log'
         self.qmp_path=Path('/tmp')/f'bursztyn-inst-{os.getpid()}-{directory.name}.sock'
         if self.qmp_path.exists(): self.qmp_path.unlink()
@@ -158,6 +159,9 @@ class Guest:
                 # the target instead of installer mode.
                 args+=['-drive',f'if=none,id=media,format=raw,readonly=on,file={iso}',
                        '-device','ide-cd,drive=media,bus=ide.0,bootindex=1']
+        if trace_block:
+            for event in ('virtio_blk_handle_read','virtio_blk_handle_write','virtio_blk_rw_complete','virtio_blk_req_complete'):
+                args+=['-trace','enable='+event]
         with (directory/'qemu.log').open('wb') as out: self.proc=subprocess.Popen(args,stdout=out,stderr=out)
         (directory/'pid').write_text(str(self.proc.pid))
         deadline=time.monotonic()+30
@@ -171,6 +175,8 @@ class Guest:
     def wait(self, needle, timeout=300):
         end=time.monotonic()+timeout;next_snapshot=time.monotonic()+60
         while time.monotonic()<end:
+            if self.trace_block and (self.dir/'qemu.log').stat().st_size>64*1024*1024:
+                raise RuntimeError('Block trace exceeded the 64 MiB diagnostic budget')
             text=self.log.read_text(errors='replace') if self.log.exists() else ''
             if needle in text:return text
             if '[KERNEL-PANIC]' in text or '[INSTALL] Instalacja nie powiodla' in text:

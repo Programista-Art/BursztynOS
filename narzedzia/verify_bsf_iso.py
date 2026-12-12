@@ -5,10 +5,12 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import os
 from bsf_release_assets import assets as release_assets
 
 root = pathlib.Path(__file__).resolve().parents[1]
 iso = pathlib.Path(sys.argv[1]).resolve()
+settings=pathlib.Path(os.environ.get('BURSZTYN_SETTINGS_BINARY',str(root/'ustawienia.bin')))
 assets = release_assets(root)
 with tempfile.TemporaryDirectory(prefix='bsf-iso-') as directory:
     target = pathlib.Path(directory)
@@ -21,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix='bsf-iso-') as directory:
                         '-extract', source, str(destination)],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     for original, packaged in [(p, target / font_dir.get(p.suffix.lower(), 'ttf') / p.name) for p in assets] + [
-            (root / 'ustawienia.bin', target / 'ustawienia.bur')]:
+            (settings, target / 'ustawienia.bur')]:
         if hashlib.sha256(original.read_bytes()).digest() != hashlib.sha256(packaged.read_bytes()).digest():
             raise SystemExit('BSF ISO mismatch: ' + original.name)
 print('BSF ISO: PASS,', len(assets), 'font/license/source assets and Settings verified')

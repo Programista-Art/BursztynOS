@@ -24,8 +24,7 @@ class Settings : public Okno {
   OknoDialogowe informacja_zapisu{"Ustawienia", "", PrzyciskiDialogu::TylkoOk};
   static void pokaz_wynik(bool sukces,const char* tekst,void* dane) {
     auto* self=static_cast<Settings*>(dane);
-    self->informacja_zapisu.ustaw_wiadomosc(tekst);
-    self->informacja_zapisu.ustaw_typ_dialogu(sukces?TypDialogu::Sukces:TypDialogu::Blad);
+    SettingsUI::przygotuj_informacje(self->informacja_zapisu,ui_skala(),sukces,tekst);
     self->informacja_zapisu.pokaz(self->zarzadca_popupow(),self->kontrolka_glowna());
   }
   SettingsUI::ThemesPage* themes{};

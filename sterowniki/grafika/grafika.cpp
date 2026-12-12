@@ -5076,6 +5076,9 @@ void grafika_obsluz_bezczynnosc() {
             auto* row = reinterpret_cast<volatile uint32_t*>(fb + size_t(y) * pitch);
             for (uint32_t x = 0; x < aktywny_ekran->PobierzSzerokosc(); ++x) row[x] = 0;
         }
+        // A complete black frame satisfies the publication contract after a
+        // modeset, even while desktop/cursor presentation remains suppressed.
+        PrezentacjaStartu::przygotowana();
         aktywny_ekran->KopiujNaEkran(const_cast<uint8_t*>(fb));
         klog_serial("[IDLE] screen blank\n");
     } else if (!zgas && ekran_wygaszony) {

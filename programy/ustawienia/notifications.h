@@ -1,7 +1,16 @@
 #pragma once
 #include "bursztyn_ui/usluga_ui_protokol.h"
 #include "bursztyn_gui.h"
+#include "bursztyn_ui/okno_dialogowe.h"
 namespace SettingsUI {
+inline void przygotuj_informacje(BursztynUI::OknoDialogowe& dialog,
+    SkalaUI skala,bool sukces,const char* tekst) {
+    // Measure/wrap in the current DPI before pokaz() computes the rectangle.
+    // Popup registration applies DPI too late for a previously created dialog.
+    dialog.ustaw_skale_dpi(skala);
+    dialog.ustaw_typ_dialogu(sukces?BursztynUI::TypDialogu::Sukces:BursztynUI::TypDialogu::Blad);
+    dialog.ustaw_wiadomosc(tekst);
+}
 inline void (*informacja_awaryjna)(bool,const char*,void*) = nullptr;
 inline void* kontekst_informacji = nullptr;
 inline bool powiadom(bool sukces, const char* tekst) {

@@ -4785,6 +4785,14 @@ void test_virtio_gpu_resource_create_2d() {
     TEST_ASSERT(virtio_gpu_cmd_resource_create_2d(drv, 2, VIRTIO_GPU_FORMAT_B8G8R8X8_UNORM, 800, 600), "resource_create_2d");
     TEST_ASSERT(virtio_gpu_cmd_resource_unref(drv, 2), "resource_unref");
 
+    TEST_ASSERT(virtio_gpu_setup_framebuffer(drv,800,600), "Existing framebuffer for resource identity regression");
+    const uint32_t other_id=drv->resource_id==1?2:1;
+    g_mock.gpu_commands_seen.clear();
+    TEST_ASSERT(virtio_gpu_cmd_resource_create_2d(drv,other_id,VIRTIO_GPU_FORMAT_B8G8R8X8_UNORM,800,600), "Distinct resource with equal dimensions");
+    const std::vector<uint32_t> create_command={VIRTIO_GPU_CMD_RESOURCE_CREATE_2D};
+    TEST_ASSERT(g_mock.gpu_commands_seen==create_command, "Equal dimensions must not skip CREATE for a distinct resource ID");
+    TEST_ASSERT(virtio_gpu_cmd_resource_unref(drv,other_id), "Release distinct test resource");
+
     virtio_gpu_reset(drv);
     virtio_gpu_reset_all();
 }

@@ -10,6 +10,11 @@
 
 static unsigned checks;
 #define CHECK(x) do { ++checks; if (!(x)) { fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); abort(); } } while(0)
+struct DialogProbe : BursztynUI::OknoDialogowe {
+    using OknoDialogowe::OknoDialogowe;
+    size_t lines()const{return liczba_linii_;}
+    const char* line(size_t i)const{return linie_[i].tekst;}
+};
 static bool zapis_ok = true;
 static std::string zapis;
 static BursztynUI::UslugaUi::PowiadomienieZadanie ostatnie{};
@@ -27,6 +32,23 @@ static uint64_t transport(uint64_t nr,uint64_t endpoint,uint64_t msg,uint64_t,ui
     CHECK(BursztynUI::UslugaUi::powiadomienie_poprawne(ostatnie));return 1;
 }
 int main() {
+    {
+        using namespace BursztynUI;
+        DialogProbe dialog("Ustawienia","",PrzyciskiDialogu::TylkoOk);
+        ZarzadcaPopupow popup;
+        // Reuse the same early-created native dialog after multiple DPI changes.
+        for(unsigned scale:{100U,125U,150U,200U,100U}) {
+            SkalaUI dpi=SkalaUI::procent(scale);
+            popup.ustaw_skale_dpi(dpi);
+            popup.ustaw_geometrie_wlasciciela({0,0,1920,1080},{0,0,1920,1000});
+            SettingsUI::przygotuj_informacje(dialog,dpi,true,"Przywrócono domyślne ustawienia energii.");
+            CHECK(dialog.pokaz(popup));CHECK(dialog.lines()>0);
+            for(size_t i=0;i<dialog.lines();++i)
+                CHECK(CzcionkaUI::zmierz_tekst(dialog.line(i),dpi)<=dialog.szerokosc()-84*dpi);
+            CHECK(strstr(dialog.line(dialog.lines()-1),"energii.")!=nullptr);
+            popup.zamknij();
+        }
+    }
     BursztynUI::Przycisk selected("Energia"),other("System");
     SettingsUI::zaznacz_nawigacje(selected,true);
     SettingsUI::zaznacz_nawigacje(other,false);

@@ -14,6 +14,7 @@ from instalator.qemu_install import Guest, install, installer_iso, sha, sparse, 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--disk-backend',choices=('virtio','ahci'),default='virtio')
 parser.add_argument('--source-tree',type=Path)
+parser.add_argument('--trace-block',action='store_true',help='Bounded QEMU VirtIO block request/completion trace (64 MiB)')
 args=parser.parse_args()
 parent = ROOT / '.bsf-test'
 out = Path(tempfile.mkdtemp(prefix='installed-sec-', dir=parent))
@@ -23,7 +24,7 @@ sparse(disk, 4 * 1024**3)
 sparse(sentinel, 64 * 1024**2)
 sentinel_sha = sha(sentinel)
 iso = installer_iso(out,args.source_tree)
-guest = Guest(out / 'installer', disk, sentinel, iso, target_backend=args.disk_backend)
+guest = Guest(out / 'installer', disk, sentinel, iso, target_backend=args.disk_backend, trace_block=args.trace_block)
 try:
     install(guest, disk, sentinel, target_fingerprint(disk), sentinel_sha)
 finally:

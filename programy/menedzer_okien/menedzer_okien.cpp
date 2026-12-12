@@ -2355,6 +2355,10 @@ void obsluz_toasty(const bws_zdarzenie* e = nullptr) {
     static int poprzednia_szer=0,poprzednia_wys=0,poprzednia_skala=0;
     if (poprzednia_szer!=screen_w || poprzednia_wys!=screen_h || poprzednia_skala!=ui_skala().procent()) {
         poprzednia_szer=screen_w;poprzednia_wys=screen_h;poprzednia_skala=ui_skala().procent();
+        // WM owns these passive controls outside AplikacjaGUI's DPI tree.
+        // Apply DPI before wrapping and measuring both active and reused slots.
+        for(size_t i=0;i<toasty->MAKS_TOASTOW;++i)
+            toasty->powiadomienie(i).ustaw_skale_dpi(ui_skala());
         toasty->odswiez_geometrie(ui_skala());
     }
     if (e && e->typ==BWS_ZDARZENIE_MOTYW_ZMIENIONY) z.zaktualizuj_motyw();
@@ -3401,7 +3405,6 @@ extern "C" __attribute__((noreturn)) void _start() {
         if (zdarzenie.typ==BWS_ZDARZENIE_IPC_READY && zasobnik)
             zasobnik->odswiez(gui_czas_monotoniczny_ns(),true);
         odswiez_zasobnik(gui_czas_monotoniczny_ns());
-        obsluz_toasty(&zdarzenie);
         if(zdarzenie.typ==BWS_ZDARZENIE_KLAWISZ_FIZYCZNY)desktop_modifiers=zdarzenie.przyciski;
         if(zdarzenie.typ==BWS_ZDARZENIE_BLUR)obsluz_gest_pulpitu(zdarzenie);
         if(zdarzenie.typ==BWS_ZDARZENIE_EKRAN){
@@ -3437,6 +3440,9 @@ extern "C" __attribute__((noreturn)) void _start() {
             zaktualizuj_cache_przycisku(ui_skala_procent);
             rozmiesc_ikony_ekranu();zarejestruj_pulpit_jako_cel_drop();aktualizuj_overlay_menu();RysujPulpit(true);
             if(geometry.generation)gui_potwierdz_geometrie_pulpitu(geometry);
+            // Modeset removes compositor popup surfaces. Re-register active
+            // notifications using the current geometry before waiting again.
+            obsluz_toasty(&zdarzenie);
             continue;
         }
         if (zdarzenie.typ == BWS_ZDARZENIE_MOTYW_ZMIENIONY) {
@@ -3453,8 +3459,10 @@ extern "C" __attribute__((noreturn)) void _start() {
             g_cached_skala = 0;
             zaktualizuj_cache_przycisku(ui_skala_procent);
             RysujPulpit(true);
+            obsluz_toasty(&zdarzenie);
             continue;
         }
+        obsluz_toasty(&zdarzenie);
         const uint64_t stara_sygnatura = sygnatura_okien();
         odswiez_snapshot_okien();
         const bool lifecycle =
