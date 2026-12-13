@@ -1,0 +1,19 @@
+#!/usr/bin/python3 -IB
+"""Uprzaz 6-S.5a-FAIL-PROC (SYNTETYCZNA): git bez sieci. 'fetch' pomijany; 'status --porcelain --untracked-files=no'
+pomija WYLACZNIE zmiany zadeklarowane jawnie (UPRZAZ_ZMIANY_DOZWOLONE, korekta przed commitem wlasciciela) - kazda inna
+zmiana sledzona nadal blokuje krok 1. Pozostale polecenia: rzeczywisty git (repozytorium tylko do odczytu). Rejestr: git.log."""
+import os, subprocess, sys
+a = sys.argv[1:]
+log = open(os.path.join(os.environ['UPRZAZ_KAT'], 'git.log'), 'a')
+if a[:1] == ['fetch']:
+    log.write(f'fetch pominiety: {a}\n')
+    sys.exit(0)
+if a == ['status', '--porcelain', '--untracked-files=no']:
+    r = subprocess.run(['/usr/bin/git'] + a, capture_output=True, text=True)
+    dozw = set(x for x in os.environ.get('UPRZAZ_ZMIANY_DOZWOLONE', '').split(':') if x)
+    wsz = r.stdout.splitlines()
+    zost = [l for l in wsz if not (l[:3] == ' M ' and l[3:] in dozw)]
+    log.write(f'status: {len(wsz)} wpisow, odfiltrowane zadeklarowane: {sorted(set(wsz) - set(zost))}\n')
+    sys.stdout.write(''.join(l + '\n' for l in zost))
+    sys.exit(r.returncode)
+os.execv('/usr/bin/git', ['git'] + a)

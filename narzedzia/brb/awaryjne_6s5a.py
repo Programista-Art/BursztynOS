@@ -35,6 +35,7 @@ sys.path.insert(0, str(KAT))
 
 FORMAT_KONTRAKTU = 'bursztyn-kontrakt-awaryjny-6s5a'
 FORMAT_DOWODOW = 'bursztyn-dowody-awaryjne-6s5a'
+FORMAT_DECYZJI = 'bursztyn-decyzja-awaryjna-6s5a'
 POLITYKA = 'POLITYKA_AWARYJNA_6S5A_v1'
 WEJSCIA_NARZEDZI = ('awaryjne_6s5a.py', 'sesja_awaryjna_6s5a.py', 'kontrakt_kvm3_6s5a.py', 'uruchom_obciazenie.py',
                     'manifest_narzedzi_kvm3p.py', 'uklad_jadra_kvm3.py', 'migawka_6s5a.py')
@@ -673,27 +674,44 @@ def ocen_fdma(oc, dw, obs, uklad):
 OCENY = {'FH1': ocen_fh1, 'FH4': ocen_fh4, 'FDMA': ocen_fdma}
 
 
+def wynik_decyzji(decyzja, ka, toz, odrzucenia=(), braki=(), spelnione=()):
+    """Jedyny konstruktor wyniku decyzji (schemat FORMAT_DECYZJI) - kazda sciezka, takze wczesna (W-1).
+    kod == KODY_DECYZJI[decyzja] zawsze. Tozsamosc (scenariusz, sesja) WYLACZNIE z kontraktu awaryjnego poprawnego
+    wg bledy_kontraktu_awaryjnego i zgodnego co do sesji z kontraktem tozsamosci; nigdy z dowodow. Inaczej None."""
+    zaufany = (isinstance(ka, dict) and not bledy_kontraktu_awaryjnego(ka) and isinstance(toz, dict) and
+               ka.get('sesja') is not None and ka.get('sesja') == toz.get('sesja'))
+    return {'format': FORMAT_DECYZJI, 'polityka': POLITYKA,
+            'scenariusz': ka['scenariusz'] if zaufany else None, 'sesja': ka['sesja'] if zaufany else None,
+            'decyzja': decyzja, 'kod': KODY_DECYZJI[decyzja], 'odrzucenia': list(odrzucenia), 'braki': list(braki),
+            'spelnione': list(spelnione),
+            'uwaga': 'EXPECTED FAILURE IS NOT AUTOMATIC SUCCESS; DEVICE STOP REQUEST IS NOT DMA QUIESCENCE; '
+                     'TERMINAL RETENTION IS NOT SUCCESSFUL RELEASE'}
+
+
+# Bledy struktury dowodow o poprawnym formacie (np. obserwacja nie-slownik, pole zlego typu): brak danych, nie wyjatek.
+BLEDY_STRUKTURY = (KeyError, TypeError, AttributeError, ValueError, IndexError, struct.error)
+
+
 def decyduj(kat, ka, toz, uklad, elf_sha):
-    """Czysta funkcja decyzji (testowana fikstura). Zwraca slownik decyzji."""
+    """Czysta funkcja decyzji (testowana fikstura). Zwraca slownik decyzji (zawsze schemat wynik_decyzji).
+    Dowody brakujace / nieczytelne / znieksztalcone -> NIEKOMPLETNE (kod 2), nigdy wyjatek ani przypadkowy kod 1."""
     oc = Ocena()
     dw = Dowody(kat)
     if dw.d is None:
         oc.braki += dw.braki
-        return {'decyzja': 'NIEKOMPLETNE', 'odrzucenia': [], 'braki': oc.braki, 'spelnione': []}
-    obs = wspolne(oc, ka, toz, dw, uklad, elf_sha)
-    s = ka.get('scenariusz')
-    if obs is not None and s in OCENY:
-        OCENY[s](oc, dw, obs, uklad)
-    koniec = dw.d.get('koniec') or {}
-    oc.wymagaj(koniec.get('powod') == 'ZAKONCZONO-PO-OBSERWACJACH' if koniec else None,
-               'sesja zakonczona przez adapter po komplecie obserwacji (nie timeout / awaria QEMU)', brak=True)
+        return wynik_decyzji('NIEKOMPLETNE', ka, toz, braki=oc.braki)
+    try:
+        obs = wspolne(oc, ka, toz, dw, uklad, elf_sha)
+        s = ka.get('scenariusz')
+        if obs is not None and s in OCENY:
+            OCENY[s](oc, dw, obs, uklad)
+        koniec = dw.d.get('koniec') or {}
+        oc.wymagaj(koniec.get('powod') == 'ZAKONCZONO-PO-OBSERWACJACH' if koniec else None,
+                   'sesja zakonczona przez adapter po komplecie obserwacji (nie timeout / awaria QEMU)', brak=True)
+    except BLEDY_STRUKTURY as e:
+        oc.braki.append(f'dowody.json: struktura nieprawidlowa ({type(e).__name__}: {e}) - ocena przerwana')
     oc.braki += [b for b in dw.braki if b not in oc.braki]
-    d = oc.decyzja()
-    return {'format': 'bursztyn-decyzja-awaryjna-6s5a', 'polityka': POLITYKA, 'scenariusz': s, 'sesja': ka.get('sesja'),
-            'decyzja': d, 'kod': KODY_DECYZJI[d], 'odrzucenia': oc.odrzucenia, 'braki': oc.braki,
-            'spelnione': oc.spelnione,
-            'uwaga': 'EXPECTED FAILURE IS NOT AUTOMATIC SUCCESS; DEVICE STOP REQUEST IS NOT DMA QUIESCENCE; '
-                     'TERMINAL RETENTION IS NOT SUCCESSFUL RELEASE'}
+    return wynik_decyzji(oc.decyzja(), ka, toz, oc.odrzucenia, oc.braki, oc.spelnione)
 
 
 def main(argv=None):   # pragma: no cover - CLI
@@ -735,17 +753,31 @@ def main(argv=None):   # pragma: no cover - CLI
         if kat in pathlib.Path(p).resolve().parents:
             bt = (bt or []) + ['kontrakt lezy wewnatrz katalogu sesji (nie jest niezalezny)']
     if toz is None or bt or sha256_pliku(o.tozsamosc) != ka.get('tozsamosc_sha256'):
-        w = {'decyzja': 'ODRZUCONE', 'kod': 1, 'odrzucenia': (bt or []) + ['tozsamosc != kontrakt awaryjny']}
+        w = wynik_decyzji('ODRZUCONE', ka, None, odrzucenia=(bt or []) + ['tozsamosc != kontrakt awaryjny'])
     else:
         bn = MN.sprawdz(ka.get('narzedzia')) + MN.sprawdz_zaladowane(ka.get('narzedzia'))
         w = decyduj(kat, ka, toz, json.loads(pathlib.Path(o.uklad).read_text()), sha256_pliku(o.elf))
         if bn:
             w['odrzucenia'] = w.get('odrzucenia', []) + [f'narzedzia: {x}' for x in bn]
-            w['decyzja'], w['kod'] = 'ODRZUCONE', 1
-    with open(kat / 'decyzja-awaryjna.json', 'x') as f:
-        json.dump(w, f, indent=1, sort_keys=True)
-        f.write('\n')
-    print(json.dumps({k: w.get(k) for k in ('decyzja', 'kod')}))
+            w['decyzja'] = 'ODRZUCONE'
+    # Decyzja nieutrwalona (brak katalogu dossier, decyzja juz istnieje - nie nadpisujemy, blad zapisu) nie moze
+    # pozostac akceptacja: ODRZUCONE zostaje, inaczej NIEKOMPLETNE. Bez tworzenia katalogu sesji.
+    utrwalona = False
+    if kat.is_dir():
+        try:
+            with open(kat / 'decyzja-awaryjna.json', 'x') as f:
+                json.dump(dict(w, kod=KODY_DECYZJI[w['decyzja']]), f, indent=1, sort_keys=True)
+                f.write('\n')
+            utrwalona = True
+        except OSError as e:
+            w['braki'] = w.get('braki', []) + [f'decyzja-awaryjna.json nie utrwalona: {e}']
+    else:
+        w['braki'] = w.get('braki', []) + [f'katalog dossier nie istnieje / nie jest katalogiem: {kat}']
+    if not utrwalona and w['decyzja'] != 'ODRZUCONE':
+        w['decyzja'] = 'NIEKOMPLETNE'
+    w['kod'] = KODY_DECYZJI[w['decyzja']]
+    w['utrwalona'] = utrwalona
+    print(json.dumps({k: w.get(k) for k in ('decyzja', 'kod', 'utrwalona')}))
     return w['kod']
 
 

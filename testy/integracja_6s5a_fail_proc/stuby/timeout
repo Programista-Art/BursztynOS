@@ -1,0 +1,52 @@
+#!/usr/bin/python3 -IB
+"""Uprzaz 6-S.5a-FAIL-PROC (SYNTETYCZNA): przechwycenie kroku 6 (timeout 420 ... uruchom_obciazenie ... -- sesja_awaryjna
+... --wykonaj-kvm) -> RZECZYWISTY adapter bez QEMU, potem dossier wg UPRZAZ_DOSSIER; kod = symulowany kod uruchamiacza."""
+import json, os, pathlib, subprocess, sys
+KAT = pathlib.Path(os.environ['UPRZAZ_KAT']); TRYB = os.environ['UPRZAZ_DOSSIER']; S = os.environ['UPRZAZ_SCEN']
+INTEG = pathlib.Path(__file__).resolve().parent.parent
+a = sys.argv[1:]
+PREF = ['420', 'python3', '-I', 'narzedzia/brb/uruchom_obciazenie.py', '--id', f'fail-{S}', '--katalog',
+        '.brb-build/6s5a-fail/obciazenia', '--qemu', '--memory-high', '2816M', '--memory-max', '3G', '--swap-max', '256M',
+        '--cpu-quota', '300%', '--limit', '400', '--', 'python3', '-I', 'narzedzia/brb/sesja_awaryjna_6s5a.py']
+ad = a[len(PREF):]
+rec = {'argv': a, 'prefiks_zgodny': a[:len(PREF)] == PREF, 'wykonaj_kvm': ad[-1:] == ['--wykonaj-kvm'], 'dossier': TRYB}
+args = dict(zip(ad[:-1:2], ad[1:-1:2]))
+
+
+def koniec(kod):
+    rec['kod_uruchamiacza_symulowany'] = kod
+    (KAT / 'timeout.json').write_text(json.dumps(rec, indent=1))
+    sys.exit(kod)
+
+
+if not (rec['prefiks_zgodny'] and rec['wykonaj_kvm']):
+    koniec(97)
+if TRYB == 'brak-katalogu':            # uruchamiacz odmowil przed obciazeniem: brak katalogu sesji
+    koniec(1)
+r = subprocess.run([sys.executable, '-I', '-B', str(INTEG / 'adapter_bez_qemu.py')] + ad, capture_output=True)
+(KAT / 'adapter.out').write_bytes(r.stdout + r.stderr)
+rec['kod_adaptera'] = r.returncode
+ses = pathlib.Path(args['--katalog'])
+dos = sorted(ses.rglob('dowody.json')) if ses.exists() else []
+rec['dossier_utworzone_przez_adapter'] = [str(p.parent) for p in dos]
+if len(dos) != 1:
+    koniec(r.returncode or 96)
+d = dos[0].parent
+(d / 'SYNTETYCZNE.txt').write_text('SYNTETYCZNE DOSSIER - uprzaz 6-S.5a-FAIL-PROC; NIE jest dowodem natywnym\n')
+if TRYB == 'niekompletne':
+    koniec(r.returncode)
+if TRYB == 'brak-dowodow':
+    dos[0].unlink()
+    koniec(r.returncode)
+sys.path.insert(0, str(INTEG))
+import syntetyczne_dossier as SD  # noqa: E402
+import migawka_6s5a as M  # noqa: E402
+ka = json.load(open(args['--kontrakt']))
+toz, _ = M.wczytaj_kontrakt_tozsamosci(args['--tozsamosc'])
+u = json.load(open(args['--uklad']))
+SD.zapisz(S, d, ka, toz, u, TRYB if TRYB in ('inna-sesja', 'zly-scenariusz') else None)
+if TRYB == 'dowody-znieksztalcone':
+    (d / 'dowody.json').write_bytes(b'{"format": "bursztyn-dowody-awaryjne-6s5a", "wersja": 1, "obserwacje": [')
+if TRYB == 'decyzja-istnieje':
+    (d / 'decyzja-awaryjna.json').write_text(json.dumps({'decyzja': 'AKCEPTACJA-AWARYJNA', 'kod': 0, 'PODROBKA_SYNTETYCZNA': True}))
+koniec(1 if TRYB == 'launcher-blad-pelne' else 0)

@@ -1,0 +1,3 @@
+#!/bin/bash
+# Uprzaz 6-S.5a-FAIL-PROC (SYNTETYCZNA): uprzaz dziala pod uruchamiaczem (wlasny scope brb-obc-*); bramka jednostek zwraca pusta liste
+echo "systemctl $*" >> "$UPRZAZ_KAT/systemctl.log"; exit 0

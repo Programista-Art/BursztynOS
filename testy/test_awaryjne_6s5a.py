@@ -544,6 +544,150 @@ class TestPolitykaAwaryjna(unittest.TestCase):
         self.assertNotRegex(open(AW.__file__).read(), r'(?m)^\s*(import|from)\s+akceptacja_kvm3v6', 'polityka V6 nie jest importowana')
 
 
+
+class TestKontraktDecyzji(unittest.TestCase):
+    """W-1 (6-S.5a-FAIL-PROC-R): kazda sciezka decyzji zwraca schemat wynik_decyzji, kod == KODY_DECYZJI[decyzja];
+    dowody brakujace / nieczytelne / znieksztalcone -> NIEKOMPLETNE (2), nigdy KeyError ani przypadkowy kod 1;
+    tozsamosc wyniku wylacznie z poprawnego kontraktu, nigdy z dowodow."""
+    KLUCZE = {'format', 'polityka', 'scenariusz', 'sesja', 'decyzja', 'kod', 'odrzucenia', 'braki', 'spelnione', 'uwaga'}
+
+    def schemat(self, w, fx, decyzja, tozsamosc=True):
+        self.assertEqual(set(w), self.KLUCZE)
+        self.assertEqual(w['decyzja'], decyzja, json.dumps({x: w[x] for x in ('odrzucenia', 'braki')}, indent=1))
+        self.assertEqual(w['kod'], AW.KODY_DECYZJI[decyzja])
+        self.assertEqual((w['format'], w['polityka']), ('bursztyn-decyzja-awaryjna-6s5a', AW.POLITYKA))
+        ocz = (fx.ka['scenariusz'], fx.ka['sesja']) if tozsamosc else (None, None)
+        self.assertEqual((w['scenariusz'], w['sesja']), ocz)
+        if decyzja == 'NIEKOMPLETNE':
+            self.assertTrue(w['braki'])
+
+    def test_brak_dowodow_pelny_schemat(self):
+        for s in AW.KOD:
+            with self.subTest(s), tempfile.TemporaryDirectory() as t:
+                fx = Fikstura(s)
+                w = AW.decyduj(t, fx.ka, fx.toz, fx.uklad, fx.elf_sha)
+                self.schemat(w, fx, 'NIEKOMPLETNE')
+                self.assertEqual(w['spelnione'], [])
+                self.assertTrue(any('dowody.json' in b for b in w['braki']))
+
+    def test_dowody_nieczytelne_lub_znieksztalcone(self):
+        def plik(b):
+            return lambda kat: (kat / 'dowody.json').write_bytes(b)
+
+        def katalog(kat):
+            (kat / 'dowody.json').unlink()
+            (kat / 'dowody.json').mkdir()
+        psucia = {'pusty': plik(b''), 'nie-json': plik(b'{"format": '), 'binarny': plik(b'\xff\xfe\x00\x01'),
+                  'lista': plik(b'[1, 2]'), 'null': plik(b'null'), 'zly-format': plik(b'{"format": "x", "wersja": 1}'),
+                  'zla-wersja': plik(json.dumps({'format': AW.FORMAT_DOWODOW, 'wersja': 2}).encode()),
+                  'katalog-zamiast-pliku': katalog}
+        for s in AW.KOD:
+            for n, f in psucia.items():
+                with self.subTest(s=s, psucie=n):
+                    fx = Fikstura(s)
+                    self.schemat(fx.decyzja(po_zapisie=f), fx, 'NIEKOMPLETNE')
+
+    def test_struktura_dowodow_bez_wyjatku_nigdy_akceptacja(self):
+        psucia = {'obserwacja-nie-slownik': lambda d: d.__setitem__('obserwacje', ['x'] * len(d['obserwacje'])),
+                  'artefakty-tekst': lambda d: d.__setitem__('artefakty', 'x'),  # [] = brak artefaktow -> ODRZUCONE (polityka)
+                  'koniec-tekst': lambda d: d.__setitem__('koniec', 'ZAKONCZONO-PO-OBSERWACJACH'),
+                  'com1-tekst': lambda d: d.__setitem__('com1', 'com1.log')}
+        for s in AW.KOD:
+            for n, f in psucia.items():
+                with self.subTest(s=s, psucie=n):
+                    fx = Fikstura(s)
+                    w = fx.decyzja(po_zapisie=popraw_dowody(f))
+                    self.assertNotEqual(w['decyzja'], 'AKCEPTACJA-AWARYJNA')
+                    self.schemat(w, fx, w['decyzja'])
+                    self.assertEqual(w['decyzja'], 'NIEKOMPLETNE')
+
+    def test_tozsamosc_wyniku_nie_z_dowodow(self):
+        for s in AW.KOD:
+            with self.subTest(s):
+                fx = Fikstura(s)
+                w = fx.decyzja(po_zapisie=popraw_dowody(lambda d: d.update(sesja='fail-INNA-9', scenariusz='FH4')))
+                self.schemat(w, fx, 'ODRZUCONE')
+                with tempfile.TemporaryDirectory() as t:
+                    fx = Fikstura(s)
+                    fx.ka['polityka'] = 'POLITYKA_NATYWNA_V6'
+                    self.schemat(AW.decyduj(t, fx.ka, fx.toz, fx.uklad, fx.elf_sha), fx, 'NIEKOMPLETNE', tozsamosc=False)
+                    fx = Fikstura(s)
+                    fx.toz['sesja'] = 'fp-inna'
+                    self.schemat(AW.decyduj(t, fx.ka, fx.toz, fx.uklad, fx.elf_sha), fx, 'NIEKOMPLETNE', tozsamosc=False)
+
+    def test_niezmiennik_kodu_wszystkie_wyniki(self):
+        przypadki = [('FH1', None, 'AKCEPTACJA-AWARYJNA'), ('FH4', None, 'AKCEPTACJA-AWARYJNA'),
+                     ('FDMA', None, 'AKCEPTACJA-AWARYJNA'),
+                     ('FH4', popraw_dowody(lambda d: d.__setitem__('scenariusz', 'FDMA')), 'ODRZUCONE'),
+                     ('FH1', popraw_dowody(lambda d: d['obserwacje'].pop()), 'NIEKOMPLETNE')]
+        for s, f, ocz in przypadki:
+            with self.subTest(s=s, ocz=ocz):
+                fx = Fikstura(s)
+                self.schemat(fx.decyzja(po_zapisie=f), fx, ocz)
+
+    # ------------------------------------------------------------------------------------- CLI decyduj (main)
+    def cli(self, fx, przygotuj=None, toz_zgodna=True):
+        import contextlib
+        import io
+        from unittest import mock
+        import manifest_narzedzi_kvm3p as MN
+        import migawka_6s5a as M
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            kat, ka_p, toz_p, u_p, e_p = t / 'sesja', t / 'ka.json', t / 'toz.json', t / 'u.json', t / 'elf'
+            kat.mkdir()
+            fx.zapisz(kat)
+            ka_p.write_text(json.dumps(fx.ka))
+            toz_p.write_text(json.dumps(fx.toz))
+            u_p.write_text(json.dumps(fx.uklad))
+            e_p.write_bytes(b'ELF')
+            if przygotuj:
+                przygotuj(kat)
+            skroty = {str(toz_p): fx.ka['tozsamosc_sha256'] if toz_zgodna else H('0'), str(e_p): fx.elf_sha}
+            wyj = io.StringIO()
+            with mock.patch.object(M, 'wczytaj_kontrakt_tozsamosci', lambda p: (fx.toz, [])), \
+                    mock.patch.object(MN, 'sprawdz', lambda m: []), mock.patch.object(MN, 'sprawdz_zaladowane', lambda m: []), \
+                    mock.patch.object(AW, 'sha256_pliku', lambda p: skroty[str(p)]), contextlib.redirect_stdout(wyj):
+                rc = AW.main(['decyduj', '--katalog', str(kat), '--kontrakt', str(ka_p), '--tozsamosc', str(toz_p),
+                              '--uklad', str(u_p), '--elf', str(e_p)])
+            out = json.loads(wyj.getvalue().strip().splitlines()[-1])
+            plik = kat / 'decyzja-awaryjna.json'
+            zapis = json.loads(plik.read_text()) if plik.is_file() else None
+            return rc, out, zapis, kat.exists()
+
+    def test_cli_kod_wyjscia_zgodny_z_decyzja(self):
+        for s in AW.KOD:
+            with self.subTest(s):
+                rc, out, zapis, _ = self.cli(Fikstura(s))
+                self.assertEqual((rc, out['decyzja'], out['kod']), (0, 'AKCEPTACJA-AWARYJNA', 0))
+                self.schemat(zapis, Fikstura(s), 'AKCEPTACJA-AWARYJNA')
+                rc, out, zapis, _ = self.cli(Fikstura(s), przygotuj=lambda k: (k / 'dowody.json').unlink())
+                self.assertEqual((rc, out['decyzja'], out['kod']), (2, 'NIEKOMPLETNE', 2))
+                self.schemat(zapis, Fikstura(s), 'NIEKOMPLETNE')
+                rc, out, zapis, _ = self.cli(Fikstura(s), przygotuj=lambda k: (k / 'dowody.json').write_text('{'))
+                self.assertEqual((rc, out['decyzja'], out['kod']), (2, 'NIEKOMPLETNE', 2))
+                self.schemat(zapis, Fikstura(s), 'NIEKOMPLETNE')
+                rc, out, zapis, _ = self.cli(Fikstura(s), toz_zgodna=False)
+                self.assertEqual((rc, out['decyzja'], out['kod']), (1, 'ODRZUCONE', 1))
+                self.schemat(zapis, Fikstura(s), 'ODRZUCONE', tozsamosc=False)
+
+    def test_cli_utrwalenie_zgloszone(self):
+        rc, out, zapis, _ = self.cli(Fikstura('FDMA'))
+        self.assertEqual((rc, out.get('utrwalona'), zapis['kod']), (0, True, 0))
+
+    def test_cli_brak_katalogu_dossier_niekompletne_bez_tworzenia(self):
+        import shutil
+        rc, out, zapis, istnieje = self.cli(Fikstura('FH1'), przygotuj=shutil.rmtree)
+        self.assertEqual((rc, out['decyzja'], out['kod'], zapis, istnieje), (2, 'NIEKOMPLETNE', 2, None, False))
+        self.assertIs(out.get('utrwalona'), False)
+
+    def test_cli_istniejaca_decyzja_nie_nadpisana_nie_akceptowana(self):
+        stara = {'decyzja': 'AKCEPTACJA-AWARYJNA', 'kod': 0, 'stara': True}
+        rc, out, zapis, _ = self.cli(Fikstura('FH4'), przygotuj=lambda k: (k / 'decyzja-awaryjna.json').write_text(json.dumps(stara)))
+        self.assertEqual((rc, out['decyzja'], out['kod'], zapis), (2, 'NIEKOMPLETNE', 2, stara))
+        self.assertIs(out.get('utrwalona'), False)
+
+
 class TestZgodnoscZNaglowkiem(unittest.TestCase):
     def test_indeksy_rekordu_z_naglowka(self):
         h = (NAKLADKA / 'diag6s5af_wspolne.h').read_text()
