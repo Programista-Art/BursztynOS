@@ -284,8 +284,11 @@ int main(){
  for(int px:{12,16,20,24})for(unsigned dpi:{100U,125U,150U,200U}){
   auto config=BSF::configuration();config.size=px;CHECK(BSF::apply(config));
   SettingsUI::Body body;body.ustaw_skale_dpi(SkalaUI::procent(dpi));
-  CHECK(!strcmp(body.nav[0]->tekst(),"System"));CHECK(!strcmp(body.nav[1]->tekst(),"Energia"));CHECK(!strcmp(body.nav[2]->tekst(),"Motywy"));CHECK(!strcmp(body.nav[3]->tekst(),"Czcionki"));CHECK(!strcmp(body.nav[4]->tekst(),"Wsparcie"));CHECK(!strcmp(body.nav[5]->tekst(),"Programiści"));CHECK(!body.power->czy_widoczna());CHECK(!body.developers->czy_widoczna());CHECK(!strcmp(body.developers->pane->rows.naglowek_kolumny(0),"Imię i nazwisko"));
+  CHECK(!strcmp(body.nav[0]->tekst(),"System"));CHECK(!strcmp(body.nav[1]->tekst(),"Energia"));CHECK(!strcmp(body.nav[2]->tekst(),"Motywy"));CHECK(!strcmp(body.nav[3]->tekst(),"Czcionki"));CHECK(!strcmp(body.nav[4]->tekst(),"Wsparcie"));CHECK(!strcmp(body.nav[5]->tekst(),"Programiści"));CHECK(!strcmp(body.nav[6]->tekst(),"Testerzy"));CHECK(!body.testers->czy_widoczna());CHECK(body.testers->data!=body.developers->data);CHECK(!strcmp(body.testers->pane->rows.naglowek_kolumny(0),"Imię i nazwisko"));CHECK(!body.power->czy_widoczna());CHECK(!body.developers->czy_widoczna());CHECK(!strcmp(body.developers->pane->rows.naglowek_kolumny(0),"Imię i nazwisko"));
   CHECK(body.system->czy_widoczna());CHECK(!body.fonts_view->czy_widoczna());CHECK(!body.support->czy_widoczna());
+  SettingsUI::Viewport sidebar;sidebar.ustaw_skale_dpi(SkalaUI::procent(dpi));sidebar.rozmiesc({0,0,ui_skaluj(800,dpi),ui_skaluj(480,dpi)});
+  CHECK(sidebar.body->nav[6]->obszar().dolny()<=sidebar.rozmiar_zawartosci().wysokosc);
+  for(int n=1;n<7;++n) CHECK(sidebar.body->nav[n]->obszar().y>=sidebar.body->nav[n-1]->obszar().dolny());
   for(int width:{800,950,1100}){
    body.rozmiesc({0,0,ui_skaluj(width,dpi),ui_skaluj(512,dpi)});auto* page=body.system;
    int bottom=0;

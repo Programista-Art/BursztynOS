@@ -34,6 +34,7 @@ class Settings : public Okno {
   SettingsUI::PowerPage* power_page{};
   SettingsUI::SupportPage* support_page{};
   SettingsUI::DevelopersPage* developers{};
+  SettingsUI::DevelopersPage* testers{};
   SettingsUI::Body* body{};
   Etykieta *status{};
   ListaRozwijana *families{};
@@ -131,6 +132,7 @@ class Settings : public Okno {
     system_page->ustaw_widoczna(page==0);
     if(power_page)power_page->ustaw_widoczna(page==1);
     developers->ustaw_widoczna(page==5);
+    testers->ustaw_widoczna(page==6);
     support_page->ustaw_widoczna(page==4);
     themes_view->ustaw_widoczna(page==2);
     przelicz_uklad();
@@ -305,11 +307,11 @@ public:
         },this);
     }    support_page=root.support;support_page->on_reload=[](SettingsUI::SupportPage*,void* p){static_cast<Settings*>(p)->reload_support();};support_page->reload_context=this;
     reload_support();
-    font_page=root.fonts_view;developers=root.developers;developers->refresh();
+    font_page=root.fonts_view;developers=root.developers;developers->refresh();testers=root.testers;testers->refresh();
     auto* page=root.fonts;
     families=page->families;size=page->size;preview=page->preview;status=page->status;
     terminal=page->terminal;details=page->details;
-    for(unsigned i=0;i<6;++i){
+    for(unsigned i=0;i<7;++i){
       root.nav[i]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(0);},this);
     }
     /* Indeksy stron: 0=System, 1=Energia, 2=Motywy, 3=Czcionki, 4=Wsparcie, 5=Programiści. */
@@ -323,6 +325,7 @@ public:
     root.nav[3]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(3);},this);
     root.nav[4]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(4);},this);
     root.nav[5]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(5);},this);
+    root.nav[6]->przy_kliknieciu([](Przycisk*,void* p){static_cast<Settings*>(p)->show(6);},this);
     reload_fonts();
     page->refresh->przy_kliknieciu([](Przycisk*,void* p){auto* self=static_cast<Settings*>(p);
       BSF::rescan();self->reload_fonts();auto limits=BSF::resources();

@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the desktop sample images as Multiboot2 modules.
-
-test.bmp / test1.bmp used to be linked into the kernel image (2.0 MiB of the
-15 MiB image limit). They are now copied byte-for-byte to /boot/pulpit/ in
-the ISO staging tree and loaded by GRUB with exact labels
-(`pulpit/test.bmp`, `pulpit/test1.bmp`) in every menu entry that boots the
-kernel. The kernel validates them (jadro/rdzen/obrazy_startowe.h) and writes
-them to /uzytkownicy/Pulpit/ exactly as before.
-
-Usage: package_desktop_images.py <staging-dir> [<grub.cfg>]
-"""
+"""Stage BMP fixtures for isolated diagnostic tooling, never the production ISO."""
 import re
 import shutil
 import struct
@@ -36,7 +26,7 @@ def package(stage, cfg=None):
     target = stage / 'boot/pulpit'
     target.mkdir(parents=True, exist_ok=True)
     for name, _ in IMAGES:
-        source = ROOT / 'obrazy' / name
+        source = ROOT / 'testy' / 'fixtures' / 'desktop_bmp' / name
         data = check(source)
         shutil.copyfile(source, target / name)
         if (target / name).read_bytes() != data:

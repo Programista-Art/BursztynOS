@@ -94,14 +94,14 @@ class Body : public Panel {
 public:
  unsigned active_category=0;
  FontViewport* fonts_view;
- void odswiez_nawigacje(){for(unsigned i=0;i<6;++i)if(nav[i])zaznacz_nawigacje(*nav[i],i==active_category);}
+ void odswiez_nawigacje(){for(unsigned i=0;i<7;++i)if(nav[i])zaznacz_nawigacje(*nav[i],i==active_category);}
  void zaktualizuj_motyw()override{Panel::zaktualizuj_motyw();odswiez_nawigacje();}
- Etykieta* title;Przycisk* nav[6]{};ThemesPage* themes;ThemesViewport* themes_view;FontPage* fonts;SupportPage* support;SystemPage* system;PowerPage* power;DevelopersPage* developers;
+ Etykieta* title;Przycisk* nav[7]{};ThemesPage* themes;ThemesViewport* themes_view;FontPage* fonts;SupportPage* support;SystemPage* system;PowerPage* power;DevelopersPage* developers;DevelopersPage* testers;
  Body(){
   ustaw_uklad_automatyczny(false);ustaw_wypelnienie({0,0,0,0});
   title=&dodaj<Etykieta>("Ustawienia");title->ustaw_wypelnienie({0,0,0,0});
-  const char* names[]={"System","Energia","Motywy","Czcionki","Wsparcie","Programiści"};for(int i=0;i<6;++i)nav[i]=&dodaj<Przycisk>(names[i]);
-  themes_view=&dodaj<ThemesViewport>();themes=themes_view->page;themes_view->ustaw_widoczna(false);system=&dodaj<SystemPage>();power=&dodaj<PowerPage>();power->ustaw_widoczna(false);fonts_view=&dodaj<FontViewport>();fonts=fonts_view->page;fonts_view->ustaw_widoczna(false);support=&dodaj<SupportPage>();support->ustaw_widoczna(false);developers=&dodaj<DevelopersPage>();developers->ustaw_widoczna(false);
+  const char* names[]={"System","Energia","Motywy","Czcionki","Wsparcie","Programiści","Testerzy"};for(int i=0;i<7;++i)nav[i]=&dodaj<Przycisk>(names[i]);
+  themes_view=&dodaj<ThemesViewport>();themes=themes_view->page;themes_view->ustaw_widoczna(false);system=&dodaj<SystemPage>();power=&dodaj<PowerPage>();power->ustaw_widoczna(false);fonts_view=&dodaj<FontViewport>();fonts=fonts_view->page;fonts_view->ustaw_widoczna(false);support=&dodaj<SupportPage>();support->ustaw_widoczna(false);developers=&dodaj<DevelopersPage>();developers->ustaw_widoczna(false);testers=&dodaj<DevelopersPage>(true);testers->ustaw_widoczna(false);
   ustaw_minimalny_rozmiar({800,480});
  }
  void rozmiesc(Prostokat r)override{
@@ -109,9 +109,9 @@ public:
   int nav_width=CzcionkaUI::zmierz_tekst("Ustawienia",s)+32*s;if(nav_width<150*s)nav_width=150*s;
   int button=nav[0]->zmierz({nav_width,r.wysokosc}).wysokosc;if(button<line+12*s)button=line+12*s;
   title->rozmiesc({pad,pad,nav_width,line});
-  for(int i=0;i<6;++i)nav[i]->rozmiesc({pad,pad+line+gap+i*(button+gap),nav_width,button});
+  for(int i=0;i<7;++i)nav[i]->rozmiesc({pad,pad+line+gap+i*(button+gap),nav_width,button});
   int x=pad+nav_width+gap,w=r.szerokosc-x-pad,h=r.wysokosc-2*pad;if(w<0)w=0;if(h<0)h=0;
-  themes_view->rozmiesc({x,pad,w,h});system->rozmiesc({x,pad,w,h});power->rozmiesc({x,pad,w,h});fonts_view->rozmiesc({x,pad,w,h});support->rozmiesc({x,pad,w,h});developers->rozmiesc({x,pad,w,h});
+  themes_view->rozmiesc({x,pad,w,h});system->rozmiesc({x,pad,w,h});power->rozmiesc({x,pad,w,h});fonts_view->rozmiesc({x,pad,w,h});support->rozmiesc({x,pad,w,h});developers->rozmiesc({x,pad,w,h});testers->rozmiesc({x,pad,w,h});
  }
 };
 // Below the measured minimum, preserve usable controls in a scrollable client.
@@ -124,10 +124,12 @@ public:
   WidokPrzewijany::rozmiesc(r);auto s=skala_dpi_;
   pasek_pionowy().ustaw_maly_krok(CzcionkaUI::pobierz_wysokosc(s));
   pasek_poziomy().ustaw_maly_krok(24*s);
-  int h=r.wysokosc>480*s?r.wysokosc:480*s;
+  int min_h=2*(Padding*s)+CzcionkaUI::pobierz_wysokosc(s)+Gap*s+7*(body->nav[0]->zmierz({150*s,r.wysokosc}).wysokosc+Gap*s);
+  if(min_h<480*s)min_h=480*s;
+  int h=r.wysokosc>min_h?r.wysokosc:min_h;
   int available=r.szerokosc-(h>r.wysokosc?14*s:0);
   int w=available>800*s?available:800*s;
-  if(w>r.szerokosc && h<r.wysokosc+14*s)h=r.wysokosc-14*s>480*s?r.wysokosc-14*s:480*s;
+  if(w>r.szerokosc && h<r.wysokosc+14*s)h=r.wysokosc-14*s>min_h?r.wysokosc-14*s:min_h;
   ustaw_rozmiar_zawartosci({w,h});body->rozmiesc({0,0,w,h});
  }
 };

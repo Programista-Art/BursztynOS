@@ -218,7 +218,7 @@ static void test_bmp_modules() {
   auto check = [&](const std::vector<uint8_t> &d) {
     return sprawdz_bmp(d.data(), at, at + d.size());
   };
-  for (const char *p : {"obrazy/test.bmp", "obrazy/test1.bmp"}) {
+  for (const char *p : {"testy/fixtures/desktop_bmp/test.bmp", "testy/fixtures/desktop_bmp/test1.bmp"}) {
     auto d = read_file(p);
     CHECK(!d.empty());
     CHECK(check(d) == Wynik::Ok);

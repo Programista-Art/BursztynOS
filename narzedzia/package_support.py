@@ -14,5 +14,8 @@ def package(destination):
     developer=Path(destination)/'dane/programisci/programisci.txt'
     developer.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(ROOT/'dane/programisci/programisci.txt',developer)
-    print('Support and developers: staged source files')
+    tester=Path(destination)/'dane/testerzy/testerzy.txt'
+    tester.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(ROOT/'dane/testerzy/testerzy.txt',tester)
+    print('Support, developers and testers: staged source files')
 if __name__=='__main__':package(sys.argv[1])
