@@ -58,6 +58,65 @@ oglądanie okna na Windows** (`runwindows.ps1 -Mode 2`). `make -n iso` w WSL prz
 Rollback P0: `git checkout` tylko plików testowych oraz `kontenery/mikro-edytor.uak/ikona.png`; nic nie zmienia semantyki jądra — liczby bundli tier N
 (6032 B, sha256 `29e4e8436edc6797`) wracają wtedy do 5268 B/4 plików, a bundla tier V (`11923 B`, `0049e13e6ba36e01`) ani drgnie.
 
+## 2A. P1.0 — port loadera ELF64 + bramki SysV + VFS — **ZAMKNIĘTY 2026-12-13**
+
+Decyzja „pierwsza aplikacja = statyczny busybox musl + pliki Alpine" oznacza uruchomienie obrazu
+ELF64, a lokalna linia BRB zna wyłącznie format BUR. Podsystem ELF/POSIX/VFS został dlatego
+**przeniesiony z `origin/UNITRONIX` do tej linii**: `jadro/fs/elf_loader.{h,cpp}`, `jadro/posix/`,
+`jadro/vfs/`, `jadro/mm/{mmap,mmap_jadro,tls}.{h,cpp}` oraz integracja w `loader.cpp` (rozeznianie
+magii przed ścieżką BUR), `idt.cpp` (wektor 0x80, DPL=3), `pmm.cpp` (`ZaalokujRamkeUzytkownika`),
+`vmm.cpp` (translator stron prywatnych), `psf.cpp` i cele w `Makefile`.
+
+Port ujawnił trzy defekty **samej linii lokalnej**, których nie widać było żadnym buildem:
+
+1. `VmmTlumaczPrywatnaStroneWPrzestrzeni` wymagał adresu wyrównanego do strony, choć jego rolą
+   jest zapis bajtowy (wektory startowe na stosie, auxv, relokacje) — każde uruchomienie ELF
+   kończyło się `elf-initial-stack-failed`. Sprawdzanie ograniczono do kanoniczności i połowy
+   usera; offset dokleja się na końcu ([jadro/mm/vmm.cpp](file:///F:/GitHub/BursztynOS/.qoder/worktrees/kontenery-f2/jadro/mm/vmm.cpp)).
+2. **VFS nigdy nie był inicjalizowany w rozruchu**: `vfs_jadro_inicjalizuj()` nie miał wywołującego.
+   `vfs_przygotuj_standardowe` zakłada terminale mimo to, ale `vfs_pobierz` i `vfs_to_terminal`
+   patrzą na `g_zainicjalizowana`, więc **każdy** `write(1)` z Ring 3 zwracał `-EBADF` — a log
+   aplikacji testowych idzie właśnie przez `write(1)`. Naprawa: wywołanie tuż po
+   `[BSP] Drzewiasty system plikow PSF gotowy.` w [jadro/rdzen/kernel.cpp](file:///F:/GitHub/BursztynOS/.qoder/worktrees/kontenery-f2/jadro/rdzen/kernel.cpp).
+3. `MANIFEST_TEST` tej linii nie dawał `pliki_zapisz`, więc `open(O_CREAT)` zwracał `-EACCES`.
+   Przeniesiono wpis z `origin/UNITRONIX`: PZB-4 nadal blokuje `/system`, `/jadro`, `/programy`,
+   `/sterowniki` i `/sloty`, a punkt 8/9 testu to mierzy wprost.
+
+Do tego twarde odrzucenie nakładki segmentów: `elf-segments-overlap` w loaderze, bo liscie PTE sa
+w przestrzeni procesu jednoznaczne i drugi `PT_LOAD` tej samej strony nadpisalby zapieczetowany
+kod (wraz ze stroną nagłówkową, na której leży `AT_PHDR`).
+
+**Cztery adaptacje harnessów przeniesionych z innej linii** (to nie błędy portu, tylko różnice linii):
+
+| Adaptacja | Powód |
+|---|---|
+| `-Wl,-L,.granica-obrazu` przy linkowaniu jądra testu | `jadro/arch/linker.ld:69` robí `INCLUDE granica_obrazu.ld`; bez tej ścieżki `ld` nie znajduje skryptu |
+| Bloby aplikacji jako BZB1+zlib (`narzedzia/kompresuj_blob.py`) przed `ld -r -b binary` | jądro tej linii czyta `_binary_<nazwa>_bin_bz_*` i dekompresuje; surowy `.bin` dawał `undefined reference` |
+| Brak `-bios /usr/share/ovmf/OVMF.fd` | produkcyjny harness startuje na SeaBIOS; pod OVMF GRUB kładzie obraz na ACPI NVS i bramka własności pamięci rozruchu panicuje `kod=29` zanim loader cokolwiek zrobi |
+| Skrypt konsolidacji fixturu: `. = 0x2100000 + SIZEOF_HEADERS` i `ALIGN(0x1000)` przed `.text` | `elf_opisz` ustawia `phdr` tylko gdy `PT_LOAD` obejmuje `e_phoff` (AT_PHDR), a klasy praw muszą mieć własne strony — inaczej loader sam tworzy nakładkę |
+
+Pomiar weryfikacji (WSL Ubuntu-22.04, `x86_64-linux-gnu-g++` 11.4, ld 2.38):
+
+| Bramka | Wynik |
+|---|---|
+| `make -j8 all` | RC=0, `[GRANICA] PASS`, `system_operacyjny.bin` 15 262 064 B, **`margines_b = 0`** (`koniec_pt_load=0xdff710`, limit `0xe00000`) |
+| `make test-elf-exec-qemu` | **PASS 9/9** — `.text` wykonany, getpid, `.data`/`.bss`(zero)/`.rodata`, stos 2 MiB, `uname`, `write(1)`, pełny cykl VFS `open/write/close/read/lseek/fstat` (fd=3), odmowa zapisu w drzewach chronionych, wywołania startowe libc |
+| `make test-posix-gate-qemu` | **PASS 8/8** — bramka z DPL=3, `-ENOSYS`, zakres errno, terminal, `-EBADF`, BWS przed i po, TLS per proces + odmowa `ARCH_SET_GS`, `mmap`/`munmap` z W^X |
+| `make test-normal-boot` | `Gotowosc systemu: TAK`; `kernel_ready_time_us=3676481`, `desktop_ready_time_us=5319321`, `delta_us=1642840`; 13 checków PASS, audyt dysku „zero zapisu" PASS; jedyne FAIL to **dwa sprawdzenia pikseli kursora**, które padają też bez portu (kursor VirtIO-GPU idzie plane'em sprzętowym niewidocznym dla `screendump` QMP) |
+| `make test-port-elf-posix-host` | RC=0: `POSIX-ABI 254`, `ELF-LOADER 1162`, `VFS 130`, `POSIX-VFS 30`, `TLS 36`, `MMAP 56` asercji PASS, `PMM-USER PASS (zerowania: 262129)` |
+| `make test-kontenery-host` | RC=0: `manifest 137 PASS`, `archiwum 47 PASS`, `ochrona_sciezek 51 checks`, oba `OBIEG OK`; zmierzone rozmiary bundli tier N `6059 B` i tier V `11944 B` — dokumentowane w §2 liczby `6032 B`/`11923 B` są nieaktualne |
+
+Uwaga o porównywalności: baseline `desktop_ready_time_us = 6 572 325 µs` w
+[kontenery-uak.md:340](file:///F:/GitHub/BursztynOS/.qoder/worktrees/kontenery-f2/docs/kontenery-uak.md#L340)
+zmierzono na QEMU Windows z `-smp 2`, a bramki liczą czas inaczej niż harness produkcyjny — liczby
+poniżej dowodzą braku regresji startu, nie poprawy o 19%.
+
+Reguła weryfikacji ustalonej przy tym porcie: **goły `make` nie jest bramką** (w świeżym worktree
+rozwiazuje się na pojedynczy obiekt i kończy kodem 0 bez obrazu jądra), a `make check-kernel` sam w
+sobie też nie — zawsze `make -j8 all`, potem odczyt `margines_b` z `.granica-obrazu/granica-obrazu.json`,
+nie tylko `werdykt`.
+
+
 ## 3. P1 — F2: rejestr + widok ścieżek + prywatny `/dane` (jądro, ~2–3 dni)
 
 Bez tego kroku nie ma izolacji, więc nie ma „podwalin” — tylko format.
@@ -175,6 +234,7 @@ Definicja końca, do której ten plan prowadzi:
 
 - [x] P0.1 testy F1 czyste pod ASan/UBSan (WSL, 2026-12-12)
 - [x] P0.2–P0.5 luka R12 opisana asercją i różnicą pomiaru (WSL, 2026-12-13): `Blad::OK` bez predykatu ↔ `Blad::Rozszerzenie` z predykatem, 47 PASS w archiwum, 51 checks ochrony ścieżek, ikona tieru N w bundli
+- [x] P1.0 port ELF64 + bramki SysV + VFS w tej linii (2026-12-13): `test-elf-exec-qemu` 9/9, `test-posix-gate-qemu` 8/8, siedem suite'ów hosta bez błędu, start produkcyjny bez regresji
 - [ ] P1: rejestr kontenerów, widok ścieżek, prywatny `/dane`, `/kontenery` pod ochroną, flaga
 - [ ] P2: tier N startuje z ISO, okno własne, ikona widoczna, telemetria i Menedżer Zadań wiedzą,
       że to kontener, negatywy odrzucane
@@ -196,3 +256,5 @@ nie ma czym porównać, czy strumień klatek jest ostry i czy budżet slotów tr
 | R18 (ikona dekoracyjna) | P2.6 |
 | R19 („przeszedł walidator” = „działa”) | P2 kryteria na ISO, nie na narzędziach |
 | R20 (1280×800 vs 1024×640) | P3 (decyzja A/B) |
+| R23 (**budżet obrazu jądra wyczerpany**: `margines_b = 0`, `__kernel_end == limit == 0xe00000`, zapas 2288 B w ostatniej stronie) | każdy kolejny rezydent (rejestr kontenerów, telemetria `kontener_id`, tabela praw) wymaga decyzji layoutu, nie „dodania pola"; kandydaci zmierzeni: heapowanie `controllers[8]` w `sterowniki/usb/xhci.cpp:195` (~1,70 MB), wyniesienie blobów aplikacji z obrazu (~2,5 MB), wspólna zmiana `RING3_BASE`/`KERNEL_MAX_END_ALLOWED` (inwazyjna: psuje RVAs istniejących `.bur`), `test_dzwieku_tmp.o` z `.bss` 4,49 MB. **Ochrona `KERNEL_RING3_GUARD_MIN` nie jest walutą.** |
+| R24 (martwa kontrola dostępu bramki SysV: `posix_bramka_dostepna` nie ma wywołującego, więc piaskownica PZB nie zawęża zestawu wywołań) | P2 — polityka kontenera i tak musi przechodzić przez rejestr, więc sprawdzenie wpiąć tam, a nie dokładać kolejnej warstwy w `idt.cpp` |

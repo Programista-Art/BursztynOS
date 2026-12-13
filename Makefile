@@ -168,7 +168,9 @@ JADRO_INCLUDES := \
 	-Ijadro/siec \
 	-Ijadro/aktualizacja \
 	-Ijadro/diag \
-	-Ijadro/rdzen
+	-Ijadro/rdzen \
+	-Ijadro/vfs \
+	-Ijadro/posix
 
 # Wspólne -I dla harnessów host (g++ lokalny).
 HOST_INCLUDES := -I. $(STEROWNIKI_INCLUDES) $(JADRO_INCLUDES)
@@ -535,6 +537,14 @@ OBJS := entropia.o instalator.o instalator_blob.o storage_format.o blokowy.o ekr
 	vmm.o \
 	psf.o \
 	grafika.o \
+	elf_loader.o \
+	posix_dyspozytor.o \
+	posix_jadro.o \
+	watek_tls.o \
+	mmap.o \
+	mmap_jadro.o \
+	vfs.o \
+	vfs_jadro.o \
 	ekran_powitalny.o \
 	syscall.o \
 	syscalls.o \
@@ -741,6 +751,39 @@ instalator.o: jadro/gui/instalator.cpp
 kernel.o: jadro/rdzen/kernel.cpp
 	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
 loader.o: jadro/fs/loader.cpp
+	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
+
+# Walidacja i opis ELF64. Osobny obiekt, bo jest reuzywany przez fuzz/host
+# testy i musi pozostac wolny od zaleznosci jadra.
+elf_loader.o: jadro/fs/elf_loader.cpp jadro/fs/elf_loader.h
+	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
+
+# Bramka ABI SysV (int 0x80). Dyspozytor jest przenosny; posix_jadro.cpp
+# spina go z podsystemami jadra.
+posix_dyspozytor.o: jadro/posix/posix_dyspozytor.cpp jadro/posix/posix_dyspozytor.h jadro/posix/posix_abi.h
+	$(CXX) $(KERNEL_CXXFLAGS) -Os -c $< -o $@
+
+posix_jadro.o: jadro/posix/posix_jadro.cpp jadro/posix/posix_jadro.h jadro/posix/posix_dyspozytor.h jadro/posix/posix_abi.h jadro/bws/pzb.h jadro/vfs/vfs_jadro.h jadro/siec/siec.h sterowniki/siec/sockets.h jadro/mm/heap.h
+	$(CXX) $(KERNEL_CXXFLAGS) -Os -c $< -o $@
+
+# VFS: tablica deskryptorow plikow. vfs.o to czysta logika (host-testowalna),
+# vfs_jadro.o to jedyne miejsce, ktore dotyka PSF i pamieci Ring 3.
+vfs.o: jadro/vfs/vfs.cpp jadro/vfs/vfs.h
+	$(CXX) $(KERNEL_CXXFLAGS) -Os -c $< -o $@
+
+vfs_jadro.o: jadro/vfs/vfs_jadro.cpp jadro/vfs/vfs_jadro.h jadro/vfs/vfs.h jadro/posix/posix_abi.h jadro/bws/pzb.h jadro/fs/psf.h
+	$(CXX) $(KERNEL_CXXFLAGS) -Os -c $< -o $@
+
+# TLS watku (%fs). Obiekt nosi nazwe watek_tls.o, bo `tls.o` jest juz zajety
+# przez mbedTLS (jadro/siec/tls.cpp); kolizja nazw zerwala link.
+watek_tls.o: jadro/mm/tls.cpp jadro/mm/tls.h jadro/bws/pzb.h
+	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
+
+# mmap: czysta arytmetyka okna + mapowanie ramek w jadrze.
+mmap.o: jadro/mm/mmap.cpp jadro/mm/mmap.h
+	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
+
+mmap_jadro.o: jadro/mm/mmap_jadro.cpp jadro/mm/mmap_jadro.h jadro/mm/mmap.h jadro/mm/pamiec.h jadro/fs/psf.h jadro/vfs/vfs_jadro.h
 	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
 podpis_paczki.o: jadro/fs/podpis_paczki.cpp jadro/fs/podpis_paczki.h jadro/aktualizacja/aktualizacja_klucz.h
 	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
@@ -3703,6 +3746,94 @@ test-kontener-tier-v-host: kontener-archiwum kontener-walidator
 # Ochrona sciezki kontenera to decyzja jądra, nie tylko narzedzia: test-ochrona-sciezek-host dokleja sie
 # do celu zbiorczego, zeby "make test-kontenery-host" byla cala weryfikacja podwalin naraz.
 test-kontenery-host: test-kontener-manifest-host test-kontener-archiwum-host test-kontener-obieg-host test-kontener-tier-v-host test-ochrona-sciezek-host
+
+# ============================================================================
+# PORT ELF / brama POSIX (int 0x80) / VFS / mmap - testy hostowe
+# ============================================================================
+# Bramka ABI SysV (int 0x80): mapowanie rejestrow, konwencja errno, wartosci
+# skrajne. Host-only, wiec szybka i uruchamiana w kazdym gate'cie.
+.PHONY: test-posix-abi-host
+test-posix-abi-host:
+	@mkdir -p .posix-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_posix_abi_host.cpp jadro/posix/posix_dyspozytor.cpp -o .posix-test/test-posix-abi
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .posix-test/test-posix-abi
+
+# Walidacja i opis ELF64: W^X, BSS, granice, odrzucanie wersji dynamicznych.
+.PHONY: test-elf-loader-host
+test-elf-loader-host:
+	@mkdir -p .elf-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_elf_loader_host.cpp jadro/fs/elf_loader.cpp -o .elf-test/test-elf-loader
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .elf-test/test-elf-loader
+
+# VFS: tablica deskryptorow (izolacja PID, limity, flagi) - czysta logika.
+.PHONY: test-vfs-host
+test-vfs-host:
+	@mkdir -p .vfs-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -I. -fsanitize=address,undefined testy/test_vfs_host.cpp jadro/vfs/vfs.cpp -o .vfs-test/test-vfs
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .vfs-test/test-vfs
+
+# POSIX/VFS: rekordy linux_dirent64, limity buforow i mapowanie nowych ABI.
+.PHONY: test-posix-vfs-host
+test-posix-vfs-host:
+	@mkdir -p .posix-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -I. -fsanitize=address,undefined testy/test_posix_vfs_host.cpp jadro/vfs/vfs.cpp jadro/posix/posix_dyspozytor.cpp -o .posix-test/test-posix-vfs
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .posix-test/test-posix-vfs
+
+# TLS per proces (%fs): izolacja baz, przelaczanie, walidacja adresu.
+.PHONY: test-tls-host
+test-tls-host:
+	@mkdir -p .posix-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_TLS_HOST_TEST=1 -fsanitize=address,undefined testy/test_tls_host.cpp jadro/mm/tls.cpp -o .posix-test/test-tls
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .posix-test/test-tls
+
+# Okno adresowe mmap: brak kolizji z innymi zakresami, first-fit, flagi, W^X.
+.PHONY: test-mmap-host
+test-mmap-host:
+	@mkdir -p .posix-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -fsanitize=address,undefined testy/test_mmap_host.cpp jadro/mm/mmap.cpp -o .posix-test/test-mmap
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .posix-test/test-mmap
+
+# Pula stron uzytkownika preferuje RAM powyzej 1 GiB, z bezpiecznym
+# fallbackiem do nizszej pamieci na maszynach z mniejsza iloscia RAM.
+.PHONY: test-pmm-user-host
+test-pmm-user-host:
+	@mkdir -p .posix-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_PMM_HOST_TEST=1 -fsanitize=address,undefined testy/test_pmm_user_host.cpp jadro/mm/pmm.cpp -o .posix-test/test-pmm-user
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .posix-test/test-pmm-user
+
+# Fuzz loadera ELF: mutacje poprawnego obrazu pod ASan/UBSan.
+.PHONY: fuzz-elf-loader
+fuzz-elf-loader:
+	@mkdir -p .elf-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -fsanitize=address,undefined testy/fuzz/fuzz_elf_loader.cpp jadro/fs/elf_loader.cpp -o .elf-test/fuzz-elf-loader
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .elf-test/fuzz-elf-loader 20000
+
+# Budowa sysrootu musl z syscallami zgodnymi z brama POSIX BursztynOS.
+.PHONY: musl-sysroot test-musl-host test-musl-sysroot-contract test-musl-guest-qemu
+musl-sysroot:
+	bash narzedzia/musl/buduj_musl.sh
+
+test-musl-host: musl-sysroot
+	$(PYTHON) testy/test_musl_sysroot.py
+
+test-musl-sysroot-contract:
+	$(PYTHON) testy/test_musl_sysroot_contract.py
+
+# Gate goscia nigdy sam nie bootstrapuje sysrootu - `make musl-sysroot`
+# jest świadomym, osobnym krokiem.
+test-musl-guest-qemu:
+	$(PYTHON) testy/test_musl_guest_qemu.py
+
+# Loader ELF64 w prawdziwym Ring 3: mapa segmentow, BSS, stos, brak regresji BWS.
+.PHONY: test-elf-exec-qemu test-posix-gate-qemu test-port-elf-posix-host
+test-elf-exec-qemu: iso
+	$(PYTHON) testy/test_elf_exec_qemu.py
+
+test-posix-gate-qemu: iso
+	$(PYTHON) testy/test_posix_gate_qemu.py
+
+test-port-elf-posix-host: test-posix-abi-host test-elf-loader-host test-vfs-host test-posix-vfs-host test-tls-host test-mmap-host test-pmm-user-host
+	@echo "[PORT-GATE] 7 suites hosta: posix-abi, elf-loader, vfs, posix-vfs, tls, mmap, pmm-user"
 
 .PHONY: test-galeria-pak-host
 test-galeria-pak-host:

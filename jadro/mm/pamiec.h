@@ -417,6 +417,13 @@ struct ModulMB2 {
  */
 void* ZaalokujRamke();
 
+/*
+ * Rezerwuje ramke dla pamieci uzytkownika. Alokator preferuje pule
+ * powyzej 1 GiB, a na maszynach z mniejsza iloscia RAM bezpiecznie
+ * korzysta z pozostalej puli. Ramki sa zerowane przed publikacja.
+ */
+void* ZaalokujRamkeUzytkownika();
+
 /* Fizycznie ciagly przebieg ramek 4 KiB (dla DMA). */
 void* ZaalokujCiagleRamki(size_t liczba_ramek);
 
@@ -588,6 +595,40 @@ extern "C" bool VmmOdmapujStroneWspoldzielona(
  * nieaktywnej. 1 = usuniety, 0 = brak liscia, -1 = blad, w tym lisc innej ramki niz `oczekiwana_ramka` (Faza 6-S.5a)
  * - referencji SHM nie wolno wtedy zwolnic. */
 extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* adres_wirtualny, uint64_t oczekiwana_ramka);
+
+/* Zdejmuje prywatna strone USER z aktywnego CR3 i zwraca jej PA.
+ * Wylacznie wywolujacy, ktory posiada wlasnosc ramki, moze przekazac
+ * wynik do ZwolnijRamke(). Stron WSPOLDZIELONA ta funkcja nie zdejmuje. */
+extern "C" void* VmmOdmapujStroneProcesu(
+    void* adres_wirtualny
+);
+
+/* Sprawdza, czy aktywny CR3 ma prywatny lisc USER 4 KiB pod VA. */
+extern "C" bool VmmCzyPrywatnaStronaProcesu(
+    void* adres_wirtualny
+);
+
+/* Zmienia RW/NX dla calego, juz zmapowanego zakresu USER w aktywnym CR3.
+ * Funkcja najpierw sprawdza caly zakres, potem modyfikuje PTE i flushuje TLB.
+ * PROT_NONE nie jest reprezentowalne przez sam zestaw RW/NX i nie jest
+ * obslugiwane przez ten waski interfejs. */
+extern "C" bool VmmZmienOchronaZakresuProcesu(
+    void* adres_wirtualny,
+    size_t rozmiar,
+    bool zapis,
+    bool wykonuj
+);
+
+/* Tlumaczy VA -> PA w PODANEJ (niekoniecznie aktywnej) przestrzeni procesu.
+ * Przyjmuje wylacznie prywatny lisc USER 4 KiB: bez stron 2 MiB/1 GiB i bez
+ * lisci SHM, wiec ramka pozostaje wlasnoscia tego procesu i moze zostac
+ * odmapowana przez VmmOdmapujStroneProcesu. Loader uzywa tego do zapisu
+ * stosu, auxv i relokacji ELF przed publikacja procesu. */
+extern "C" bool VmmTlumaczPrywatnaStroneWPrzestrzeni(
+    void* pml4,
+    uint64_t adres_wirtualny,
+    uint64_t* adres_fizyczny
+);
 
 /* Faza 6-S.4: zniszczenie przestrzeni procesu z jawnym wynikiem: 0 zniszczona, 1 aktywna w CR3 (ponow), 2 niepoprawna
  * (niezarejestrowana/baza/korzen niedostepny - bez zmian), 3 VMM niegotowy, 4 ZATRZYMANA (BOOT-SAFE-R, R-A1: czesc ramek

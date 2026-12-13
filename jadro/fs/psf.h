@@ -523,6 +523,42 @@ bool wylistuj_katalog(
 );
 
 /*
+ * Typowany, ograniczony odczyt jednego wpisu katalogu. Jest przeznaczony
+ * dla VFS: w przeciwienstwie do wylistuj_katalog() nie parsuje tekstowego
+ * formatu i nie zwraca danych z dysku bez sprawdzenia wezla oraz nazwy.
+ */
+struct PsfKatalogWpis {
+    uint64_t inode;
+    uint8_t typ;
+    char nazwa[PSF_MAX_NAZWA];
+};
+
+enum PsfKatalogWynik : uint8_t {
+    PSF_KATALOG_BLAD = 0,
+    PSF_KATALOG_KONIEC = 1,
+    PSF_KATALOG_WPIS = 2
+};
+
+/*
+ * `indeks` jest logicznym offsetem wpisu (bez pustych slotow). Zwraca
+ * KONIEC dla poprawnego, ale wyczerpanego katalogu i BLAD dla zlego PSF,
+ * sciezki lub obiektu niebedacego katalogiem.
+ */
+enum PsfKatalogWynik psf_pobierz_wpis_katalogu(
+    const char* sciezka,
+    uint64_t indeks,
+    struct PsfKatalogWpis* wpis
+);
+
+/*
+ * Atomic, bounded raw snapshot for formats that PSF must not interpret
+ * (ELF images, container bundles). Size is checked before allocation and
+ * the caller owns the buffer; free it with kfree.
+ */
+bool bsp_wczytaj_obraz_binarny(const char* sciezka, uint8_t** dane,
+    uint64_t* rozmiar, uint64_t maks);
+
+/*
  * Usuwa plik albo PUSTY katalog.
  *
  * Korzenia "/" nie mozna usunac.

@@ -119,6 +119,8 @@ constexpr uint8_t klasyfikuj_blad_loadera(const char* opis) {
         zaczyna(opis, "zero-fill") || zaczyna(opis, "stack-range") ||
         zaczyna(opis, "entry-") || zaczyna(opis, "unsupported-")) return BLAD_FORMAT;
     if (zaczyna(opis, "already-running")) return BLAD_JUZ_DZIALA;
+    if (zaczyna(opis, "elf-read-failed")) return BLAD_BRAK_PLIKU;
+    if (zaczyna(opis, "elf-")) return BLAD_FORMAT;
     if (zaczyna(opis, "no-process-slot") || zaczyna(opis, "image-allocation-failed"))
         return BLAD_ZASOBY;
     if (zaczyna(opis, "invalid-or-overlong") || zaczyna(opis, "invalid-trust-level"))

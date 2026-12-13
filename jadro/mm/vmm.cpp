@@ -2367,6 +2367,195 @@ extern "C" bool VmmMapujNowaStroneWPrzestrzeniProcesu(
         static_cast<uint64_t*>(pml4), va, pa, zapis, wykonuj);
 }
 
+/*
+ * Zdejmuje PRYWATNY lisc USER 4 KiB z aktywnej przestrzeni i zwraca jego PA.
+ * Lisc wspoldzielony (PTE_SHARED) jest celowo odmawiany: jego wlascicielem
+ * jest obiekt SHM, a nie biezacy proces, a zwolnienie ramki do PMM
+ * podwojnie zwolniloby te sama ramke.
+ */
+static void* odmapuj_prywatna_wewnetrznie(
+    uint64_t* pml4,
+    uint64_t adres_wirtualny
+) {
+    if (!pml4 || !adres_strony_poprawny(adres_wirtualny) ||
+        !adres_user_kanoniczny(adres_wirtualny) ||
+        adres_wirtualny < ROZMIAR_STRONY_4K) return nullptr;
+
+    const uint64_t e4 = pml4[indeks_pml4(adres_wirtualny)];
+    if ((e4 & (PTE_PRESENT | PTE_USER)) != (PTE_PRESENT | PTE_USER))
+        return nullptr;
+    uint64_t* pdp = tabela_z_wpisu(e4);
+    if (!pdp) return nullptr;
+    const uint64_t e3 = pdp[indeks_pdp(adres_wirtualny)];
+    if ((e3 & (PTE_PRESENT | PTE_USER)) != (PTE_PRESENT | PTE_USER) ||
+        (e3 & PDE_PS) != 0) return nullptr;
+    uint64_t* pd = tabela_z_wpisu(e3);
+    if (!pd) return nullptr;
+    const uint64_t e2 = pd[indeks_pd(adres_wirtualny)];
+    if ((e2 & (PTE_PRESENT | PTE_USER)) != (PTE_PRESENT | PTE_USER) ||
+        (e2 & PDE_PS) != 0) return nullptr;
+    uint64_t* pt = tabela_z_wpisu(e2);
+    if (!pt) return nullptr;
+    uint64_t& e1 = pt[indeks_pt(adres_wirtualny)];
+    if ((e1 & (PTE_PRESENT | PTE_USER)) != (PTE_PRESENT | PTE_USER) ||
+        (e1 & PTE_SHARED) != 0) return nullptr;
+
+    void* pa = reinterpret_cast<void*>(e1 & MASKA_ADRESU_4K);
+    if (pa == nullptr) return nullptr;
+    e1 = 0;
+    uniewaznij_tlb(adres_wirtualny);
+    return pa;
+}
+
+/*
+ * Zmienia RW/NX dla calego, juz zmapowanego zakresu USER w aktywnej
+ * przestrzeni. Preflight czyni operacje niepodzielna: jeden zly PTE nie
+ * zostawia polowy mprotect zmienionej. PROT_NONE nie jest reprezentowalny
+ * para RW/NX, wiec ten interfejs go nie obsluguje.
+ */
+static bool zmien_ochrone_zakresu_wewnetrznie(
+    uint64_t* pml4,
+    uint64_t adres,
+    size_t rozmiar,
+    bool zapis,
+    bool wykonuj
+) {
+    if (!pml4 || !nx_aktywny || (zapis && wykonuj) ||
+        !adres_strony_poprawny(adres) || rozmiar == 0 ||
+        (rozmiar & (ROZMIAR_STRONY_4K - 1ULL)) != 0 ||
+        !adres_user_kanoniczny(adres) ||
+        adres > UINT64_MAX - (static_cast<uint64_t>(rozmiar) - 1ULL)) {
+        return false;
+    }
+
+    const uint64_t koniec = adres + static_cast<uint64_t>(rozmiar) - 1ULL;
+    if (!adres_user_kanoniczny(koniec)) return false;
+    const uint64_t ostatnia = koniec & ~(ROZMIAR_STRONY_4K - 1ULL);
+
+    for (uint64_t va = adres;; va += ROZMIAR_STRONY_4K) {
+        const WynikWalkera wpis = sprawdz_mapowanie(pml4, va);
+        if (!wpis.obecna || !wpis.user || wpis.duza ||
+            (wpis.wpis & PTE_SHARED) != 0) {
+            return false;
+        }
+        if (va == ostatnia) break;
+    }
+
+    for (uint64_t va = adres;; va += ROZMIAR_STRONY_4K) {
+        uint64_t* pdp = tabela_z_wpisu(pml4[indeks_pml4(va)]);
+        uint64_t* pd = pdp ? tabela_z_wpisu(pdp[indeks_pdp(va)]) : nullptr;
+        uint64_t* pt = pd ? tabela_z_wpisu(pd[indeks_pd(va)]) : nullptr;
+        if (!pt) return false; /* preflight powinien wykluczyc ten przypadek */
+        uint64_t& pte = pt[indeks_pt(va)];
+        pte = (pte & ~(PTE_WRITE | PTE_NX)) |
+              (zapis ? PTE_WRITE : 0) |
+              (wykonuj ? 0 : PTE_NX);
+        uniewaznij_tlb(va);
+        if (va == ostatnia) break;
+    }
+    return true;
+}
+
+extern "C" void* VmmOdmapujStroneProcesu(
+    void* adres_wirtualny
+) {
+    BlokadaVMM blokada;
+    if (!vmm_zainicjalizowany) return nullptr;
+    uint64_t* aktualne = pml4_z_cr3();
+    return aktualne ? odmapuj_prywatna_wewnetrznie(
+        aktualne, reinterpret_cast<uint64_t>(adres_wirtualny)) : nullptr;
+}
+
+extern "C" bool VmmCzyPrywatnaStronaProcesu(
+    void* adres_wirtualny
+) {
+    BlokadaVMM blokada;
+    if (!vmm_zainicjalizowany) return false;
+    uint64_t* aktualne = pml4_z_cr3();
+    if (!aktualne) return false;
+    const WynikWalkera wynik = sprawdz_mapowanie(
+        aktualne, reinterpret_cast<uint64_t>(adres_wirtualny));
+    return wynik.obecna && wynik.user && !wynik.duza &&
+           (wynik.wpis & PTE_SHARED) == 0;
+}
+
+extern "C" bool VmmZmienOchronaZakresuProcesu(
+    void* adres_wirtualny,
+    size_t rozmiar,
+    bool zapis,
+    bool wykonuj
+) {
+    BlokadaVMM blokada;
+    if (!vmm_zainicjalizowany) return false;
+    uint64_t* aktualne = pml4_z_cr3();
+    return aktualne && zmien_ochrone_zakresu_wewnetrznie(
+        aktualne, reinterpret_cast<uint64_t>(adres_wirtualny),
+        rozmiar, zapis, wykonuj);
+}
+
+/*
+ * Tlumaczy VA -> PA w PODANEJ przestrzeni, bez jej aktywacji (bez CR3, bez
+ * adresu wirtualnego Ramki). Loader potrzebuje tego dla obrazu ELF: zapisuje
+ * stos, auxv i relokacje do przestrzeni, ktora jeszcze nie jest biezaca, a
+ * pozniejsza proba odczytu z CR3 procesu musialaby byc robiona z blokada
+ * wrecz przeciwna kolejkosci VMM -> PMM.
+ *
+ * Przyjmuje wylacznie prywatny lisc 4 KiB Z prawem zapisu (PRESENT|USER|WRITE,
+ * bez PDE_PS, bez PTE_SHARED). Warunek zapisywalnosci nie jest formalnoscia:
+ * zapis idzie przez alias nadzorcy, wiec bez niego da sie nadpisac
+ * zapieczetowany kod aplikacji przez jego wlasna, tylko-odczytowa strone.
+ * Pozostale warunki sa te same co przy odmapowywaniu, wiec ramka zwrocona
+ * pozniej przez VmmOdmapujStroneProcesu jest ta sama i ma jednego wlasciciela.
+ */
+extern "C" bool VmmTlumaczPrywatnaStroneWPrzestrzeni(
+    void* pml4_wskaznik,
+    uint64_t adres_wirtualny,
+    uint64_t* adres_fizyczny
+) {
+    if (!adres_fizyczny) return false;
+    *adres_fizyczny = 0;
+    BlokadaVMM blokada;
+    if (!vmm_zainicjalizowany) return false;
+    uint64_t* pml4 = static_cast<uint64_t*>(pml4_wskaznik);
+    /*
+     * Adres NIE musi byc rowny granicy strony: przeznaczeniem tego interfejsu
+     * jest zapis bajtowy (wektory startowe na stosie, auxv, relokacje ELF),
+     * a wiec cel lezy wewnatrz strony. Wymaganie adres_strony_poprawny
+     * odrzucaloby kazdy nie-wyrownany zapis, totez sprawdzamy tylko kanonicznosc
+     * i przynaleznosc do polowy usera; offset wewnatrz strony dolaczamy na koncu.
+     */
+    if (!pml4 || !adres_kanoniczny(adres_wirtualny) ||
+        !adres_user_kanoniczny(adres_wirtualny) ||
+        adres_wirtualny < ROZMIAR_STRONY_4K) {
+        return false;
+    }
+
+    const uint64_t e4 = pml4[indeks_pml4(adres_wirtualny)];
+    if ((e4 & (PTE_PRESENT | PTE_USER)) != (PTE_PRESENT | PTE_USER))
+        return false;
+    uint64_t* pdp = tabela_z_wpisu(e4);
+    if (!pdp) return false;
+    const uint64_t e3 = pdp[indeks_pdp(adres_wirtualny)];
+    if ((e3 & (PTE_PRESENT | PTE_USER)) != (PTE_PRESENT | PTE_USER) ||
+        (e3 & PDE_PS) != 0) return false;
+    uint64_t* pd = tabela_z_wpisu(e3);
+    if (!pd) return false;
+    const uint64_t e2 = pd[indeks_pd(adres_wirtualny)];
+    if ((e2 & (PTE_PRESENT | PTE_USER)) != (PTE_PRESENT | PTE_USER) ||
+        (e2 & PDE_PS) != 0) return false;
+    uint64_t* pt = tabela_z_wpisu(e2);
+    if (!pt) return false;
+    const uint64_t e1 = pt[indeks_pt(adres_wirtualny)];
+    if ((e1 & (PTE_PRESENT | PTE_USER | PTE_WRITE)) !=
+            (PTE_PRESENT | PTE_USER | PTE_WRITE) ||
+        (e1 & PTE_SHARED) != 0) return false;
+
+    const uint64_t podstawa = e1 & MASKA_ADRESU_4K;
+    if (podstawa == 0) return false;
+    *adres_fizyczny = podstawa | (adres_wirtualny & (ROZMIAR_STRONY_4K - 1ULL));
+    return true;
+}
+
 extern "C" bool VmmMapujNowaStroneJadra(void* va, void* pa) {
     BlokadaVMM blokada;
     if (!vmm_zainicjalizowany || !va || !pa ||

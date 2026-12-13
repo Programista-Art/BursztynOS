@@ -129,6 +129,7 @@ static void diag4cs2_stres() {
 #include "sterowniki/dzwiek/hda_praca_odroczona.h"
 #include "sterowniki/dzwiek/ac97.h"
 #include "jadro/dzwiek/wyjscie_audio.h"
+#include "jadro/vfs/vfs_jadro.h"
 #include "sterowniki/dzwiek/hda_qemu_regression.h"
 #include "sterowniki/dzwiek/hda_pcm_regression.h"
 #include "sterowniki/dzwiek/hda_ring3_regression.h"
@@ -1632,7 +1633,12 @@ void instaluj_wbudowane_programy() {
         "uprawnienia = [\n"
         "    \"okna\",\n"
         "    \"uruchom_program\",\n"
-        "    \"pliki_czytaj\"\n"
+        "    \"pliki_czytaj\",\n"
+        /* Testy systemu weryfikuja takze zapis przez VFS (open/write/read).
+         * PZB-4 nadal blokuje /system, /jadro, /programy, /sterowniki
+         * i /sloty - prawo dziala wylacznie poza drzewami chronionymi
+         * (np. /tymczasowe), co test regresyjny sprawdza wprost. */
+        "    \"pliki_zapisz\"\n"
         "]\n";
 
     static const char MANIFEST_SNAKE[] =
@@ -3972,6 +3978,15 @@ extern "C" [[noreturn]] void kernel_main_natywny(const KontraktPamieci::Kontrakt
 
     wypisz_log(
         "[BSP] Drzewiasty system plikow PSF gotowy.");
+
+    /*
+     * Tablica deskryptorow VFS musi istniec zanim powstanie pierwszy proces
+     * Ring 3. vfs_przygotuj_standardowe zaklada terminale 0/1/2 nawet bez
+     * inicjalizacji, ale vfs_pobierz i vfs_to_terminal wywieraja wczesniej
+     * na g_zainicjalizowana, wiec bez tego wywolania kazdy write(1) konczy
+     * sie -EBADF, a bramka SysV nie ma zadnego plikowego widoku systemu.
+     */
+    vfs_jadro_inicjalizuj();
 
     /* ---------------------------------------------------------------------
      * Instalacja wbudowanych programow
