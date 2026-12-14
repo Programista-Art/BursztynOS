@@ -10,7 +10,7 @@ inline void otworz_tarcze(Przycisk* b){
 }
 class SystemPage : public WidokPrzewijany {
 public:
-    Panel* content;
+    Panel* content=nullptr;
     Etykieta* title;
     Przycisk* tarcza;
     Etykieta* sections[SystemIdentity::PropertyCount]{};
@@ -19,7 +19,7 @@ public:
     SystemPage(){
         ustaw_grubosc_ramki(0);
         ustaw_tryb_paska_poziomego(TrybPaskaPrzewijania::Nigdy);
-        content=&dodaj<Panel>();content->ustaw_uklad_automatyczny(false);content->ustaw_wypelnienie({0,0,0,0});
+        content=&dodaj<Panel>();content->ustaw_grubosc_ramki(0);content->ustaw_uklad_automatyczny(false);content->ustaw_wypelnienie({0,0,0,0});
         tarcza=&content->dodaj<Przycisk>("Otwórz Bursztynową Tarczę");
         tarcza->przy_kliknieciu([](Przycisk* b,void*){
             otworz_tarcze(b);
@@ -34,7 +34,7 @@ public:
             for(auto* label:row){label->ustaw_wypelnienie({0,0,0,0});label->ustaw_zawijanie(true);}
         }
     }
-    void zaktualizuj_motyw()override{WidokPrzewijany::zaktualizuj_motyw();ustaw_grubosc_ramki(0);}
+    void zaktualizuj_motyw()override{WidokPrzewijany::zaktualizuj_motyw();ustaw_grubosc_ramki(0);if(content)content->ustaw_grubosc_ramki(0);}
     void rozmiesc(Prostokat r)override{
         WidokPrzewijany::rozmiesc(r);auto s=skala_dpi_;
         int line=CzcionkaUI::pobierz_wysokosc(s),gap=12*s,pad=ContentInset*s,w=r.szerokosc-18*s-2*pad;

@@ -32,6 +32,8 @@ static const char* const KATALOGI_SYSTEMOWE[] = {
         "/system",
         "/dane",
         "/dane/sponsorze",
+        "/dane/programisci",
+        "/dane/testerzy",
         "/dane/zdjecia",
         "/dane/muzyka",
         "/system/konfig",

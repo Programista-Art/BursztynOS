@@ -1,3 +1,4 @@
+#include "notifications.h"
 #pragma once
 #include "../../bursztyn_ui/bursztyn_ui.h"
 #include "content_metrics.h"
@@ -104,8 +105,8 @@ public:
  void apply_selected(){
   if(!valid())return;
   if(transaction.apply(entries[selected].id)){
-   shown_seconds=0;status->ustaw_tekst("Zapisano motyw.");refresh_current();
-  }else status->ustaw_tekst("Nie zapisano motywu.");
+   shown_seconds=0;status->ustaw_tekst("");powiadom(true,"Zapisano motyw.");refresh_current();
+  }else powiadom(false,"Nie zapisano motywu.");
  }
  void cancel_preview(){
   transaction.cancel();shown_seconds=0;

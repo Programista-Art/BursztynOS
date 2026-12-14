@@ -87,7 +87,7 @@ void fail_pliki(uint32_t code,const char*ogolny){
     fail(code,opis);
 }
 const char* progress_name(uint32_t value){
-    static const char* names[]={"PREPARE","GPT","ESP","BSP2FORMAT","SYSTEMFILES","WALLPAPERS","VERIFY","COMPLETE"};
+    static const char* names[]={"PREPARE","GPT","ESP","BSP2FORMAT","SYSTEMFILES","WALLPAPERS","GALLERY","VERIFY","COMPLETE"};
     return value<=POSTEP_COMPLETE?names[value]:"INVALID";
 }
 void log_progress(uint32_t percent,uint32_t progressStage){
@@ -155,7 +155,7 @@ void perform(){
     auto*d=layout.bsp.device;
     if(stage==INST_GPT){
         if(!gpt_started){
-            klog_serial("[INSTALL] progress=0 stage=GPT");
+
             if(!installer_backend_supported(d) || d->revalidate() != BlockError::Ok){
                 fail(INST_DYSK_BLAD,"Walidacja: tożsamość dysku zmieniła się lub nieobsługiwany nośnik.");return;
             }
@@ -174,7 +174,7 @@ void perform(){
         }
     }else if(stage==INST_ESP){
         if(!fat_started){
-            klog_serial("[INSTALL] progress=12 stage=ESP");
+
             fat_started=Storage::fat_install_start(layout.esp,boot_efi,boot_kernel,
                 {(const uint8_t*)config,sizeof(config)-1},&fat_state);
         }
@@ -190,7 +190,7 @@ void perform(){
         if(fat_state.complete){set_progress(30,POSTEP_BSP2);stage=INST_BSP;}
     }else if(stage==INST_BSP){
         if(bsp_phase==0){
-            klog_serial("[INSTALL] progress=30 stage=BSP2FORMAT");
+
             if(!psf_formatuj_instalacje_start(layout.bsp,&bsp_total)){fail(INST_FORMAT,"BSP2: przygotowanie formatu.");return;}
             bsp_phase=1;
         }else if(bsp_phase==1){
@@ -217,7 +217,7 @@ void perform(){
         if(bsp_phase==4){set_progress(45,POSTEP_SYSTEM);stage=INST_SYSTEM;}
     }else if(stage==INST_SYSTEM){
         if(!system_started){
-            klog_serial("[INSTALL] progress=45 stage=SYSTEMFILES");
+
             system_started=kernel_instaluj_system_start(&system_bytes_total);
         }
         bool done=false;
@@ -231,7 +231,7 @@ void perform(){
         if(done){set_progress(75,POSTEP_TAPETY,files_done,files_total);stage=INST_TAPETY;}
     }else if(stage==INST_TAPETY){
         if(!wallpapers_started){
-            klog_serial("[INSTALL] progress=75 stage=WALLPAPERS");
+
             wallpapers_started=tapety_instaluj_start(mbi_saved,&wallpaper_bytes_total);
         }
         bool done=wallpapers_finished;
@@ -243,20 +243,22 @@ void perform(){
         if(done)wallpapers_finished=true;
         // Przykladowe zdjecia (zdjecia.pak): best effort, kazdy blad konczy tylko ten etap (instalacja trwa).
         if(done&&galeria_phase==0){
-            klog_serial("[INSTALL] progress=75 stage=GALLERY");
+
+            set_progress(90,POSTEP_GALERIA);
             galeria_phase=galeria_instaluj_start(mbi_saved,&galeria_total)?1:2;
         }else if(done&&galeria_phase==1){
             bool g_gotowe=false;
             for(int b=0;b<2&&!g_gotowe;++b)galeria_instaluj_step(&galeria_done,&g_gotowe);
             if(g_gotowe){galeria_phase=2;galeria_instaluj_zakoncz();}
         }
-        const uint64_t post_razem=wallpaper_bytes_total+galeria_total,post_wyk=wallpaper_bytes_done+galeria_done;
-        set_progress(instalator_podpostep(75,92,uint32_t(post_wyk>UINT32_MAX?UINT32_MAX:post_wyk),uint32_t(post_razem>UINT32_MAX?UINT32_MAX:post_razem)),
-                     POSTEP_TAPETY,uint32_t(wallpaper_bytes_done),uint32_t(wallpaper_bytes_total));
+        if (!done) set_progress(instalator_podpostep(75,90,uint32_t(wallpaper_bytes_done),uint32_t(wallpaper_bytes_total)),
+            POSTEP_TAPETY,uint32_t(wallpaper_bytes_done),uint32_t(wallpaper_bytes_total));
+        else set_progress(instalator_podpostep(90,92,uint32_t(galeria_done),uint32_t(galeria_total)),
+            POSTEP_GALERIA,uint32_t(galeria_done),uint32_t(galeria_total));
         if(done&&galeria_phase==2){set_progress(92,POSTEP_WERYFIKACJA,wallpapers_done,wallpapers_total);stage=INST_WERYFIKACJA;}
     }else if(stage==INST_WERYFIKACJA){
         if(verify_phase==0){
-            klog_serial("[INSTALL] progress=92 stage=VERIFY");
+
             if(!psf_flush_cache()||!psf_weryfikuj_dysk_start(&verify_meta_total)||
                !kernel_weryfikuj_system_start(&verify_system_total)||!tapety_weryfikuj_start(&verify_wall_total)){
                 fail(INST_IO,"Weryfikacja: metadane / przygotowanie odczytu kontrolnego.");return;}
@@ -326,7 +328,7 @@ void perform(){
         if(!psf_znacznik_instalacji(disk_uuid,true)||!Storage::complete(layout.bsp,disk_uuid)){
             fail(INST_IO,"Znacznik ukończenia: FLUSH / CRC / odczyt kontrolny.");return;}
         set_progress(100,POSTEP_COMPLETE,0,0,true);stage=INST_KONIEC;
-        klog_serial("[INSTALL] progress=100 stage=COMPLETE");
+
         klog_serial("[INSTALL] COMPLETE verified; AUTOMATED GUEST INSTALL TEST is not human hardware verification.");
     }
 }

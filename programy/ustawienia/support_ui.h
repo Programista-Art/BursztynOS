@@ -6,10 +6,10 @@ namespace SettingsUI {
 using namespace BursztynUI;
 class SupportRows : public DostawcaDanychTabeli {
 public:
- SupportData::Category* category{};int width=500;
+ SupportData::Category* category{};int width=500;const char* column="Nazwa";
  size_t liczba_wierszy()override{return category?category->count:0;}
  size_t liczba_kolumn()override{return 1;}
- const char* naglowek_kolumny(size_t)override{return "Nazwa";}
+ const char* naglowek_kolumny(size_t)override{return column;}
  int szerokosc_kolumny(size_t)override{return width;}
  const char* pobierz_komorke(size_t row,size_t,char*,size_t)override{return category && row<category->count?category->names[row]:"";}
 };

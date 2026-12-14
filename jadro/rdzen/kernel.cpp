@@ -1,3 +1,4 @@
+#include "jadro/gui/bezczynnosc.h"
 extern "C" unsigned char _binary_pcm440_bin_bz_start[], _binary_pcm440_bin_bz_end[], _binary_pcm660_bin_bz_start[], _binary_pcm660_bin_bz_end[];
 #include "powiadomienia_jadra.h"
 #include "galeria_pak.h"
@@ -221,6 +222,8 @@ extern "C" uint8_t _binary_ikonki_plyta_winylowa_jpg_start[], _binary_ikonki_ply
 extern "C" uint8_t _binary_ikonki_app_shell_png_start[], _binary_ikonki_app_shell_png_end[];
 extern "C" uint8_t _binary_ikonki_app_tapety_png_start[], _binary_ikonki_app_tapety_png_end[];
 extern "C" uint8_t _binary_ikonki_app_ustawienia_ekranu_png_start[], _binary_ikonki_app_ustawienia_ekranu_png_end[];
+extern "C" uint8_t _binary_dane_programisci_programisci_txt_start[], _binary_dane_programisci_programisci_txt_end[];
+extern "C" uint8_t _binary_dane_testerzy_testerzy_txt_start[], _binary_dane_testerzy_testerzy_txt_end[];
 extern "C" uint8_t _binary_dane_sponsorze_mecenasi_txt_start[];
 extern "C" uint8_t _binary_dane_sponsorze_mecenasi_txt_end[];
 extern "C" uint8_t _binary_dane_sponsorze_sponsorzy_txt_start[];
@@ -290,9 +293,6 @@ extern "C" uint8_t _binary_przegladarka_obrazow_bin_bz_end[];
 extern "C" uint8_t _binary_repro_bin_bz_start[];
 extern "C" uint8_t _binary_repro_bin_bz_end[];
 
-// Obrazy testowe pulpitu (test.bmp, test1.bmp) nie sa juz osadzane w jadrze:
-// przychodza jako moduly Multiboot2 (patrz jadro/rdzen/obrazy_startowe.h).
-#include "obrazy_startowe.h"
 
 extern "C" uint8_t _binary_obrazy_logo_png_start[];
 extern "C" uint8_t _binary_obrazy_logo_png_end[];
@@ -1815,6 +1815,7 @@ void instaluj_wbudowane_programy() {
     // Plain support data follows the same live/installed PSF file plan.
     struct SupportAsset {const char* path;const uint8_t* start;const uint8_t* end;};
     const SupportAsset support_assets[]={
+        {"/dane/programisci/programisci.txt",_binary_dane_programisci_programisci_txt_start,_binary_dane_programisci_programisci_txt_end},
         {"/dane/sponsorze/mecenasi.txt",_binary_dane_sponsorze_mecenasi_txt_start,_binary_dane_sponsorze_mecenasi_txt_end},
         {"/dane/sponsorze/sponsorzy.txt",_binary_dane_sponsorze_sponsorzy_txt_start,_binary_dane_sponsorze_sponsorzy_txt_end},
         {"/dane/sponsorze/wkladtworczy.txt",_binary_dane_sponsorze_wkladtworczy_txt_start,_binary_dane_sponsorze_wkladtworczy_txt_end},
@@ -1825,144 +1826,12 @@ void instaluj_wbudowane_programy() {
             wypisz_log("[WSPARCIE] Nie zapisano opcjonalnego pliku danych.");
     }
 
-    //testowy obrazek test.bmp + test1.bmp - diagnostyka i atomowość
-#if BURSZTYN_TESTY_PSF
-    auto log_u32 = [](const char* pref, uint32_t v){
-        char buf[96]={0};
-        size_t p=0;
-        while(pref[p] && p<80){buf[p]=pref[p];p++;}
-        // dec
-        char tmp[12]={0};
-        int n=0;
-        if(v==0) tmp[n++]='0';
-        else {char rev[12];int r=0;uint32_t t=v;while(t){rev[r++]='0'+t%10;t/=10;}while(r--) tmp[n++]=rev[r];}
-        tmp[n]='\0';
-        size_t i=0;
-        while(tmp[i] && p<95){buf[p++]=tmp[i++];}
-        buf[p]='\0';
-        wypisz_log(buf);
-    };
-#endif
-    // helper lambda do instalacji z diagnostyka i read-back
-    auto instaluj_bmp = [&](const char* sciezka, const uint8_t* blob, uint32_t sz, const char* tag){
-#if BURSZTYN_TESTY_PSF
-        // usun
-        bool usun = usun_twor(sciezka);
-        (void)usun;
-        // utworz
-        bool ut = utworz_plik(sciezka);
-        {
-            char b[96]={0};
-            const char* pre="[BSP-TEST] utworz_plik ";
-            size_t p=0; while(pre[p]){b[p]=pre[p];p++;} size_t i=0; while(sciezka[i] && p<80){b[p++]=sciezka[i++];} b[p++]='='; b[p++]=' '; const char* s=ut?"OK":"FAIL"; size_t j=0; while(s[j]&&p<95) b[p++]=s[j++]; b[p]='\0'; wypisz_log(b);
-        }
-        if(!ut){
-            wypisz_log("[BSP-TEST] utworz_plik FAIL - przerywam");
-            return;
-        }
-        bool zap = zapisz_do_pliku(sciezka, reinterpret_cast<const char*>(blob), sz);
-        {
-            char b[96]={0};
-            const char* pre="[BSP-TEST] zapisz_do_pliku ";
-            size_t p=0; while(pre[p]){b[p]=pre[p];p++;} size_t i=0; while(sciezka[i] && p<70){b[p++]=sciezka[i++];} b[p++]='='; b[p++]=' '; const char* s=zap?"OK":"FAIL"; size_t j=0; while(s[j]&&p<95) b[p++]=s[j++]; b[p]='\0'; wypisz_log(b);
-        }
-        if(!zap){
-            wypisz_log("[BSP-TEST] zapisz FAIL -> usuwam niekompletny plik");
-            (void)usun_twor(sciezka);
-            return;
-        }
-        wypisz_log("[BSP-TEST] instalacja OK");
-        // read-back
-        uint32_t psf_sz = 0;
-        psf_sz = rozmiar_pliku(sciezka);
-        log_u32("[BSP-TEST] rozmiar w PSF = ", psf_sz);
-        if(psf_sz != sz){
-            wypisz_log("[BSP-TEST] mismatch rozmiar PSF vs blob");
-        } else {
-            wypisz_log("[BSP-TEST] rozmiar PSF OK");
-        }
-        if(psf_sz>0){
-            char hdr[64]={0};
-            bool rh = czytaj_z_pliku(sciezka, hdr, 64);
-            bool ok=true;
-            if(rh){
-                for(int i=0;i<64 && i<(int)sz;i++) if((uint8_t)hdr[i] != blob[i]){ok=false;break;}
-            } else ok=false;
-            wypisz_log(ok?"[BSP-TEST] pierwsze 64B OK":"[BSP-TEST] mismatch pierwsze 64B");
-            if(rh && (uint8_t)hdr[0]==0x42 && (uint8_t)hdr[1]==0x4D) wypisz_log("[BSP-TEST] BM OK");
-            else wypisz_log("[BSP-TEST] BM FAIL");
-            // pełne byte-for-byte
-            if(psf_sz==sz && rh && ok){
-                bool full_ok=true;
-                uint32_t mismatch_off=0;
-                if(sz <= 1024*1024){
-                    char* all = static_cast<char*>(kmalloc(sz));
-                    if(all && czytaj_z_pliku(sciezka, all, sz)){
-                        for(uint32_t i=0;i<sz;i++) if((uint8_t)all[i]!=blob[i]){full_ok=false; mismatch_off=i; break;}
-                    } else full_ok=false;
-                    if(all) kfree(all);
-                } else {
-                    full_ok=true;
-                }
-                if(full_ok) wypisz_log("[BSP-TEST] byte-for-byte PASS");
-                else {
-                    char m[64]={0};
-                    const char* pre="[BSP-TEST] mismatch offset=";
-                    size_t p=0; while(pre[p]){m[p]=pre[p];p++;}
-                    char tmp2[12]={0}; int n=0; uint32_t v=mismatch_off;
-                    if(v==0) tmp2[n++]='0';
-                    else {char rev[12];int r=0;uint32_t t=v;while(t){rev[r++]='0'+t%10;t/=10;}while(r--) tmp2[n++]=rev[r];}
-                    size_t i=0; while(tmp2[i]&&p<60) m[p++]=tmp2[i++];
-                    m[p]='\0';
-                    wypisz_log(m);
-                }
-            }
-        }
-#else
-        (void)zapisz_plik_od_nowa(
-            sciezka,
-            reinterpret_cast<const char*>(blob),
-            sz);
-#endif
-        (void)tag;
-    };
-    // Obrazy pulpitu z modulow Multiboot2 (dokladna etykieta). Pamiec modulu
-    // pozostaje zarezerwowana w PMM (jak Ustawienia i czcionki BSF), bo plan
-    // instalacji krokowej przechowuje wskaznik do tych bajtow. Brak modulu
-    // (np. rozruch z dysku, gdzie plik juz istnieje) jest tylko logowany.
-    auto instaluj_bmp_z_modulu = [&](const char* etykieta, const char* sciezka, const char* tag){
-        ModulMB2 modul{};
-        if(!znajdz_modul_mb2(g_multiboot_info_ptr, etykieta, &modul) ||
-           !modul.poprawny || !tekst_rowny(modul.cmdline, etykieta)){
-            char b[96]={0};
-            const char* pre="[BSP] Brak modulu obrazu pulpitu: ";
-            size_t p=0; while(pre[p]&&p<60){b[p]=pre[p];p++;}
-            size_t i=0; while(etykieta[i]&&p<95){b[p++]=etykieta[i++];}
-            wypisz_log(b);
-            return;
-        }
-        const uint8_t* dane=reinterpret_cast<const uint8_t*>(uintptr_t(modul.start));
-        const obrazy_startowe::Wynik w=obrazy_startowe::sprawdz_bmp(dane, modul.start, modul.koniec);
-        if(w!=obrazy_startowe::Wynik::Ok){
-            char b[128]={0};
-            const char* pre="[BSP-BLAD] Odrzucono modul obrazu pulpitu: ";
-            size_t p=0; while(pre[p]&&p<60){b[p]=pre[p];p++;}
-            const char* o=obrazy_startowe::opis(w);
-            size_t i=0; while(o[i]&&p<127){b[p++]=o[i++];}
-            wypisz_log(b);
-            return;
-        }
-        instaluj_bmp(sciezka, dane, static_cast<uint32_t>(modul.rozmiar), tag);
-        {
-            char b[96]={0};
-            const char* pre="[BSP] Obraz pulpitu z modulu Multiboot2: ";
-            size_t p=0; while(pre[p]&&p<60){b[p]=pre[p];p++;}
-            size_t i=0; while(etykieta[i]&&p<95){b[p++]=etykieta[i++];}
-            wypisz_log(b);
-        }
-    };
-    instaluj_bmp_z_modulu(obrazy_startowe::EtykietaTest, obrazy_startowe::SciezkaTest, "test");
-    instaluj_bmp_z_modulu(obrazy_startowe::EtykietaTest1, obrazy_startowe::SciezkaTest1, "test1");
+    // Installed systems retain locally maintained tester data on normal boot.
+    if (!instalator_system_zainstalowany() || scisla_instalacja || planowanie_instalacji) {
+        const uint64_t n=uint64_t(_binary_dane_testerzy_testerzy_txt_end)-uint64_t(_binary_dane_testerzy_testerzy_txt_start);
+        if(n>UINT32_MAX || !zapisz_plik_od_nowa("/dane/testerzy/testerzy.txt",reinterpret_cast<const char*>(_binary_dane_testerzy_testerzy_txt_start),uint32_t(n)))
+            wypisz_log("[WSPARCIE] Nie zapisano listy testerow.");
+    }
 
     const uint64_t logo_png_rozmiar =
         static_cast<uint64_t>(
@@ -3550,6 +3419,8 @@ extern "C" void kernel_main(uint64_t multiboot_magic,
         virtio_input_obsluz();
         ekran_obsluz_timeout();
         zablokuj_ekran();
+        if (__atomic_load_n(&system_pulpit_gotowy, __ATOMIC_ACQUIRE))
+            grafika_obsluz_bezczynnosc();
         skladacz_obrazu_obsluz_dirty();
         odblokuj_ekran();
         /*

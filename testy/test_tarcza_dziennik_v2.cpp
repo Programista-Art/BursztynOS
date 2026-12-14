@@ -1,9 +1,20 @@
 #include "tarcza.h"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 int main(){
  using namespace Tarcza;
+ // Opisy zdarzeń muszą odpowiadać numerom zamrożonego publicznego ABI.
+ assert(!std::strcmp(opis_operacji(BWS_UTWORZ_PLIK),"Utworzenie pliku"));
+ assert(!std::strcmp(opis_operacji(BWS_CZYTAJ_PLIK),"Odczyt pliku"));
+ assert(!std::strcmp(opis_operacji(BWS_LISTUJ_KATALOG),"Lista plików"));
+ assert(!std::strcmp(opis_operacji(BWS_ZMIEN_NAZWE),"Zmiana nazwy"));
+ assert(!std::strcmp(opis_operacji(BWS_UTWORZ_KATALOG),"Utworzenie katalogu"));
+ assert(!std::strcmp(opis_operacji(BWS_ZAPISZ_FRAGMENT_PLIKU),"Zapis fragmentu pliku"));
+ assert(!std::strcmp(opis_operacji(BWS_PING),"Ping"));
+ assert(!std::strcmp(opis_operacji(BWS_DNS_LEGACY),"DNS"));
+ assert(!std::strcmp(opis_operacji(BWS_SOCKET_SEND),"Wysłanie TCP"));
  auto log=std::make_unique<Dziennik>();auto out=std::make_unique<MigawkaV2>();
  ZdarzenieV2 e{};e.pid=3;e.generacja=31;e.domena=7;e.bws=82;e.kategoria=SIEC;e.decyzja=ODMOWA;e.ostatni_czas=10;e.flagi=CZAS_NS;
  log->dodaj(e);e.ostatni_czas=20;for(unsigned i=0;i<100000;++i)log->dodaj(e);

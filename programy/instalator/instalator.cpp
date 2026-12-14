@@ -70,6 +70,7 @@ class Wizard : public Panel {
             case POSTEP_BSP2:return "Formatowanie BSP2";
             case POSTEP_SYSTEM:return "Instalowanie plików systemowych...";
             case POSTEP_TAPETY:return "Instalowanie tapet...";
+            case POSTEP_GALERIA:return "Instalowanie galerii...";
             case POSTEP_WERYFIKACJA:return "Weryfikowanie instalacji...";
             case POSTEP_COMPLETE:return "Instalacja zakończona.";
             default:return "Przygotowywanie dysku...";

@@ -13,4 +13,4 @@
 #undef _start
 #undef __dso_handle
 #undef class
-int main(){printf("{\"page\":%zu,\"selected\":%zu,\"word\":%zu,\"enabled\":%zu,\"source_checked\":%zu}\n",offsetof(Wizard,page),offsetof(Wizard,selected),offsetof(Wizard,word),offsetof(Wizard,buttonenabled),offsetof(Wizard,sourceackchecked));}
+int main(){printf("{\"page\":%zu,\"selected\":%zu,\"word\":%zu,\"enabled\":%zu,\"source_checked\":%zu,\"disk_count\":%zu,\"sectors\":%zu}\n",offsetof(Wizard,page),offsetof(Wizard,selected),offsetof(Wizard,word),offsetof(Wizard,buttonenabled),offsetof(Wizard,sourceackchecked),offsetof(Wizard,state)+offsetof(InstalatorOdpowiedz,liczba_dyskow),offsetof(Wizard,state)+offsetof(InstalatorOdpowiedz,sektory));}

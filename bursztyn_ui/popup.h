@@ -107,6 +107,9 @@ public:
         }
     }
 
+    using Rejestrator = bool (*)(bool, int, int, int, int);
+    void ustaw_rejestrator(Rejestrator f) { rejestrator_ = f ? f : gui_ustaw_popup_aplikacji; }
+
     void ustaw_geometrie_wlasciciela(Prostokat ekran, Prostokat praca) {
         const int dx = ekran.x - wlasciciel_.x;
         const int dy = ekran.y - wlasciciel_.y;
@@ -638,7 +641,7 @@ private:
     void aktualizuj_rejestracje() {
         if (liczba_ == 0) {
             zarejestrowany_ekran_ = Prostokat();
-            (void)gui_ustaw_popup_aplikacji(false, 0, 0, 0, 0);
+            (void)rejestrator_(false, 0, 0, 0, 0);
             return;
         }
         Prostokat suma;
@@ -649,7 +652,7 @@ private:
         }
         if (suma.czy_pusty()) {
             zarejestrowany_ekran_ = Prostokat();
-            (void)gui_ustaw_popup_aplikacji(false, 0, 0, 0, 0);
+            (void)rejestrator_(false, 0, 0, 0, 0);
             return;
         }
 
@@ -672,7 +675,7 @@ private:
             pojemnosc_popupu_ = nowa_poj;
         }
 
-        (void)gui_ustaw_popup_aplikacji(true, zarejestrowany_ekran_.x,
+        (void)rejestrator_(true, zarejestrowany_ekran_.x,
                                         zarejestrowany_ekran_.y,
                                         zarejestrowany_ekran_.szerokosc,
                                         zarejestrowany_ekran_.wysokosc);
@@ -687,6 +690,7 @@ private:
     SkalaUI skala_dpi_{1};
     Prostokat wlasciciel_{};
     Prostokat obszar_roboczy_{};
+    Rejestrator rejestrator_{gui_ustaw_popup_aplikacji};
     Prostokat zarejestrowany_ekran_{};
     uint32_t* bufor_popupu_{nullptr};
     size_t pojemnosc_popupu_{0};

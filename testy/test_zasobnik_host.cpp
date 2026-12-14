@@ -252,8 +252,8 @@ static void powiadomienia() {
     CHECK(k.dodaj_aplikacji(6, "y", BWS_POW_INFO, "inny proces", 64, "", 160, 500) == BWS_ZAS_OK);
     CHECK(k.dodaj_aplikacji(5, "x", BWS_POW_INFO, "4", 64, "", 160, 200 + 30000) == BWS_ZAS_OK);   // 4. wpis procesu
     CHECK(k.dodaj_aplikacji(5, "x", BWS_POW_INFO, "5", 64, "", 160, 200 + 30001) == BWS_ZAS_LIMIT); // maks 4 w kolejce
-    k.posprzataj_proces(5);                                                           // nowy proces z tym PID: wlasny limit
-    CHECK(k.dodaj_aplikacji(5, "x", BWS_POW_INFO, "5", 64, "", 160, 200 + 30002) == BWS_ZAS_LIMIT); // wpisy wciaz w kolejce
+    k.posprzataj_proces(5); // usuwamy wpisy; limit pozostaje pomimo recyklingu PID
+    CHECK(k.dodaj_aplikacji(5, "x", BWS_POW_INFO, "5", 64, "", 160, 200 + 30002) == BWS_ZAS_OK); // wpisy starego procesu usuniete, zachowana kwota okna
     // ograniczona kolejka: systemowe zawsze wchodza (wypada najstarszy przeczytany, potem aplikacji)
     for (int i = 0; i < 40; ++i) CHECK(k.dodaj_systemowe(BWS_POW_OSTRZEZENIE, "zdarzenie", "", 1000 + i));
     CHECK(k.liczba() == BWS_POW_MAKS && k.nieprzeczytane() == BWS_POW_MAKS);

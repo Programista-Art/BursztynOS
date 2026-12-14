@@ -749,9 +749,8 @@ bool virtio_gpu_cmd_resource_create_2d(
 
     /* Zabezpieczenie przed overflow */
     if (width > 4096 || height > 4096) return false;
-    if(drv->resource_id&&drv->fb_vaddr&&drv->fb_width==width&&drv->fb_height==height)
-        return true;
-
+    // This command creates the requested ID, even when another resource has
+    // the same dimensions. Framebuffer reuse belongs to the setup caller.
     const uint64_t stride = static_cast<uint64_t>(width) * 4ULL;
     const uint64_t total = stride * static_cast<uint64_t>(height);
     if (total == 0 || total > 64ULL * 1024 * 1024) return false;

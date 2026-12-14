@@ -1,5 +1,12 @@
 # Bursztyn OS — artefakty lokalne (nie pushować na GitHub)
+# Artefakty kompilacji BRB
+/.brb-build/
 
+# Artefakty testów stosu jądra
+/.stos-test/
+
+# Artefakty testów aplikacji Ustawienia
+/.ustawienia-test/
 # --- Kompilacja / link / zależności ---
 *.o
 *.su
@@ -24,6 +31,11 @@
 .aslr-test/
 .bws-test/
 .ssp-test/
+*.qcow2
+*.vdi
+*.vmdk
+*.vhd
+*.vhdx
 .tapety-sources.manifest
 
 # --- QEMU / dyski / logi ---
@@ -111,6 +123,15 @@ jadro/gui/kursor_rozciagania.generated.h
 .tls-fixture/
 jadro/siec/tls_test_ca.generated.h
 
+# Artefakty kompilacji etapu 2B
+/.integration-test/
+/.stage2b-build/
+
+# Obrazy i artefakty testowe BSP2
+/.bsf-test/
+# Wygenerowane dowody testowe Ustawień
+/docs/ustawienia/dowody-*/
+/docs/ustawienia/dowody-*.zip
 .galeria.stamp
 .muzyka.stamp
 
@@ -131,3 +152,5 @@ jadro/siec/tls_test_ca.generated.h
 
 # Bursztynowa Tarcza: binaria, narzedzia hosta i obrazy jednorazowe
 /.tarcza-test/
+/docs/integracja/dowody-*/
+/docs/integracja/dowody-*.zip

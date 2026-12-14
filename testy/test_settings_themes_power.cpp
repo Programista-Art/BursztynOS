@@ -12,7 +12,10 @@ static proces_t process{};
 static std::string directory;
 static BursztynMotyw extra_theme{};
 static bool extra_theme_available=false;
+static unsigned toast_count=0;
+static BursztynUI::UslugaUi::PowiadomienieZadanie toast_request{};
 static uint64_t hook(uint64_t n,uint64_t a,uint64_t b,uint64_t c,uint64_t){
+ if(n==BWS_IPC_SEND){CHECK(a==BursztynUI::UslugaUi::ENDPOINT);auto& d=*reinterpret_cast<const BwsIpcWyslij*>(b);CHECK(d.rozmiar==sizeof(toast_request));memcpy(&toast_request,reinterpret_cast<const void*>(d.dane),sizeof(toast_request));++toast_count;return 1;}
  if(n==6){CHECK(!strcmp(reinterpret_cast<char*>(a),MOTYW_SCIEZKA_KATALOG));if(directory.size()+1>c)return 0;memcpy(reinterpret_cast<void*>(b),directory.c_str(),directory.size()+1);return 1;}
  if(n==87){
   if(extra_theme_available && a==MOTYW_CMD_OPIS && b && c && !strcmp(reinterpret_cast<const char*>(b),extra_theme.id)){
@@ -142,7 +145,7 @@ int main(){
   CHECK(!page.transaction.active());CHECK(page.shown_seconds==0);CHECK(!strstr(page.status->tekst(),"aktywny:"));window.rysuj(ctx);
   page.start_preview();test_monotonic_ns+=3000000000ULL;page.krok_animacji(test_monotonic_ns);CHECK(page.shown_seconds==12);
   page.select(1);CHECK(page.shown_seconds==15);CHECK(!strcmp(page.status->tekst(),"Podgląd aktywny: 15 s"));
-  page.apply_selected();CHECK(!page.transaction.active());CHECK(page.shown_seconds==0);CHECK(!strcmp(page.status->tekst(),"Zapisano motyw."));window.rysuj(ctx);
+  page.apply_selected();CHECK(!page.transaction.active());CHECK(page.shown_seconds==0);CHECK(!page.status->tekst()[0]);CHECK(toast_count);CHECK(toast_request.typ==1);CHECK(!strcmp(toast_request.tresc,"Zapisano motyw."));window.rysuj(ctx);
   page.krok_animacji(test_monotonic_ns+30000000000ULL);CHECK(!window.czy_wymaga_odrysowania());
   page.start_preview();page.cancel_preview();CHECK(page.shown_seconds==0);CHECK(!page.transaction.active());CHECK(!strstr(page.status->tekst(),"aktywny:"));
   page.start_preview();test_monotonic_ns+=15000000000ULL;

@@ -286,3 +286,9 @@ void test_ustaw_aktywny_motyw(const BursztynMotyw* m) {
     Motyw::pobierz_domyslny().zaktualizuj_z_systemu();
 }
 
+
+// Ten sam transport co frontend Ring 3, z istniejącym hakiem BWS testu.
+bool ipc_send(uint64_t endpoint, const BwsIpcWyslij* msg) {
+    return endpoint && msg && bws_wywolaj(BWS_IPC_SEND, endpoint,
+        reinterpret_cast<uint64_t>(msg), 0, 0) == 1;
+}

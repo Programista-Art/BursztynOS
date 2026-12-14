@@ -32,6 +32,12 @@ bool tapety_obsluz(const proces_t&,const TapetyZadanie&,TapetyOdpowiedz*){++appl
 bool tapety_obsluz_obraz(const proces_t&,const TapetyObrazZadanie&,TapetyOdpowiedz*){++applied;return true;}
 void Tarcza::rejestruj(const proces_t&,uint32_t k){if(k==Tarcza::DELEGACJA)++denied;else{assert(k==Tarcza::WLASNOSC);++wrong_owner;}}
 int main(){
+    // Rezerwacje IPC nie moga zostac przydzielone jako zwykle kolejki.
+    auto endpoint_tapety=ipc_create();assert(endpoint_tapety && endpoint_tapety!=TAPETY_IPC);assert(ipc_close(endpoint_tapety));
+    endpoint_generacje[0]=uint32_t(BursztynUI::UslugaUi::ENDPOINT >> 32)-1;
+    auto endpoint_ui=ipc_create();assert(endpoint_ui && endpoint_ui!=BursztynUI::UslugaUi::ENDPOINT);assert(ipc_close(endpoint_ui));
+    endpoint_generacje[0]=uint32_t(SYSTEM_IPC >> 32)-1;
+    auto endpoint_system=ipc_create();assert(endpoint_system && endpoint_system!=SYSTEM_IPC);assert(ipc_close(endpoint_system));
     gen[3]=30;proces_t p{};p.uprawnienia=PRAWO_SIEC;
     auto h=socket_create(p,1);assert(h);socket_stan.polaczony=true;
     assert(bws_socket_cofnij(3,29));assert(closed==0&&socket_stan.aktywny);
@@ -74,6 +80,9 @@ int main(){
     assert(!ipc_receive(endpoint,0,2));assert(ipc_receive(endpoint,uint64_t(&received),2));
     assert(received.status==PzbDelegacja::STARA_EPOKA&&received.zlecenie);
     assert(!ma_prawo(tablica_procesow[5],PRAWO_SIEC));assert(!ma_prawo(tablica_procesow[5],PRAWO_PLIKI_CZYTAJ));
+    const auto zasobnik_ograniczony=zasobnik_wywolujacy(tablica_procesow[5]);
+    assert((zasobnik_ograniczony.prawa & (PRAWO_SIEC|PRAWO_PLIKI_CZYTAJ))==0);
+    assert((zasobnik_ograniczony.prawa & PRAWO_GUI)!=0);
     assert(ma_prawo(tablica_procesow[5],PRAWO_GUI));
     assert(!PzbDelegacja::konteksty.zakoncz({4,40},received.zlecenie));
     assert(PzbDelegacja::konteksty.zakoncz({5,50},received.zlecenie));assert(!ma_prawo(tablica_procesow[5],PRAWO_SIEC));assert(!ma_prawo(tablica_procesow[5],PRAWO_PLIKI_CZYTAJ));

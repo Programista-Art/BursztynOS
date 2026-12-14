@@ -2,6 +2,7 @@
 /* PZB: ograniczony dziennik decyzji w RAM. BWS 112 pozostaje zgodny z wersja 1. */
 #include <stdint.h>
 #include "pzb.h"
+#include "bws_api.h"
 namespace Tarcza {
 constexpr uint32_t WERSJA = 1, POJEMNOSC = 64;
 enum Wynik : uint64_t { OK = 1, BRAK_UPRAWNIEN = 2, ZLY_BUFOR = 3, ZLA_WERSJA = 4 };
@@ -35,15 +36,22 @@ constexpr uint32_t decyzja(uint32_t kat){return kat==ZMIANA_POLITYKI||kat==PRZYW
     kat==ZASOB_ZAJETY?ZAJETE:kat==BLAD_POLITYKI||kat==COFNIECIE_ZASOBU_NIEUDANE||kat==NIEPOPRAWNE_ZADANIE?BLAD_OPERACJI:
     kat==NIEAKTUALNA_POLITYKA?STARE_ZLECENIE:ODMOWA;}
 inline const char* opis_operacji(uint32_t bws){switch(bws){
-    case 0:return "Publikacja maski domeny";
-    case 2:return "Odczyt pliku";case 3:return "Zapis pliku";case 5:return "Lista plików";
-    case 6:return "Utworzenie pliku";case 7:return "Usunięcie pliku";case 8:return "Utworzenie katalogu";
-    case 10:return "Uruchomienie aplikacji";case 11:return "DNS";case 12:return "HTTP";case 13:return "Pobranie do pliku";
-    case 69:return "Wysłanie IPC";case 70:case 114:return "Odbiór IPC";case 79:return "Utworzenie TCP";
-    case 80:return "Połączenie TCP";case 81:return "Wysłanie TCP";case 82:return "Odczyt TCP";case 83:return "Zamknięcie TCP";
-    case 94:return "HTTP 64";case 95:return "HTTPS 64";case 98:return "Kopiowanie pliku";
-    case 103:return "Inspekcja procesów";case 112:return "Odczyt dziennika";case 113:return "Inspekcja domen";
-    case 115:return "Zarządzanie polityką";case 116:return "Zakończenie zlecenia";default:return "Operacja BWS";
+    case BWS_BRAK:return "Publikacja maski domeny";
+    case BWS_UTWORZ_PLIK:return "Utworzenie pliku";case BWS_ZAPISZ_PLIK:return "Zapis pliku";
+    case BWS_CZYTAJ_PLIK:return "Odczyt pliku";case BWS_LISTUJ_KATALOG:return "Lista plików";
+    case BWS_USUN_TWOR:return "Usunięcie pliku";case BWS_ZMIEN_NAZWE:return "Zmiana nazwy";
+    case BWS_UTWORZ_KATALOG:return "Utworzenie katalogu";case BWS_CZYTAJ_FRAGMENT_PLIKU:return "Odczyt fragmentu pliku";
+    case BWS_ZAPISZ_FRAGMENT_PLIKU:return "Zapis fragmentu pliku";case BWS_KOPIUJ_TWOR:return "Kopiowanie pliku";
+    case BWS_URUCHOM_PROGRAM:return "Uruchomienie aplikacji";case BWS_PING:return "Ping";
+    case BWS_DNS_LEGACY:case BWS_DNS:return "DNS";case BWS_HTTP_DO_PLIKU_LEGACY:return "Pobranie do pliku";
+    case BWS_HTTP:return "HTTP";case BWS_HTTPS:return "HTTPS";
+    case BWS_IPC_SEND:return "Wysłanie IPC";case BWS_IPC_RECEIVE:case BWS_IPC_ODBIERZ_TOZSAMOSC:return "Odbiór IPC";
+    case BWS_SOCKET_CREATE:return "Utworzenie TCP";case BWS_SOCKET_CONNECT:return "Połączenie TCP";
+    case BWS_SOCKET_SEND:return "Wysłanie TCP";case BWS_SOCKET_RECV:return "Odczyt TCP";case BWS_SOCKET_CLOSE:return "Zamknięcie TCP";
+    case BWS_HTTP64:return "HTTP 64";case BWS_HTTPS64:return "HTTPS 64";
+    case BWS_PROCESY_MIGAWKA:return "Inspekcja procesów";case BWS_TARCZA_ZDARZENIA:return "Odczyt dziennika";
+    case BWS_PZB_POLITYKA_MIGAWKA:return "Inspekcja domen";case BWS_PZB_ZARZADZANIE:return "Zarządzanie polityką";
+    case BWS_PZB_ZLECENIE_ZAKONCZ:return "Zakończenie zlecenia";default:return "Operacja BWS";
 }}
 constexpr bool uprawniony(uint64_t prawa, uint32_t poziom) {
     return poziom <= PZB_ZAUFANE && (prawa & PRAWO_INSPEKCJA_BEZPIECZENSTWA);

@@ -560,6 +560,8 @@ OBJS := entropia.o instalator.o instalator_blob.o storage_format.o blokowy.o ekr
 	dzwiek_blob.o \
 	cytaty_blob.o \
 	sponsorzy_blob.o \
+	programisci_blob.o \
+	testerzy_blob.o \
 	wsparcie_mecenasi_blob.o \
 	wsparcie_sponsorzy_blob.o \
 	wsparcie_wkladtworczy_blob.o \
@@ -1141,11 +1143,6 @@ kontrolki4blob.o: kontrolki4tmp.o $(BSF_APP_GUI) programy/kontrolki4/kontrolki4_
 	$(PYTHON) narzedzia/kompresuj_blob.py kontrolki4.bin kontrolki4.bin.bz
 	$(LD) -r -b binary kontrolki4.bin.bz -o kontrolki4blob.o
 
-# Obrazy testowe pulpitu (test.bmp, test1.bmp) nie sa linkowane do jadra:
-# narzedzia/package_desktop_images.py dodaje je jako moduly Multiboot2
-# (etykiety pulpit/test.bmp, pulpit/test1.bmp) do kazdego wpisu GRUB.
-DESKTOP_IMAGES := obrazy/test.bmp obrazy/test1.bmp
-kernel.o: jadro/rdzen/obrazy_startowe.h
 
 # Logo systemu logo.png
 logo_png_blob.o: obrazy/logo.png
@@ -1340,10 +1337,10 @@ MUZYKA_STAMP := .muzyka.stamp
 $(MUZYKA_STAMP): FORCE narzedzia/package_muzyka.py narzedzia/package_galeria.py
 	@$(PYTHON) narzedzia/package_muzyka.py --stamp $@
 
-$(GRUB_CFG): narzedzia/package_release_kernel.py narzedzia/package_release_notices.py $(KERNEL) ustawienia_blob.o $(TAPETY_PAK) .installer-build/BOOTX64.EFI Makefile narzedzia/package_bsf.py narzedzia/package_support.py narzedzia/package_power_icons.py narzedzia/package_desktop_images.py narzedzia/package_galeria.py $(GALERIA_STAMP) narzedzia/package_muzyka.py $(MUZYKA_STAMP) $(DESKTOP_IMAGES) $(wildcard ikonki/przycisk*.png) $(wildcard dane/sponsorze/*.txt) czcionki/ttf czcionki/otf $(shell $(PYTHON) -c 'from pathlib import Path; from narzedzia.bsf_release_assets import assets; print(" ".join(str(p) for p in assets(Path("."))))')
+$(GRUB_CFG): narzedzia/package_release_kernel.py narzedzia/package_release_notices.py $(KERNEL) ustawienia_blob.o $(TAPETY_PAK) .installer-build/BOOTX64.EFI Makefile narzedzia/package_bsf.py narzedzia/package_support.py narzedzia/package_power_icons.py narzedzia/package_galeria.py $(GALERIA_STAMP) narzedzia/package_muzyka.py $(MUZYKA_STAMP) $(wildcard ikonki/przycisk*.png) $(wildcard dane/sponsorze/*.txt) dane/programisci/programisci.txt dane/testerzy/testerzy.txt czcionki/ttf czcionki/otf $(shell $(PYTHON) -c 'from pathlib import Path; from narzedzia.bsf_release_assets import assets; print(" ".join(str(p) for p in assets(Path("."))))')
 	@rm -rf $(ISO_DIR)
 	@mkdir -p $(ISO_DIR)/boot/grub
-	$(PYTHON) narzedzia/package_release_kernel.py $(KERNEL) $(ISO_DIR)/boot/$(KERNEL) $(OBJCOPY)
+	$(PYTHON) narzedzia/package_release_kernel.py $(KERNEL) $(ISO_DIR)/boot/system_operacyjny.bin $(OBJCOPY)
 	$(PYTHON) narzedzia/package_release_notices.py $(ISO_DIR)
 	@echo "[ISO] Kopiuje $(TAPETY_PAK) jako /boot/tapety.pak (modul Multiboot2)."
 	@cp $(TAPETY_PAK) $(ISO_DIR)/boot/tapety.pak
@@ -1395,7 +1392,6 @@ $(GRUB_CFG): narzedzia/package_release_kernel.py narzedzia/package_release_notic
 	$(PYTHON) narzedzia/package_bsf.py $(ISO_DIR)
 	$(PYTHON) narzedzia/package_support.py $(ISO_DIR)
 	$(PYTHON) narzedzia/package_power_icons.py $(ISO_DIR)
-	$(PYTHON) narzedzia/package_desktop_images.py $(ISO_DIR)
 	$(PYTHON) narzedzia/package_galeria.py $(ISO_DIR)
 	$(PYTHON) narzedzia/package_muzyka.py $(ISO_DIR)
 
@@ -1570,7 +1566,7 @@ iso-dev: $(ISO_DEV)
 # Tymczasowy artefakt developerski/CI sluzacy wylacznie do bezobslugowego
 # uruchomienia drugiego wpisu (bursztyn.test=automated) w QEMU bez oczekiwania na menu.
 # Wykorzystuje dokladnie ten sam plik jadra $(KERNEL) co kanoniczny $(ISO).
-$(CI_TEST_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK) $(DESKTOP_IMAGES)
+$(CI_TEST_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK)
 	@mkdir -p $(CI_TEST_DIR)/boot/grub
 	@cp $(KERNEL) $(CI_TEST_DIR)/boot/
 	@cp $(TAPETY_PAK) $(CI_TEST_DIR)/boot/tapety.pak
@@ -1587,11 +1583,10 @@ $(CI_TEST_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK) $(DESKTOP_IMAGE
 		'    boot' \
 		'}' \
 		> $(CI_TEST_DIR)/boot/grub/grub.cfg
-	@$(PYTHON) narzedzia/package_desktop_images.py $(CI_TEST_DIR)
 	@$(GRUB_MKRESCUE) -o $@ $(CI_TEST_DIR) --xorriso=$(XORRISO) >/dev/null 2>&1
 	@rm -rf $(CI_TEST_DIR)
 
-$(CI_BLK_DESTRUCTIVE_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK) $(DESKTOP_IMAGES)
+$(CI_BLK_DESTRUCTIVE_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK)
 	@mkdir -p $(CI_BLK_DIR)/boot/grub
 	@cp $(KERNEL) $(CI_BLK_DIR)/boot/
 	@cp $(TAPETY_PAK) $(CI_BLK_DIR)/boot/tapety.pak
@@ -1608,11 +1603,10 @@ $(CI_BLK_DESTRUCTIVE_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK) $(DE
 		'    boot' \
 		'}' \
 		> $(CI_BLK_DIR)/boot/grub/grub.cfg
-	@$(PYTHON) narzedzia/package_desktop_images.py $(CI_BLK_DIR)
 	@$(GRUB_MKRESCUE) -o $@ $(CI_BLK_DIR) --xorriso=$(XORRISO) >/dev/null 2>&1
 	@rm -rf $(CI_BLK_DIR)
 
-$(CI_DESTRUCTIVE_ONLY_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK) $(DESKTOP_IMAGES)
+$(CI_DESTRUCTIVE_ONLY_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK)
 	@mkdir -p $(CI_DEST_ONLY_DIR)/boot/grub
 	@cp $(KERNEL) $(CI_DEST_ONLY_DIR)/boot/
 	@cp $(TAPETY_PAK) $(CI_DEST_ONLY_DIR)/boot/tapety.pak
@@ -1629,7 +1623,6 @@ $(CI_DESTRUCTIVE_ONLY_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK) $(D
 		'    boot' \
 		'}' \
 		> $(CI_DEST_ONLY_DIR)/boot/grub/grub.cfg
-	@$(PYTHON) narzedzia/package_desktop_images.py $(CI_DEST_ONLY_DIR)
 	@$(GRUB_MKRESCUE) -o $@ $(CI_DEST_ONLY_DIR) --xorriso=$(XORRISO) >/dev/null 2>&1
 	@rm -rf $(CI_DEST_ONLY_DIR)
 
@@ -1643,7 +1636,7 @@ check-test8k:
 		exit 1; \
 	fi
 
-$(GRUB8K_CFG): $(KERNEL) check-test8k $(TAPETY_PAK) $(DESKTOP_IMAGES)
+$(GRUB8K_CFG): $(KERNEL) check-test8k $(TAPETY_PAK)
 	@mkdir -p $(ISO8K_DIR)/boot/grub
 	@cp $(KERNEL) $(ISO8K_DIR)/boot/
 	@echo "[ISO-8K] Kopiuje $(LARGE_TEST_BMP) jako /boot/test8k.bmp (modul Multiboot2)."
@@ -1664,7 +1657,6 @@ $(GRUB8K_CFG): $(KERNEL) check-test8k $(TAPETY_PAK) $(DESKTOP_IMAGES)
 		'    boot' \
 		'}' \
 		> $(GRUB8K_CFG)
-	@$(PYTHON) narzedzia/package_desktop_images.py $(ISO8K_DIR)
 
 $(ISO8K): check-kernel check-test8k $(GRUB8K_CFG)
 	$(GRUB_MKRESCUE) -o $@ $(ISO8K_DIR) --xorriso=$(XORRISO)
@@ -3792,3 +3784,31 @@ test-ota-s1-host:
 	$(PYTHON) testy/test_ota_s1_mutacje.py --host-only
 test-tozsamosc-5b3-host:
 	$(PYTHON) testy/test_tozsamosc_5b3.py
+testerzy_blob.o: dane/testerzy/testerzy.txt
+	$(LD) -r -b binary $< -o $@
+
+programisci_blob.o: dane/programisci/programisci.txt
+	$(LD) -r -b binary $< -o $@
+
+.PHONY: test-developers-data-host
+test-developers-data-host:
+	@mkdir -p .bsf-test
+	g++-13 -std=c++17 -I. -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_developers_data.cpp bsf/bsf.cpp -Wl,--gc-sections -o .bsf-test/developers-data
+	.bsf-test/developers-data
+
+.PHONY: test-settings-stage2-host
+test-settings-stage2-host:
+	@mkdir -p .bsf-test
+	g++-13 $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_settings_stage2.cpp -Wl,--gc-sections -o .bsf-test/settings-stage2
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/settings-stage2
+
+.PHONY: test-settings-stage2b-host
+test-settings-stage2b-host:
+	@mkdir -p .bsf-test
+	g++-13 $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie testy/test_settings_stage2b_core.cpp -o .bsf-test/settings-stage2b-core
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/settings-stage2b-core
+
+.bsf-test/settings-stage2-layout.json: narzedzia/ustawienia_stage2_layout.cpp $(wildcard programy/ustawienia/*.h) $(wildcard bursztyn_ui/*.h)
+	@mkdir -p .bsf-test
+	g++-13 $(HOST_INCLUDES) -std=c++17 -fcoroutines -O0 -ffunction-sections -fdata-sections $< -Wl,--gc-sections -o .bsf-test/settings-stage2-layout
+	.bsf-test/settings-stage2-layout > $@

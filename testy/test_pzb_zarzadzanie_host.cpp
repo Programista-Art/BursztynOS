@@ -35,7 +35,23 @@ int main(){
  assert(call()==BRAK_INTERAKCJI);
  bws_zdarzenie e{};auto wejscie=[&](){e.timestamp=++zegar;tarcza_wejscie(manager,e);};e.typ=BWS_ZDARZENIE_IPC_READY;wejscie();assert(call()==BRAK_INTERAKCJI);
  e.typ=BWS_ZDARZENIE_MYSZ_UP;wejscie();auto token=call();assert(token>=PIERWSZE_POTWIERDZENIE);
- z.operacja=ZATWIERDZ;z.potwierdzenie=token;assert(call()==BRAK_INTERAKCJI); // nie moze potwierdzic ta sama akcja
+ z.operacja=ZATWIERDZ;z.potwierdzenie=token;
+ // Ten sam porządek co w grafice: router widzi fizyczne make/break,
+ // lecz filtr wybudzenia nie przekazuje zdarzeń do bramki operatora.
+ Bezczynnosc::wygaszony=true;
+ auto wake_key=[&](bool down){
+   bool nowa=PzbWejscie::router.klawisz(28,down);
+   bool tlum=Bezczynnosc::klawisz_wybudzenia(28,down);
+   if(!tlum){e.typ=BWS_ZDARZENIE_KLAWISZ_FIZYCZNY;e.x=down;e.dx=nowa;wejscie();}
+   return tlum;
+ };
+ assert(wake_key(true));Bezczynnosc::wygaszony=false;assert(wake_key(false));
+ assert(!Bezczynnosc::liczba_klawiszy_fizycznych && !Bezczynnosc::liczba_klawiszy_wybudzenia);
+ Bezczynnosc::wygaszony=true;assert(Bezczynnosc::mysz_wybudzenia(1));
+ Bezczynnosc::wygaszony=false;assert(Bezczynnosc::mysz_wybudzenia(0));
+ assert(!Bezczynnosc::przyciski_fizyczne && !Bezczynnosc::przyciski_wybudzenia);
+ assert(call()==BRAK_INTERAKCJI); // wybudzenie nie jest nową autoryzacją
+ e.typ=BWS_ZDARZENIE_MYSZ_UP;
  z.operacja=PRZYGOTUJ;z.potwierdzenie=0;wejscie();token=call();assert(token>=PIERWSZE_POTWIERDZENIE);
  z.operacja=ZATWIERDZ;z.potwierdzenie=token;wejscie();busy_policy=true;assert(call()==ZAJETY);assert(target.uprawnienia&PRAWO_SIEC);busy_policy=false;
  z.operacja=PRZYGOTUJ;z.potwierdzenie=0;wejscie();token=call();

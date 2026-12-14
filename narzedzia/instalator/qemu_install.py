@@ -120,8 +120,9 @@ class Qmp:
                     ppm.replace(path)
 
 class Guest:
-    def __init__(self, directory, target, sentinel, iso=None, usb=False, visible=False):
+    def __init__(self, directory, target, sentinel, iso=None, usb=False, visible=False, target_backend="virtio", trace_block=False):
         self.dir=directory;directory.mkdir()
+        self.trace_block=trace_block
         self.log=directory/'serial.log'
         self.qmp_path=Path('/tmp')/f'bursztyn-inst-{os.getpid()}-{directory.name}.sock'
         if self.qmp_path.exists(): self.qmp_path.unlink()
@@ -133,6 +134,11 @@ class Guest:
               '-drive',f'if=none,id=target,format=raw,file={target}',
               '-device','virtio-blk-pci,drive=target,disable-legacy=on'+(',bootindex=1' if iso is None else ''),
               '-serial',f'file:{self.log}','-qmp',f'unix:{self.qmp_path},server=on,wait=off']
+        if target_backend == 'ahci':
+            at=args.index('-device',args.index(f'if=none,id=target,format=raw,file={target}'))
+            args[at:at+2]=['-device','ich9-ahci,id=target-ahci','-device',
+                'ide-hd,drive=target,bus=target-ahci.0'+(',bootindex=1' if iso is None else '')]
+        elif target_backend != 'virtio':raise ValueError('Unknown test disk backend')
         if not visible: args+=['-display','none']
         ovmf=Path('/usr/share/ovmf/OVMF.fd')
         if not ovmf.is_file(): raise RuntimeError('OVMF.fd is required')
@@ -153,6 +159,9 @@ class Guest:
                 # the target instead of installer mode.
                 args+=['-drive',f'if=none,id=media,format=raw,readonly=on,file={iso}',
                        '-device','ide-cd,drive=media,bus=ide.0,bootindex=1']
+        if trace_block:
+            for event in ('virtio_blk_handle_read','virtio_blk_handle_write','virtio_blk_rw_complete','virtio_blk_req_complete'):
+                args+=['-trace','enable='+event]
         with (directory/'qemu.log').open('wb') as out: self.proc=subprocess.Popen(args,stdout=out,stderr=out)
         (directory/'pid').write_text(str(self.proc.pid))
         deadline=time.monotonic()+30
@@ -166,6 +175,8 @@ class Guest:
     def wait(self, needle, timeout=300):
         end=time.monotonic()+timeout;next_snapshot=time.monotonic()+60
         while time.monotonic()<end:
+            if self.trace_block and (self.dir/'qemu.log').stat().st_size>64*1024*1024:
+                raise RuntimeError('Block trace exceeded the 64 MiB diagnostic budget')
             text=self.log.read_text(errors='replace') if self.log.exists() else ''
             if needle in text:return text
             if '[KERNEL-PANIC]' in text or '[INSTALL] Instalacja nie powiodla' in text:
@@ -186,8 +197,8 @@ class Guest:
             except Exception:self.proc.terminate();self.proc.wait(timeout=10)
         if self.qmp_path.exists(): self.qmp_path.unlink()
 
-def installer_iso(d):
-    tree=d/'iso';shutil.copytree(ROOT/'isodir',tree)
+def installer_iso(d, source_tree=None):
+    tree=d/'iso';shutil.copytree(source_tree or ROOT/'isodir',tree)
     cfg=tree/'boot/grub/grub.cfg';text=cfg.read_text()
     text=text.replace('set default=0','set default=3').replace('set timeout=3','set timeout=0')
     cfg.write_text(text)
@@ -210,13 +221,19 @@ def install(g,target,sentinel,before_target,before_sentinel):
     while not observer.pid():
         if time.monotonic()>deadline:raise TimeoutError('Installer GUI process')
         time.sleep(.1)
-    table=observer.address('vtable for (anonymous namespace)::Wizard')+16
-    block=observer.value('(anonymous namespace)::poczatek_sterty','<Q');wizard=None
-    for _ in range(2048):
-        if not block:break
-        data=observer.user(block,40)
-        if not data[8] and struct.unpack_from('<Q',data,32)[0]==table:wizard=block+32;break
-        block=struct.unpack_from('<Q',data,16)[0]
+    # Tytuł okna bywa opublikowany przed końcem konstrukcji kontrolek.
+    # Czytamy spójną migawkę; nie ścigamy się z modyfikacją listy sterty.
+    wizard=None
+    deadline=time.monotonic()+90
+    while wizard is None and time.monotonic()<deadline:
+        g.q.call('stop')
+        try:
+            wizard=observer.object('(anonymous namespace)::Wizard')
+        except AssertionError:
+            pass  # chwilowa, jeszcze nieukończona inicjalizacja; żadnych zapisów do gościa
+        finally:
+            g.q.call('cont')
+        if wizard is None:time.sleep(.1)
     if wizard is None:raise RuntimeError('Native installer Wizard not found')
     # The wizard window is centred; coordinates below are for 1280x720. OVMF
     # may hand GRUB a different GOP mode (e.g. 1920x1080 despite gfxmode), so
@@ -242,10 +259,12 @@ def install(g,target,sentinel,before_target,before_sentinel):
         raise AssertionError(('installer page did not advance',value('page'),page))
     g.q.screenshot(g.dir/'welcome.png');click(800,68)
     next_page(1);g.q.screenshot(g.dir/'disks.png')
-    for attempt in range(3):
-        click(550,230)
-        if until(lambda:value('selected')==1,'target disk selected'):break
-    assert value('selected')==1,'Disposable target was not selected'
+    target_index=None
+    for candidate in range(min(value('disk_count'),4)):
+        click(550,182+48*candidate)
+        if until(lambda:value('selected')==candidate,'candidate selected') and value('sectors','<Q')==target.stat().st_size//512:
+            target_index=candidate;break
+    assert target_index is not None,'Unique disposable target capacity not found'
     next_page(2);next_page(3);g.q.screenshot(g.dir/'summary.png')
     no_writes(g)
     assert target_fingerprint(target)==before_target,'Target changed before confirmation'

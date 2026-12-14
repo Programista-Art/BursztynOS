@@ -1,8 +1,7 @@
 #pragma once
 
-// Zalążek protokołu Ring 3 dla usług UI z docs/11_audyt_bws_nowoczesne.md
-// (dialogi systemowe / powiadomienia). Transportem pozostaje istniejące BWS IPC
-// (68–71, max 512 B). Brak renderera w jądrze — broker i UI są w userspace.
+// Protokół usług UI. IPC powiadomień trafia do istniejącej kolejki systemowej;
+// toasty renderuje wyłącznie menedżer pulpitu w Ring 3. Dialogi są zarezerwowane.
 // Nie jest wciągane przez bursztyn_ui.h, żeby hostowe testy kontrolek nie
 // zależały od nagłówków BWS.
 
@@ -10,6 +9,8 @@
 
 namespace BursztynUI {
 namespace UslugaUi {
+
+static constexpr uint64_t ENDPOINT = 0x4255534900000001ULL;
 
 static constexpr uint32_t PROTOKOL_WERSJA = 1;
 static constexpr uint32_t MAGIA = 0x42555349u; // 'BUSI'
@@ -79,6 +80,33 @@ inline void wypelnij_naglowek(Naglowek* n, Rodzaj rodzaj, uint32_t id) {
 
 inline bool naglowek_poprawny(const Naglowek* n) {
     return n && n->magia == MAGIA && n->wersja == PROTOKOL_WERSJA;
+}
+
+// Pełne, ograniczone UTF-8; nie akceptujemy urwanych ani nadmiarowych sekwencji.
+inline bool tekst_utf8(const char* p, uint32_t cap) {
+    for (uint32_t i=0;i<cap;) {
+        uint8_t c=uint8_t(p[i]);if(!c)return true;
+        uint32_t n=1,v=c;
+        if(c>=0xC2 && c<=0xDF){n=2;v=c&31;}
+        else if(c>=0xE0 && c<=0xEF){n=3;v=c&15;}
+        else if(c>=0xF0 && c<=0xF4){n=4;v=c&7;}
+        else if(c>=0x80)return false;
+        if(i+n>=cap)return false;
+        for(uint32_t k=1;k<n;++k){uint8_t b=uint8_t(p[i+k]);if((b&0xC0)!=0x80)return false;v=(v<<6)|(b&63);}
+        if((n==2 && v<0x80)||(n==3 && v<0x800)||(n==4 && v<0x10000)||
+           (v>=0xD800 && v<=0xDFFF)||v>0x10FFFF)return false;
+        i+=n;
+    }
+    return false;
+}
+inline bool koperta_poprawna(uint32_t wersja,uint32_t flagi,uint32_t rezerwa,uint64_t shm,uint32_t rozmiar) {
+    return wersja==1 && !flagi && !rezerwa && !shm && rozmiar==sizeof(PowiadomienieZadanie);
+}
+
+inline bool powiadomienie_poprawne(const PowiadomienieZadanie& z) {
+    if (!naglowek_poprawny(&z.nag) || z.nag.rodzaj != uint32_t(Rodzaj::PowiadomieniePokaz) ||
+        z.typ > 3 || z.timeout_ms < 1000 || z.timeout_ms > 10000 || !z.tytul[0]) return false;
+    return tekst_utf8(z.tytul,sizeof(z.tytul)) && tekst_utf8(z.tresc,sizeof(z.tresc));
 }
 
 } // namespace UslugaUi

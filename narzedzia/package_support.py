@@ -11,5 +11,11 @@ def package(destination):
         source=ROOT/'dane/sponsorze'/name
         shutil.copyfile(source,target/name)
         if (target/name).read_bytes()!=source.read_bytes():raise RuntimeError(name)
-    print('Support: staged three byte-identical source files')
+    developer=Path(destination)/'dane/programisci/programisci.txt'
+    developer.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(ROOT/'dane/programisci/programisci.txt',developer)
+    tester=Path(destination)/'dane/testerzy/testerzy.txt'
+    tester.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(ROOT/'dane/testerzy/testerzy.txt',tester)
+    print('Support, developers and testers: staged source files')
 if __name__=='__main__':package(sys.argv[1])

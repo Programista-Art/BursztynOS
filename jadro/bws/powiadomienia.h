@@ -108,7 +108,7 @@ public:
 
     /* BWS 109 ZGLOS. Zwraca BWS_ZAS_OK / LIMIT / ZLE_ARGUMENTY; *id = nadane id. */
     uint64_t dodaj_aplikacji(int pid, const char* nazwa, uint32_t poziom, const char* tytul, size_t maks_tytulu,
-                             const char* tresc, size_t maks_tresci, uint64_t teraz_ms, uint64_t* id = nullptr) {
+                             const char* tresc, size_t maks_tresci, uint64_t teraz_ms, uint64_t* id = nullptr, uint32_t toast_ms = 4000, uint64_t pokolenie = 0) {
         if (pid <= 0 || uint32_t(pid) >= MAKS_PID || poziom > BWS_POW_OSTRZEZENIE) return BWS_ZAS_ZLE_ARGUMENTY;
         BwsPowiadomienieV1 w{};
         if (!oczysc(w.tytul, sizeof(w.tytul), tytul, maks_tytulu)) return BWS_ZAS_ZLE_ARGUMENTY;
@@ -116,6 +116,11 @@ public:
         oczysc(w.nadawca, sizeof(w.nadawca), nazwa, BWS_POW_NADAWCA);
         if (!w.nadawca[0]) oczysc(w.nadawca, sizeof(w.nadawca), "aplikacja", 10);
         Limit& l = limity_[pid];
+        if (l.pokolenie!=pokolenie) { usun_proces(pid); l.pokolenie=pokolenie; }
+        if (teraz_ms < globalne_.okno_od || teraz_ms-globalne_.okno_od>=OKNO_MS) {
+            globalne_.okno_od=teraz_ms;globalne_.w_oknie=0;
+        }
+        if (globalne_.w_oknie>=24) return BWS_ZAS_LIMIT;
         if (teraz_ms < l.okno_od || teraz_ms - l.okno_od >= OKNO_MS) { l.okno_od = teraz_ms; l.w_oknie = 0; }
         if (l.w_oknie >= LIMIT_W_OKNIE) return BWS_ZAS_LIMIT;
         uint32_t juz = 0;
@@ -124,8 +129,9 @@ public:
         if (juz >= MAKS_NA_APLIKACJE) return BWS_ZAS_LIMIT;
         int slot = wolny_slot(false);
         if (slot < 0) return BWS_ZAS_LIMIT;                       // same nieprzeczytane systemowe: nie wypieramy
+        w.flagi = (toast_ms >= 1000 && toast_ms <= 10000 ? toast_ms : 4000) << 16;
         w.zrodlo = BWS_POW_ZRODLO_APLIKACJA; w.pid = pid; w.poziom = poziom; w.czas_ms = teraz_ms;
-        ++l.w_oknie;
+        ++l.w_oknie; ++globalne_.w_oknie;
         const uint64_t nowe = wstaw(slot, w);
         if (id) *id = nowe;
         return BWS_ZAS_OK;
@@ -154,8 +160,8 @@ public:
             if (uzyte_[i] && !(wpisy_[i].flagi & BWS_POW_PRZECZYTANE)) { wpisy_[i].flagi |= BWS_POW_PRZECZYTANE; zmiana = true; }
         if (zmiana) ++generacja_;
     }
-    /* Zakonczenie procesu: limit czestosci nie przechodzi na nastepny proces z tym PID (wpisy zostaja). */
-    void posprzataj_proces(int pid) { if (pid > 0 && uint32_t(pid) < MAKS_PID) limity_[pid] = Limit{}; }
+    // Nie zerujemy budżetu przy zakończeniu: restart procesu/PID nie obchodzi limitu.
+    void posprzataj_proces(int pid) { usun_proces(pid); }
 
     void migawka(BwsPowiadomieniaListaV1& o) const {
         o = BwsPowiadomieniaListaV1{};
@@ -180,7 +186,12 @@ public:
     uint64_t generacja() const { return generacja_; }
 
 private:
-    struct Limit { uint64_t okno_od = 0; uint32_t w_oknie = 0; };
+    struct Limit { uint64_t okno_od = 0; uint32_t w_oknie = 0; uint64_t pokolenie=0; };
+    void usun_proces(int pid) {
+        for(uint32_t i=0;i<BWS_POW_MAKS;++i)if(uzyte_[i] && wpisy_[i].pid==pid && wpisy_[i].zrodlo==BWS_POW_ZRODLO_APLIKACJA) {
+            uzyte_[i]=false;wpisy_[i]={};++generacja_;
+        }
+    }
 
     int znajdz(uint64_t id) const {
         if (!id) return -1;
@@ -213,6 +224,7 @@ private:
     BwsPowiadomienieV1 wpisy_[BWS_POW_MAKS]{};
     bool uzyte_[BWS_POW_MAKS]{};
     Limit limity_[MAKS_PID]{};
+    Limit globalne_{};
     uint64_t ostatnie_id_ = 0, generacja_ = 0;
 };
 

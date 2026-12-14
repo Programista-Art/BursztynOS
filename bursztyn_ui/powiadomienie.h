@@ -46,6 +46,7 @@ public:
     void ustaw_kolejnosc(uint64_t k) { kolejnosc_ = k; }
     Prostokat obszar_tekstu() const { return obszar_tekstu_; }
     Prostokat przycisk_zamknij() const { return przycisk_zamknij_r_; }
+    void ustaw_zamykanie_reczne(bool v) { reczne_zamykanie_ = v; if (!v) przycisk_zamknij_r_ = {}; uniewaznij(); }
     Prostokat przycisk_akcji() const { return przycisk_akcji_r_; }
     size_t liczba_linii() const { return liczba_linii_; }
 
@@ -161,6 +162,7 @@ public:
             ctx.rysuj_tekst(Punkt(tx, my + static_cast<int>(i) * (font_h + 2 * s)),
                             linie_[i], motyw_kolor(MOTYW_KOLOR_TEKST_DRUGI), s);
 
+        if (reczne_zamykanie_) {
         // Przycisk zamknięcia "X"
         przycisk_zamknij_r_ = Prostokat(b.prawy() - 22 * s, 8 * s, 16 * s, 16 * s);
         if (najechany_zamknij_) {
@@ -169,6 +171,8 @@ public:
         }
         ctx.rysuj_tekst_wysrodkowany(przycisk_zamknij_r_, "x",
                                      motyw_kolor(MOTYW_KOLOR_TEKST_DRUGI), s);
+
+        } else przycisk_zamknij_r_ = {};
 
         // Przycisk akcji (jeśli określony)
         if (akcja_tekst_[0]) {
@@ -284,6 +288,7 @@ private:
 
     bool najechany_zamknij_{false};
     bool najechany_akcja_{false};
+    bool reczne_zamykanie_{true};
     Prostokat przycisk_zamknij_r_{};
     Prostokat przycisk_akcji_r_{};
     Prostokat obszar_tekstu_{};
@@ -326,6 +331,8 @@ public:
         if (ok) rozmiesc_aktywne();
         return ok;
     }
+
+    void odswiez_geometrie(SkalaUI skala) { skala_ = skala; rozmiesc_aktywne(); }
 
     size_t liczba_aktywnych() const {
         size_t c = 0;

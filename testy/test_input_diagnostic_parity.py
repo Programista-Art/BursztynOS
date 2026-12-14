@@ -2,10 +2,11 @@
 """Compile actual input/controller paths with each diagnostic mode; compare effects."""
 import argparse
 import os
+import uuid
 from pathlib import Path
 import subprocess
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / '.pointingtest/coexistence-validation/parity'
+OUT = ROOT / '.pointingtest/coexistence-validation/parity-runs' / uuid.uuid4().hex
 FLAGS = ['-std=c++17', '-O1', '-g', '-Wall', '-Wextra', '-I.',
          '-Ijadro/arch', '-Ijadro/mm', '-Ijadro/fs', '-Ijadro/bws', '-Ijadro/gui',
          '-Ijadro/siec', '-Ijadro/aktualizacja', '-Ijadro/diag', '-Ijadro/rdzen',
@@ -32,9 +33,9 @@ def run(name, sources, defines):
     output = subprocess.check_output([str(binary)], cwd=ROOT, env=ENV, text=True)
     (OUT / (name + '.txt')).write_text(output)
     for line in output.splitlines():
-        if 'PASS' in line or line.startswith(('BOOT ', 'EMPTY ', 'TIMEOUT ', 'PHASE ')):
+        if 'PASS' in line or line.startswith(('BOOT ', 'EMPTY ', 'TIMEOUT ', 'PHASE ', 'NOTIFY ')):
             print(name + ': ' + line, flush=True)
-    return [line for line in output.splitlines() if line.startswith(('GUI ', 'STATE ', 'WRITE ', 'TRB ', 'REPORT ', 'EMPTY ', 'TIMEOUT '))]
+    return [line for line in output.splitlines() if line.startswith(('GUI ', 'STATE ', 'WRITE ', 'TRB ', 'REPORT ', 'EMPTY ', 'TIMEOUT ', 'NOTIFY '))]
 
 def main():
     parser=argparse.ArgumentParser()
@@ -42,7 +43,8 @@ def main():
     parser.add_argument('--case', action='append', choices=tuple(CASES),
                         help='Run only these suites; default runs all suites.')
     args=parser.parse_args()
-    OUT.mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=False)
+    print('Input parity evidence:', OUT, flush=True)
     comparisons=0
     for case, (sources, extra) in CASES.items():
         if args.case and case not in args.case:
