@@ -5,7 +5,9 @@ import json, os, pathlib, subprocess, sys
 KAT = pathlib.Path(os.environ['UPRZAZ_KAT']); TRYB = os.environ['UPRZAZ_DOSSIER']; S = os.environ['UPRZAZ_SCEN']
 INTEG = pathlib.Path(__file__).resolve().parent.parent
 a = sys.argv[1:]
-PREF = ['420', 'python3', '-I', 'narzedzia/brb/uruchom_obciazenie.py', '--id', f'fail-{S}', '--katalog',
+# id obciazenia: v3.2 'fail-SCEN'; v3.3 (FAIL-AUD-R) = sesja kontraktu (UPRZAZ_ID_OBCIAZENIA)
+PREF = ['420', 'python3', '-I', 'narzedzia/brb/uruchom_obciazenie.py', '--id', os.environ.get('UPRZAZ_ID_OBCIAZENIA', f'fail-{S}'),
+        '--katalog',
         '.brb-build/6s5a-fail/obciazenia', '--qemu', '--memory-high', '2816M', '--memory-max', '3G', '--swap-max', '256M',
         '--cpu-quota', '300%', '--limit', '400', '--', 'python3', '-I', 'narzedzia/brb/sesja_awaryjna_6s5a.py']
 ad = a[len(PREF):]
@@ -23,11 +25,12 @@ if not (rec['prefiks_zgodny'] and rec['wykonaj_kvm']):
     koniec(97)
 if TRYB == 'brak-katalogu':            # uruchamiacz odmowil przed obciazeniem: brak katalogu sesji
     koniec(1)
+ses = pathlib.Path(args['--katalog'])
+przed = set(ses.rglob('dowody.json')) if ses.exists() else set()   # dossier historyczne (FAIL-AUD-R) - nie adaptera
 r = subprocess.run([sys.executable, '-I', '-B', str(INTEG / 'adapter_bez_qemu.py')] + ad, capture_output=True)
 (KAT / 'adapter.out').write_bytes(r.stdout + r.stderr)
 rec['kod_adaptera'] = r.returncode
-ses = pathlib.Path(args['--katalog'])
-dos = sorted(ses.rglob('dowody.json')) if ses.exists() else []
+dos = sorted(set(ses.rglob('dowody.json')) - przed) if ses.exists() else []
 rec['dossier_utworzone_przez_adapter'] = [str(p.parent) for p in dos]
 if len(dos) != 1:
     koniec(r.returncode or 96)

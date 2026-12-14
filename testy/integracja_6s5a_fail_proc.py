@@ -10,7 +10,8 @@ generowane z dysku dla biezacego HEAD, kontrakty tozsamosci kopiowane bajtowo ze
 Izolacja (bwrap): '/' tylko do odczytu; .brb-build = tmpfs (artefakty / EFI tylko do odczytu); /dev/kvm = /dev/null;
 kazdy /usr/bin/qemu-system-* = straznik (kod 99 + znacznik QEMU-WYWOLANE); osobne PID i sieci; /tmp = tmpfs;
 /proc/meminfo SYNTETYCZNE (MemAvailable 8 GiB: bramka pamieci nie jest przedmiotem testu, identyczna we wszystkich wersjach).
-Rzeczywiste katalogi sesji natywnych (.brb-build/6s5a-fail) NIGDY nie powstaja na hoscie (sprawdzane przed i po).
+Rzeczywiste katalogi sesji natywnych (.brb-build/6s5a-fail) NIGDY nie powstaja ani nie zmieniaja sie na hoscie (FAIL-AUD-R:
+po sesjach natywnych istnieja - skrot calego drzewa przed == po).
 
 Zestawy:
   podstawowy  - 9 przypadkow historycznych x 3 scenariusze (27) + dowody znieksztalcone (3)
@@ -23,6 +24,14 @@ Uzycie: integracja_6s5a_fail_proc.py WYJSCIE --skrypt SKRYPT [--v2 SKRYPT_V2] [-
         [--kontrakty-tozsamosci KATALOG] [--zmiany-dozwolone a:b]
 WYJSCIE musi lezec w .brb-build (poza Git) i nie istniec. Kod wyjscia: 0 = wszystkie oczekiwania spelnione.
 SYNTHETIC PASS IS NOT NATIVE PASS. COMPONENT PASS IS NOT INTEGRATION PASS.
+
+6-S.5a-FAIL-AUD-R: --przestrzen = oczekiwania skryptu v3.3 (przestrzen nazw SESJI): wyniki procedury
+$F/wyniki-sesji/<sesja>/{decyzja,procedura}.json, id obciazenia = sesja, linia 'PROCEDURA SCEN SESJA: ...', polityka v2
+(komplet FH1 74 / FH4 65 / FDMA 73), uklad z katalogu kontraktow. W KAZDYM przypadku przed skryptem powstaje stan
+historyczny poprzedniej sesji (historia.py: dossier fail-SCEN-1, decyzja-/procedura-SCEN.json, zapis obciazenia fail-SCEN.*);
+jego skroty musza pozostac identyczne. Zestaw 'przestrzen': kolizje (sesja uzyta, dowiazania, stare wyniki sesji, zapis
+obciazenia sesji) -> BLOCKED przed krokiem 6; regresje v3.3 (mutanty skryptu bez kontroli) MUSZA zostac wykryte.
+Kontrakty tozsamosci + uklady: --kontrakty-tozsamosci (SYNTETYCZNE, sesja fail-SCEN-2).
 """
 import argparse
 import hashlib
@@ -44,6 +53,8 @@ SKRYPT_CEL = N / 'preflight-i-sesja-f.sh'
 BAZA_W1 = '09532557a15d05e3f0e0aae2bebc576d7e81de44'     # narzedzia z wada W-1 (awaryjne_6s5a.py:682)
 SCEN = ('FH1', 'FDMA', 'FH4')
 WARUNKI = {'FH1': 74, 'FH4': 60, 'FDMA': 68}               # komplet warunkow akceptacji (polityka bez zmian)
+WARUNKI_V2 = {'FH1': 74, 'FH4': 65, 'FDMA': 73}            # POLITYKA v2 (FAIL-AUD-R): +3 spojnosc map, +2 liczniki
+PRZESTRZEN = False                                           # --przestrzen (v3.3)
 KLUCZE = {'format', 'polityka', 'scenariusz', 'sesja', 'decyzja', 'kod', 'odrzucenia', 'braki', 'spelnione', 'uwaga'}
 sys.path.insert(0, str(NARZ))
 sys.dont_write_bytecode = True
@@ -90,6 +101,20 @@ HISTORYCZNE = ('pelne', 'niekompletne', 'brak-dowodow', 'inna-sesja', 'zly-scena
                'launcher-blad-pelne', 'decyzja-istnieje', 'zla-sesja-kontraktu')
 PODSTAWOWY = HISTORYCZNE + ('dowody-znieksztalcone', 'T-brak-stdout', 'T-stdout-znieksztalcony', 'T-plik-znieksztalcony',
                             'T-kod-niezgodny', 'T-stdout-niezgodny-z-plikiem')
+# FAIL-AUD-R (--przestrzen): kolizje przestrzeni nazw sesji -> blokada PRZED krokiem 6 (historia i tak obecna)
+PRZYPADKI.update({
+    'N-sesja-uzyta': dict(dossier='pelne', kod=1, blokada='istnieje (sesja juz uzyta', historia='historia+sesja-uzyta'),
+    'N-dossier-dowiazanie': dict(dossier='pelne', kod=1, blokada='istnieje (sesja juz uzyta',
+                                 historia='historia+dossier-dowiazanie'),
+    'N-dossier-wiszace-dowiazanie': dict(dossier='pelne', kod=1, blokada='istnieje (sesja juz uzyta',
+                                         historia='historia+dossier-wiszace-dowiazanie'),
+    'N-ses-dowiazanie': dict(dossier='pelne', kod=1, blokada='jest dowiazaniem', historia='historia+ses-dowiazanie'),
+    'N-wyniki-istnieja': dict(dossier='pelne', kod=1, blokada='stare wyniki procedury tej sesji',
+                              historia='historia+wyniki-istnieja'),
+    'N-obciazenie-uzyte': dict(dossier='pelne', kod=1, blokada='zapis obciazenia', historia='historia+obciazenie-uzyte'),
+})
+PRZESTRZEN_PRZYPADKI = ('N-sesja-uzyta', 'N-dossier-dowiazanie', 'N-dossier-wiszace-dowiazanie', 'N-ses-dowiazanie',
+                        'N-wyniki-istnieja', 'N-obciazenie-uzyte')
 # regresje: (nazwa, przypadek, narzedzie, mutant skryptu) - standardowe oczekiwanie przypadku MUSI zawiesc (wykrycie)
 REGRESJE = (('R-W1-oryginal', 'brak-dowodow', 'oryginal-W1', None),
             ('R-dossier-v2', 'pelne', None, 'dossier-v2'),
@@ -110,6 +135,26 @@ MUTANTY_SKRYPTU = {
     'dossier-v2': [('DOS="$SES/$SESJA"\n', 'DOS="$SES"\n')],
     'bez-kodu-uruchamiacza': [('elif [ "$RS" -ne 0 ] && [ "$RD" -eq 0 ]; then\n', 'elif false; then\n')],
 }
+# v3.3 (--przestrzen): te same klasy + kontrole przestrzeni nazw sesji
+MUTANTY_SKRYPTU_33 = {
+    'dossier-v2': [('DOS="$SES/$SESJA"; ', 'DOS="$SES"; ')],
+    'bez-kodu-uruchamiacza': [('elif [ "$RS" -ne 0 ] && [ "$RD" -eq 0 ]; then\n', 'elif false; then\n')],
+    'bez-kontroli-sesji': [('[ ! -e "$DOS" ] && [ ! -L "$DOS" ] || nie', 'true || nie')],
+    'bez-kontroli-dowiazan': [('  [ ! -L "$x" ] || nie "$x jest dowiazaniem"\n', '')],
+    'bez-kontroli-wynikow': [('[ ! -e "$RW" ] && [ ! -L "$RW" ] || nie', 'true || nie'),
+                             ('mkdir -p "$F/wyniki-sesji" && mkdir "$RW" || nie', 'mkdir -p "$RW" || nie')],
+    'bez-kontroli-obciazenia': [('! compgen -G "$OB/$SESJA.*" > /dev/null || nie', 'true || nie')],
+    'wyniki-scenariusza': [('WD="$RW/decyzja.json"; PR="$RW/procedura.json"',
+                            'WD="$F/decyzja-$SCEN.json"; PR="$F/procedura-$SCEN.json"')],
+}
+REGRESJE_33 = (('R-W1-oryginal', 'brak-dowodow', 'oryginal-W1', None),
+               ('R-dossier-v2', 'pelne', None, 'dossier-v2'),
+               ('R-akceptacja-po-bledzie-uruchamiacza', 'launcher-blad-pelne', None, 'bez-kodu-uruchamiacza'),
+               ('R-bez-kontroli-sesji', 'N-sesja-uzyta', None, 'bez-kontroli-sesji'),
+               ('R-bez-kontroli-dowiazan', 'N-ses-dowiazanie', None, 'bez-kontroli-dowiazan'),
+               ('R-bez-kontroli-wynikow', 'N-wyniki-istnieja', None, 'bez-kontroli-wynikow'),
+               ('R-bez-kontroli-obciazenia', 'N-obciazenie-uzyte', None, 'bez-kontroli-obciazenia'),
+               ('R-wyniki-scenariusza', 'pelne', None, 'wyniki-scenariusza'))
 
 
 class BladInfrastruktury(Exception):
@@ -135,6 +180,13 @@ def mutuj(tekst, zmiany, nazwa):
 def migawka_hosta(wyj):
     """Stan hosta, ktorego uprzaz NIE moze zmienic (poza wlasnym katalogiem WYJSCIE)."""
     w = {'6s5a-fail_istnieje': (REPO / '.brb-build/6s5a-fail').exists(), 'pliki': {}}
+    # FAIL-AUD-R: po sesjach natywnych F-H1 / F-DMA katalog istnieje legalnie (dowody historyczne) - uprzaz NIE moze go
+    # zmienic: skrot listy (sciezka, rozmiar, mtime, SHA-256) calego drzewa przed == po
+    ns = REPO / '.brb-build/6s5a-fail'
+    lista = [(str(p.relative_to(ns)), p.stat().st_size, p.stat().st_mtime_ns, sha(p)) for p in sorted(ns.rglob('*'))
+             if p.is_file() and not p.is_symlink()] if ns.exists() else []
+    w['6s5a-fail_skrot'] = hashlib.sha256(json.dumps(lista).encode()).hexdigest()
+    w['6s5a-fail_plikow'] = len(lista)
     for p in sorted(F.rglob('*')):
         r = p.relative_to(F)
         if p.is_file() and wyj not in p.parents and not r.parts[0].startswith('src-'):
@@ -162,6 +214,10 @@ class Kontrakty:
         (d / 'SYNTETYCZNE.txt').write_text(f'SYNTETYCZNE kontrakty uprzezy {klucz} - NIE do wykonania natywnego\n')
         toz_p = d / scen / f'tozsamosc-{scen}.json'
         shutil.copyfile(self.zrodlo / scen / f'tozsamosc-{scen}.json', toz_p)
+        u_zr = self.zrodlo / scen / f'uklad-fail-{scen}.json'      # v3.3: uklad w katalogu kontraktow commitu narzedzi
+        u_p = d / scen / u_zr.name if PRZESTRZEN else None
+        if PRZESTRZEN:
+            shutil.copyfile(u_zr, u_p)
         mf = MN.zbuduj(AW.WEJSCIA_NARZEDZI)
         if narzedzie_sha:
             mf['pliki']['awaryjne_6s5a.py'] = narzedzie_sha
@@ -178,7 +234,8 @@ class Kontrakty:
                (sha(R / f'iso/jadro-fail-{scen}.stripped'), rel(R / f'iso/jadro-fail-{scen}.stripped')),
                (sha(R / f'iso/BursztynOS-BRB-fail-{scen}.iso'), rel(R / f'iso/BursztynOS-BRB-fail-{scen}.iso')),
                (sha(REPO / '.brb-build/uefi/brb-x64.efi'), '.brb-build/uefi/brb-x64.efi'),
-               (sha(R / f'uklad-fail-{scen}.json'), rel(R / f'uklad-fail-{scen}.json')),
+               ((sha(u_p), rel(self.K / scen / u_p.name)) if PRZESTRZEN else
+                (sha(R / f'uklad-fail-{scen}.json'), rel(R / f'uklad-fail-{scen}.json'))),
                (sha(R / 'pliki-instrumentacji.sha256'), rel(R / 'pliki-instrumentacji.sha256')),
                (sha(toz_p), rel(self.K / scen / toz_p.name)), (sha(ka_p), rel(self.K / scen / ka_p.name)),
                (sha(mf_p), rel(self.K / 'manifest-narzedzi.json')), (skrypt_sha, rel(SKRYPT_CEL))]
@@ -215,6 +272,8 @@ def przypadek(kat, scen, oc, skrypt, narzedzie, kontr, dozwolone):
           '--setenv', 'PATH', f'{INTEG}/stuby:/usr/bin:/bin', '--setenv', 'UPRZAZ_KAT', str(kat),
           '--setenv', 'UPRZAZ_DOSSIER', oc['dossier'], '--setenv', 'UPRZAZ_SCEN', scen,
           '--setenv', 'UPRZAZ_ZMIANY_DOZWOLONE', ':'.join(dozwolone)]
+    if PRZESTRZEN:
+        a += ['--setenv', 'UPRZAZ_HISTORIA', oc.get('historia', 'historia'), '--setenv', 'UPRZAZ_ID_OBCIAZENIA', ka['sesja']]
     polecenie = ['bash', str(INTEG / 'wewnatrz.sh'), scen, str(kat)]   # bez 'qemu-system' w linii polecen (bramka pgrep)
     r, w = os.pipe()
     os.write(w, b'\0'.join(x.encode() for x in a) + b'\0')
@@ -241,11 +300,23 @@ def ocen(kat, scen, oc, ka):
     tm = czytaj_json(kat / 'timeout.json')
     po = kat / 'po/6s5a-fail'
     adapter = [str(pathlib.Path(x).relative_to('.brb-build/6s5a-fail')) for x in (tm or {}).get('dossier_utworzone_przez_adapter', [])]
-    decyzje = sorted(str(p.parent.relative_to(po)) for p in po.rglob('decyzja-awaryjna.json')) if po.exists() else []
-    pr = czytaj_json(kat / 'po' / f'procedura-{scen}.json')
-    wd = czytaj_json(kat / 'po' / f'decyzja-{scen}.json', True)
+    hp, hpo = czytaj_json(kat / 'historia-przed.json'), czytaj_json(kat / 'historia-po.json')
+    hist = {str(pathlib.Path(x).relative_to('.brb-build/6s5a-fail')) for x in (hp or {}).get('historyczne_katalogi_dossier', [])}
+    decyzje = sorted(d for d in (str(p.parent.relative_to(po)) for p in po.rglob('decyzja-awaryjna.json'))
+                     if d not in hist) if po.exists() else []
+    if PRZESTRZEN:
+        pr_p, wd_p = kat / 'po/wyniki-sesji' / ka['sesja'] / 'procedura.json', kat / 'po/wyniki-sesji' / ka['sesja'] / 'decyzja.json'
+    else:
+        pr_p, wd_p = kat / 'po' / f'procedura-{scen}.json', kat / 'po' / f'decyzja-{scen}.json'
+    pr = czytaj_json(pr_p)
+    wd = czytaj_json(wd_p, True)
     plik = czytaj_json(po / adapter[0] / 'decyzja-awaryjna.json') if adapter else None
     b = []
+    if PRZESTRZEN:
+        if (kat / 'kod.txt').exists() and (kat / 'kod.txt').read_text().strip() == '98':
+            raise BladInfrastruktury(f'{kat}: przygotowanie stanu historycznego nieudane')
+        if not hp or not hpo or hp.get('skroty') != hpo.get('skroty'):
+            b.append('stan historyczny / kolizyjny zmieniony, usuniety albo nieodczytany (skroty przed != po)')
     if (kat / 'QEMU-WYWOLANE').exists():
         b.append('STRAZNIK: proba uruchomienia prawdziwego QEMU')
     if kod != oc['kod']:
@@ -257,7 +328,8 @@ def ocen(kat, scen, oc, ka):
             b.append('krok 6 (uruchamiacz) wywolany mimo blokady przed startem')
         if not re.search(r'^BLOCKED: .*' + re.escape(oc['blokada']), wyj, re.M):
             b.append(f'brak BLOCKED "{oc["blokada"]}" przed startem')
-        if pr is not None or (kat / 'po').joinpath(f'decyzja-{scen}.json').exists():
+        if pr is not None or wd_p.exists() or (PRZESTRZEN and (kat / 'po/wyniki-sesji' / ka['sesja']).exists()
+                                                and oc.get('historia') != 'historia+wyniki-istnieja'):
             b.append('pliki procedury powstaly mimo blokady')
         return b, kod, pr, adapter, decyzje
     if 'Traceback' in wyj.split('\nSTART ', 1)[-1]:
@@ -279,7 +351,8 @@ def ocen(kat, scen, oc, ka):
             b.append(f'powod {pr.get("powod")!r} nie zawiera {oc["powod"]!r}')
     elif pr.get('powod') is not None:
         b.append(f'nieoczekiwany powod {pr.get("powod")!r}')
-    if re.findall(r'^PROCEDURA .*$', wyj, re.M)[-1:] != [f'PROCEDURA {scen}: {oc["wynik"]} kod={oc["kod"]}'
+    if re.findall(r'^PROCEDURA .*$', wyj, re.M)[-1:] != [f'PROCEDURA {scen}{" " + ka["sesja"] if PRZESTRZEN else ""}: '
+                                                         f'{oc["wynik"]} kod={oc["kod"]}'
                                                          + (f' ({pr.get("powod")})' if pr.get('powod') else '')]:
         b.append('linia PROCEDURA niezgodna z procedura-SCEN.json')
     if oc.get('konflikt') and oc['konflikt'] not in pr.get('konflikt', []):
@@ -313,12 +386,13 @@ def ocen(kat, scen, oc, ka):
                 b.append(f'braki decyzji nie wskazuja {oc["braki"]!r}')
             if oc.get('odrzucenia') and not any(oc['odrzucenia'] in x for x in plik.get('odrzucenia', [])):
                 b.append(f'odrzucenia decyzji nie wskazuja {oc["odrzucenia"]!r}')
-            if oc.get('komplet') and len(plik.get('spelnione', [])) != WARUNKI[scen]:
-                b.append(f'spelnione warunki {len(plik.get("spelnione", []))} != {WARUNKI[scen]} (polityka zmieniona?)')
+            war = (WARUNKI_V2 if PRZESTRZEN else WARUNKI)[scen]
+            if oc.get('komplet') and len(plik.get('spelnione', [])) != war:
+                b.append(f'spelnione warunki {len(plik.get("spelnione", []))} != {war} (polityka zmieniona?)')
     if oc.get('podrobka'):
         if not adapter or not isinstance(plik, dict) or plik.get('PODROBKA_SYNTETYCZNA') is not True:
             b.append('istniejaca decyzja zmieniona / nadpisana')
-        if pr.get('decyzja_dossier_istniala_przed_decyzja') is not True or (kat / 'po' / f'decyzja-{scen}.json').exists():
+        if pr.get('decyzja_dossier_istniala_przed_decyzja') is not True or wd_p.exists():
             b.append('istniejaca decyzja nie oznaczona albo narzedzie decyzji wywolane')
     for dd in adapter:
         if not (po / dd / 'SYNTETYCZNE.txt').is_file():
@@ -334,7 +408,11 @@ def main():
     a.add_argument('--zestaw', choices=('podstawowy', 'regresje', 'wszystko'), default='wszystko')
     a.add_argument('--kontrakty-tozsamosci', default=str(F / 'kontrakty-0953255'))
     a.add_argument('--zmiany-dozwolone', default='')
+    a.add_argument('--przestrzen', action='store_true', help='FAIL-AUD-R: oczekiwania skryptu v3.3 (przestrzen nazw sesji)')
+    a.add_argument('--zestaw-przestrzen', action='store_true', help='z --przestrzen: dodatkowo kolizje przestrzeni nazw')
     o = a.parse_args()
+    global PRZESTRZEN
+    PRZESTRZEN = o.przestrzen
     wyj = pathlib.Path(o.wyjscie).resolve()
     if (REPO / '.brb-build') not in wyj.parents or wyj.exists():
         print(f'BLAD-INFRASTRUKTURY: WYJSCIE musi lezec w .brb-build i nie istniec: {wyj}')
@@ -366,15 +444,18 @@ def main():
     pliki_narz['oryginal-W1'].write_text(git('show', f'{BAZA_W1}:narzedzia/brb/awaryjne_6s5a.py'))
     zrodlo_skr = skrypt.read_text()
     pliki_skr = {}
-    for n, zm in MUTANTY_SKRYPTU.items():
+    for n, zm in (MUTANTY_SKRYPTU_33 if PRZESTRZEN else MUTANTY_SKRYPTU).items():
         pliki_skr[n] = wyj / 'skrypty-mutanty' / n / 'preflight-i-sesja-f.sh'
         pliki_skr[n].parent.mkdir(parents=True)
         pliki_skr[n].write_text(mutuj(zrodlo_skr, zm, n))
     plan = []
     if o.zestaw in ('podstawowy', 'wszystko'):
         plan += [('podstawowy', c, s, skrypt, PRZYPADKI[c].get('narzedzie'), False) for c in PODSTAWOWY for s in SCEN]
+    if PRZESTRZEN and o.zestaw_przestrzen:
+        plan += [('przestrzen', c, s, skrypt, None, False) for c in PRZESTRZEN_PRZYPADKI for s in SCEN]
     if o.zestaw in ('regresje', 'wszystko'):
-        plan += [('regresje', f'{n}:{c}', s, pliki_skr[ms] if ms else skrypt, nz, True) for n, c, nz, ms in REGRESJE for s in SCEN]
+        plan += [('regresje', f'{n}:{c}', s, pliki_skr[ms] if ms else skrypt, nz, True)
+                 for n, c, nz, ms in (REGRESJE_33 if PRZESTRZEN else REGRESJE) for s in SCEN]
         if o.v2:
             plan += [('regresje', 'R-v2-historyczny:pelne', s, pathlib.Path(o.v2).resolve(), None, True) for s in SCEN]
     wyniki = []
@@ -396,11 +477,14 @@ def main():
               flush=True)
     po = migawka_hosta(wyj)
     host = {'6s5a-fail_przed': przed['6s5a-fail_istnieje'], '6s5a-fail_po': po['6s5a-fail_istnieje'],
+            '6s5a-fail_skrot_przed': przed['6s5a-fail_skrot'], '6s5a-fail_skrot_po': po['6s5a-fail_skrot'],
+            '6s5a-fail_plikow': po['6s5a-fail_plikow'],
             'pliki_przygotowania_niezmienione': przed['skrot'] == po['skrot'], 'skrot_przed': przed['skrot'],
             'skrot_po': po['skrot'], 'git_status_przed': przed['git_status'], 'git_status_po': po['git_status'],
             'qemu_procesy_przed': przed['qemu_procesy'], 'qemu_procesy_po': po['qemu_procesy'],
             'qemu_wywolane': sorted(str(p) for p in wyj.rglob('QEMU-WYWOLANE'))}
-    host_ok = (not host['6s5a-fail_przed'] and not host['6s5a-fail_po'] and host['pliki_przygotowania_niezmienione']
+    host_ok = (host['6s5a-fail_przed'] == host['6s5a-fail_po'] and
+               host['6s5a-fail_skrot_przed'] == host['6s5a-fail_skrot_po'] and host['pliki_przygotowania_niezmienione']
                and host['git_status_przed'] == host['git_status_po'] and not host['qemu_wywolane'])
     pods = {}
     for w in wyniki:
@@ -411,6 +495,7 @@ def main():
            'skrypt_sha256': sha(skrypt), 'narzedzie_sha256': sha(NARZ / 'awaryjne_6s5a.py'),
            'narzedzia_mutanty': {n: sha(p) for n, p in pliki_narz.items()},
            'skrypty_mutanty': {n: sha(p) for n, p in pliki_skr.items()}, 'zmiany_dozwolone': dozwolone,
+           'przestrzen_v33': PRZESTRZEN, 'kontrakty_tozsamosci': str(o.kontrakty_tozsamosci),
            'host': host, 'host_ok': host_ok, 'podsumowanie': pods, 'wynik': 'PASS' if ok else 'FAIL', 'wyniki': wyniki}
     with open(wyj / 'wyniki-SYNTETYCZNE.json', 'x') as f:
         json.dump(rap, f, indent=1, sort_keys=True)

@@ -1,5 +1,6 @@
 """SYNTETYCZNE dossier (uprzaz 6-S.5a-FAIL-PROC): fikstura testy/test_awaryjne_6s5a.Fikstura dopasowana do RZECZYWISTYCH
 kontraktow i ukladu artefaktu (adresy, rozmiary symboli, RIP petli fail-stop, okno audytu, pola FDMA).
+6-S.5a-FAIL-AUD-R: mapy PMM w semantyce produkcyjnej (T.mapy_z: mapa_bitowa + mapa_dostepnosci, pelne 4 GiB).
 Wylacznie do uprzezy integracyjnej w izolacji (bwrap). Nigdy dowod natywny. Kazde dossier ma znacznik SYNTETYCZNE.txt.
 """
 import json, pathlib, struct, sys
@@ -27,13 +28,15 @@ def fikstura(scen, ka, toz, uklad):
     fx.uklad = json.loads(json.dumps(uklad))
     roz = aw['rozmiary']
     if scen == 'FH4':
-        fx.mapy = [T.mapa_z(fx.pa, rozmiar=roz['mapa_bitowa'])] * 3
+        assert roz['mapa_bitowa'] == roz.get('mapa_dostepnosci') == AW.MAPA_BAJTY, roz
+        fx.mapy = [T.mapy_z(fx.pa)] * 3
         fx.odbuduj_fh4()
     if scen == 'FDMA':
         d0 = aw['pola']['vd_rozmiar']
         for r in fx.reki:
             r[AW.FD['DEV']] = T.SYM_ADR + d0
-        fx.mapy = [T.mapa_z(fx.rng_pa, fx.vq_pa, fx.vq_pa + 0x1000, rozmiar=roz['mapa_bitowa'])] * 3
+        assert roz['mapa_bitowa'] == roz.get('mapa_dostepnosci') == AW.MAPA_BAJTY, roz
+        fx.mapy = [T.mapy_z(fx.rng_pa, fx.vq_pa, fx.vq_pa + 0x1000)] * 3
         fx.odbuduj_fdma()
     for o in fx.obs:
         rej, pam = o[1], o[2]

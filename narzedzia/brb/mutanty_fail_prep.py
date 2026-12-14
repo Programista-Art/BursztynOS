@@ -81,10 +81,75 @@ MUTANTY = [
      "        oc.wymagaj(r['CR3'] & 0x000FFFFFFFFFF000 == cr3_p, ", "        oc.wymagaj(True, ",
      'polityka nie sprawdza przywrocenia CR3 (rejestry)'),
     ('P02', 4, 'POLITYKA', 'awaryjne_6s5a.py',
-     "        oc.wymagaj(st[p]['zajeta'], ", "        oc.wymagaj(True, ", 'polityka nie sprawdza bitmapy PMM (F-H4)'),
+     "        oc.wymagaj(st[p]['zajeta'], f'{p}: ramka zarzadzana", "        oc.wymagaj(True, f'{p}: ramka zarzadzana",
+     'polityka nie sprawdza bitmapy PMM (F-H4)'),
     ('P03', 7, 'POLITYKA', 'awaryjne_6s5a.py',
      "    oc.wymagaj(k1.get('park0') == (rng_pa, STAN_DMA['ZATRZYMANY'], DMA_WYNIK_BRAK_WYCISZENIA),",
      "    oc.wymagaj(True,", 'polityka nie sprawdza tozsamosci zaparkowanego deskryptora (F-DMA)'),
+] + [
+    # 6-S.5a-FAIL-AUD-R: W-2 (interpretacja bitmapy PMM) i W-3 (sciezka powrotu do okna audytu); klasa = 'W2' / 'W3'
+    ('A01', 'W2', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    return ('WOLNA' if d else 'NIESPOJNA') if w else ('ZAJETA' if d else 'NIEDOSTEPNA')\n",
+     "    return 'ZAJETA' if w else 'WOLNA'   # MUTANT\n", 'dawna interpretacja (bit 1 = zajeta, bez mapy dostepnosci)'),
+    ('A02', 'W2', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    return all(stan_ramki(mapa, dost, pa + STRONA * j) == 'ZAJETA' for j in range(strony))\n",
+     "    return all(stan_ramki(mapa, dost, pa + STRONA * j) in ('ZAJETA', 'WOLNA') for j in range(strony))\n",
+     'wolna (zwolniona) ramka DMA / FH4 przyjeta jako zachowana'),
+    ('A03', 'W2', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    return all(stan_ramki(mapa, dost, pa + STRONA * j) == 'ZAJETA' for j in range(strony))\n",
+     "    return all(stan_ramki(mapa, dost, pa + STRONA * j) in ('ZAJETA', 'NIEDOSTEPNA') for j in range(strony))\n",
+     'bit 0 = wlasnosc (ramka zarezerwowana / spoza puli przyjeta jako zasob)'),
+    ('A04', 'W2', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    if not (domena[0] <= pa and pa + strony * STRONA <= domena[1]):\n        return False\n", "",
+     'brak kontroli domeny alokatora zasobu'),
+    ('A05', 'W2', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    return mapa[n >> 3] >> (n & 7) & 1\n", "    return mapa[n >> 3] >> (7 - (n & 7)) & 1   # MUTANT\n",
+     'odwrocona kolejnosc bitow (MSB-first)'),
+    ('A06', 'W2', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    oc.wymagaj(None if k0['wolne_bity'] is None else k0['wolne_bity'] == k0['rek'][FD['WOLNE_PRZED']],\n",
+     "    oc.wymagaj(True,\n", 'licznik PMM F-DMA K0 nie porownany z bitmapa'),
+    ('A07', 'W2', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    oc.wymagaj(None if k0['wolne_bity'] is None else k0['wolne_bity'] == r1[FH4['WOLNE_PRZED']],\n",
+     "    oc.wymagaj(True,\n", 'licznik PMM F-H4 K0 nie porownany z bitmapa'),
+    ('A08', 'W2', 'POLITYKA', 'awaryjne_6s5a.py',
+     "        oc.wymagaj(stan['spojne'], ", "        oc.wymagaj(True, ", 'spojnosc map PMM (F-DMA) niesprawdzana'),
+    ('A09', 'W2', 'POLITYKA', 'awaryjne_6s5a.py',
+     "        elif s_rng != rek[FD['RNG_STRONY']] or s_vq != rek[FD['VQ_STRONY']]:\n",
+     "        elif False:   # MUTANT\n", 'liczba stron z deskryptorow nie porownana z rekordem'),
+    ('A10', 'W2', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    return isinstance(mapa, (bytes, bytearray)) and isinstance(dost, (bytes, bytearray)) and \\\n"
+     "        len(mapa) == len(dost) == MAPA_BAJTY\n",
+     "    return isinstance(mapa, (bytes, bytearray)) and isinstance(dost, (bytes, bytearray)) and \\\n"
+     "        len(mapa) == len(dost) and len(mapa) >= 0x4000   # MUTANT\n", 'obcieta mapa przyjeta jako pelna'),
+    ('B01', 'W3', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    for gl in range(MAKS_GLEBOKOSC + 1):\n        if okno[0] <= pc < okno[1]:\n",
+     "    if any(okno[0] <= struct.unpack_from('<Q', stos, i)[0] < okno[1] for i in range(0, len(stos) - 7, 8)):\n"
+     "        return True, 'MUTANT skan stosu', kraw\n"
+     "    for gl in range(MAKS_GLEBOKOSC + 1):\n        if okno[0] <= pc < okno[1]:\n",
+     'dowolne slowo stosu w oknie = sciezka powrotu (dawna heurystyka skanu)'),
+    ('B02', 'W3', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    s = o.get('stos')\n    if isinstance(s, dict):\n        o = dict(o, stos=",
+     "    if o.get('rip_powrot_do_okna') is True:   # MUTANT\n        oc.wymagaj(True, opis_w)\n        return\n"
+     "    s = o.get('stos')\n    if isinstance(s, dict):\n        o = dict(o, stos=", 'pole logiczne adaptera przyjete jako dowod'),
+    ('B03', 'W3', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    if okno[0] <= r['RIP'] < okno[1]:\n        oc.wymagaj(True, opis_w)\n",
+     "    if okno[0] <= r['RIP'] < okno[1] or 0x11bd30 <= r['RIP'] < 0x11be00:   # MUTANT\n        oc.wymagaj(True, opis_w)\n",
+     'lista dozwolonych funkcji zegara (HPET / czas_ns) bez weryfikacji wywolujacego'),
+    ('B04', 'W3', 'POLITYKA', 'awaryjne_6s5a.py',
+     "        if not all(c == f[0] for _, c in cele):\n", "        if False:   # MUTANT\n",
+     'miejsce wywolania nie musi wywolywac funkcji ramki'),
+    ('B05', 'W3', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    if s.get('punkt') != o.get('punkt') or s.get('numer') != o.get('numer') or s.get('sesja') != sesja or \\\n"
+     "            s.get('rejestry_sha256') != sha256_bajtow(surowe.encode('utf-8')):\n",
+     "    if False:   # MUTANT\n", 'dowod stosu niezwiazany z obserwacja / sesja / rejestrami'),
+    ('B06', 'W3', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    if cr3 != rg['CR3']:\n", "    if False:   # MUTANT\n", 'stos czytany przez inny CR3 przyjety'),
+    ('B07', 'W3', 'POLITYKA', 'awaryjne_6s5a.py',
+     "    if not (dol <= va and va + len(stos) <= gora):\n", "    if False:   # MUTANT\n",
+     'stos spoza stosu jadra (ELF) przyjety'),
+    ('B08', 'W3', 'POLITYKA', 'awaryjne_6s5a.py',
+     "        if gl == MAKS_GLEBOKOSC:\n            return False, ", "        if gl == MAKS_GLEBOKOSC:\n            return True, ",
+     'lancuch bez okna po MAKS_GLEBOKOSC krawedzi przyjety'),
 ]
 
 
@@ -139,7 +204,10 @@ def py(kat, ident, stary=None, nowy=None):
     with tempfile.TemporaryDirectory() as t:
         src = (KAT / 'awaryjne_6s5a.py').read_text()
         (pathlib.Path(t) / 'awaryjne_6s5a.py').write_text(zamien(src, stary, nowy) if stary else src)
-        r, zas = obciazenie(kat, ident, 600, [sys.executable, '-I', str(TEST_PY)], env={'AW_MODUL_KAT': t})
+        env = {'AW_MODUL_KAT': t}
+        if os.environ.get('AW_WYROCZNIA_KAT'):   # gotowa wyrocznia PMM (bez kompilacji w kazdym mutancie)
+            env['AW_WYROCZNIA_KAT'] = os.environ['AW_WYROCZNIA_KAT']
+        r, zas = obciazenie(kat, ident, 600, [sys.executable, '-I', str(TEST_PY)], env=env)
     try:   # uruchamiacz kieruje wyjscie obciazenia do wlasnego dziennika (stdout uruchamiacza = jego JSON)
         out = (kat / f'{ident}.obciazenie.log').read_text(errors='replace')
     except OSError:
@@ -197,12 +265,14 @@ def main(argv=None):
         print(json.dumps({k2: wpis[k2] for k2 in ('id', 'klasa', 'stan', 'fail', 'blad', 'wynik')}), flush=True)
         (kat / 'raport.json').write_text(json.dumps(raport, indent=1, ensure_ascii=False) + '\n')
     st = [m['stan'] for m in raport['mutanty']]
-    klasy = sorted({m['klasa'] for m in raport['mutanty'] if m['stan'] == 'ZABITY'})
+    klasy = sorted({m['klasa'] for m in raport['mutanty'] if m['stan'] == 'ZABITY'}, key=str)
+    # klasy wymagane: 1-10 (FAIL-PREP) oraz W2 / W3 (FAIL-AUD-R); przy --tylko - klasy wybranych mutantow
+    wymagane = sorted({m[1] for m in MUTANTY if not wybor or m[0] in wybor}, key=str)
     raport['podsumowanie'] = {'zabite': st.count('ZABITY'), 'przezyle': st.count('PRZEZYL'), 'niewazne': st.count('NIEWAZNY'),
-                              'klasy_wykryte': klasy, 'klasy_wymagane': list(range(1, 11))}
+                              'klasy_wykryte': klasy, 'klasy_wymagane': wymagane}
     (kat / 'raport.json').write_text(json.dumps(raport, indent=1, ensure_ascii=False) + '\n')
     print(json.dumps(raport['podsumowanie']))
-    return 0 if st.count('PRZEZYL') == 0 and st.count('NIEWAZNY') == 0 and klasy == list(range(1, 11)) else 1
+    return 0 if st.count('PRZEZYL') == 0 and st.count('NIEWAZNY') == 0 and klasy == wymagane else 1
 
 
 if __name__ == '__main__':

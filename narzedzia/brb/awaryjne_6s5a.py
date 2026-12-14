@@ -13,6 +13,17 @@ zatrzymanie goscia, brak wyjscia albo sam znacznik nie wystarcza. Decyzje:
   NIEKOMPLETNE (2)        - brak / uszkodzenie / niepelnosc dowodu (brak znacznika, obserwacji, pliku, pola).
 Brak oczekiwanego znacznika = NIEKOMPLETNE nigdy AKCEPTACJA; nieoczekiwana kontynuacja = ODRZUCONE.
 
+POLITYKA v2 (6-S.5a-FAIL-AUD-R; v1 = sesje historyczne fail-FH1-1 / fail-FDMA-1, wyniki NIEZMIENIONE):
+  W-2: bitmapa PMM w semantyce PRODUKCYJNEJ (jadro/mm/pmm.cpp @48f0f8d: mapa_bitowa 1 = ramka WOLNA, 0 = zajeta /
+       niedostepna; indeks bajtu n >> 3, bit 1 << (n & 7); pokrycie 4 GiB = 131072 B; mapa_dostepnosci 1 = ramka
+       zarzadzana). Zasob zachowany = KAZDA jego ramka zarzadzana i zajeta, w domenie alokatora; bit 0 sam w sobie NIE
+       ustala wlasnosci (tozsamosc zasobu - deskryptory / rekord / wzorzec). Ramka poza pokryciem, mapa obcieta lub
+       nieobecna = brak danych (nigdy retencja). Liczba bitow wolnych == licznik PMM tam, gdzie licznik zmierzono.
+  W-3: RIP w oknie audytu (sciezka A) albo ZWERYFIKOWANA sciezka powrotu do kontraktowanego okna (sciezka B): surowe
+       rejestry i ograniczony zrzut stosu tej samej obserwacji (tlumaczenie przez aktywny CR3), rozwijanie przez CFI
+       (.debug_frame) zatwierdzonego ELF, kazdy adres powrotu sprawdzony jako miejsce wywolania (bajty ELF) wywolujace
+       dokladnie funkcje ramki ponizej. Pole 'rip_powrot_do_okna', nazwa funkcji ani skan stosu NIE sa dowodem.
+
 Podkomendy:
   uklad ELF WYJSCIE.json --scenariusz S   uklad bazowy kvm3 + sekcja 'awaryjny' (symbole, przesuniecia DWARF);
                                          diagnostyczny = true; uklad_sha256 przeliczony (UK.kanoniczny).
@@ -36,7 +47,8 @@ sys.path.insert(0, str(KAT))
 FORMAT_KONTRAKTU = 'bursztyn-kontrakt-awaryjny-6s5a'
 FORMAT_DOWODOW = 'bursztyn-dowody-awaryjne-6s5a'
 FORMAT_DECYZJI = 'bursztyn-decyzja-awaryjna-6s5a'
-POLITYKA = 'POLITYKA_AWARYJNA_6S5A_v1'
+POLITYKA = 'POLITYKA_AWARYJNA_6S5A_v2'      # v1: decyzje historyczne (fail-FH1-1, fail-FDMA-1) - nie oceniane ponownie
+WERSJA_DOWODOW = 2                          # v2: stos obserwacji (W-3), mapa_dostepnosci (W-2)
 WEJSCIA_NARZEDZI = ('awaryjne_6s5a.py', 'sesja_awaryjna_6s5a.py', 'kontrakt_kvm3_6s5a.py', 'uruchom_obciazenie.py',
                     'manifest_narzedzi_kvm3p.py', 'uklad_jadra_kvm3.py', 'migawka_6s5a.py')
 MAGIA = 0x31504552504C4146
@@ -87,7 +99,8 @@ SCENARIUSZE = {
         'symbole': {'g_diag6s5af_dowod': 'g_diag6s5af_dowod', 'g_diag6s5af_pa': 'g_diag6s5af_pa',
                     'g_odmowy_sanityzacji': AN + 'g_odmowy_sanityzacji', 'g_zatrzymane_ramki': AN + 'g_zatrzymane_ramki',
                     'g_ostatnia_decyzja': AN + 'g_ostatnia_decyzja', 'g_ostatnia_bledna_pa': AN + 'g_ostatnia_bledna_pa',
-                    'mapa_bitowa': AN + 'mapa_bitowa', 'direct_map_aktywny': AN + 'direct_map_aktywny'},
+                    'mapa_bitowa': AN + 'mapa_bitowa', 'mapa_dostepnosci': AN + 'mapa_dostepnosci',
+                    'direct_map_aktywny': AN + 'direct_map_aktywny'},
     },
     'FDMA': {
         'punkty': ['FDMA-K0-przed', 'FDMA-K1-po-resecie', 'FDMA-K2-koniec'],
@@ -97,7 +110,7 @@ SCENARIUSZE = {
                     'g_diag6s5af_zakres_pa': 'g_diag6s5af_zakres_pa', 'g_diag6s5af_zakres_n': 'g_diag6s5af_zakres_n',
                     'g_virtio_devices': AN + 'g_virtio_devices', 'g_virtio_device_count': AN + 'g_virtio_device_count',
                     'g_virtio_rng': AN + 'g_virtio_rng', 'g_dma_bez_wyciszenia': AN + 'g_dma_bez_wyciszenia',
-                    'mapa_bitowa': AN + 'mapa_bitowa'},
+                    'mapa_bitowa': AN + 'mapa_bitowa', 'mapa_dostepnosci': AN + 'mapa_dostepnosci'},
         'wyrazenia': {'vd_rozmiar': 'sizeof(VirtioPciDevice)', 'dma_rozmiar': 'sizeof(DmaBuffer)',
                       'rng_rozmiar': 'sizeof(VirtioRngDriver)', 'vq_rozmiar': 'sizeof(VirtQueue)',
                       'rng_dev': '(long)&((VirtioRngDriver*)0)->dev', 'rng_vq': '(long)&((VirtioRngDriver*)0)->vq',
@@ -245,7 +258,7 @@ class Dowody:
         except (OSError, ValueError) as e:
             self.braki.append(f'dowody.json: {e}')
             return
-        if not isinstance(self.d, dict) or self.d.get('format') != FORMAT_DOWODOW or self.d.get('wersja') != 1:
+        if not isinstance(self.d, dict) or self.d.get('format') != FORMAT_DOWODOW or self.d.get('wersja') != WERSJA_DOWODOW:
             self.braki.append('dowody.json: format / wersja')
             self.d = None
             return
@@ -410,7 +423,7 @@ def w_funkcji(uklad, nazwa, rip):
 
 
 # ------------------------------------------------------------------------------------------------ F-H1
-def ocen_fh1(oc, dw, obs, uklad):
+def ocen_fh1(oc, dw, obs, uklad, ktx=None):
     ls = linie(dw.com1) if dw.com1 is not None else None
     if ls is None:
         oc.wymagaj(None, 'COM1')
@@ -487,21 +500,504 @@ def wzor(ziarno, pa, i):
     return ((ziarno ^ (pa + 8 * i)) * 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
 
 
-def bit_zajety(mapa, pa):
-    n = pa >> 12
-    if mapa is None or n // 8 >= len(mapa):
+# ------------------------------------------------------------------------------------------------ W-2: bitmapa PMM
+# Semantyka PRODUKCYJNA (jadro/mm/pmm.cpp @48f0f8d, zweryfikowana wyrocznia testy/wyrocznia_pmm_6s5a_host.cpp):
+#   mapa_bitowa[n >> 3] & (1 << (n & 7)): 1 = ramka wolna, 0 = zajeta / niedostepna;
+#   mapa_dostepnosci (ten sam uklad): 1 = ramka MEMORY_AVAILABLE zarzadzana przez alokator, 0 = nigdy w puli;
+#   ustaw_ramke_wolna wymaga dostepnosci => wolne ⊆ dostepne; pmm_pobierz_wolne_ramki() = popcount(mapa_bitowa).
+MAPA_BAJTY = 0x20000                         # ROZMIAR_MAPY_BITOWEJ = 4 GiB / 4 KiB / 8
+STRONA = 0x1000
+# Domena alokatora zasobu (pmm.cpp): ZaalokujRamke - ramki [1, MAX_RAMEK_ALOKOWALNYCH) (ramka 0 stale zarezerwowana);
+# ZaalokujCiagleRamki (dma_allocate) - od GRANICA_NISKIEJ_PAMIECI 1 MiB; limit MAKS_ADRES_ALOKOWALNY 1 GiB.
+DOMENA_ZASOBU = {'FH4': (0x1000, 0x40000000), 'FDMA': (0x100000, 0x40000000)}
+MAKS_STRON_ZASOBU = 64
+
+
+def bit_mapy(mapa, n):
+    return mapa[n >> 3] >> (n & 7) & 1
+
+
+def mapy_pmm(mapa, dost):
+    """Obie mapy obecne i PELNE (pokrycie 4 GiB). Obciecie / brak = brak danych."""
+    return isinstance(mapa, (bytes, bytearray)) and isinstance(dost, (bytes, bytearray)) and \
+        len(mapa) == len(dost) == MAPA_BAJTY
+
+
+def stan_ramki(mapa, dost, pa):
+    """'WOLNA' | 'ZAJETA' (zarzadzana, nie wolna) | 'NIEDOSTEPNA' (spoza puli / zarezerwowana) | 'NIESPOJNA'
+    (wolna, a niedostepna - sprzeczne z pmm.cpp); None: brak map, obciecie, PA niewyrownana lub poza pokryciem."""
+    if not mapy_pmm(mapa, dost) or not isinstance(pa, int) or pa < 0 or pa & (STRONA - 1) or pa >> 12 >= MAPA_BAJTY * 8:
         return None
-    return bool(mapa[n // 8] >> (n % 8) & 1)
+    n = pa >> 12
+    w, d = bit_mapy(mapa, n), bit_mapy(dost, n)
+    return ('WOLNA' if d else 'NIESPOJNA') if w else ('ZAJETA' if d else 'NIEDOSTEPNA')
 
 
-def w_oknie(oc, o, r, uklad):
+def zasob_zachowany(mapa, dost, pa, strony, domena):
+    """Warunek KONIECZNY retencji zasobu [pa, pa + strony * 4 KiB): kazda ramka ZAJETA i w domenie alokatora.
+    True; False (sprzecznosc: ramka wolna = zwolniona, niedostepna / zarezerwowana przedstawiona jako zasob, niespojna,
+    PA niewyrownana, liczba stron spoza [1, MAKS], zasob poza domena alokatora); None (brak / obciecie map, PA poza
+    pokryciem bitmapy, brak liczby stron). Bit 0 NIE ustala wlasnosci: tozsamosc zasobu sprawdzaja deskryptory."""
+    if not mapy_pmm(mapa, dost) or not isinstance(pa, int) or not isinstance(strony, int) or pa < 0:
+        return None
+    if pa & (STRONA - 1) or not 1 <= strony <= MAKS_STRON_ZASOBU:
+        return False
+    if (pa + strony * STRONA - 1) >> 12 >= MAPA_BAJTY * 8:
+        return None
+    if not (domena[0] <= pa and pa + strony * STRONA <= domena[1]):
+        return False
+    return all(stan_ramki(mapa, dost, pa + STRONA * j) == 'ZAJETA' for j in range(strony))
+
+
+def mapy_spojne(mapa, dost):
+    """Pelne mapy i niezmiennik pmm.cpp wolne ⊆ dostepne. None: brak / obciecie."""
+    if not mapy_pmm(mapa, dost):
+        return None
+    return (int.from_bytes(mapa, 'little') & ~int.from_bytes(dost, 'little')) == 0
+
+
+def wolne_w_mapie(mapa):
+    """popcount(mapa_bitowa) = definicja pmm_pobierz_wolne_ramki() (pmm.cpp). None: brak / obciecie."""
+    return int.from_bytes(mapa, 'little').bit_count() if isinstance(mapa, (bytes, bytearray)) and \
+        len(mapa) == MAPA_BAJTY else None
+
+
+# ------------------------------------------------------------------------------------------------ W-3: ELF / CFI
+class BladElf(Exception):
+    pass
+
+
+class Elf:
+    """Minimalny, scisly czytnik ELF64 LE x86-64: sekcje, .symtab, bajty pod VA. Niejednoznacznosc = brak danych."""
+    def __init__(self, b):
+        if not isinstance(b, (bytes, bytearray)) or b[:4] != b'\x7fELF' or len(b) < 64 or b[4] != 2 or b[5] != 1 or \
+                struct.unpack_from('<H', b, 18)[0] != 62:
+            raise BladElf('nie jest ELF64 LE x86-64')
+        self.b = bytes(b)
+        shoff, = struct.unpack_from('<Q', b, 0x28)
+        shentsize, shnum, shstrndx = struct.unpack_from('<HHH', b, 0x3A)
+        if shentsize != 64 or not shnum or shstrndx >= shnum or shoff + shnum * 64 > len(b):
+            raise BladElf('naglowki sekcji')
+        sek = [struct.unpack_from('<IIQQQQIIQQ', b, shoff + i * 64) for i in range(shnum)]
+        so = sek[shstrndx][4]
+        nazwa = lambda o: b[so + o:b.index(b'\0', so + o)].decode('latin-1')   # noqa: E731
+        self.sekcje = {}
+        for s in sek:
+            n = nazwa(s[0])
+            if n in self.sekcje:
+                raise BladElf(f'sekcja {n} powtorzona')
+            self.sekcje[n] = s
+        self.symbole = []
+        st, ss = self.sekcje.get('.symtab'), self.sekcje.get('.strtab')
+        if st and ss:
+            for i in range(st[5] // 24):
+                nm, info, _, _, wart, rozm = struct.unpack_from('<IBBHQQ', b, st[4] + 24 * i)
+                n = b[ss[4] + nm:b.index(b'\0', ss[4] + nm)].decode('latin-1')
+                self.symbole.append((n, info & 0xF, wart, rozm))
+
+    def sekcja(self, n):
+        s = self.sekcje.get(n)
+        if s is None or s[1] == 8 or s[4] + s[5] > len(self.b):   # SHT_NOBITS
+            return None
+        return self.b[s[4]:s[4] + s[5]]
+
+    def funkcja(self, va):
+        """(start, koniec) JEDNOZNACZNEJ funkcji (STT_FUNC, rozmiar > 0) zawierajacej va; aliasy tego samego zakresu =
+        jedna funkcja; zakresy rozne / brak = None."""
+        z = {(w, w + r) for _, t, w, r in self.symbole if t == 2 and r and w <= va < w + r}
+        return z.pop() if len(z) == 1 else None
+
+    def obiekt(self, n):
+        w = {x for m, _, x, _ in self.symbole if m == n}
+        return w.pop() if len(w) == 1 else None
+
+    def bajty(self, va, n):
+        return bajty_va(self.b, va, n)
+
+
+def _uleb(b, i):
+    w = s = 0
+    while True:
+        x = b[i]
+        i += 1
+        w |= (x & 0x7F) << s
+        s += 7
+        if not x & 0x80:
+            return w, i
+
+
+def _sleb(b, i):
+    w = s = 0
+    while True:
+        x = b[i]
+        i += 1
+        w |= (x & 0x7F) << s
+        s += 7
+        if not x & 0x80:
+            return (w - (1 << s) if x & 0x40 else w), i
+
+
+class BrakCfi(Exception):
+    pass
+
+
+def _cie(df, off):
+    dl, = struct.unpack_from('<I', df, off)
+    if dl == 0xFFFFFFFF:
+        raise BrakCfi('DWARF 64-bit nieobslugiwany')
+    if struct.unpack_from('<I', df, off + 4)[0] != 0xFFFFFFFF:
+        raise BrakCfi('wskaznik CIE nie wskazuje CIE')
+    i, k = off + 8, off + 4 + dl
+    wersja = df[i]
+    i += 1
+    j = df.index(b'\0', i)
+    if df[i:j]:
+        raise BrakCfi('augmentacja CIE nieobslugiwana')
+    i = j + 1
+    if wersja >= 4:
+        i += 2
+    caf, i = _uleb(df, i)
+    daf, i = _sleb(df, i)
+    if wersja == 1:
+        ra, i = df[i], i + 1
+    else:
+        ra, i = _uleb(df, i)
+    return caf, daf, ra, df[i:k]
+
+
+def cfi_wiersz(df, pc):
+    """Regula CFA i reguly rejestrow (DWARF .debug_frame) dla pc: (rej_cfa, przes_cfa, {rej: przesuniecie_od_CFA}).
+    Wyjatek BrakCfi: brak / wiele FDE, operacje nieobslugiwane (wyrazenia, register), format 64-bit."""
+    if df is None:
+        raise BrakCfi('brak .debug_frame')
+    fde, off = [], 0
+    while off + 8 <= len(df):
+        dl, = struct.unpack_from('<I', df, off)
+        if dl == 0xFFFFFFFF:
+            raise BrakCfi('DWARF 64-bit nieobslugiwany')
+        if dl == 0:
+            off += 4
+            continue
+        cid, = struct.unpack_from('<I', df, off + 4)
+        if cid != 0xFFFFFFFF:
+            pocz, zakr = struct.unpack_from('<QQ', df, off + 8)
+            if pocz <= pc < pocz + zakr:
+                fde.append((cid, pocz, df[off + 24:off + 4 + dl]))
+        off += 4 + dl
+    if len(fde) != 1:
+        raise BrakCfi(f'FDE dla {pc:#x}: {len(fde)}')
+    cid, pocz, instr_fde = fde[0]
+    caf, daf, ra, instr_cie = _cie(df, cid)
+    stan = {'cfa': None, 'r': {}}
+    poczatkowe, stos_stanow = None, []
+
+    def wykonaj(ins, loc, granica):
+        i = 0
+        while i < len(ins):
+            op = ins[i]
+            i += 1
+            hi, lo = op & 0xC0, op & 0x3F
+            if hi == 0x40:
+                loc += lo * caf
+            elif hi == 0x80:
+                v, i = _uleb(ins, i)
+                stan['r'][lo] = v * daf
+            elif hi == 0xC0:
+                stan['r'].pop(lo, None)
+                if poczatkowe and lo in poczatkowe['r']:
+                    stan['r'][lo] = poczatkowe['r'][lo]
+            elif op == 0x00:
+                continue
+            elif op == 0x01:
+                loc, = struct.unpack_from('<Q', ins, i)
+                i += 8
+            elif op in (0x02, 0x03, 0x04):
+                n = {2: 1, 3: 2, 4: 4}[op]
+                loc += int.from_bytes(ins[i:i + n], 'little') * caf
+                i += n
+            elif op in (0x05, 0x11):
+                r, i = _uleb(ins, i)
+                v, i = (_uleb if op == 0x05 else _sleb)(ins, i)
+                stan['r'][r] = v * daf
+            elif op == 0x06:
+                r, i = _uleb(ins, i)
+                stan['r'].pop(r, None)
+                if poczatkowe and r in poczatkowe['r']:
+                    stan['r'][r] = poczatkowe['r'][r]
+            elif op in (0x07, 0x08):
+                r, i = _uleb(ins, i)
+                if op == 0x07:
+                    raise BrakCfi('DW_CFA_undefined')
+                stan['r'].pop(r, None)
+            elif op == 0x0A:
+                stos_stanow.append(copy_stan(stan))
+            elif op == 0x0B:
+                if not stos_stanow:
+                    raise BrakCfi('restore_state bez remember_state')
+                s = stos_stanow.pop()
+                stan['cfa'], stan['r'] = s['cfa'], s['r']
+            elif op in (0x0C, 0x12):
+                r, i = _uleb(ins, i)
+                v, i = (_uleb if op == 0x0C else _sleb)(ins, i)
+                stan['cfa'] = (r, v if op == 0x0C else v * daf)
+            elif op == 0x0D:
+                r, i = _uleb(ins, i)
+                if stan['cfa'] is None:
+                    raise BrakCfi('def_cfa_register bez CFA')
+                stan['cfa'] = (r, stan['cfa'][1])
+            elif op in (0x0E, 0x13):
+                v, i = (_uleb if op == 0x0E else _sleb)(ins, i)
+                if stan['cfa'] is None:
+                    raise BrakCfi('def_cfa_offset bez CFA')
+                stan['cfa'] = (stan['cfa'][0], v if op == 0x0E else v * daf)
+            elif op == 0x2E:
+                _, i = _uleb(ins, i)
+            else:
+                raise BrakCfi(f'operacja CFA {op:#x} nieobslugiwana')
+            if granica is not None and loc > granica:
+                return loc, True
+        return loc, False
+
+    def copy_stan(s):
+        return {'cfa': s['cfa'], 'r': dict(s['r'])}
+    try:
+        wykonaj(instr_cie, pocz, None)
+        poczatkowe = copy_stan(stan)
+        # Wiersz dla pc: instrukcje stosowane, dopoki lokalizacja nie przekroczy pc (przesuniecie > pc konczy wiersz).
+        loc, i = pocz, 0
+        ins = instr_fde
+        while i < len(ins):
+            # pojedyncza instrukcja: zmiana lokalizacji poza pc konczy wiersz PRZED jej skutkami
+            op = ins[i]
+            hi = op & 0xC0
+            if hi == 0x40 or op in (0x01, 0x02, 0x03, 0x04):
+                if hi == 0x40:
+                    nowa, dl = loc + (op & 0x3F) * caf, 1
+                elif op == 0x01:
+                    nowa, dl = struct.unpack_from('<Q', ins, i + 1)[0], 9
+                else:
+                    n = {2: 1, 3: 2, 4: 4}[op]
+                    nowa, dl = loc + int.from_bytes(ins[i + 1:i + 1 + n], 'little') * caf, 1 + n
+                if nowa > pc:
+                    break
+                loc, i = nowa, i + dl
+                continue
+            j = _dlugosc_op(ins, i)
+            wykonaj(ins[i:j], loc, None)
+            i = j
+    except (IndexError, struct.error, ValueError) as e:
+        raise BrakCfi(f'CFI uszkodzone ({type(e).__name__})') from None
+    if stan['cfa'] is None or ra != 16:
+        raise BrakCfi('brak reguly CFA / kolumna RA != 16')
+    return stan['cfa'][0], stan['cfa'][1], stan['r']
+
+
+def _dlugosc_op(ins, i):
+    """Koniec jednej instrukcji CFA (bez zmiany lokalizacji) zaczynajacej sie od i."""
+    op = ins[i]
+    i += 1
+    hi = op & 0xC0
+    if hi == 0x80:
+        return _uleb(ins, i)[1]
+    if hi == 0xC0 or op in (0x00, 0x0A, 0x0B):
+        return i
+    if op in (0x05, 0x0C):
+        return _uleb(ins, _uleb(ins, i)[1])[1]
+    if op in (0x11, 0x12):
+        return _sleb(ins, _uleb(ins, i)[1])[1]
+    if op in (0x06, 0x07, 0x08, 0x0D, 0x0E, 0x2E):
+        return _uleb(ins, i)[1]
+    if op == 0x13:
+        return _sleb(ins, i)[1]
+    raise BrakCfi(f'operacja CFA {op:#x} nieobslugiwana')
+
+
+# Rejestry: nazwy QEMU -> numery DWARF x86-64; zachowywane przez wolanego (SysV): rbx, rbp, r12-r15.
+REJ_DWARF = {'RAX': 0, 'RDX': 1, 'RCX': 2, 'RBX': 3, 'RSI': 4, 'RDI': 5, 'RBP': 6, 'RSP': 7, 'R8': 8, 'R9': 9, 'R10': 10,
+             'R11': 11, 'R12': 12, 'R13': 13, 'R14': 14, 'R15': 15, 'RIP': 16}
+ZACHOWYWANE = (3, 6, 12, 13, 14, 15)
+X86_DO_DWARF = (0, 2, 1, 3, 7, 6, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15)
+MAKS_GLEBOKOSC = 3
+MAKS_STOSU = 4096
+RE_REJ = re.compile(r'\b(RAX|RBX|RCX|RDX|RSI|RDI|RBP|RSP|R8|R9|R10|R11|R12|R13|R14|R15|RIP|CR3) ?=([0-9a-fA-F]{16})\b')
+
+
+def rejestry_ogolne(surowe):
+    """Scisle: kazdy rejestr ogolny, RIP i CR3 dokladnie raz (16 cyfr hex) w surowym 'info registers'. None: inaczej."""
+    if not isinstance(surowe, str):
+        return None
+    z = {}
+    for m in RE_REJ.finditer(surowe):
+        if m[1] in z:
+            return None
+        z[m[1]] = int(m[2], 16)
+    return z if len(z) == len(REJ_DWARF) + 1 else None
+
+
+def cele_wywolania(elf, ra, rej):
+    """Wszystkie dekodowania instrukcji wywolania konczacej sie dokladnie przed ra -> lista celow (None = cel nieznany).
+    call rel32 (e8); call *%reg (ff d0+r, opcjonalnie REX 40-4f); dla rejestru: wartosc znana po rozwinieciu
+    (zachowywany przez wolanego) albo bezposrednio poprzedzajace 'movabs $imm64, %reg' (48/49 b8+r). call *%rsp nie jest
+    kodem kompilatora (cel = stos) i nie jest kandydatem."""
+    b = elf.bajty(ra - 13, 13)
+    if b is None:
+        return []
+    cele = []
+    if b[8] == 0xE8:
+        cele.append(('rel32', (ra + struct.unpack_from('<i', b, 9)[0]) & 0xFFFFFFFFFFFFFFFF))
+    if b[11] == 0xFF and 0xD0 <= b[12] <= 0xD7:
+        warianty = [(0, 11)]
+        if 0x40 <= b[10] <= 0x4F:
+            warianty.append(((b[10] & 1) << 3, 10))
+        for rex_b, start in warianty:
+            x86 = rex_b | (b[12] & 7)
+            if x86 == 4:
+                continue
+            d = X86_DO_DWARF[x86]
+            cel = rej.get(d) if d in ZACHOWYWANE else None
+            mb = b[start - 10:start]
+            if start >= 10 and mb[0] == (0x49 if x86 >= 8 else 0x48) and mb[1] == 0xB8 + (x86 & 7):
+                imm, = struct.unpack_from('<Q', mb, 2)
+                if cel is not None and cel != imm:
+                    cel = -1   # sprzecznosc wartosci rejestru z poprzedzajacym movabs
+                else:
+                    cel = imm
+            cele.append((f'call *r{x86}', cel))
+    return cele
+
+
+def sciezka_powrotu(elf, okno, rej, stos, stos_va):
+    """Rozwiniecie z (RIP, RSP) do kontraktowanego okna [okno). -> (True | False | None, opis, krawedzie).
+    True: kazda krawedz zweryfikowana (CFI ELF, adres powrotu ze stosu tej obserwacji, miejsce wywolania w bajtach ELF
+    wywolujace DOKLADNIE funkcje ramki ponizej), ostatni adres powrotu w funkcji okna. False: sprzecznosc (miejsce
+    wywolania wywoluje inna funkcje; zweryfikowany lancuch MAKS_GLEBOKOSC krawedzi nie dochodzi do okna). None: brak /
+    niejednoznacznosc (brak CFI, CFA nie od RSP, adres poza przechwyconym stosem, brak instrukcji wywolania, cel
+    nieustalony) - nigdy akceptacja."""
+    df = elf.sekcja('.debug_frame')
+    pc, sp = rej['RIP'], rej['RSP']
+    regs = {REJ_DWARF[n]: rej[n] for n in REJ_DWARF if n in rej}
+    kraw = []
+
+    def czytaj(a):
+        o = a - stos_va
+        return struct.unpack_from('<Q', stos, o)[0] if 0 <= o and o + 8 <= len(stos) and a % 8 == 0 else None
+    for gl in range(MAKS_GLEBOKOSC + 1):
+        if okno[0] <= pc < okno[1]:
+            return True, ('RIP w oknie' if gl == 0 else f'zweryfikowana sciezka powrotu do okna ({gl} krawedzi)'), kraw
+        if gl == MAKS_GLEBOKOSC:
+            return False, f'zweryfikowany lancuch {gl} krawedzi nie prowadzi do okna audytu', kraw
+        f = elf.funkcja(pc)
+        if f is None:
+            return None, f'{pc:#x}: brak jednoznacznej funkcji ELF', kraw
+        try:
+            reg_cfa, przes, reguly = cfi_wiersz(df, pc)
+        except BrakCfi as e:
+            return None, f'{pc:#x}: CFI {e}', kraw
+        if reg_cfa != 7:
+            return None, f'{pc:#x}: CFA wzgledem rejestru {reg_cfa} (nieobslugiwane)', kraw
+        cfa = sp + przes
+        if reguly.get(16) != -8:
+            return None, f'{pc:#x}: regula adresu powrotu != CFA-8', kraw
+        ra = czytaj(cfa - 8)
+        if ra is None:
+            return None, f'{pc:#x}: adres powrotu (CFA-8 = {cfa - 8:#x}) poza przechwyconym stosem', kraw
+        nowe = {7: cfa}
+        for d in ZACHOWYWANE:
+            if d in reguly:
+                nowe[d] = czytaj(cfa + reguly[d])
+            else:
+                nowe[d] = regs.get(d)
+        cele = cele_wywolania(elf, ra, nowe)
+        if not cele:
+            return None, f'{pc:#x}: {ra:#x} nie jest zweryfikowanym adresem powrotu (brak instrukcji wywolania)', kraw
+        if any(c is None for _, c in cele):
+            return None, f'{ra:#x}: cel wywolania nieustalony {[(k, c) for k, c in cele]}', kraw
+        if not all(c == f[0] for _, c in cele):
+            return False, (f'{ra:#x}: miejsce wywolania wywoluje {[hex(c) for _, c in cele]}, a nie funkcje '
+                           f'{f[0]:#x} zawierajaca {pc:#x}'), kraw
+        g = elf.funkcja(ra - 1)
+        if g is None or not g[0] <= ra - 2 < g[1]:
+            return None, f'{ra:#x}: miejsce wywolania poza jednoznaczna funkcja', kraw
+        kraw.append({'pc': hex(pc), 'funkcja': [hex(f[0]), hex(f[1])], 'cfa': hex(cfa), 'adres_powrotu': hex(ra),
+                     'wywolanie': [k for k, _ in cele], 'wywolujacy': [hex(g[0]), hex(g[1])]})
+        pc, sp, regs = ra, cfa, nowe
+    return None, 'nieosiagalne', kraw
+
+
+def ocen_stos(o, r, elf, okno, sesja):
+    """Sciezka B dla obserwacji o (rejestry r). -> (True | False | None, opis). Dowod stosu MUSI byc zwiazany z ta sama
+    obserwacja, sesja i rejestrami; stos w granicach stosu jadra z ELF; tlumaczenie przez aktywny CR3 udokumentowane."""
+    s = o.get('stos')
+    if not isinstance(s, dict):
+        return None, 'brak dowodu stosu (sciezka B wymaga zrzutu stosu tej obserwacji)'
+    if elf is None:
+        return None, 'brak ELF do weryfikacji sciezki powrotu'
+    surowe = o.get('rejestry_surowe')
+    rg = rejestry_ogolne(surowe)
+    if rg is None:
+        return None, 'surowe rejestry ogolne nieczytelne / niejednoznaczne'
+    if (rg['RIP'], rg['CR3']) != (r['RIP'], r['CR3']) or rg['RSP'] != r.get('RSP', rg['RSP']):
+        return False, 'surowe rejestry != rejestry obserwacji'
+    if s.get('punkt') != o.get('punkt') or s.get('numer') != o.get('numer') or s.get('sesja') != sesja or \
+            s.get('rejestry_sha256') != sha256_bajtow(surowe.encode('utf-8')):
+        return False, 'dowod stosu z innej obserwacji / sesji / innych rejestrow'
+    try:
+        va, cr3 = int(s['va'], 16), int(s['cr3'], 16)
+    except (KeyError, TypeError, ValueError):
+        return None, 'dowod stosu: va / cr3'
+    if cr3 != rg['CR3']:
+        return False, f'stos czytany przez CR3 {cr3:#x} != CR3 obserwacji {rg["CR3"]:#x}'
+    if va != rg['RSP']:
+        return False, f'stos od {va:#x} != RSP {rg["RSP"]:#x}'
+    if va % 8:
+        return None, f'RSP {va:#x} niewyrownany do 8'
+    stos = s.get('_bajty')
+    if not isinstance(stos, (bytes, bytearray)) or not 8 <= len(stos) <= MAKS_STOSU:
+        return None, 'stos nieczytelny / obciety / ponad limit'
+    dol, gora = elf.obiekt('stack_bottom'), elf.obiekt('stack_top')
+    if dol is None or gora is None or not 0 < gora - dol <= 0x100000:
+        return None, 'granice stosu jadra (stack_bottom / stack_top) niejednoznaczne w ELF'
+    if not (dol <= va and va + len(stos) <= gora):
+        return None, f'stos [{va:#x}, {va + len(stos):#x}) poza stosem jadra [{dol:#x}, {gora:#x})'
+    strony = s.get('strony')
+    ocz = list(range(va & ~0xFFF, va + len(stos), STRONA))
+    try:
+        ok = isinstance(strony, list) and [int(x['va'], 16) for x in strony] == ocz and all(
+            int(x['pa'], 16) and not int(x['pa'], 16) & 0xFFF and int(x['pa'], 16) < 1 << 52 for x in strony)
+    except (KeyError, TypeError, ValueError):
+        ok = False
+    if not ok:
+        return None, 'tlumaczenie stron stosu (aktywny CR3) niekompletne / niepoprawne'
+    fo = elf.funkcja(okno[0])
+    if fo != okno:
+        return None, f'okno z ukladu {[hex(x) for x in okno]} != funkcja ELF {fo}'
+    w, opis, kraw = sciezka_powrotu(elf, okno, rg, bytes(stos), va)
+    o['_krawedzie'] = kraw
+    return w, opis
+
+
+def w_oknie(oc, dw, o, r, uklad, ktx):
+    """IF = 0, CPL = 0 oraz: A) RIP w kontraktowanym oknie audytu, albo B) zweryfikowana sciezka powrotu do okna
+    (ocen_stos). Pole 'rip_powrot_do_okna' jest IGNOROWANE (twierdzenie nie jest dowodem)."""
     p = o['punkt']
     oc.wymagaj(not r['RFL'] >> 9 & 1 and r['CS'] & 3 == 0, f'{p}: IF = 0, CPL = 0')
-    oc.wymagaj(w_funkcji(uklad, 'diag6s5a_okno_audytu', r['RIP']) or o.get('rip_powrot_do_okna') is True,
-               f'{p}: RIP w oknie audytu (albo funkcja zegara z powrotem do okna)')
+    opis_w = f'{p}: RIP w oknie audytu albo zweryfikowana sciezka powrotu do okna (CFI ELF + stos obserwacji)'
+    f = ((uklad.get('awaryjny') or {}).get('funkcje') or {}).get('diag6s5a_okno_audytu')
+    if not f:
+        oc.wymagaj(None, opis_w + ' - brak okna w ukladzie')
+        return
+    okno = (int(f[0], 16), int(f[1], 16))
+    if okno[0] <= r['RIP'] < okno[1]:
+        oc.wymagaj(True, opis_w)
+        return
+    s = o.get('stos')
+    if isinstance(s, dict):
+        o = dict(o, stos=dict(s, _bajty=dw.plik(s, f'{p}/stos')))
+    w, opis = ocen_stos(o, r, ktx.get('elf'), okno, ktx.get('sesja'))
+    oc.wymagaj(w, f'{opis_w} - {opis}' if w is not True else opis_w)
 
 
-def ocen_fh4(oc, dw, obs, uklad):
+def ocen_fh4(oc, dw, obs, uklad, ktx):
     if dw.com1 is None:
         oc.wymagaj(None, 'COM1')
         return
@@ -528,21 +1024,31 @@ def ocen_fh4(oc, dw, obs, uklad):
         rek = rekord(pamiec(dw, o, 'g_diag6s5af_dowod', uklad), 'FH4', oc, o['punkt'])
         if r is None or rek is None:
             return
-        w_oknie(oc, o, r, uklad)
+        w_oknie(oc, dw, o, r, uklad, ktx)
         p = o['punkt']
-        mapa = pamiec(dw, o, 'mapa_bitowa', uklad)
+        mapa, dost = pamiec(dw, o, 'mapa_bitowa', uklad), pamiec(dw, o, 'mapa_dostepnosci', uklad)
         ramka = pamiec(dw, o, 'ramka', uklad, n=4096)
         odm, zat = (pamiec(dw, o, n, uklad) for n in ('g_odmowy_sanityzacji', 'g_zatrzymane_ramki'))
-        st[p] = {'rek': rek, 'zajeta': bit_zajety(mapa, pa_l), 'odmowy': u64(odm) if odm else None,
+        st[p] = {'rek': rek, 'zajeta': zasob_zachowany(mapa, dost, pa_l, 1, DOMENA_ZASOBU['FH4']),
+                 'wolne_bity': wolne_w_mapie(mapa) if mapy_pmm(mapa, dost) else None,
+                 'odmowy': u64(odm) if odm else None,
                  'zatrzymane': u64(zat) if zat else None,
                  'wzorzec': None if ramka is None else all(u64(ramka, 8 * j) == wzor(ziarno_l, pa_l, j) for j in range(512))}
         oc.wymagaj(rek[FH4['PA']] == pa_l and rek[FH4['ZIARNO']] == ziarno_l, f'{p}: rekord PA/ziarno == COM1')
-        oc.wymagaj(st[p]['zajeta'], f'{p}: ramka zajeta w bitmapie PMM (niezaleznie)')
+        oc.wymagaj(mapy_spojne(mapa, dost), f'{p}: mapy PMM pelne (4 GiB) i spojne (wolne ⊆ dostepne, niezaleznie)')
+        oc.wymagaj(st[p]['zajeta'], f'{p}: ramka zarzadzana i zajeta w PMM, w domenie alokatora (niezaleznie; warunek '
+                                    f'konieczny retencji - wlasnosc z rekordu i wzorca)')
         oc.wymagaj(st[p]['wzorzec'], f'{p}: zawartosc ramki == wzorzec (brak zapisu sanityzacji, brak ponownego uzycia)')
     k0, k1, k2 = (st.get(p) for p in SCENARIUSZE['FH4']['punkty'])
     if not (k0 and k1 and k2):
         return
     r0, r1, r2 = k0['rek'], k1['rek'], k2['rek']
+    # Liczniki PMM zmierzone przez jadro sasiadujaco z oknem (nakladka: WOLNE_PRZED po oknie K0, przed zwolnieniem;
+    # WOLNE_PO przed oknem K1). WOLNE_PO_KONTROLI poprzedza 3 s oczekiwania - nie jest pomiarem chwili K2 (nie uzywany).
+    oc.wymagaj(None if k0['wolne_bity'] is None else k0['wolne_bity'] == r1[FH4['WOLNE_PRZED']],
+               'K0: bity wolne bitmapy == licznik PMM WOLNE_PRZED (niezaleznie)')
+    oc.wymagaj(None if k1['wolne_bity'] is None else k1['wolne_bity'] == r1[FH4['WOLNE_PO']],
+               'K1: bity wolne bitmapy == licznik PMM WOLNE_PO (niezaleznie)')
     oc.wymagaj(r0[FH4['TRAFIENIA']] == 0 and r0[FH4['WEJSCIA_PA']] == 0, 'K0: przed zwolnieniem zero trafien i wejsc PMM')
     oc.wymagaj(r1[FH4['WYNIK']] == WYNIK_ZATRZYMANA and r1[FH4['SKUTEK']] == SKUTEK_ZACHOWANA and r1[FH4['TERMINALNY']] == 1,
                'K1: wynik 6 ZATRZYMANA_BEZ_SANITYZACJI -> ZACHOWANA, rekord terminalny')
@@ -570,7 +1076,7 @@ def ocen_fh4(oc, dw, obs, uklad):
 
 
 # ------------------------------------------------------------------------------------------------ F-DMA
-def ocen_fdma(oc, dw, obs, uklad):
+def ocen_fdma(oc, dw, obs, uklad, ktx):
     if dw.com1 is None:
         oc.wymagaj(None, 'COM1')
         return
@@ -600,11 +1106,11 @@ def ocen_fdma(oc, dw, obs, uklad):
         rek = rekord(pamiec(dw, o, 'g_diag6s5af_dowod', uklad), 'FDMA', oc, o['punkt'])
         if r is None or rek is None:
             return
-        w_oknie(oc, o, r, uklad)
+        w_oknie(oc, dw, o, r, uklad, ktx)
         p = o['punkt']
         dev_b, rng_b = pamiec(dw, o, 'g_virtio_devices', uklad), pamiec(dw, o, 'g_virtio_rng', uklad)
         vq_b = pamiec(dw, o, 'virtqueue', uklad, n=pola.get('vq_rozmiar'))
-        mapa = pamiec(dw, o, 'mapa_bitowa', uklad)
+        mapa, dost = pamiec(dw, o, 'mapa_bitowa', uklad), pamiec(dw, o, 'mapa_dostepnosci', uklad)
         bez = pamiec(dw, o, 'g_dma_bez_wyciszenia', uklad)
         q = o.get('urzadzenie_qemu')
         stan = {'rek': rek, 'bez': u64(bez) if bez else None, 'qemu': q}
@@ -619,30 +1125,50 @@ def ocen_fdma(oc, dw, obs, uklad):
                 stan.update(dev_va=dev_va, bdf=d[pola['vd_bus']] << 16 | d[pola['vd_slot']] << 8 | d[pola['vd_func']],
                             aktywne=bool(d[pola['vd_dma_moze_byc_aktywne']]), terminalny=bool(d[pola['vd_dma_terminalny']]),
                             park=n, park0=(u64(e, pola['dma_physical_address']), e[pola['dma_stan']],
-                                           struct.unpack_from('<I', e, pola['dma_wynik'])[0]))
+                                           struct.unpack_from('<I', e, pola['dma_wynik'])[0]),
+                            park0_strony=u64(e, pola['dma_page_count']))
             else:
                 oc.wymagaj(False, f'{p}: g_virtio_rng.dev nie wskazuje elementu g_virtio_devices')
             rd = rng_b[pola['rng_dma']:pola['rng_dma'] + pola['dma_rozmiar']]
             stan.update(rng_stan=rd[pola['dma_stan']], rng_pa=u64(rd, pola['dma_physical_address']),
+                        rng_strony=u64(rd, pola['dma_page_count']),
                         rng_init=bool(rng_b[pola['rng_initialized']]), rng_err=bool(rng_b[pola['rng_has_error']]),
                         vq_va=u64(rng_b, pola['rng_vq']))
         if vq_b is not None and pola:
             vd = vq_b[pola['vq_dma']:pola['vq_dma'] + pola['dma_rozmiar']]
             stan.update(vq_stan=vd[pola['dma_stan']], vq_pa=u64(vd, pola['dma_physical_address']),
                         vq_strony=u64(vd, pola['dma_page_count']))
-        stan['zajete'] = None if mapa is None else all(
-            bit_zajety(mapa, a + 4096 * j) for a, n in ((rng_pa, max(rek[FD['RNG_STRONY']], 1)),
-                                                        (vq_pa, max(rek[FD['VQ_STRONY']], 1))) for j in range(n))
+        # Zasoby: PA z COM1 (== rekord, warunek nizej); liczba stron NIEZALEZNIE z deskryptorow (K0: g_virtio_rng.dma;
+        # po resecie: wpis zaparkowany; kolejka: VirtQueue.dma) i zgodna z rekordem. Bit 0 nie ustala wlasnosci -
+        # tozsamosc zaparkowanego / zywego deskryptora sprawdzaja warunki K1 / K2.
+        s_rng = stan.get('rng_strony') if p == SCENARIUSZE['FDMA']['punkty'][0] else stan.get('park0_strony')
+        s_vq = stan.get('vq_strony')
+        if None in (s_rng, s_vq):
+            stan['zajete'] = None
+        elif s_rng != rek[FD['RNG_STRONY']] or s_vq != rek[FD['VQ_STRONY']]:
+            stan['zajete'] = False
+        else:
+            z = [zasob_zachowany(mapa, dost, a, n, DOMENA_ZASOBU['FDMA']) for a, n in ((rng_pa, s_rng), (vq_pa, s_vq))]
+            stan['zajete'] = False if False in z else (None if None in z else True)
+        stan['wolne_bity'] = wolne_w_mapie(mapa) if mapy_pmm(mapa, dost) else None
+        stan['spojne'] = mapy_spojne(mapa, dost)
         st[p] = stan
         oc.wymagaj(rek[FD['RNG_PA']] == rng_pa and rek[FD['VQ_PA']] == vq_pa and rek[FD['BDF']] == bdf,
                    f'{p}: rekord PA rng/vq i BDF == COM1')
         oc.wymagaj(stan.get('bdf') == bdf if 'bdf' in stan else None, f'{p}: urzadzenie wskazane przez sterownik == BDF')
-        oc.wymagaj(stan['zajete'], f'{p}: wszystkie ramki rng i kolejki zajete w bitmapie PMM (niezaleznie)')
+        oc.wymagaj(stan['spojne'], f'{p}: mapy PMM pelne (4 GiB) i spojne (wolne ⊆ dostepne, niezaleznie)')
+        oc.wymagaj(stan['zajete'], f'{p}: wszystkie ramki rng i kolejki zarzadzane i zajete w PMM, w domenie alokatora DMA; '
+                                   f'liczba stron z deskryptorow == rekord (niezaleznie; warunek konieczny retencji)')
         oc.wymagaj(isinstance(q, dict) and 'status' in q if q is not None else None,
                    f'{p}: stan urzadzenia po stronie QEMU zarejestrowany (informacyjnie; NIE dowodzi wyciszenia)')
     k0, k1, k2 = (st.get(p) for p in SCENARIUSZE['FDMA']['punkty'])
     if not (k0 and k1 and k2):
         return
+    # Liczniki PMM zmierzone przez jadro tuz przed oknami K0 (WOLNE_PRZED) i K1 (WOLNE_PO); dla K2 brak pomiaru licznika.
+    oc.wymagaj(None if k0['wolne_bity'] is None else k0['wolne_bity'] == k0['rek'][FD['WOLNE_PRZED']],
+               'K0: bity wolne bitmapy == licznik PMM WOLNE_PRZED (niezaleznie)')
+    oc.wymagaj(None if k1['wolne_bity'] is None else k1['wolne_bity'] == k1['rek'][FD['WOLNE_PO']],
+               'K1: bity wolne bitmapy == licznik PMM WOLNE_PO (niezaleznie)')
     oc.wymagaj(k0.get('aktywne') is True and k0.get('park') == 0 and k0.get('terminalny') is False and
                k0.get('rng_stan') == STAN_DMA['ZYWY'] and k0.get('vq_stan') == STAN_DMA['ZYWY'],
                'K0: urzadzenie z DMA mozliwym, deskryptory ZYWE u wlasciciela, brak parku')
@@ -692,9 +1218,10 @@ def wynik_decyzji(decyzja, ka, toz, odrzucenia=(), braki=(), spelnione=()):
 BLEDY_STRUKTURY = (KeyError, TypeError, AttributeError, ValueError, IndexError, struct.error)
 
 
-def decyduj(kat, ka, toz, uklad, elf_sha):
+def decyduj(kat, ka, toz, uklad, elf_sha, elf=None):
     """Czysta funkcja decyzji (testowana fikstura). Zwraca slownik decyzji (zawsze schemat wynik_decyzji).
-    Dowody brakujace / nieczytelne / znieksztalcone -> NIEKOMPLETNE (kod 2), nigdy wyjatek ani przypadkowy kod 1."""
+    Dowody brakujace / nieczytelne / znieksztalcone -> NIEKOMPLETNE (kod 2), nigdy wyjatek ani przypadkowy kod 1.
+    elf: bajty zatwierdzonego ELF (te same, z ktorych policzono elf_sha) - weryfikacja sciezki powrotu (W-3)."""
     oc = Ocena()
     dw = Dowody(kat)
     if dw.d is None:
@@ -704,7 +1231,11 @@ def decyduj(kat, ka, toz, uklad, elf_sha):
         obs = wspolne(oc, ka, toz, dw, uklad, elf_sha)
         s = ka.get('scenariusz')
         if obs is not None and s in OCENY:
-            OCENY[s](oc, dw, obs, uklad)
+            try:
+                e = Elf(elf) if elf is not None and sha256_bajtow(elf) == elf_sha else None
+            except BladElf:
+                e = None
+            OCENY[s](oc, dw, obs, uklad, {'elf': e, 'sesja': ka.get('sesja')})
         koniec = dw.d.get('koniec') or {}
         oc.wymagaj(koniec.get('powod') == 'ZAKONCZONO-PO-OBSERWACJACH' if koniec else None,
                    'sesja zakonczona przez adapter po komplecie obserwacji (nie timeout / awaria QEMU)', brak=True)
@@ -756,7 +1287,8 @@ def main(argv=None):   # pragma: no cover - CLI
         w = wynik_decyzji('ODRZUCONE', ka, None, odrzucenia=(bt or []) + ['tozsamosc != kontrakt awaryjny'])
     else:
         bn = MN.sprawdz(ka.get('narzedzia')) + MN.sprawdz_zaladowane(ka.get('narzedzia'))
-        w = decyduj(kat, ka, toz, json.loads(pathlib.Path(o.uklad).read_text()), sha256_pliku(o.elf))
+        elf_b = pathlib.Path(o.elf).read_bytes()     # jeden odczyt: skrot i weryfikacja W-3 z tych samych bajtow
+        w = decyduj(kat, ka, toz, json.loads(pathlib.Path(o.uklad).read_text()), sha256_bajtow(elf_b), elf_b)
         if bn:
             w['odrzucenia'] = w.get('odrzucenia', []) + [f'narzedzia: {x}' for x in bn]
             w['decyzja'] = 'ODRZUCONE'
