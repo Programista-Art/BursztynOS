@@ -554,6 +554,11 @@ struct ZasobyDoZwolnienia {
      * (zasoby celowo niezwolnione, PID nie wraca do puli); jawny stan, nie ciche skasowanie `oczekuje`. */
     SprzatanieProcesu::Stan etap;
     bool blad_terminalny;
+    /* Faza 6-S.5a-LOADER-OWN-FIX (D-1): rekord terminalny rezerwacji loadera (RezerwacjaTerminalna::przejmij).
+     * klasa_loadera = 0: rekord nie pochodzi z loadera. Tozsamosc przestrzeni potwierdzona tylko dla klasy Zatrzymana. */
+    uint8_t klasa_loadera;
+    uint8_t etap_loadera;
+    int wynik_vmm;
 };
 
 static ZasobyDoZwolnienia zasoby_do_zwolnienia[
@@ -588,6 +593,24 @@ __attribute__((noinline, cold)) static void zglos_blad_terminalny_sprzatania(int
     klog_serial(b);
 }
 
+/* LOADER-OWN-FIX (bramka reapera): rekord oczekujacy przy slocie innym niz KONCZACY albo z bledem terminalnym jest
+ * niespojny - nie jest upowaznieniem do zwolnienia pamieci. Jeden log na PID (nie co tick); flaga nie jest kasowana,
+ * bo taki slot nigdy nie wraca do puli. */
+static bool g_niespojnosc_sprzatania_zgloszona[MAKS_PROCESOW] = {};
+__attribute__((noinline, cold)) static void zglos_niespojnosc_sprzatania(int pid, int stan, const ZasobyDoZwolnienia& z) {
+    if (g_niespojnosc_sprzatania_zgloszona[pid]) return;
+    g_niespojnosc_sprzatania_zgloszona[pid] = true;
+    char b[160]; size_t n = 0;
+    auto txt = [&](const char* t) { while (*t && n + 1 < sizeof b) b[n++] = *t++; };
+    auto dec = [&](uint64_t v) { char t[24]; int m = 0; do { t[m++] = char('0' + v % 10); v /= 10; } while (v); while (m && n + 1 < sizeof b) b[n++] = t[--m]; };
+    txt("[SPRZATANIE] REKORD NIESPOJNY pid="); dec(static_cast<uint64_t>(pid));
+    txt(" gen="); dec(g_generacja_procesu[pid]);
+    txt(" stan="); dec(static_cast<uint64_t>(stan));
+    txt(z.blad_terminalny ? " blad_terminalny=1" : " blad_terminalny=0");
+    txt(" - pominiety, zasoby niezwolnione\n"); b[n] = 0;
+    klog_serial(b);
+}
+
 static void posprzataj_zakonczone_procesy(
     int pid_biezacy
 ) {
@@ -606,6 +629,19 @@ static void posprzataj_zakonczone_procesy(
             zasoby_do_zwolnienia[pid];
 
         if (!zasoby.oczekuje) {
+            continue;
+        }
+
+        /*
+         * LOADER-OWN-FIX: sprzatane sa wylacznie spojne rekordy oczekujace - slot KONCZACY i brak bledu terminalnego.
+         * Kazde legalne ustawienie `oczekuje` (zakoncz_aktualny_proces, zazadaj_zakonczenia_impl) publikuje KONCZACY
+         * przy wylaczonych przerwaniach, a blad terminalny zeruje `oczekuje`; inna kombinacja (np. rezerwacja loadera
+         * ZABLOKOWANY po odmowie przejecia, z tozsamoscia nowego zasobu w slocie) nie jest zwalniana, czyszczona ani
+         * publikowana jako PUSTY. Rekord i slot pozostaja bez zmian.
+         */
+        const int stan_slotu = odczytaj_stan_procesu(tablica_procesow[pid]);
+        if (zasoby.blad_terminalny || stan_slotu != PROCES_KONCZACY) {
+            zglos_niespojnosc_sprzatania(pid, stan_slotu, zasoby);
             continue;
         }
 
@@ -1807,6 +1843,100 @@ extern "C" bool czy_proces_uruchomiony(
  * ========================================================================= */
 
 /* Loader: slot zarezerwowany dla nowego procesu (pod blokada loadera, IF=0). */
+/*
+ * Faza 6-S.5a-LOADER-OWN-FIX (D-1): rezerwacja loadera (PROCES_ZABLOKOWANY, proces nieopublikowany), ktorej przestrzeni
+ * nie zniszczono (wynik VMM != 0 albo brak sprawdzonego hooka), przechodzi w istniejacy stan terminalny sprzatania.
+ * Kolejnosc: rekord zasoby_do_zwolnienia[pid] (przestrzen, stos, klasyfikacja, etap, BladTerminalny) -> wyczyszczenie
+ * pol wykonania slotu (bez CR3/RSP: nieuruchamialny, pomiary pamieci BWS nie dotykaja przestrzeni) -> publikacja
+ * KONCZACY (RELEASE). PID i generacja pozostaja przypisane (slot nigdy nie wraca do puli). Jeden log na rekord;
+ * powtorne wywolanie dla tego samego slotu jest odrzucane (false) bez logu. Brak ponowien i odzyskiwania.
+ */
+static_assert(SprzatanieProcesu::RezerwacjaTerminalna::STAN_REZERWACJI == PROCES_ZABLOKOWANY &&
+              SprzatanieProcesu::RezerwacjaTerminalna::STAN_TERMINALNY == PROCES_KONCZACY,
+              "RezerwacjaTerminalna: stany musza odpowiadac scheduler.h");
+__attribute__((noinline, cold)) static void zglos_rezerwacje_terminalna(int pid, const ZasobyDoZwolnienia& z) {
+    char b[200]; size_t n = 0;
+    auto txt = [&](const char* t) { while (*t && n + 1 < sizeof b) b[n++] = *t++; };
+    auto dec = [&](uint64_t v) { char t[24]; int m = 0; do { t[m++] = char('0' + v % 10); v /= 10; } while (v); while (m && n + 1 < sizeof b) b[n++] = t[--m]; };
+    auto hex = [&](uint64_t v) { txt("0x"); for (int s = 60; s >= 0; s -= 4) if (n + 1 < sizeof b) b[n++] = "0123456789abcdef"[(v >> s) & 0xF]; };
+    txt("[LOADER] RETENCJA TERMINALNA pid="); dec(static_cast<uint64_t>(pid));
+    txt(" gen="); dec(g_generacja_procesu[pid]);
+    txt(" wynik_vmm="); if (z.wynik_vmm < 0) { txt("-"); dec(static_cast<uint64_t>(-static_cast<int64_t>(z.wynik_vmm))); } else dec(static_cast<uint64_t>(z.wynik_vmm));
+    txt(" klasa="); dec(z.klasa_loadera);
+    txt(" etap="); dec(z.etap_loadera);
+    txt(" przestrzen="); hex(reinterpret_cast<uint64_t>(z.przestrzen_adresowa));
+    txt(z.baza_stosu_jadra ? " stos=zachowany" : " stos=zwolniony");
+    txt("\n"); b[n] = 0;
+    klog_serial(b);
+}
+
+/* LOADER-OWN-FIX: odmowa przejecia (jeden log na odmowe; tozsamosc nowego zasobu, stan slotu, miejsce zachowania). */
+__attribute__((noinline, cold)) static void zglos_odmowe_rezerwacji(int pid, int stan, void* przestrzen, void* stos,
+                                                                    int wynik_vmm, uint8_t etap, bool w_slocie) {
+    char b[200]; size_t n = 0;
+    auto txt = [&](const char* t) { while (*t && n + 1 < sizeof b) b[n++] = *t++; };
+    auto dec = [&](uint64_t v) { char t[24]; int m = 0; do { t[m++] = char('0' + v % 10); v /= 10; } while (v); while (m && n + 1 < sizeof b) b[n++] = t[--m]; };
+    auto hex = [&](uint64_t v) { txt("0x"); for (int s = 60; s >= 0; s -= 4) if (n + 1 < sizeof b) b[n++] = "0123456789abcdef"[(v >> s) & 0xF]; };
+    txt("[LOADER] ODMOWA RETENCJI TERMINALNEJ pid="); dec(static_cast<uint64_t>(pid));
+    txt(" gen="); dec(g_generacja_procesu[pid]);
+    txt(" stan="); dec(static_cast<uint64_t>(stan));
+    txt(" wynik_vmm="); if (wynik_vmm < 0) { txt("-"); dec(static_cast<uint64_t>(-static_cast<int64_t>(wynik_vmm))); } else dec(static_cast<uint64_t>(wynik_vmm));
+    txt(" etap="); dec(etap);
+    txt(" przestrzen="); hex(reinterpret_cast<uint64_t>(przestrzen));
+    txt(stos ? " stos=zachowany" : " stos=zwolniony");
+    txt(w_slocie ? " tozsamosc=slot-rezerwacji\n" : " tozsamosc=brak-slotu\n"); b[n] = 0;
+    klog_serial(b);
+}
+
+/*
+ * Odmowa przejecia (niedostepna przy poprawnym dzialaniu: slot PUSTY ma zawsze wolny rekord, a rezerwacji loadera nie
+ * zmienia zadna inna sciezka - raport LOADER-OWN-FIX). Gdy slot jest nadal rezerwacja (ZABLOKOWANY), a rekord jest
+ * zajety: istniejacy rekord NIE jest nadpisywany; tozsamosc NOWEGO zasobu zostaje trwale w polach rezerwacji
+ * (przestrzen, stos tylko gdy niezwolniony), przypisana do PID i generacji - slot ZABLOKOWANY nigdy nie wraca do puli
+ * (WyborSlotuProcesu wymaga PUSTY, ocen_zadanie -> Zajety, reaper go nie dotyka, pomiar pamieci BWS go pomija).
+ * Pola wykonania (CR3, RSP, szczyt stosu) zerowane. Slot w innym stanie nie jest rezerwacja wolajacego - nie jest
+ * modyfikowany (tylko log).
+ */
+extern "C" bool scheduler_rezerwacja_loadera_terminalna(int pid, void* przestrzen, void* baza_stosu_jadra,
+                                                        int wynik_vmm, uint8_t etap_loadera) {
+    if (pid <= 0 || pid >= MAKS_PROCESOW) return false;
+    const StanPrzerwan stan_irq = zapisz_i_wylacz_przerwania();
+    proces_t& proces = tablica_procesow[pid];
+    ZasobyDoZwolnienia& z = zasoby_do_zwolnienia[pid];
+    const int stan = odczytaj_stan_procesu(proces);
+    const bool przejeta = SprzatanieProcesu::RezerwacjaTerminalna::przejmij(
+        stan, z, przestrzen, baza_stosu_jadra, wynik_vmm, etap_loadera);
+    bool w_slocie = false;
+    if (!przejeta && stan == SprzatanieProcesu::RezerwacjaTerminalna::STAN_REZERWACJI &&
+        wynik_vmm != SprzatanieProcesu::RezerwacjaTerminalna::WYNIK_ZNISZCZONA) {
+        proces.przestrzen_adresowa = przestrzen;
+        proces.baza_stosu_jadra = reinterpret_cast<uint64_t>(baza_stosu_jadra);
+        proces.szczyt_stosu_jadra = 0;
+        proces.cr3 = 0;
+        proces.kernel_rsp = 0;
+        proces.poziom_zaufania = PZB_PIASKOWNICA;
+        proces.uprawnienia = PRAWA_BRAK;
+        w_slocie = true;
+    }
+    if (przejeta) {
+        proces.przestrzen_adresowa = nullptr;
+        proces.cr3 = 0;
+        proces.kernel_rsp = 0;
+        proces.baza_stosu_jadra = 0;
+        proces.szczyt_stosu_jadra = 0;
+        proces.poziom_zaufania = PZB_PIASKOWNICA;
+        proces.uprawnienia = PRAWA_BRAK;
+        kolejki_zdarzen[pid] = {};
+        termin_wybudzenia_zdarzenia[pid] = 0;
+        wygasl_timeout_zdarzenia[pid] = false;
+        ustaw_stan_procesu(proces, SprzatanieProcesu::RezerwacjaTerminalna::STAN_TERMINALNY);
+    }
+    przywroc_przerwania(stan_irq);
+    if (przejeta) zglos_rezerwacje_terminalna(pid, z);
+    else zglos_odmowe_rezerwacji(pid, stan, przestrzen, baza_stosu_jadra, wynik_vmm, etap_loadera, w_slocie);
+    return przejeta;
+}
+
 extern "C" void scheduler_nowy_proces_w_slocie(int pid) {
     if (pid <= 0 || pid >= MAKS_PROCESOW) return;
     const StanPrzerwan stan_irq = zapisz_i_wylacz_przerwania();

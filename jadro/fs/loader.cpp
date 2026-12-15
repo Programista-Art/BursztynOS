@@ -29,6 +29,8 @@
 #include "fpu.h"
 #include "stos_jadra.h"
 #include "jadro/fs/wybor_slotu_procesu.h"
+#include "sprzatanie_procesu.h"
+namespace RezerwacjaTerminalna = SprzatanieProcesu::RezerwacjaTerminalna;
 #include "stack_protector.h"
 #include "bur_v2.h"
 #include "entropia.h"
@@ -60,14 +62,15 @@ extern bool skopiuj_string_z_uzytkownika(
 );
 
 /*
- * Opcjonalny hook VMM. Jezeli zostanie zaimplementowany, loader moze
- * calkowicie usunac niedokonczona przestrzen adresowa po bledzie.
- *
- * Bez tej funkcji loader porzuca niedokonczone PML4 zamiast ryzykowac
- * zwolnienie ramek nadal wskazywanych przez tablice stron.
+ * Faza 6-S.5a-LOADER-OWN-FIX (D-1): sprzatanie przestrzeni po bledzie uzywa SPRAWDZONEGO interfejsu VMM (wynik 0..4,
+ * pamiec.h; slaby symbol jak w scheduler.cpp). Brak symbolu NIE jest zniszczeniem (WYNIK_BRAK_HOOKA). Wrapper void
+ * ZniszczPrzestrzenAdresowaProcesu (vmm.cpp) pozostaje dla innych uzytkownikow; loader go nie uzywa.
  */
-extern "C" void ZniszczPrzestrzenAdresowaProcesu(void* pml4)
+extern "C" int VmmZniszczPrzestrzenProcesuSprawdzona(void* pml4)
     __attribute__((weak));
+/* scheduler.cpp: przejecie rezerwacji loadera jako rekordu terminalnego (istniejacy mechanizm BladTerminalny). */
+extern "C" bool scheduler_rezerwacja_loadera_terminalna(int pid, void* przestrzen, void* baza_stosu_jadra,
+                                                        int wynik_vmm, uint8_t etap_loadera);
 
 proces_t aktywny_proces;
 #endif // !BURSZTYN_LOADER_HOST_TEST
@@ -1078,20 +1081,67 @@ static void wyzeruj_rame_rejestrow(
     }
 }
 
-static void posprzataj_przestrzen_po_bledzie(
+/*
+ * LOADER-OWN-FIX (D-1): zniszczenie przestrzeni z JAWNYM wynikiem VmmZniszczPrzestrzenProcesuSprawdzona
+ * (0 zniszczona, 1 aktywna, 2 niepoprawna, 3 VMM niegotowy, 4 zatrzymana). Brak slabego symbolu -> WYNIK_BRAK_HOOKA
+ * (nierozstrzygniete, nigdy sukces). Wywolujacy zawsze przekazuje przestrzen utworzona w tym wywolaniu loadera.
+ */
+static int posprzataj_przestrzen_po_bledzie(
     void* pml4_procesu
 ) {
-    if (!pml4_procesu) return;
+    if (!pml4_procesu) return RezerwacjaTerminalna::WYNIK_BRAK_PRZESTRZENI;
+    if (!VmmZniszczPrzestrzenProcesuSprawdzona) return RezerwacjaTerminalna::WYNIK_BRAK_HOOKA;
+    return VmmZniszczPrzestrzenProcesuSprawdzona(pml4_procesu);
+}
 
-    /*
-     * Slaby symbol pozwala wdrozyc poprawne zwalnianie drzewa stron
-     * bez uzalezniania obecnej wersji loadera od nowego API VMM.
-     */
-    if (ZniszczPrzestrzenAdresowaProcesu) {
-        ZniszczPrzestrzenAdresowaProcesu(
-            pml4_procesu
-        );
+/*
+ * LOADER-OWN-FIX (D-1): wycofanie niepublikowanego procesu po bledzie, gdy przestrzen adresowa juz istnieje.
+ *   wynik 0  - dotychczasowe sprzatanie bez zmian: stos Ring 0 (rekord terminalny stosu przy odmowie PMM, slot stosu
+ *              pomijany przez WyborSlotuProcesu) i zwolnienie rezerwacji.
+ *   wynik != 0 - NIEUDANE SPRZATANIE NIE WYMAZUJE WLASNOSCI: rezerwacja NIE wraca do puli. Stos Ring 0 zwalniany
+ *              (sprawdzonym wariantem) tylko przy potwierdzonym stanie przestrzeni (4: zatrzymana, zarejestrowana,
+ *              nieaktywna); przy wyniku nierozstrzygnietym stos zostaje w rekordzie. Slot przechodzi w istniejacy stan
+ *              terminalny schedulera (KONCZACY + zasoby_do_zwolnienia.blad_terminalny) z PID, generacja, przestrzenia,
+ *              klasyfikacja i etapem bledu. Bez ponowien.
+ */
+static void zatrzymaj_rezerwacje_terminalnie(
+    int pid,
+    void* pml4_procesu,
+    void* baza_stosu_jadra,
+    int wynik,
+    uint8_t etap
+) {
+    if (pid <= 0 || pid >= MAKS_PROCESOW) return;
+
+    const StanPrzerwan stan = wylacz_przerwania();
+    zablokuj_loader();
+    argument_startowy_procesu[pid][0] = '\0';
+    const bool przejeta = scheduler_rezerwacja_loadera_terminalna(pid, pml4_procesu, baza_stosu_jadra, wynik, etap);
+    odblokuj_loader();
+    przywroc_przerwania(stan);
+
+    /* Fail-closed: bez przejecia slot pozostaje ZABLOKOWANY (niepublikowany, nieuruchamialny, nie PUSTY); scheduler
+     * zapisal wtedy tozsamosc nowego zasobu w polach tej rezerwacji (PID, generacja) - sciezka niedostepna przy
+     * poprawnym dzialaniu (raport LOADER-OWN-FIX). */
+    if (!przejeta) wypisz_log("[LOADER] BLAD: rezerwacja nieprzejeta terminalnie - slot pozostaje ZABLOKOWANY");
+}
+
+static void wycofaj_proces_po_bledzie(
+    int pid,
+    void* pml4_procesu,
+    uint64_t baza_stosu_jadra,
+    uint8_t etap
+) {
+    const int wynik = posprzataj_przestrzen_po_bledzie(pml4_procesu);
+    if (wynik == RezerwacjaTerminalna::WYNIK_ZNISZCZONA) {
+        stos_jadra_zwolnij(pid);
+        zwolnij_rezerwacje_procesu(pid);
+        return;
     }
+    bool stos_zwolniony = false;
+    if (RezerwacjaTerminalna::stos_mozna_zwolnic(wynik)) stos_zwolniony = stos_jadra_zwolnij_sprawdzone(pid);
+    zatrzymaj_rezerwacje_terminalnie(pid, pml4_procesu,
+        stos_zwolniony ? nullptr : reinterpret_cast<void*>(baza_stosu_jadra), wynik, etap);
 }
 
 } // namespace
@@ -1568,12 +1618,8 @@ static bool uruchom_program_z_pliku_impl(
     }
 
     if (!mapowanie_ok) {
-        posprzataj_przestrzen_po_bledzie(
-            pml4_procesu
-        );
-
-        stos_jadra_zwolnij(pid);
-        zwolnij_rezerwacje_procesu(pid);
+        wycofaj_proces_po_bledzie(pid, pml4_procesu, baza_stosu_jadra,
+                                  RezerwacjaTerminalna::ETAP_MAPOWANIE);
         return false;
     }
 #if BURSZTYNDIAGTESTDZWIEKU
@@ -1611,11 +1657,8 @@ static bool uruchom_program_z_pliku_impl(
             pml4_procesu,
             &pml4_procesu_fiz)) {
         proba.obraz.blad = "process-cr3-translation-failed";
-        posprzataj_przestrzen_po_bledzie(
-            pml4_procesu
-        );
-        stos_jadra_zwolnij(pid);
-        zwolnij_rezerwacje_procesu(pid);
+        wycofaj_proces_po_bledzie(pid, pml4_procesu, baza_stosu_jadra,
+                                  RezerwacjaTerminalna::ETAP_CR3);
         return false;
     }
 
@@ -1655,9 +1698,8 @@ static bool uruchom_program_z_pliku_impl(
             argument_startowy_procesu[pid], bezpieczny_argument)) {
         /* Faza 4C-S2: porazka po zmapowaniu obrazu nie moze zostawic przestrzeni z zapieczetowanymi ramkami kodu. */
         proba.obraz.blad = "start-argument-copy-failed";
-        posprzataj_przestrzen_po_bledzie(pml4_procesu);
-        stos_jadra_zwolnij(pid);
-        zwolnij_rezerwacje_procesu(pid);
+        wycofaj_proces_po_bledzie(pid, pml4_procesu, baza_stosu_jadra,
+                                  RezerwacjaTerminalna::ETAP_ARGUMENT);
         return false;
     }
 

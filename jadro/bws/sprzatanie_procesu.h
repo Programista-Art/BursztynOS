@@ -108,4 +108,84 @@ Krok wykonaj(Ops& o, Stan& s) {
     return Krok::Zakonczono;
 }
 
+/*
+ * Faza 6-S.5a-LOADER-OWN-FIX (D-1): rezerwacja loadera (slot PROCES_ZABLOKOWANY, proces NIEOPUBLIKOWANY) po nieudanym
+ * albo nierozstrzygnietym zniszczeniu przestrzeni na sciezce bledu loadera przechodzi w ISTNIEJACY stan terminalny
+ * sprzatania: rekord ZasobyDoZwolnienia (scheduler.cpp) z blad_terminalny = true i etapem BladTerminalny, slot
+ * KONCZACY. Wlasnosci wynikajace z istniejacego kodu schedulera:
+ *   - KONCZACY nie jest uruchamialny (proces_moze_byc_uruchomiony wymaga GOTOWY) ani budzony (budzenie dotyczy tylko
+ *     stanow ZABLOKOWANY_MYSZ/ZDARZENIE/KLAWIATURA),
+ *   - slot nie jest PUSTY, wiec WyborSlotuProcesu go nie wybierze; generacja (scheduler_nowy_proces_w_slocie) nie jest
+ *     nadawana ponownie,
+ *   - reaper pomija rekord (oczekuje = false), a wykonaj() dla etapu BladTerminalny nie wywoluje zadnej operacji,
+ *   - zadanie zakonczenia (BWS 97/104) dla KONCZACY z blad_terminalny = true nie dopisuje zasobow ponownie.
+ * PROCES_ZABLOKOWANY sam w sobie NIE jest stanem terminalnym (rezerwacja w budowie; blokuje sciezke programu).
+ *
+ * Klasyfikacja wyniku VmmZniszczPrzestrzenProcesuSprawdzona dla rekordu: tylko 4 (Zatrzymana) potwierdza tozsamosc
+ * przestrzeni (zarejestrowana w VMM, ramki z tozsamoscia we wpisach tablic). Dla pozostalych wynikow wskaznik jest
+ * WYLACZNIE diagnostyczny (nie wolno go dereferencjonowac ani niszczyc). NIEZNANE NIE JEST SUKCESEM.
+ */
+namespace RezerwacjaTerminalna {
+
+inline constexpr int WYNIK_ZNISZCZONA = 0;
+inline constexpr int WYNIK_ZATRZYMANA = 4;
+inline constexpr int WYNIK_BRAK_HOOKA = -1;          // slaby symbol VmmZniszczPrzestrzenProcesuSprawdzona nierozwiazany
+inline constexpr int WYNIK_BRAK_PRZESTRZENI = -2;    // wywolanie bez przestrzeni (niewystepujace w loaderze)
+inline constexpr int STAN_REZERWACJI = 2;            // PROCES_ZABLOKOWANY (scheduler.h)
+inline constexpr int STAN_TERMINALNY = 6;            // PROCES_KONCZACY (scheduler.h)
+
+/* Etap bledu loadera (diagnostyka rekordu). */
+inline constexpr uint8_t ETAP_MAPOWANIE = 1;         // obraz albo stos Ring 3
+inline constexpr uint8_t ETAP_CR3 = 2;               // translacja korzenia
+inline constexpr uint8_t ETAP_ARGUMENT = 3;          // kopiowanie argumentu startowego
+
+enum class Klasa : uint8_t {
+    Brak = 0,              // brak rekordu terminalnego loadera
+    Zatrzymana = 1,        // wynik 4: tozsamosc potwierdzona (rejestr VMM)
+    Aktywna = 2,           // wynik 1: przestrzen w CR3 - stan nierozstrzygniety
+    Niepoprawna = 3,       // wynik 2: tozsamosc niepoprawna/niezarejestrowana - wskaznik tylko diagnostyczny
+    VmmNiegotowy = 4,      // wynik 3
+    BrakHooka = 5,         // WYNIK_BRAK_HOOKA
+    Nieznany = 6           // wynik spoza kontraktu
+};
+
+constexpr Klasa klasyfikuj(int wynik) {
+    return wynik == WYNIK_ZATRZYMANA ? Klasa::Zatrzymana
+         : wynik == 1 ? Klasa::Aktywna
+         : wynik == 2 ? Klasa::Niepoprawna
+         : wynik == 3 ? Klasa::VmmNiegotowy
+         : wynik == WYNIK_BRAK_HOOKA ? Klasa::BrakHooka
+         : Klasa::Nieznany;
+}
+
+constexpr bool tozsamosc_potwierdzona(Klasa k) { return k == Klasa::Zatrzymana; }
+
+/* Stos Ring 0 (osobny zasob, wlasny rekord terminalny w stos_jadra.cpp) wolno zwolnic tylko przy potwierdzonym stanie
+ * przestrzeni: zniszczona (0) albo zatrzymana, zarejestrowana i nieaktywna (4). Stan nierozstrzygniety -> stos zostaje. */
+constexpr bool stos_mozna_zwolnic(int wynik) { return wynik == WYNIK_ZNISZCZONA || wynik == WYNIK_ZATRZYMANA; }
+
+/*
+ * Inicjalizacja rekordu terminalnego Z (pola ZasobyDoZwolnienia + klasa_loadera, etap_loadera) PRZED publikacja stanu
+ * terminalnego przez wywolujacego. Odmowa (false): slot nie jest rezerwacja loadera, wynik oznacza sukces, albo rekord
+ * jest juz zajety (oczekuje / blad_terminalny) - istniejacy rekord nigdy nie jest nadpisywany.
+ */
+template <class Z>
+bool przejmij(int stan_slotu, Z& z, void* przestrzen, void* baza_stosu_jadra, int wynik, uint8_t etap_loadera) {
+    if (stan_slotu != STAN_REZERWACJI || wynik == WYNIK_ZNISZCZONA) return false;
+    if (z.oczekuje || z.blad_terminalny) return false;
+    z.przestrzen_adresowa = przestrzen;
+    z.baza_stosu_jadra = baza_stosu_jadra;
+    z.oczekuje = false;
+    z.etap = Stan{};
+    z.etap.etap = Etap::BladTerminalny;
+    z.etap.etap_bledu = Etap::Przestrzen;
+    z.klasa_loadera = static_cast<uint8_t>(klasyfikuj(wynik));
+    z.etap_loadera = etap_loadera;
+    z.wynik_vmm = wynik;
+    z.blad_terminalny = true;
+    return true;
+}
+
+}  // namespace RezerwacjaTerminalna
+
 }  // namespace SprzatanieProcesu
