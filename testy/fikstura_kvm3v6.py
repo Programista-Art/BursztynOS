@@ -142,9 +142,11 @@ def zmien_mapowanie(n, pa, strona=17, user=False, ro=False, nx_off=False, inna=F
 class SwiatV6:
     """Jeden punkt kontrolny: swiat fikstury w formacie 5 z rzeczywistym ukladem V6."""
     def __init__(self, swiat, gosc, obraz=None, stan_nad=None, virtio=None, bez=(), obraz_pa=None, wolne_strony=(),
-                 sv_uklad=None, mapowanie=None, bledy_odczytu=(), elf_sha256=None, diag_nad=None, przydzielone=()):
+                 sv_uklad=None, mapowanie=None, bledy_odczytu=(), elf_sha256=None, diag_nad=None, przydzielone=(),
+                 qmp_kw=None):
         moduly()
         self.g = gosc
+        self.qmp_kw = dict(qmp_kw or {})               # V6-OBS-R: rejestry atrapy QMP (rip, ogolne) - sciezka B
         n = F.Natywna(swiat=swiat, diagnostyczny=True, format_diag=4,
                       magazyn4=lambda pa: self.g.obraz4(pa, magia=MAGIA5, wersja=5))
         pa_mag = n.pa_magazynu
@@ -194,7 +196,7 @@ class SwiatV6:
                     self.bledne.append((pa if isinstance(pa, int) else pa[0]) & ~0xFFF)
 
     def qmp(self):
-        q = self.n.qmp()
+        q = self.n.qmp(**self.qmp_kw)
         if not self.bledne:
             return q
         zle, stare = set(self.bledne), q.polecenie
@@ -226,7 +228,7 @@ def linie_punktu(n, nazwa):
     return ''.join(l)
 
 
-def sesja(kat, swiaty, punkty, plan, **zmiany_kontraktu):
+def sesja(kat, swiaty, punkty, plan, elf=None, elf_sciezka=None, **zmiany_kontraktu):
     """Rzeczywisty adapter: punkt i przechwycony na swiecie swiaty[i] (te same adresy). Kontrakt v2 zapisany w kat
     (poza katalogami migawek). Zwraca (kat, sciezka_kontraktu, rozliczenie, kroki, P)."""
     moduly()
@@ -237,7 +239,7 @@ def sesja(kat, swiaty, punkty, plan, **zmiany_kontraktu):
     kp = kat / 'kontrakt.json'
     F.kontrakt_do_pliku(kontrakt, kp)
     okna = {S.FUNKCJA_OKNA: OKNO, 'czas_monotoniczny_ns()': (0x11ba70, 0x11bb70), 'hpet_odczytaj_tick()': (0x11b9d0, 0x11ba70)}
-    ktx = S.Kontekst(kontrakt, s0.n.u, okna, s0.n.cpu(), s0.n.wej['segmenty'])
+    ktx = S.Kontekst(kontrakt, s0.n.u, okna, s0.n.cpu(), s0.n.wej['segmenty'], elf, elf_sciezka)   # V6-OBS-R: ELF -> sciezka B
     log = ['']
     P = S.Przechwytywanie(s0.qmp(), kat, ktx, lambda: log[0])
     kroki = []

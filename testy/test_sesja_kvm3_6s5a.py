@@ -185,7 +185,7 @@ for nazwa, tekst in (('brak-rip', N.rejestry_tekst().replace('RIP=', 'RXP=')),
             (d / 'punkt-00-K0-baza.json').exists() and 'pmemsave' not in polecenia(q),
             f'S4 rejestry {nazwa}: BLAD, brak przechwycenia, dowod zachowany {r.get("blad")}')
 # ---- S5 stan poza oknem
-for nazwa, kw in (('rip', {'rip': 0x200000}), ('if', {'rfl': 0x246}), ('cpl', {'cs': 0x33}),
+for nazwa, kw in (('if', {'rfl': 0x246}), ('cpl', {'cs': 0x33}),
                   ('status', {'status_po_stop': 'debug'})):
     d = nowy_kat(f's5-{nazwa}')
     q = N.qmp(**kw)
@@ -194,6 +194,16 @@ for nazwa, kw in (('rip', {'rip': 0x200000}), ('if', {'rfl': 0x246}), ('cpl', {'
     r = P.rekordy[0]
     sprawdz(r['status'] == 'BLAD' and not katalogi(d, 'migawka') and 'pmemsave' not in polecenia(q) and cont_po_odczytach(q),
             f'S5 {nazwa}: odrzucone bez przechwycenia {r.get("blad")}')
+# V6-OBS-R: RIP poza oknem -> stos obserwacji zachowany (pmemsave wylacznie stron stosu), migawka NIE powstaje
+d = nowy_kat('s5-rip')
+q = N.qmp(rip=0x200000)
+P = S.Przechwytywanie(q, d, ktx(N), Log(linie_punktu(N, 'K0-baza')))
+P.krok()
+r = P.rekordy[0]
+_pm = [a['val'] for n, a in q.dziennik if n == 'pmemsave']
+sprawdz(r['status'] == 'BLAD' and not katalogi(d, 'migawka') and cont_po_odczytach(q) and
+        r['stos'] and (d / r['stos']['plik']).is_file() and _pm == [int(x['pa'], 16) for x in r['stos']['strony']],
+        f'S5 rip: odrzucone bez migawki, zachowany wylacznie dowod stosu {r.get("blad")}')
 d = nowy_kat('s5-cr3')
 q = N.qmp()
 P = S.Przechwytywanie(q, d, ktx(N), Log(linie_punktu(N, 'K0-baza').replace(f'baza_pa={N.wej["baza"]:#018x}', 'baza_pa=0x0000000000001000')))
@@ -206,7 +216,8 @@ d = nowy_kat('s6a')
 q = NS.qmp(rip=0x11b9e0)
 P = S.Przechwytywanie(q, d, ktx(NS), Log(linie_punktu(NS, 'K0-baza')))
 P.krok()
-sprawdz(P.rekordy[0]['status'] == 'PRZECHWYCONY' and 'powrot' in P.rekordy[0]['rip_opis'], f'S6a zegar z powrotem do okna {P.rekordy[0].get("blad")}')
+sprawdz(P.rekordy[0]['status'] == 'BLAD' and not katalogi(d, 'migawka') and 'kontekst' in P.rekordy[0]['blad'],
+        f'S6a V6-OBS-R: heurystyka kvm3-3 (adres okna gdziekolwiek w slowach stosu przy RIP zegara) WYKRYTA -> odrzucone {P.rekordy[0].get("blad")}')
 NS2 = F.Natywna(swiat=SW)
 NS2.blok(0xD80000, bytes(8 * 64))
 d = nowy_kat('s6b')
@@ -350,7 +361,8 @@ sprawdz(any('rodzaj' in b for b in S.sprawdz_artefakty_startowe(dict(k_ok, rodza
 # ---- S13 symbole okna z nm (rzeczywisty format, nazwy ze spacjami); brak / duplikat
 nm = ('000000000012d400 0000000000000040 T diag6s5a_okno_audytu\n000000000011ba70 0000000000000100 T czas_monotoniczny_ns()\n'
       '000000000011b9d0 00000000000000a0 T hpet_odczytaj_tick()\n0000000000c78480 0000000000000400 b (anonymous namespace)::shm\n')
-sprawdz(S.zakresy_okna(I.parsuj_nm(nm)) == OKNA, 'S13 zakresy okna z nm -C -S')
+sprawdz(S.zakresy_okna(I.parsuj_nm(nm)) == {S.FUNKCJA_OKNA: OKNO} and not hasattr(S, 'FUNKCJE_ZEGARA'),
+        'S13 zakresy okna z nm -C -S (V6-OBS-R: wylacznie okno, bez listy funkcji zegara)')
 for zly in (nm.replace('T diag6s5a', 'U diag6s5a'), nm + '000000000012e000 0000000000000010 T diag6s5a_okno_audytu\n'):
     try:
         S.zakresy_okna(I.parsuj_nm(zly))

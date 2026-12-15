@@ -22,7 +22,14 @@ Decyzja (AVAILABLE RESULTS ARE NOT NECESSARILY COMPLETE RESULTS):
     WYJASNIONE z historia KOMPLETNA (K0..K5) + dokladnie 1 WYJASNIONE-STANOWO (CELOWO_NIEZBIERANA) dla K5->K6 z pelnym
     dowodem stanu (zgodnosc migawek, brak brakow, struktura obu migawek, magazyn zweryfikowany). CELOWO_NIEZBIERANA nie
     usprawiedliwia braku dowodu stanu ani nieudanej atrybucji stanu.
-Brak przelacznika wylaczajacego IST: polityka natywna jest stala modulu. CAPTURE COMPLETE IS NOT AUDIT PASS.
+  - V6-OBS-R: kontekst obserwacji KAZDEGO punktu weryfikowany NIEZALEZNIE od adaptera (kontekst_v6_6s5a.ocen_punkt):
+    sciezka A (RIP w oknie audytu z .symtab ELF) albo B (zweryfikowana sciezka powrotu: surowe rejestry punktu, bajty
+    stos-NN-<p>.bin o SHA-256 z rekordu, CFI i miejsca wywolan ELF z rejestru == kontrakt, ra-1, granice instrukcji),
+    wiazanie z migawka TEJ obserwacji i niezalezna translacja stron stosu z jej tablic; pola adaptera (spojnosc,
+    kontekst, rip_opis) nie sa dowodem; brak = NIEKOMPLETNE, sprzecznosc = ODRZUCONE. Wymagane 12/12.
+Brak przelacznika wylaczajacego IST ani kontekstu obserwacji: polityka natywna jest stala modulu. CAPTURE COMPLETE IS
+NOT AUDIT PASS. Tozsamosc: polityka 'kvm3-v6-pozytywna-natywna-obs-r' (historyczna 'kvm3-v6-pozytywna-natywna' -
+decyzja kvm-3-v6 bez zmian; rejestr historyczny nie spelnia biezacej polityki, a sesja kvm-3-v6 nie ma bajtow stosu).
 Kody: 0 AKCEPTACJA-NATYWNA, 1 ODRZUCONE (wykazane niepowodzenie), 2 NIEKOMPLETNE (brak / znieksztalcony / niezgodny
 dowod), 64 bledne argumenty. Tylko polityka natywna (stala) daje AKCEPTACJA-NATYWNA.
 Uzycie: akceptacja_kvm3v6.py wykonaj --katalog SESJA --kontrakt K.json --elf E --stripped J --iso I --efi B --uklad U
@@ -34,6 +41,7 @@ import hashlib
 import json
 import pathlib
 import secrets
+import struct
 import subprocess
 import sys
 import time
@@ -41,6 +49,7 @@ import time
 KAT_NARZEDZI = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(KAT_NARZEDZI))
 import migawka_6s5a as M  # noqa: E402
+import kontekst_v6_6s5a as KX  # noqa: E402
 
 FORMAT_REJESTRU = 'bursztyn-rejestr-akceptacji-kvm3v6'
 KATALOG_WYNIKOW = 'akceptacja'
@@ -77,7 +86,8 @@ class Polityka:
 PUNKTY_V6 = ('K0-baza', 'K1-A-B-zywe', 'K2-po-zakonczeniu-A', 'K2b-po-zakonczeniu-B', 'K3-po-F1', 'K4-F2-stan-terminalny',
              'T1-po-klonach-odniesienia', 'T2-po-aktywacji-k0', 'T3-po-aktywacji-k1', 'T4-po-aktywacji-k2',
              'K5-po-aktywacjach-regionow', 'K6-koniec')
-POLITYKA_NATYWNA_V6 = Polityka('kvm3-v6-pozytywna-natywna', PUNKTY_V6, ('PELNY',) * 11 + ('TYLKO_STAN',))
+POLITYKA_HISTORYCZNA_V6 = 'kvm3-v6-pozytywna-natywna'   # kvm-3-v6 (2026-12-11): bez weryfikacji kontekstu obserwacji
+POLITYKA_NATYWNA_V6 = Polityka('kvm3-v6-pozytywna-natywna-obs-r', PUNKTY_V6, ('PELNY',) * 11 + ('TYLKO_STAN',))
 
 
 def sha256_pliku(p):
@@ -259,7 +269,7 @@ def decyduj(kat, sciezka_kontraktu, polityka=POLITYKA_NATYWNA_V6):
     for x in kontrola_kontraktu(kontrakt, polityka):
         oc.brak(x)
     # --- przechwycenie (osobno od audytu)
-    mig, przech = {}, []
+    mig, przech, pkty = {}, [], {}
     for i, p in enumerate(polityka.punkty):
         nn = f'{i:02d}-{p}'
         pk, e = _json(kat / f'punkt-{nn}.json')
@@ -276,6 +286,7 @@ def decyduj(kat, sciezka_kontraktu, polityka=POLITYKA_NATYWNA_V6):
             przech.append(f'punkt {p}: migawka innej sesji / punktu ({art.get("sesja")!r}, {art.get("punkt")!r}#{art.get("numer_punktu")!r})')
             continue
         mig[i] = t
+        pkty[i] = pk
     for x in sorted(kat.glob('NIEKOMPLETNA-*')) + sorted(kat.glob('NIEUDANA-*')):
         przech.append(f'niekompletne / nieudane przechwycenie: {x.name}')
     d['przechwycenie'] = 'KOMPLETNE' if not przech else 'NIEKOMPLETNE'
@@ -309,9 +320,11 @@ def decyduj(kat, sciezka_kontraktu, polityka=POLITYKA_NATYWNA_V6):
                 oc.brak(f'rejestr: zduplikowany wpis {x.get("id")}')
             elif isinstance(x, dict):
                 wpisy[x.get('id')] = x
-    # --- wyniki
+    # --- kontekst obserwacji (V6-OBS-R): niezaleznie od adaptera, z surowych dowodow i ELF zweryfikowanego w rejestrze
     licz = {'audyt_pass': 0, 'ist_pass': 0, 'stan_zwalidowany': 0, 'atrybucje': 0, 'przedzialy_sledzone': 0,
-            'przedzialy_stanowe': 0}
+            'przedzialy_stanowe': 0, 'kontekst_obserwacji': 0}
+    d['kontekst'] = ocen_konteksty(oc, kat, kontrakt, rej, pkty, sesja, polityka, licz)
+    # --- wyniki
     sha_widziane = {}
     for p in oczek:
         x = wpisy.get(p['id'])
@@ -352,7 +365,7 @@ def decyduj(kat, sciezka_kontraktu, polityka=POLITYKA_NATYWNA_V6):
         else:
             ocen_atrybucje(oc, tag, o, kod, (mig[idx[0]], mig[idx[1]]), idx, polityka, sesja, ksha, licz)
     n = len(polityka.punkty)
-    oczek_licz = {'audyt_pass': n, 'ist_pass': n, 'stan_zwalidowany': n, 'atrybucje': n - 1,
+    oczek_licz = {'audyt_pass': n, 'ist_pass': n, 'stan_zwalidowany': n, 'atrybucje': n - 1, 'kontekst_obserwacji': n,
                   'przedzialy_sledzone': sum(1 for *_, s in polityka.przedzialy() if s == 'PELNY'),
                   'przedzialy_stanowe': sum(1 for *_, s in polityka.przedzialy() if s == 'TYLKO_STAN')}
     for k, v in oczek_licz.items():
@@ -369,6 +382,63 @@ def decyduj(kat, sciezka_kontraktu, polityka=POLITYKA_NATYWNA_V6):
     d['uwaga'] = ('przechwycenie kompletne nie jest akceptacja audytu; dostepne wyniki nie sa kompletem wynikow; '
                   'brak dowodu nie jest zerem')
     return d, KOD_DECYZJI[d['werdykt']]
+
+
+def elf_z_rejestru(kontrakt, rej):
+    """ELF sesji: sciezka z rejestru wykonania, SHA-256 liczony z pliku == kontrakt. -> (Elf, sciezka) albo (None, opis)."""
+    import awaryjne_6s5a as AW
+    e = ((rej or {}).get('artefakty') or {}).get('elf_sha256') or {}
+    sc = e.get('sciezka')
+    if not isinstance(sc, str) or not pathlib.Path(sc).is_file():
+        return None, 'brak ELF sesji w rejestrze'
+    if sha256_pliku(sc) != kontrakt.get('elf_sha256') or e.get('sha256') != kontrakt.get('elf_sha256'):
+        return None, 'ELF z rejestru != kontrakt'
+    try:
+        return (AW.Elf(pathlib.Path(sc).read_bytes()), pathlib.Path(sc).resolve()), None
+    except AW.BladElf as x:
+        return None, f'ELF: {x}'
+
+
+def stos_punktu(kat, pk):
+    """Bajty pliku stosu punktu: nazwa prosta w katalogu sesji, dlugosc i SHA-256 == rekord. None gdy brak / niezgodny."""
+    s = pk.get('stos')
+    if not isinstance(s, dict) or not isinstance(s.get('plik'), str) or '/' in s['plik'] or s['plik'].startswith('.'):
+        return None
+    p = pathlib.Path(kat) / s['plik']
+    if not p.is_file() or p.is_symlink() or p.stat().st_size > KX.STOS_BAJTY:
+        return None
+    b = p.read_bytes()
+    return b if len(b) == s.get('dlugosc') and hashlib.sha256(b).hexdigest() == s.get('sha256') else None
+
+
+def ocen_konteksty(oc, kat, kontrakt, rej, pkty, sesja, polityka, licz):
+    """V6-OBS-R: kontekst KAZDEGO przechwyconego punktu (A / B + migawka tej obserwacji). Bez ELF / punktu = brak."""
+    wyn = {}
+    ee, e = elf_z_rejestru(kontrakt, rej)
+    if ee is None:
+        oc.brak(f'kontekst obserwacji: {e} (sciezka powrotu nieweryfikowalna)')
+        return wyn
+    elf, sc = ee
+    for i, p in enumerate(polityka.punkty):
+        pk = pkty.get(i)
+        if pk is None:
+            continue                                   # brak przechwycenia rozliczony wyzej
+        tag = f'kontekst {p}'
+        try:
+            m = M.wczytaj_migawke(pathlib.Path(kat) / nazwa_migawki(i, p))
+            sb = stos_punktu(kat, pk)
+            w, opis, dk = KX.ocen_punkt(pk, sb, m, elf, sc, sesja)
+        except (M.BladMigawki, OSError, KeyError, TypeError, ValueError, IndexError, struct.error) as x:
+            w, opis, dk = None, f'{type(x).__name__}: {x}', {}
+        wyn[p] = {'wynik': w, 'opis': opis, 'sciezka': dk.get('sciezka'), 'krawedzie': dk.get('krawedzie'),
+                  'tlumaczenie': dk.get('tlumaczenie'), 'stos_sha256': (pk.get('stos') or {}).get('sha256')}
+        if w is True:
+            licz['kontekst_obserwacji'] += 1
+        elif w is False:
+            oc.naruszenie(f'{tag}: {opis}')
+        else:
+            oc.brak(f'{tag}: {opis}')
+    return wyn
 
 
 def zgodnosc_kodu(oc, tag, werdykt, kod, mapa):

@@ -426,9 +426,15 @@ class Natywna:
                 return b[pa - p:pa - p + n]
         raise A.BrakDanych(f'pamiec fikstury: {pa:#x}+{n} poza blokami')
 
-    def rejestry_tekst(self, rip=0x12d4aa, rfl=0x46, rsp=0xD80000, cs=0x10):
-        return (f'RAX=0000000000000000 RBX=0000000000000000\nRSI=0000000000000000 RDI=0000000000000000 '
-                f'RBP=0000000000000000 RSP={rsp:016x}\nRIP={rip:016x} RFL={rfl:08x} [---Z-P-] CPL={cs & 3} II=0\n'
+    def rejestry_tekst(self, rip=0x12d4aa, rfl=0x46, rsp=0xD80000, cs=0x10, ogolne=None):
+        # V6-OBS-R: pelny zestaw rejestrow ogolnych (jak 'info registers' QEMU) - wymagany przez weryfikacje kontekstu
+        g = dict({k: 0 for k in ('RAX', 'RBX', 'RCX', 'RDX', 'RSI', 'RDI', 'RBP', 'R8', 'R9', 'R10', 'R11', 'R12', 'R13', 'R14',
+                                 'R15')}, **(ogolne or {}))
+        return (f'RAX={g["RAX"]:016x} RBX={g["RBX"]:016x} RCX={g["RCX"]:016x} RDX={g["RDX"]:016x}\n'
+                f'RSI={g["RSI"]:016x} RDI={g["RDI"]:016x} RBP={g["RBP"]:016x} RSP={rsp:016x}\n'
+                f'R8 ={g["R8"]:016x} R9 ={g["R9"]:016x} R10={g["R10"]:016x} R11={g["R11"]:016x}\n'
+                f'R12={g["R12"]:016x} R13={g["R13"]:016x} R14={g["R14"]:016x} R15={g["R15"]:016x}\n'
+                f'RIP={rip:016x} RFL={rfl:08x} [---Z-P-] CPL={cs & 3} II=0\n'
                 f'CS ={cs:04x} 0000000000000000 ffffffff 00af9b00 DPL=0 CS64 [-RA]\n'
                 f'TR =0028 0000000000a48000 00000067 00008b00 DPL=0 TSS64-busy\n'
                 f'GDT=     {GDT_VA:016x} {GDT_LIMIT:08x}\nIDT=     0000000000a63000 00000fff\n'
@@ -505,8 +511,9 @@ class QmpNatywny:
     """Atrapa QMP: info registers, xp /512gx, pmemsave, stop/cont, query-status, query-kvm, query-cpus-fast, qom-get.
     Parametry usterek: rejestry (tekst albo funkcja), bledy_pmemsave (zbior PA), rip, rfl, zly_xp (zbior PA)."""
     def __init__(self, n, rip=0x12d400, rfl=0x46, rejestry=None, bledy_pmemsave=(), zly_xp=(), status_po_stop='paused',
-                 rsp=0xD80000, cs=0x10):
+                 rsp=0xD80000, cs=0x10, ogolne=None):
         self.n, self.rip, self.rfl, self.rej, self.rsp, self.cs = n, rip, rfl, rejestry, rsp, cs
+        self.ogolne = ogolne
         self.bledy_pmemsave, self.zly_xp, self.status_po_stop = set(bledy_pmemsave), set(zly_xp), status_po_stop
         self.dziennik, self.dziala = [], True
 
@@ -543,7 +550,7 @@ class QmpNatywny:
             if c == 'info registers':
                 if self.rej is not None:
                     return {'return': self.rej() if callable(self.rej) else self.rej}
-                return {'return': self.n.rejestry_tekst(self.rip, self.rfl, self.rsp, self.cs)}
+                return {'return': self.n.rejestry_tekst(self.rip, self.rfl, self.rsp, self.cs, self.ogolne)}
             m = re.match(r'xp /512gx (0x[0-9a-f]+)$', c)
             if m:
                 pa = int(m[1], 16)

@@ -17,6 +17,7 @@ Uzycie: test_akceptacja_kvm3v6.py KATALOG_ROBOCZY [KATALOG_MODULOW]
 import copy
 import hashlib
 import json
+import re
 import os
 import pathlib
 import shutil
@@ -253,8 +254,10 @@ sprawdz(SV.main([str(pz4), '--profil', PR, '--kontrakt', str(KC), '--punkt', 'K0
 ART = ROB / 'art'
 ART.mkdir()
 pliki = {}
+import elf_v6_obs_r as ELX   # noqa: E402 - V6-OBS-R: kontekst obserwacji wymaga ELF (syntetyczny, .symtab + .debug_frame)
+ELF_SYNT, _ = ELX.zbuduj(ROB / 'elf-synt')
 for k, n in (('elf_sha256', 'jadro.elf'), ('stripped_sha256', 'jadro.stripped'), ('iso_sha256', 'obraz.iso'), ('efi_sha256', 'brb.efi')):
-    (ART / n).write_bytes(f'atrapa {n} KVM3-V6-AUD-R'.encode())
+    (ART / n).write_bytes(ELF_SYNT.read_bytes() if k == 'elf_sha256' else f'atrapa {n} KVM3-V6-AUD-R'.encode())
     pliki[k] = str(ART / n)
 sha = {k: hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() for k, p in pliki.items()}
 PUNKTY3 = ('K0-baza', 'K1-A-B-zywe', 'K2-koniec')
@@ -306,7 +309,8 @@ def ist_model_testowy(kat):
 
 ist_model_testowy(KAT)
 d, kod = A6.decyduj(KAT, KP, POL3)
-sprawdz(d['werdykt'] == 'AKCEPTACJA-TESTOWA' and kod == 0 and d['liczniki'] == d['liczniki_wymagane'],
+sprawdz(d['werdykt'] == 'AKCEPTACJA-TESTOWA' and kod == 0 and d['liczniki'] == d['liczniki_wymagane'] and
+        d['liczniki']['kontekst_obserwacji'] == 3 and all(x['wynik'] is True and x['sciezka'] == 'A' for x in d['kontekst'].values()),
         'Z4 model IST testowy: komplet wynikow -> AKCEPTACJA-TESTOWA (polityka testowa, nigdy NATYWNA)', d)
 sprawdz(A6.decyduj(KAT, KP, copy.copy(POL3))[0]['werdykt'] == 'AKCEPTACJA-TESTOWA' and
         A6.decyduj(KAT, KP)[0]['werdykt'] != 'AKCEPTACJA-NATYWNA', 'Z4b etykieta NATYWNA wylacznie dla stalej polityki natywnej')
@@ -429,6 +433,50 @@ przypadek('polecenie w rejestrze zamienione', lambda: rj_edytuj(lambda o: o['wpi
 przypadek('weryfikacja artefaktow nieudana', lambda: rj_edytuj(lambda o: o['artefakty'].__setitem__('bledy', ['x'])), fraza='artefaktow')
 przypadek('profil walidacji pominiety', lambda: wynik_edytuj('stan-02', lambda o: ustaw(ustaw(o, ('profil',), None), ('status',), 'ZDEKODOWANE')),
           fraza='dekodowanie nie jest walidacja')
+# --- V6-OBS-R: kontekst obserwacji weryfikowany niezaleznie od adaptera (dowody punktu w katalogu sesji)
+PK1 = KAT / 'punkt-01-K1-A-B-zywe.json'
+_pk1 = PK1.read_bytes()
+
+
+def pk_edytuj(f):
+    o = json.loads(_pk1)
+    f(o)
+    PK1.write_text(json.dumps(o, indent=1))
+
+
+def przypadek_pk(opis, f, werdykt, fraza):
+    try:
+        przypadek(opis, lambda: pk_edytuj(f), werdykt, fraza)
+    finally:
+        PK1.write_bytes(_pk1)
+
+
+def rip_zegara(o):
+    o['rejestry_surowe'] = re.sub(r'RIP=[0-9a-f]{16}', 'RIP=000000000011b9d5', o['rejestry_surowe'])
+    o['rejestry']['RIP'] = '0x11b9d5'
+    o['spojnosc'] = {k: True for k in o['spojnosc']}
+    o['kontekst'] = {'wynik': True, 'sciezka': 'B'}
+    o['rip_opis'] = 'hpet_odczytaj_tick() (powrot do diag6s5a_okno_audytu na stosie)'
+
+
+przypadek_pk('kontekst: RIP spoza okna + sfabrykowane pola adaptera (spojnosc / kontekst)', rip_zegara, 'ODRZUCONE',
+             'kontekst K1-A-B-zywe')
+przypadek_pk('kontekst: rejestry rekordu != surowe', lambda o: o['rejestry'].__setitem__('RIP', '0x11b9d5'), 'ODRZUCONE',
+             'kontekst K1-A-B-zywe')
+przypadek_pk('kontekst: surowe rejestry niejednoznaczne', lambda o: o.__setitem__('rejestry_surowe', o['rejestry_surowe'] + 'RIP=0000000000000000\n'),
+             'NIEKOMPLETNE', 'kontekst K1-A-B-zywe')
+_elf_inny = ART / 'jadro-inny.elf'          # poprawny ELF o tych samych symbolach, inny SHA-256 niz kontrakt
+_elf_inny.write_bytes(ELF_SYNT.read_bytes() + b'\0')
+przypadek('kontekst: ELF z rejestru != kontrakt', lambda: rj_edytuj(lambda o: o['artefakty']['elf_sha256'].__setitem__(
+    'sciezka', str(_elf_inny))), 'NIEKOMPLETNE', 'kontekst obserwacji')
+_st1 = KAT / 'stos-01-K1-A-B-zywe.bin'
+_st1b = _st1.read_bytes()
+try:
+    przypadek('kontekst: plik stosu punktu podmieniony (SHA-256 != rekord)', lambda: _st1.write_bytes(bytes(x ^ 0xff for x in _st1b)),
+              'NIEKOMPLETNE', 'kontekst K1-A-B-zywe')
+    przypadek('kontekst: plik stosu punktu usuniety', lambda: _st1.unlink(), 'NIEKOMPLETNE', 'kontekst K1-A-B-zywe')
+finally:
+    _st1.write_bytes(_st1b)
 _niek = KAT / 'NIEKOMPLETNA-01-K1-A-B-zywe'
 przypadek('dodatkowe niekompletne przechwycenie w sesji', lambda: _niek.mkdir(), fraza='niekompletne / nieudane')
 if _niek.exists():
@@ -441,6 +489,115 @@ sprawdz(isinstance(e, FileExistsError) and A6.main(['wykonaj', '--katalog', str(
                                                     '--stripped', pliki['stripped_sha256'], '--iso', pliki['iso_sha256'],
                                                     '--efi', pliki['efi_sha256'], '--uklad', str(UKL)]) == 2,
         'Z7 ponowne wykonanie: istniejacy katalog wynikow -> odmowa (wynik historyczny nie zasila sesji)')
+# ======================================================================== ZB*: V6-OBS-R - pelna integracja SCIEZKI B
+# Rzeczywisty adapter (atrapa QMP) -> surowe rejestry + bajty stosu + migawka -> wykonaj (35/8 polecen offline) ->
+# rejestr -> decyduj (niezalezna weryfikacja kontekstu kontekst_v6_6s5a) -> AKCEPTACJA-TESTOWA. Kontekst NIE jest
+# wpisywany recznie: ustala go kod produkcyjny. Przypadki negatywne: dowody po przechwyceniu zmienione tak, jak
+# zostawilby je wadliwy adapter - rekord adaptera ('kontekst.wynik' True) pozostaje, decyzja musi go zignorowac.
+_ES, _SYM = ELX.zbuduj(ROB / 'elf-synt-b')
+assert hashlib.sha256(_ES.read_bytes()).digest() == hashlib.sha256(ELF_SYNT.read_bytes()).digest()
+import awaryjne_6s5a as _AW  # noqa: E402
+_ELF_B = _AW.Elf(ELF_SYNT.read_bytes())
+_RSP, _NS = 0xD80000, _SYM['czas_monotoniczny_ns']
+_RA_OKNA = (_SYM['okno_ra2'], _SYM['okno_ra1'], _SYM['okno_ra2'])
+
+
+def _stos(slowa):
+    return (b''.join(x.to_bytes(8, 'little') for x in slowa) + bytes(512))[:512]
+
+
+def _swiat_b(g, ra_okna):
+    return V.SwiatV6(SWZ, g, elf_sha256=sha['elf_sha256'],
+                     mapowanie=lambda n, s, b=_stos([_SYM['ns_ra'], ra_okna, 0x1111, 0x2222, _NS]): n.blok(_RSP, b),
+                     qmp_kw={'rip': _SYM['hpet_ret'], 'ogolne': {'R12': _NS}})
+
+
+swiaty_b = [_swiat_b(g, r) for g, r in zip((g0, g1, g2), _RA_OKNA)]
+KATB, KPB, rozb, krokib, _ = V.sesja(ROB / 'sesja-b', swiaty_b, PUNKTY3, list(PLAN3), elf=_ELF_B, elf_sciezka=ELF_SYNT.resolve(),
+                                     **dict(zmiany, sesja='kvm-3-v6-test-b'))
+PKB = [json.loads((KATB / f'punkt-{i:02d}-{p}.json').read_text()) for i, p in enumerate(PUNKTY3)]
+sprawdz(rozb['werdykt_przechwycenia'] == 'KOMPLETNE' and krokib == (1, 1, 1) and
+        all(x['kontekst']['sciezka'] == 'B' and x['kontekst']['wynik'] is True and x['stos'] and
+            (KATB / x['stos']['plik']).is_file() for x in PKB),
+        'ZB0 adapter: 3 punkty, RIP w hpet (poza oknem), sciezka B, stos zachowany', [(x['status'], x.get('blad')) for x in PKB])
+UKLB = ART / 'uklad-b.json'
+UKLB.write_text(json.dumps(swiaty_b[0].n.u, sort_keys=True))
+db, kodb = A6.wykonaj(KATB, KPB, pliki, UKLB, POL3)
+rejb = json.loads((KATB / 'akceptacja/rejestr.json').read_text())
+sprawdz(len(rejb['wpisy']) == 8 and all(w['status'] == 'WYKONANE' for w in rejb['wpisy']) and rejb['artefakty']['bledy'] == [] and
+        db['liczniki']['kontekst_obserwacji'] == 3 and all('IST' in x or 'audyt FAIL' in x for x in db['naruszenia']),
+        'ZB1 wykonaj: pelny inwentarz offline, kontekst 3/3 (jedyne odrzucenie: IST fikstury)', [db.get('braki'), db.get('naruszenia')])
+ist_model_testowy(KATB)
+db, kodb = A6.decyduj(KATB, KPB, POL3)
+sprawdz(db['werdykt'] == 'AKCEPTACJA-TESTOWA' and kodb == 0 and db['liczniki'] == db['liczniki_wymagane'] and
+        db['liczniki']['kontekst_obserwacji'] == 3 and
+        all(x['wynik'] is True and x['sciezka'] == 'B' and len(x['krawedzie']) == 2 and
+            len(x['tlumaczenie']['strony']) == 1 and len(x['tlumaczenie']['strony'][0]['wpisy']) == 4 for x in db['kontekst'].values()),
+        'ZB2 decyduj: sciezka B w 3/3 punktach (2 krawedzie, translacja 4 poziomow) -> AKCEPTACJA-TESTOWA', db)
+sprawdz(A6.decyduj(KATB, KPB)[0]['werdykt'] != 'AKCEPTACJA-NATYWNA', 'ZB3 dane syntetyczne sciezki B nigdy nie daja AKCEPTACJA-NATYWNA')
+_PB1 = KATB / 'punkt-01-K1-A-B-zywe.json'
+_PB1B = _PB1.read_bytes()
+_ST = {p: p.read_bytes() for p in KATB.glob('stos-*.bin')}
+WYNIKI_B = {'pozytywny': {'werdykt': db['werdykt'], 'kod': kodb, 'liczniki': db['liczniki'],
+                          'kontekst': {k: {'wynik': v['wynik'], 'sciezka': v['sciezka'],
+                                           'adresy_powrotu': [e['adres_powrotu'] for e in v['krawedzie']],
+                                           'pa': [s['pa'] for s in v['tlumaczenie']['strony']]} for k, v in db['kontekst'].items()}},
+            'negatywne': []}
+
+
+def przypadek_b(opis, f, werdykt, fraza):
+    """Zmiana dowodow punktu K1 (rekord adaptera z 'kontekst.wynik' True zostaje), pelne decyduj, przywrocenie."""
+    try:
+        o = json.loads(_PB1B)
+        f(o)
+        _PB1.write_text(json.dumps(o, indent=1))
+        assert json.loads(_PB1.read_text())['kontekst']['wynik'] is True
+        d, kod = A6.decyduj(KATB, KPB, POL3)
+        powody = d.get('braki', []) + d.get('naruszenia', [])
+        WYNIKI_B['negatywne'].append({'przypadek': opis, 'werdykt': d['werdykt'], 'kod': kod,
+                                      'kontekst_K1': d['kontekst'].get('K1-A-B-zywe', {}).get('opis'),
+                                      'liczniki_kontekst': d['liczniki']['kontekst_obserwacji']})
+        sprawdz(d['werdykt'] == werdykt and kod == A6.KOD_DECYZJI[werdykt] and any(fraza in x for x in powody) and
+                d['liczniki']['kontekst_obserwacji'] == 2,
+                f'ZB4 {opis} -> {werdykt} (wynik adaptera True zignorowany)', {'werdykt': d['werdykt'], 'powody': powody[:4]})
+    finally:
+        _PB1.write_bytes(_PB1B)
+        for p in list(KATB.glob('stos-*.bin')):
+            if p not in _ST:
+                p.unlink()
+        for p, b in _ST.items():
+            p.write_bytes(b)
+
+
+def _bez_stosu(o):
+    (KATB / o['stos']['plik']).unlink()
+    o.pop('stos')
+
+
+def _obcy(o):
+    b = _stos([_SYM['ns_ra'], _SYM['obcy_ra'], 0x1111, 0x2222, _NS, 0, _SYM['okno_ra2']])
+    (KATB / o['stos']['plik']).write_bytes(b)
+    o['stos'].update(sha256=hashlib.sha256(b).hexdigest(), dlugosc=len(b))
+
+
+def _zle_pa(o):
+    s = o['stos']['strony'][0]
+    s['pa'] = hex(int(s['pa'], 16) + 0x1000)
+
+
+def _cudzy(o):
+    o['stos'] = json.loads((KATB / 'punkt-00-K0-baza.json').read_text())['stos']
+
+
+przypadek_b('brak dowodu stosu (rekord i plik usuniete)', _bez_stosu, 'NIEKOMPLETNE', 'brak dowodu stosu')
+przypadek_b('wywolujacy zegar niezwiazany z oknem (obcy_wolajacy), adres okna glebiej na stosie', _obcy, 'NIEKOMPLETNE',
+            'kontekst K1-A-B-zywe: B:')
+przypadek_b('niespojna translacja fizyczna strony stosu (PA != tablice migawki)', _zle_pa, 'ODRZUCONE', 'K5')
+przypadek_b('stos innej obserwacji (rekord i plik punktu K0)', _cudzy, 'ODRZUCONE', 'innej obserwacji')
+przypadek_b('stos innej sesji', lambda o: o['stos'].update(sesja='kvm-3-v6-test'), 'ODRZUCONE', 'innej obserwacji')
+sprawdz(A6.decyduj(KATB, KPB, POL3)[0]['werdykt'] == 'AKCEPTACJA-TESTOWA', 'ZB5 po przywroceniu: decyzja sciezki B powtarzalna')
+(ROB / 'integracja-sciezki-b.json').write_text(json.dumps(WYNIKI_B, indent=1, ensure_ascii=False) + '\n')
+
 # artefakty / narzedzia niezgodne: wykonaj odmawia PRZED audytami
 K2 = ROB / 'sesja-2'
 K2.mkdir()
@@ -468,6 +625,8 @@ sprawdz(kod == 2 and any('akceptacja_kvm3v6.py' in x for x in d.get('powody', []
 
 # ======================================================================== K*: polityka, adapter, manifest
 PN = A6.POLITYKA_NATYWNA_V6
+sprawdz(PN.nazwa == 'kvm3-v6-pozytywna-natywna-obs-r' and A6.POLITYKA_HISTORYCZNA_V6 == 'kvm3-v6-pozytywna-natywna' and
+        S.LANCUCH_AKCEPTACJI == 'kvm3v6-obs-r-1', 'K0 V6-OBS-R: nowa tozsamosc polityki i lancucha (historyczna zachowana jako stala)')
 sprawdz(len(PN.punkty) == 12 and PN.punkty[0] == 'K0-baza' and PN.punkty[10] == 'K5-po-aktywacjach-regionow' and PN.punkty[11] == 'K6-koniec' and
         sum(1 for *_, s in PN.przedzialy() if s == 'PELNY') == 10 and
         [(a, b) for _, a, b, s in PN.przedzialy() if s == 'TYLKO_STAN'] == [('K5-po-aktywacjach-regionow', 'K6-koniec')],

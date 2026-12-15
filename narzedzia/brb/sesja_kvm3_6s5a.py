@@ -12,8 +12,11 @@ Zasady:
     (poprawiony parser: nazwy ze spacjami). Symbol stos_ist_double_fault (sprzed IST) NIE jest uzywany;
   - punkt kontrolny rozpoznawany TYLKO po kompletnej linii 'PUNKT <n> OKNO ms=<d>\\n'; kolejnosc punktow = kontrakt;
   - po 'stop': query-status (running=false, status=paused), ponowny odczyt COM1 (brak 'PUNKT <n> KONIEC-OKNA'),
-    rejestry parsowane SCISLE (kazde pole dokladnie raz), IF = 0, CPL = 0, CR3 = baza z twierdzenia punktu, RIP w
-    diag6s5a_okno_audytu albo w dozwolonej funkcji zegara z adresem powrotu do okna na stosie;
+    rejestry parsowane SCISLE (kazde pole dokladnie raz), IF = 0, CPL = 0, CR3 = baza z twierdzenia punktu; V6-OBS-R
+    (kvm3-4): ograniczony zrzut stosu (512 B od RSP, aktywny CR3) zachowany dla KAZDEGO punktu w stos-NN-<n>.bin i
+    kontekst obserwacji WYLACZNIE sciezka A (RIP w diag6s5a_okno_audytu) albo B (zweryfikowana sciezka powrotu z
+    surowych rejestrow, bajtow stosu, CFI i miejsc wywolan ELF - kontekst_v6_6s5a); heurystyka kvm3-3 (dowolny adres
+    okna w 64 slowach stosu przy RIP w funkcji zegara) USUNIETA; brak / niejednoznaczny dowod = punkt odrzucony;
   - przechwycenie: NOWY czytnik (ZrodloQMP + nowy plik tymczasowy) na kazdy punkt - brak pamieci podrecznej miedzy
     punktami; pelna migawka ograniczona (migawka_6s5a.zbierz_migawke, budzety migawki); po przechwyceniu ponownie
     status + rejestry (VM nie ruszyla w trakcie odczytu);
@@ -36,7 +39,6 @@ import pathlib
 import re
 import shutil
 import signal
-import struct
 import sys
 import time
 
@@ -45,15 +47,14 @@ import audyt_tablic as A  # noqa: E402
 import migawka_6s5a as M  # noqa: E402
 import inspekcja_ist_6s5a as I  # noqa: E402
 import uklad_jadra_kvm3 as UK  # noqa: E402
+import kontekst_v6_6s5a as KX  # noqa: E402
 
-WERSJA_ADAPTERA = 'kvm3-3'   # 6-S.5a-KVM3-P: kontrakt v2 (manifest narzedzi, plan sledzenia), jednoznaczny kod wyjscia
-LANCUCH_AKCEPTACJI = 'kvm3v6-aud-r-1'   # KVM3-V6-AUD-R: format 5 -> obowiazkowy lancuch akceptacji (akceptacja_kvm3v6.py)
+WERSJA_ADAPTERA = 'kvm3-4'   # V6-OBS-R: stos kazdego punktu + kontekst A/B (kvm3-3: heurystyka skanu stosu, historyczna)
+LANCUCH_AKCEPTACJI = 'kvm3v6-obs-r-1'   # V6-OBS-R: lancuch akceptacji z niezalezna weryfikacja kontekstu obserwacji (kvm3v6-aud-r-1: historyczny)
 BUDZET_S = 300.0
 ZAPAS_PRZECHWYCENIA_S = 30.0
 RE_OKNO = re.compile(r'PUNKT (\S+) OKNO ms=(\d+)\r?\n')
 FUNKCJA_OKNA = 'diag6s5a_okno_audytu'
-FUNKCJE_ZEGARA = ('czas_monotoniczny_ns()', 'hpet_odczytaj_tick()')
-SLOWA_STOSU = 64
 STANY_ZYWE = M.STANY_ZYWE
 STANY = ['PUSTY', 'GOTOWY', 'ZABLOKOWANY', 'ZABLOKOWANY_MYSZ', 'ZABLOKOWANY_ZDARZENIE', 'ZABLOKOWANY_KLAWIATURA', 'KONCZACY']
 # Scisly format `info registers` QEMU (x86_64): pole -> (wzorzec, szerokosc cyfr hex)
@@ -89,9 +90,9 @@ def parsuj_rejestry_scisle(t):
 
 
 def zakresy_okna(symbole_nm):
-    """Z listy parsuj_nm (nm -C -S rzeczywistego ELF): zakres okna i dozwolonych funkcji zegara (adres, rozmiar)."""
+    """Z listy parsuj_nm (nm -C -S rzeczywistego ELF): zakres funkcji okna audytu (V6-OBS-R: bez listy funkcji zegara)."""
     z = {}
-    for n in (FUNKCJA_OKNA,) + FUNKCJE_ZEGARA:
+    for n in (FUNKCJA_OKNA,):
         tr = [s for s in symbole_nm if s[3] == n and s[2] in 'tT']
         if len(tr) != 1 or not tr[0][1]:
             raise BladPunktu(f'symbol {n}: {len(tr)} dopasowan z rozmiarem')
@@ -115,9 +116,11 @@ def twierdzenia_punktu(log, nazwa):
 
 
 class Kontekst:
-    """Niezmienne dane sesji: kontrakt, uklad, zakresy okna, dostawcy CPU i segmentow (oba z dowodem)."""
-    def __init__(self, kontrakt, uklad, okna, cpu, segmenty):
+    """Niezmienne dane sesji: kontrakt, uklad, zakresy okna, dostawcy CPU i segmentow (oba z dowodem); V6-OBS-R: ELF
+    (awaryjne_6s5a.Elf) i jego sciezka - wymagane dla sciezki B (bez ELF sciezka B jest niemozliwa, nie przyjmowana)."""
+    def __init__(self, kontrakt, uklad, okna, cpu, segmenty, elf=None, elf_sciezka=None):
         self.kontrakt, self.uklad, self.okna, self.cpu, self.segmenty = kontrakt, uklad, okna, cpu, segmenty
+        self.elf, self.elf_sciezka = elf, elf_sciezka
 
     def artefakty(self, punkt, numer):
         a = {k: self.kontrakt.get(k) for k in ('commit', 'rodzaj_artefaktu', 'instrumentacja_sha256', 'sesja') + M.POLA_SHA}
@@ -143,22 +146,36 @@ def wstrzymana(qmp):
     return s.get('running') is False and s.get('status') == 'paused', s
 
 
-def rip_w_oknie(ktx, rej, zrodlo):
-    """RIP w funkcji okna albo w funkcji zegara wywolanej z okna (adres powrotu do okna w pierwszych slowach stosu)."""
+def kontekst_obserwacji(ktx, rej, surowe, zrodlo, kat, nazwa, numer, nn):
+    """V6-OBS-R. Zrzut stosu (512 B od RSP, aktywny CR3) zachowany ZAWSZE (stos-NN-<n>.bin), potem kontekst:
+    A) RIP w oknie audytu (zakres z nm rzeczywistego ELF); B) kontekst_v6_6s5a.ocen_sciezke (surowe rejestry, bajty
+    stosu, CFI i miejsca wywolan ELF). -> (True | False | None, opis, rekord stosu | None, dowod)."""
+    sesja = ktx.kontrakt.get('sesja')
+    rs, dowod = None, {'wersja': KX.WERSJA, 'sciezka': None}
+    try:
+        sb, so = KX.zrzut_stosu(zrodlo, rej, nazwa, numer, sesja, surowe)
+        plik = f'stos-{nn}.bin'
+        with open(kat / plik, 'xb') as f:
+            f.write(sb)
+            f.flush()
+            os.fsync(f.fileno())
+        rs = dict(so, plik=plik, sha256=hashlib.sha256(sb).hexdigest(), dlugosc=len(sb))
+    except Exception as e:  # noqa: BLE001 - brak stosu: sciezka B niemozliwa (nigdy zgadywana)
+        sb, dowod['stos_blad'] = None, f'{type(e).__name__}: {e}'
     a, b = ktx.okna[FUNKCJA_OKNA]
     if a <= rej['RIP'] < b:
-        return True, FUNKCJA_OKNA
-    for n in FUNKCJE_ZEGARA:
-        c, d = ktx.okna[n]
-        if c <= rej['RIP'] < d:
-            try:
-                st = zrodlo.wirt(rej['RSP'], 8 * SLOWA_STOSU)
-            except Exception as e:  # noqa: BLE001
-                return False, f'{n}: stos nieczytelny ({e})'
-            if any(a <= v < b for v in struct.unpack(f'<{SLOWA_STOSU}Q', st)):
-                return True, f'{n} (powrot do {FUNKCJA_OKNA} na stosie)'
-            return False, f'{n} bez adresu powrotu do okna na stosie'
-    return False, f'RIP {rej["RIP"]:#x} poza oknem'
+        dowod['sciezka'] = 'A'
+        return True, 'A: RIP w oknie audytu', rs, dowod
+    if ktx.elf is None or ktx.elf_sciezka is None:
+        dowod['sciezka'] = 'B'
+        return None, 'B: brak ELF - sciezka powrotu nieweryfikowalna', rs, dowod
+    pk = {'punkt': nazwa, 'numer': numer, 'rejestry_surowe': surowe, 'rejestry': {k: hex(v) for k, v in rej.items()},
+          'stos': rs}
+    try:
+        w, opis, d = KX.ocen_sciezke(pk, sb, ktx.elf, ktx.elf_sciezka, sesja)
+    except Exception as e:  # noqa: BLE001
+        return None, f'B: blad weryfikacji ({type(e).__name__}: {e})', rs, dowod
+    return w, opis, rs, dict(d, **{k: v for k, v in dowod.items() if k == 'stos_blad'})
 
 
 def obsluz_punkt(qmp, kat, ktx, nazwa, numer, czytaj_log, zegar=time.monotonic):
@@ -185,9 +202,14 @@ def obsluz_punkt(qmp, kat, ktx, nazwa, numer, czytaj_log, zegar=time.monotonic):
         tw = twierdzenia_punktu(log, nazwa)
         zrodlo = M.ZrodloQMP(qmp, dict(ktx.uklad['symbole']), (kat / f'tmp-{nn}.bin').resolve())   # NOWY czytnik
         zrodlo._tekst, zrodlo.baza = surowe, rej['CR3'] & A.MASKA_ADRESU      # te same (zweryfikowane) rejestry
-        w_oknie, opis = rip_w_oknie(ktx, rej, zrodlo)
-        spoj = {'IF=0': not rej['RFL'] >> 9 & 1, 'CPL=0': rej['CS'] & 3 == 0, 'RIP w oknie': w_oknie,
+        spoj = {'IF=0': not rej['RFL'] >> 9 & 1, 'CPL=0': rej['CS'] & 3 == 0,
                 'CR3=baza (twierdzenie)': tw['baza_pa'] is not None and tw['baza_pa'] == rej['CR3'] & A.MASKA_ADRESU}
+        if not all(spoj.values()):
+            pk['spojnosc'] = spoj
+            raise BladPunktu(f'stan wstrzymania poza oknem: {[k for k, v in spoj.items() if not v]}')
+        w_oknie, opis, rs, dk = kontekst_obserwacji(ktx, rej, surowe, zrodlo, kat, nazwa, numer, nn)
+        pk['stos'], pk['kontekst'] = rs, dict(dk, wynik=w_oknie, opis=opis)
+        spoj['kontekst obserwacji (A/B)'] = w_oknie is True
         pk['spojnosc'] = spoj
         pk['rip_opis'] = opis
         if not all(spoj.values()):
@@ -456,6 +478,13 @@ def przebieg_glowny():  # pragma: no cover - uruchamia QEMU/KVM: WYLACZNIE po os
         return odmowa(f'tozsamosc artefaktow: {b}')
     okna = zakresy_okna(I.parsuj_nm(subprocess.run(['x86_64-linux-gnu-nm', '-C', '-S', o.elf], capture_output=True,
                                                    text=True, check=True).stdout))
+    import awaryjne_6s5a as AW
+    try:                                                     # V6-OBS-R: sciezka B (CFI, miejsca wywolan) z TEGO ELF;
+        elf = AW.Elf(pathlib.Path(o.elf).read_bytes())       # ELF nieczytelny = brak sciezki B (punkty spoza okna
+    except (AW.BladElf, OSError):                            # odrzucane), nigdy przyjecie bez dowodu
+        elf = None
+    if elf is not None and FUNKCJA_OKNA in okna and KX.okno_elf(elf) != okna[FUNKCJA_OKNA]:
+        return odmowa(f'okno audytu: nm {okna[FUNKCJA_OKNA]} != .symtab {KX.okno_elf(elf)}')
     if not o.wykonaj_kvm3:
         print(json.dumps({'tozsamosc': 'ZGODNA', 'okna': {k: [hex(x), hex(y)] for k, (x, y) in okna.items()},
                           'narzedzia': 'ZGODNE z manifestem kontraktu', 'qemu': 'NIE URUCHOMIONO (brak --wykonaj-kvm3)', 'kod_wyjscia': KOD_NA_SUCHO},
@@ -520,7 +549,8 @@ def przebieg_glowny():  # pragma: no cover - uruchamia QEMU/KVM: WYLACZNIE po os
                     seg = H.segmenty_audytora(S4.ELF, S4.baza_fizyczna(log, S4.segmenty()))
                     cpu = metadane_cpu_kvm3(log, qmp, pathlib.Path('/proc/cpuinfo').read_text())
                     w['cpu'] = cpu
-                    P = Przechwytywanie(qmp, kat, Kontekst(kontrakt, uklad, okna, cpu, seg), czytaj,
+                    P = Przechwytywanie(qmp, kat, Kontekst(kontrakt, uklad, okna, cpu, seg, elf,
+                                                           pathlib.Path(o.elf).resolve()), czytaj,
                                         zyje=lambda: proc.poll() is None)
                 if P is not None:
                     qmp.s.settimeout(120)
