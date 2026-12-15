@@ -118,10 +118,8 @@ uint32_t zastosuj(const TrybEkranu&t,uint32_t s,int owner,bool persist=true,
     }
     zablokuj_ekran();
     if(fizyczna&&!grafika_zmien_sprzet(t)){
-        if(grafika_mozliwosci_ekranu().backend==EKRAN_VIRTIO_GPU){
-            VirtioGpuDriver* gdrv = virtio_gpu_get_driver(0);
-            if(gdrv) virtio_gpu_rollback_modeset(gdrv);
-        }
+        // GPU-DESKTOP-OWN-R: no driver rollback here. A failed preparation commits no replacement;
+        // rolling back would release the committed backing that graphics still borrows.
         const bool restored=grafika_zmien_sprzet(tx.stary.tryb);
         skladacz_zakoncz_zmiane_ekranu(&tx.warstwy,false);
         odblokuj_ekran();

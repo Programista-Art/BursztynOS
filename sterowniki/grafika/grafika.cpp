@@ -4559,6 +4559,17 @@ bool grafika_zmien_sprzet(const TrybEkranu&t){
         VirtioGpuDriver* drv = virtio_gpu_get_driver(0);
         if(!drv)return false;
         if(drv->fb_width==t.szerokosc&&drv->fb_height==t.wysokosc)return true;
+        // GPU-DESKTOP-OWN-R: setup step 0 rolls back - and after a confirmed DETACH releases - an active
+        // replacement whose first scanout is pending. Graphics still references that backing (borrowed
+        // backbuffer, physical copy target) and is reconciled only on success. Device-side DETACH does not
+        // end CPU-side ownership: publish it first, otherwise refuse without touching the driver.
+        if(drv->old_resource_id&&drv->initial_scanout_pending&&!drv->old_scanout_pending){
+            PrzeniesNaEkran();
+            if(drv->initial_scanout_pending){
+                SerialLog("[GRAFIKA] Zmiana trybu odrzucona: aktywny bufor VirtIO-GPU nieopublikowany.\n");
+                return false;
+            }
+        }
         return virtio_gpu_setup_framebuffer(drv,t.szerokosc,t.wysokosc,true);
     }
     if(ekran_caps.mozna_zmienic_runtime)return bochs_ustaw_tryb(t);
