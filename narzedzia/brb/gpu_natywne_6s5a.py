@@ -22,14 +22,35 @@ ZASADY (L: brak paniki nie jest sukcesem):
     w sesji pozytywnej = ODRZUCONE (konwencja FAIL-PREP), z osobnym powodem; poprawnosc retencji raportowana osobno;
   - slad tylko dopisywany: slad punktu k jest prefiksem sladu punktu k+1, inaczej ODRZUCONE;
   - dowody innej sesji / scenariusza / artefaktu = ODRZUCONE.
-Decyzje: AKCEPTACJA-NATYWNA (0), ODRZUCONE (1), NIEKOMPLETNE (2), ZABLOKOWANE (3).
+Decyzje: AKCEPTACJA-NATYWNA (0), ODRZUCONE (1), NIEKOMPLETNE (2), ZABLOKOWANE (3), AKCEPTACJA-TESTOWA (10, tylko tryb
+syntetyczny), PREDYKAT-SPELNIONY (11, tylko decyduj_predykat - test predykatu GPU bez kontekstu i wykonania).
+
+6-S.5a-GPU-NATIVE-ADAPTER (POLITYKA_GPU_NATYWNA_6S5A_v2, dowody wersja 2 z adaptera sesja_gpu_6s5a.py):
+  - SUROWA klasyfikacja odpowiedzi BACKING: typ OK_NODATA = potwierdzenie, 0x12xx = blad urzadzenia, inny = brak
+    dowodu; klasyfikacja jadra (przed) != surowy typ = SPRZECZNA (ODRZUCONE); zgodny fence_id NIE zamienia bledu w
+    sukces; NIEROZSTRZYGNIETA nie uzasadnia zwolnienia; used_len nie jest w rekordzie (ograniczenie: dlugosc wynika
+    wylacznie z klasyfikacji produkcyjnej finish_completion, ktora przy zlej dlugosci nie daje POTWIERDZONA);
+  - PMM: zarzadzane = popcount(mapa_dostepnosci), wolne = popcount(mapa_bitowa AND mapa_dostepnosci), zajete =
+    zarzadzane - wolne; wolne ⊆ zarzadzane wymagane; licznik jadra == popcount(mapa_bitowa) (definicja pmm.cpp);
+  - urzadzenie: SUROWE odpowiedzi QMP kazdej obserwacji (query-pci, x-query-virtio, x-query-virtio-status) - dokladnie
+    jedno 1af4:1050 klasy 0x0380 pod BDF sterownika, zaden inny kontroler klasy 0x03xx, virtio-gpu (device-id 16) bez
+    VIRGL / RESOURCE_BLOB, status DRIVER_OK (G0..WZ, G5R) albo pusty (G5), nigdy FAILED / NEEDS_RESET;
+  - kontekst KAZDEJ obserwacji: kontekst_v6_6s5a.ocen_punkt (sciezka A / B, K1-K5) na surowych rejestrach, bajtach
+    stosu (512 B) i migawce TEJ obserwacji; stos wymagany takze dla sciezki A (K5); stan zatrzymania liczony z surowych
+    query-status i rejestrow przed / po (pola logiczne adaptera nie sa dowodem);
+  - rozdzielenie werdyktow: tryb 'syntetyczny' daje co najwyzej AKCEPTACJA-TESTOWA; tryb 'natywny' wymaga kontraktu
+    ZATWIERDZONY z narzedzia_commit i inwentarzem wykonania oraz dowodow procedury wykonania (ZUZYTA z nonce == dossier,
+    inwentarz wykonania wiazacy kontrakt, zatwierdzenie wlasciciela tego inwentarza, uruchamiacz: limity sesji, kod 0,
+    wynik straznika OK, brak interwencji, kompletny
+    inwentarz dowodow sesji); dossier syntetyczne w trybie natywnym = ODRZUCONE.
 
 Podkomendy:
   uklad ELF WYJSCIE.json                       uklad bazowy kvm3 + sekcja 'gpu' (symbole, pola DWARF, okno audytu)
   polityka                                     tabela warunkow G0-G5 (JSON) - wejscie raportu i kontraktu
   kontrakt-projekt --tozsamosc K.json --uklad U.json --wyjscie KG.json
                                                PROJEKT kontraktu (status PROJEKT, bez narzedzia_commit)
-  decyduj --katalog SESJA --kontrakt KG.json --uklad U.json --elf ELF
+  decyduj --katalog SESJA --kontrakt KG.json --uklad U.json --elf ELF [--tryb natywny|syntetyczny] [--przestrzen NS]
+          [--wyjscie D.json]
 """
 import argparse
 import hashlib
@@ -42,13 +63,21 @@ import sys
 KAT = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(KAT))
 import awaryjne_6s5a as AW  # noqa: E402
+import kontekst_v6_6s5a as KX  # noqa: E402
+import migawka_6s5a as M  # noqa: E402
 
 FORMAT_KONTRAKTU = 'bursztyn-kontrakt-gpu-natywny-6s5a'
 FORMAT_DOWODOW = 'bursztyn-dowody-gpu-natywne-6s5a'
 FORMAT_DECYZJI = 'bursztyn-decyzja-gpu-natywna-6s5a'
-POLITYKA = 'POLITYKA_GPU_NATYWNA_6S5A_v1'
-WERSJA_DOWODOW = 1
-KODY_DECYZJI = {'AKCEPTACJA-NATYWNA': 0, 'ODRZUCONE': 1, 'NIEKOMPLETNE': 2, 'ZABLOKOWANE': 3}
+POLITYKA = 'POLITYKA_GPU_NATYWNA_6S5A_v2'
+POLITYKA_PREP = 'POLITYKA_GPU_NATYWNA_6S5A_v1'   # historyczny PROJEKT GPU-NATIVE-PREP (niewazny dla decyzji v2)
+WERSJA_DOWODOW = 2
+KODY_DECYZJI = {'AKCEPTACJA-NATYWNA': 0, 'ODRZUCONE': 1, 'NIEKOMPLETNE': 2, 'ZABLOKOWANE': 3, 'AKCEPTACJA-TESTOWA': 10,
+                'PREDYKAT-SPELNIONY': 11}
+TRYBY = ('natywny', 'syntetyczny')
+LIMITY_SESJI = {'MemoryHigh': '2816M', 'MemoryMax': '3G', 'MemorySwapMax': '256M'}
+RE_NONCE = r'[0-9a-f]{32}'
+RE_MIGAWKA = r'migawka-[0-9]{2}-[A-Za-z0-9-]{1,40}'
 SESJA_RE = r'kvm-gpu-[1-9][0-9]{0,5}'
 WEJSCIA_NARZEDZI = ('gpu_natywne_6s5a.py', 'awaryjne_6s5a.py', 'uklad_jadra_kvm3.py', 'migawka_6s5a.py',
                     'uruchom_obciazenie.py', 'manifest_narzedzi_kvm3p.py')
@@ -67,8 +96,11 @@ PUNKTY = ['G0-init', 'G1-kursor', 'G2-modeset', 'G3-potwierdzenie', 'WZ-wycofani
 C = dict(GET_DISPLAY_INFO=0x100, CREATE_2D=0x101, UNREF=0x102, SET_SCANOUT=0x103, FLUSH=0x104, TRANSFER=0x105,
          ATTACH=0x106, DETACH=0x107, UPDATE_CURSOR=0x300, MOVE_CURSOR=0x301)
 RESP_OK_NODATA, FLAG_FENCE = 0x1100, 1
-WYNIK = {0: 'NIE_WYSLANA', 1: 'POTWIERDZONA', 2: 'ODRZUCONA', 3: 'NIEROZSTRZYGNIETA'}
+WYNIK = {0: 'NIE_WYSLANA', 1: 'POTWIERDZONA', 2: 'ODRZUCONA', 3: 'NIEROZSTRZYGNIETA', 9: 'SPRZECZNA'}
 VENDOR_VIRTIO, DEVICE_GPU = 0x1AF4, 0x1050
+KLASA_GPU, VIRTIO_ID_GPU = 0x0380, 16     # PCI_CLASS_DISPLAY_OTHER; VIRTIO_ID_GPU
+CECHY_ZAKAZANE = ('VIRTIO_GPU_F_VIRGL', 'VIRTIO_GPU_F_RESOURCE_BLOB')
+STATUS_ZLY = ('VIRTIO_CONFIG_S_FAILED', 'VIRTIO_CONFIG_S_NEEDS_RESET')
 STANY_BACKINGU = {0: 'PUSTY', 1: 'DOSTEP_MOZLIWY', 2: 'ODMOWA_PMM'}
 ZASOB_FB0, ZASOB_FB1, ZASOB_KURSOR = 1, 2, 3
 STRONY_KURSORA = 4
@@ -127,7 +159,9 @@ WARUNKI = [
     {'id': 'G0', 'obowiazkowy': False, 'punkt': 'G0-init', 'cele': ['A'],
      'obserwacja': 'po virtio_gpu_init (sonda) i pierwszej pelnej ramce: urzadzenie VirtIO-GPU, kolejki, zasob 1 z '
                    'backingiem, publikacja (TRANSFER, odroczony SET_SCANOUT, FLUSH)',
-     'dowody': 'QEMU query-pci (1af4:1050, BDF) == g_virtio_devices[dev] == rekord G_BDF; g_gpu_drivers[0]; slad: '
+     'dowody': 'surowe QMP kazdej obserwacji: query-pci (jedno 1af4:1050 klasy 0x0380, BDF == g_virtio_devices[dev] '
+               '== rekord G_BDF, brak innego kontrolera 0x03xx), x-query-virtio / x-query-virtio-status (virtio-gpu, '
+               'device-id 16, bez VIRGL / RESOURCE_BLOB, DRIVER_OK); g_gpu_drivers[0]; slad: '
                'CREATE_2D(1) -> ALOKACJA -> ATTACH(1) z fence (echo FLAG_FENCE i fence_id) -> TRANSFER(1) -> '
                'SET_SCANOUT(1, w x h) -> FLUSH(1); ramki backingu ZAJETE w bitmapie PMM',
      'zrodlo': 'sterownik VirtIO-GPU (produkcja 15c1329, bez zmian od 48f0f8d) + haki obserwacji GPU1',
@@ -179,7 +213,8 @@ WARUNKI = [
      'dowody': 'slad: RESET_ZADANIE(dev) -> RESET_POTWIERDZONY -> ROZSTRZYGNIECIE/ZWOLNIENIE kursora (3) i bufora (2) '
                'z zakresami == zakresy ich ALOKACJI; brak zwolnien przed potwierdzeniem; slot: initialized 0, dev 0, '
                'brak backingow i rekordow, licznik zwolnien +2, odmowy 0; ramki WOLNE',
-     'zrodlo': 'produkcja + haki obserwacji; QEMU x-query-virtio-status wylacznie informacyjnie',
+     'zrodlo': 'produkcja + haki obserwacji (RESET_POTWIERDZONY wylacznie w galezi odczytu statusu == 0); QEMU '
+               'x-query-virtio-status: status urzadzenia pusty w G5 (stan urzadzenia, NIE kolejnosc zwolnien)',
      'akceptacja': 'kontrole dodatnie', 'odrzucenie': 'zwolnienie przed potwierdzeniem, RESET_NIEPOTWIERDZONY a '
      'zwolnienie, rekord terminalny traktowany jako zwolniony, reset niepotwierdzony (porazka nieoczekiwana)',
      'niekompletne': 'brak dowodu', 'scenariusz': 'kvm-gpu-1',
@@ -258,17 +293,33 @@ def urzadzenie(tab, pola, dev, baza_tab):
 
 
 # ------------------------------------------------------------------------------------------------ ocena sladu
+def klasa_odpowiedzi(typ):
+    """Surowy typ naglowka odpowiedzi controlq: OK_NODATA -> 1 (sukces polecenia BACKING), 0x1200..0x12ff -> 2 (blad
+    urzadzenia, spec. 5.7.6.7), inny (w tym 0 = odpowiedz niezapisana) -> None (brak dowodu zakonczenia)."""
+    if typ == RESP_OK_NODATA:
+        return 1
+    if 0x1200 <= typ <= 0x12FF:
+        return 2
+    return None
+
+
 def wynik_wyliczony(z):
-    """Wynik BACKING wyliczony z surowej odpowiedzi (spec. 5.7; GPU-SAFE virtio_gpu_backing_wynik_fence)."""
+    """Wynik BACKING wyliczony z SUROWEJ odpowiedzi (GPU-SAFE virtio_gpu_backing_wynik_fence + finish_completion).
+    przed = klasyfikacja produkcyjna execute (1 = dlugosc poprawna i typ == OK_NODATA, 2 = dlugosc poprawna i typ
+    bledu); surowy typ musi ja potwierdzac (inaczej SPRZECZNA = 9). Echo FLAG_FENCE i rowny fence_id sa warunkiem
+    KONIECZNYM dowodu zakonczenia, nie wystarczajacym: odpowiedz bledu z poprawnym fence_id pozostaje ODRZUCONA."""
     przed = z['e'] & 0xFF
     flagi, typ = z['c'] & 0xFFFFFFFF, z['c'] >> 32
     if przed not in (1, 2):
-        return przed
+        return przed            # NIE_WYSLANA / NIEROZSTRZYGNIETA: brak odpowiedzi bedacej dowodem
+    kl = klasa_odpowiedzi(typ)
+    if kl is None:
+        return 3
+    if kl != przed:
+        return 9
     if not flagi & FLAG_FENCE or z['d'] != z['b']:
         return 3
-    if przed == 1 and typ != RESP_OK_NODATA:
-        return 3   # zakonczenie OK wymaga odpowiedzi OK_NODATA (inaczej odpowiedz jest bledem / znieksztalcona)
-    return przed
+    return kl
 
 
 class Slad:
@@ -361,6 +412,17 @@ def alokacja_dla(slad, vaddr, do_seq):
     return kand[-1] if kand else None
 
 
+def liczniki_pmm(mapa, dost):
+    """Semantyka FAIL-AUD-R: mapa_bitowa bit 1 = wolna, mapa_dostepnosci bit 1 = zarzadzana. zarzadzane =
+    popcount(dost), wolne = popcount(mapa AND dost), zajete = zarzadzane - wolne; wolne_surowe = popcount(mapa) =
+    definicja pmm_pobierz_wolne_ramki() (pmm.cpp). Bit 0 sam nie jest dowodem wlasnosci. None: brak / obciecie map."""
+    if not AW.mapy_pmm(mapa, dost):
+        return None
+    m, d = int.from_bytes(mapa, 'little'), int.from_bytes(dost, 'little')
+    zarz, wol = d.bit_count(), (m & d).bit_count()
+    return {'zarzadzane': zarz, 'wolne': wol, 'zajete': zarz - wol, 'wolne_surowe': m.bit_count()}
+
+
 def stan_zakresow(mapa, dost, zak, oczek):
     if zak is None:
         return None
@@ -429,8 +491,99 @@ def komenda(slad, od, do, typ, rid=None, ok=True):
             (rid is None or z['a'] == rid) and (ok is None or z['b'] == (1 if ok else 0))]
 
 
+# ------------------------------------------------------------------------------------------------ QEMU (surowe QMP)
+def urzadzenia_pci(odp):
+    """Surowa odpowiedz query-pci -> lista (bus, slot, funkcja, vendor, device, klasa, qdev_id), z urzadzeniami za
+    mostkami. None: blad QMP albo format niezgodny ze schematem PciInfo / PciDeviceInfo."""
+    if not isinstance(odp, dict) or 'error' in odp or not isinstance(odp.get('return'), list):
+        return None
+    out = []
+
+    def lista(urz, gl):
+        if gl > 8 or not isinstance(urz, list):
+            raise TypeError('devices')
+        for x in urz:
+            out.append((x['bus'], x['slot'], x['function'], x['id']['vendor'], x['id']['device'], x['class_info']['class'],
+                        x.get('qdev_id')))
+            if x.get('pci_bridge') is not None:
+                lista(x['pci_bridge'].get('devices') or [], gl + 1)
+    try:
+        for b in odp['return']:
+            lista(b['devices'], 0)
+    except (KeyError, TypeError, AttributeError):
+        return None
+    if any(not all(isinstance(v, int) for v in x[:6]) for x in out):
+        return None
+    return out
+
+
+def nazwy_statusow(st):
+    """VirtioDeviceStatus -> (lista nazw VIRTIO_CONFIG_S_*, unknown-statuses) albo None."""
+    if not isinstance(st, dict) or not isinstance(st.get('statuses'), list) or \
+            not all(isinstance(x, str) for x in st['statuses']):
+        return None
+    return [x.split(':', 1)[0].strip() for x in st['statuses']], st.get('unknown-statuses', 0)
+
+
+def dekoduj_qmp(dw, o):
+    """Surowe pliki QMP obserwacji: {'polecenie', 'argumenty', 'odpowiedz'} (zapis adaptera). -> slownik."""
+    w = {}
+    q = o.get('qmp') if isinstance(o.get('qmp'), dict) else {}
+    for n in ('query-pci', 'x-query-virtio', 'x-query-virtio-status'):
+        b = dw.plik(q[n], f'{o.get("punkt")}/qmp/{n}') if n in q else None
+        try:
+            x = json.loads(b) if b is not None else None
+        except ValueError:
+            x = None
+        w[n] = x if isinstance(x, dict) and x.get('polecenie') == n and isinstance(x.get('odpowiedz'), dict) else None
+    return w
+
+
+def ocen_qmp(k, o, i, dev):
+    """Tozsamosc urzadzenia widzianego przez goscia i stan urzadzenia po stronie QEMU w obserwacji i."""
+    P, q = PUNKTY[i], o.get('qmp') or {}
+    pci = urzadzenia_pci((q.get('query-pci') or {}).get('odpowiedz'))
+    if pci is None:
+        k.w(None, f'{P}: QEMU query-pci (surowa odpowiedz tej obserwacji)')
+    else:
+        gpu = [x for x in pci if (x[3], x[4]) == (VENDOR_VIRTIO, DEVICE_GPU)]
+        inne = [x for x in pci if x[5] >> 8 == 0x03 and x not in gpu]
+        k.w(not inne, f'{P}: QEMU: brak innego kontrolera grafiki klasy 0x03xx (VGA / fallback) {[hex(x[5]) for x in inne]}')
+        k.w(len(gpu) == 1 and gpu[0][5] == KLASA_GPU and dev is not None and gpu[0][:3] == (dev['bus'], dev['slot'],
+            dev['func']) if (gpu and dev is not None) else (False if not gpu else None),
+            f'{P}: QEMU: dokladnie jedno virtio-gpu-pci (1af4:1050, klasa 0x0380) pod BDF urzadzenia sterownika')
+    vq = (q.get('x-query-virtio') or {}).get('odpowiedz')
+    lst = vq.get('return') if isinstance(vq, dict) and 'error' not in vq else None
+    sciezki = [x.get('path') for x in lst if isinstance(x, dict) and x.get('name') == 'virtio-gpu'] if \
+        isinstance(lst, list) else None
+    k.w(len(sciezki) == 1 if sciezki is not None else None, f'{P}: QEMU x-query-virtio: dokladnie jedno virtio-gpu')
+    sq = q.get('x-query-virtio-status') or {}
+    so = sq.get('odpowiedz')
+    st = so.get('return') if isinstance(so, dict) and 'error' not in so else None
+    if not isinstance(st, dict) or not sciezki or len(sciezki) != 1:
+        k.w(None, f'{P}: QEMU x-query-virtio-status virtio-gpu (surowa odpowiedz)')
+        return
+    k.w((sq.get('argumenty') or {}).get('path') == sciezki[0] and st.get('name') == 'virtio-gpu' and
+        st.get('device-id') == VIRTIO_ID_GPU and st.get('broken') is False,
+        f'{P}: QEMU status dotyczy tego virtio-gpu (sciezka z x-query-virtio, device-id 16, nie broken)')
+    cechy = ((st.get('host-features') or {}).get('dev-features'))
+    k.w(not [c for c in cechy if str(c).split(':', 1)[0].strip() in CECHY_ZAKAZANE] if isinstance(cechy, list) else None,
+        f'{P}: QEMU: urzadzenie 2D bez VIRGL i RESOURCE_BLOB (host-features)')
+    ns = nazwy_statusow(st.get('status'))
+    if ns is None:
+        k.w(None, f'{P}: QEMU status urzadzenia (VirtioDeviceStatus)')
+        return
+    nazwy, nieznane = ns
+    k.w(not [x for x in nazwy if x in STATUS_ZLY] and not nieznane, f'{P}: QEMU: status bez FAILED / NEEDS_RESET')
+    if i == 5:
+        k.w(nazwy == [], f'{P}: QEMU: status urzadzenia 0 po potwierdzonym resecie (informacyjnie o stanie urzadzenia; '
+                         'kolejnosc zwolnien wylacznie ze sladu)')
+    else:
+        k.w('VIRTIO_CONFIG_S_DRIVER_OK' in nazwy, f'{P}: QEMU: status DRIVER_OK (urzadzenie aktywne przez sterownik)')
+
+
 # ------------------------------------------------------------------------------------------------ punkty
-def ocen_punkty(k, obs, qemu):
+def ocen_punkty(k, obs, qemu=None):
     """obs: lista 7 obserwacji zdekodowanych (punkt, rek, drv, dev, mapa, dost, odmowy, zatrzymane_ramki)."""
     rk = [o['rek'] for o in obs]
     # ciaglosc sladu (tylko dopisywanie) i granice punktow
@@ -448,11 +601,14 @@ def ocen_punkty(k, obs, qemu):
             f'{PUNKTY[i]}: slad kompletny (bez przepelnien, uzbrojony)', brak=True)
         k.w(all(z['seq'] == j + 1 for j, z in enumerate(r['zdarzenia'])), f'{PUNKTY[i]}: numeracja seq ciagla')
         gr.append(pk[-1]['seq'] if pk else 0)
-        # PMM: twierdzenie jadra == bitmapa niezalezna; spojnosc map; brak odmow PMM w calym scenariuszu
-        wol = AW.wolne_w_mapie(o['mapa'])
-        k.w(AW.mapy_spojne(o['mapa'], o['dost']), f'{PUNKTY[i]}: bitmapy PMM pelne i spojne (wolne ⊆ dostepne)')
-        k.w(r['p'][G['WOLNE0'] + i] == wol if wol is not None else None,
-            f'{PUNKTY[i]}: pmm_pobierz_wolne_ramki() jadra == popcount bitmapy')
+        # PMM: zarzadzane = popcount(dostepnosc), wolne = popcount(alokacja AND dostepnosc), zajete = roznica;
+        # wolne ⊆ zarzadzane; licznik jadra == popcount(alokacja) (definicja pmm.cpp)
+        lp = liczniki_pmm(o['mapa'], o['dost'])
+        k.w(lp['wolne_surowe'] == lp['wolne'] if lp else None,
+            f'{PUNKTY[i]}: bitmapy PMM pelne, wolne ⊆ zarzadzane (popcount(alokacja) == popcount(alokacja AND '
+            f'dostepnosc){"; zarzadzane %d, wolne %d, zajete %d" % (lp["zarzadzane"], lp["wolne"], lp["zajete"]) if lp else ""})')
+        k.w(r['p'][G['WOLNE0'] + i] == lp['wolne_surowe'] if lp else None,
+            f'{PUNKTY[i]}: pmm_pobierz_wolne_ramki() jadra == popcount(mapa_bitowa) (licznik wolnych, nie zarzadzanych)')
         k.w(o['odmowy'] == obs[0]['odmowy'] and o['zatrzymane_ramki'] == obs[0]['zatrzymane_ramki']
             if None not in (o['odmowy'], obs[0]['odmowy']) else None,
             f'{PUNKTY[i]}: g_odmowy_sanityzacji i g_zatrzymane_ramki bez zmian (niezwiazany PMM spojny)')
@@ -473,18 +629,8 @@ def ocen_punkty(k, obs, qemu):
         f'{P}: g_virtio_devices[dev] = 1af4:1050 (virtio-gpu, transport modern)')
     bdf = (dev['bus'] << 16 | dev['slot'] << 8 | dev['func']) if dev else None
     k.w(bdf == p0[G['BDF']] if dev else None, f'{P}: BDF urzadzenia == rekord G_BDF')
-    pci = (qemu or {}).get('pci')
-    if not isinstance(pci, list):
-        k.w(None, f'{P}: QEMU query-pci (niezalezna tozsamosc urzadzenia)')
-    else:
-        gpu = [x for x in pci if (x.get('vendor_id'), x.get('device_id')) == (VENDOR_VIRTIO, DEVICE_GPU)]
-        wysw = [x for x in pci if x.get('class') == 0x0300 and x not in gpu]
-        k.w(len(gpu) == 1 and dev is not None and (gpu[0].get('bus'), gpu[0].get('slot'), gpu[0].get('func')) ==
-            (dev['bus'], dev['slot'], dev['func']), f'{P}: QEMU: dokladnie jedno virtio-gpu-pci pod BDF sterownika')
-        k.w(not wysw, f'{P}: QEMU: brak innego urzadzenia wyswietlania (VGA/bochs) - brak falszywego PASS z fallbacku')
-    vir = (qemu or {}).get('virtio')
-    k.w(isinstance(vir, list) and sum(1 for x in vir if x.get('name') == 'virtio-gpu') == 1 if vir is not None else None,
-        f'{P}: QEMU x-query-virtio: jedno urzadzenie virtio-gpu')
+    for j, oj in enumerate(obs):
+        ocen_qmp(k, oj, j, dev)
     k.w(p0[G['PREZENTACJA']] == W_PRAWDA and p0[G['W_WZORZEC_G0']] == W_PRAWDA and p0[G['HPET']] == W_PRAWDA,
         f'{P}: publikacja dozwolona, wzorzec G0 opublikowany, HPET')
     fbp = -(-d.get('fb_width', 0) * d.get('fb_height', 0) * 4 // 4096)
@@ -630,8 +776,8 @@ def ocen_punkty(k, obs, qemu):
         zf5 = sprawdz_zwolnienie(k, P, o, slad, zp[0]['seq'], g5, ZASOB_FB1, D[4].get('fb_vaddr', 0), 768, 'bufora 2')
         _ = (zk5, zf5)
     k.w(len([z for z in slad.przedzial(g4, g5) if z['rodzaj'] == ZD['ZWOLNIENIE']]) == 2, f'{P}: dokladnie dwa zwolnienia')
-    st = (qemu or {}).get('status_po_resecie')
-    k.w(True, f'{P}: status urzadzenia QEMU po resecie (informacyjnie, nie dowod wyciszenia DMA): {st!r}')
+    k.w(zp[0]['a'] == 0 if zp else None, f'{P}: RESET_POTWIERDZONY zapisany w galezi odczytu statusu == 0 (hak w '
+        'virtio_gpu_reset tylko po virtio_pci_get_status == VIRTIO_STATUS_RESET)')
 
     # ---------------------------------------------------------------- G5R
     P, d, o = PUNKTY[6], D[6], obs[6]
@@ -674,12 +820,13 @@ def bledy_kontraktu(kg):
     return b
 
 
-def wynik_decyzji(decyzja, kg, odrzucenia=(), braki=(), spelnione=(), blokady=()):
+def wynik_decyzji(decyzja, kg, odrzucenia=(), braki=(), spelnione=(), blokady=(), tryb=None):
     zaufany = isinstance(kg, dict) and not bledy_kontraktu(kg)
-    return {'format': FORMAT_DECYZJI, 'polityka': POLITYKA, 'sesja': kg['sesja'] if zaufany else None,
+    return {'format': FORMAT_DECYZJI, 'polityka': POLITYKA, 'sesja': kg['sesja'] if zaufany else None, 'tryb': tryb,
+            'natywna': decyzja == 'AKCEPTACJA-NATYWNA',
             'decyzja': decyzja, 'kod': KODY_DECYZJI[decyzja], 'blokady': list(blokady), 'odrzucenia': list(odrzucenia),
             'braki': list(braki), 'spelnione': list(spelnione),
-            'obowiazkowe': {w: True if decyzja == 'AKCEPTACJA-NATYWNA' else
+            'obowiazkowe': {w: True if decyzja in ('AKCEPTACJA-NATYWNA', 'AKCEPTACJA-TESTOWA') else
                             (False if any(x.startswith((f'{p}:', f'{p}/')) for x in list(odrzucenia) + list(braki)) else None)
                             for w, p in (('G3', PUNKTY[3]), ('G5', PUNKTY[5]))},
             'uwaga': 'NO SUCCESS FROM ABSENCE OF PANIC; FENCE IS NOT A GLOBAL DMA BARRIER; DEVICE STATUS 0 IS NOT '
@@ -705,7 +852,7 @@ class Dowody(AW.Dowody):
 
 
 ZAKAZANE = (r'\[6S5A-G\] SCENARIUSZ BLAD', r'\[6S5A-F\]', r'\[6S5A-KVM\]', r'\[6S5A-R', r'\[KERNEL-PANIC\]',
-            r'GPU-SAFE: (odmowa|backing zatrzymany|nowy bufor ramki zablokowany|brak miejsca)',
+            r'GPU-SAFE: (odmowa|backing zatrzymany|nowy bufor ramki zablokowany|brak miejsca|odpowiedz bez dowodu)',
             r'Reset sprzetu niepotwierdzony', r'\[VIRTIO-GPU-RECOVERY\]', r'\[VIRTIO-GPU\] BLAD')
 
 
@@ -749,26 +896,138 @@ def dekoduj_obserwacje(k, dw, o, uklad):
         dev = urzadzenie(pam['g_virtio_devices'], pola, drv['dev'], int(sym['g_virtio_devices'], 16))
     u = lambda n: int.from_bytes(pam[n], 'little') if pam[n] is not None else None  # noqa: E731
     return {'punkt': o.get('punkt'), 'rek': r, 'drv': drv, 'dev': dev, 'drv_va': int(sym['g_gpu_drivers'], 16),
+            'qmp': dekoduj_qmp(dw, o),
             'mapa': pam['mapa_bitowa'], 'dost': pam['mapa_dostepnosci'], 'odmowy': u('g_odmowy_sanityzacji'),
             'zatrzymane_ramki': u('g_zatrzymane_ramki')}
 
 
-BLEDY_STRUKTURY = AW.BLEDY_STRUKTURY
+BLEDY_STRUKTURY = AW.BLEDY_STRUKTURY + (M.BladMigawki,)
 
 
-def decyduj(kat, kg, uklad, elf_sha, elf=None):
-    """Czysta funkcja decyzji. Kontrakt PROJEKT / bez narzedzia_commit -> ZABLOKOWANE (bez oceny)."""
-    bk = bledy_kontraktu(kg)
-    if bk:
-        return wynik_decyzji('ZABLOKOWANE', kg, blokady=bk)
-    if kg.get('status') != 'ZATWIERDZONY' or not re.fullmatch(r'[0-9a-f]{40}', str(kg.get('narzedzia_commit'))):
-        return wynik_decyzji('ZABLOKOWANE', kg, blokady=['kontrakt nie jest ZATWIERDZONY albo narzedzia niezatwierdzone '
-                                                          '(brak narzedzia_commit) - PROJEKT nie autoryzuje decyzji'])
-    oc = AW.Ocena()
-    k = Kontekst(oc)
-    dw = Dowody(kat)
-    if dw.d is None:
-        return wynik_decyzji('NIEKOMPLETNE', kg, braki=dw.braki)
+def rejestry_stanu(surowe):
+    """RFL i CS ze scislego parsera sesja_kvm3_6s5a (kazde pole dokladnie raz). None: nieczytelne."""
+    import sesja_kvm3_6s5a as S
+    try:
+        return S.parsuj_rejestry_scisle(surowe)
+    except S.BladPunktu:
+        return None
+
+
+def migawka_obserwacji(k, dw, o, P):
+    """Migawka TEJ obserwacji: prosta nazwa katalogu w dossier, manifest == skrot zapisany przy przechwyceniu."""
+    n = o.get('migawka')
+    if not isinstance(n, str) or not re.fullmatch(RE_MIGAWKA, n):
+        k.w(None, f'{P}: migawka tej obserwacji (nazwa katalogu)')
+        return None
+    p = dw.kat / n
+    if p.is_symlink() or not p.is_dir() or (p / 'manifest.json').is_symlink():
+        k.w(None, f'{P}: migawka {n} (katalog)')
+        return None
+    try:
+        if AW.sha256_bajtow((p / 'manifest.json').read_bytes()) != o.get('migawka_manifest_sha256'):
+            k.w(False, f'{P}: manifest migawki != skrot zapisany przy przechwyceniu (podmiana)')
+            return None
+        return M.wczytaj_migawke(p)
+    except (OSError, M.BladMigawki) as e:
+        k.w(None, f'{P}: migawka {n} nieczytelna ({e})')
+        return None
+
+
+def ocen_kontekst(k, dw, o, i, e, elf_sciezka, sesja):
+    """V6-OBS-R / FAIL-AUD-R dla obserwacji i: stan zatrzymania z surowych odpowiedzi, IF=0, CPL=0, sciezka A / B
+    (kontekst_v6_6s5a.ocen_punkt), stos wymagany (K5 takze dla A), migawka tej obserwacji (K4)."""
+    P = PUNKTY[i]
+    s1, s2, st1, st2 = (o.get(x) for x in ('rejestry_surowe', 'rejestry_surowe_po', 'status_po_stop', 'status_po'))
+    if None in (s1, s2, st1, st2):
+        k.w(None, f'{P}: surowe rejestry i query-status przed / po przechwyceniu')
+    else:
+        k.w(isinstance(s1, str) and bool(s1) and s1 == s2 and all(isinstance(x, dict) and x.get('running') is False and
+            x.get('status') == 'paused' for x in (st1, st2)),
+            f'{P}: VM wstrzymana i nieruchoma (surowe query-status paused, rejestry przed == po)')
+    rs = rejestry_stanu(s1)
+    k.w((not rs['RFL'] >> 9 & 1) and rs['CS'] & 3 == 0 if rs else None, f'{P}: IF=0 i CPL=0 w surowych rejestrach')
+    k.w(o.get('numer') == i, f'{P}: numer obserwacji == pozycja w kontrakcie')
+    opis = o.get('stos')
+    if not isinstance(opis, dict):
+        k.w(None, f'{P}: ograniczony zrzut stosu tej obserwacji (wymagany dla kazdego punktu)')
+        return
+    sb = dw.plik(opis, f'{P}/stos')
+    m = migawka_obserwacji(k, dw, o, P)
+    if e is None or elf_sciezka is None:
+        k.w(None, f'{P}: ELF artefaktu (okno audytu, CFI) - kontekst nieweryfikowalny')
+        return
+    pk = {'punkt': P, 'numer': i, 'rejestry_surowe': s1, 'rejestry': o.get('rejestry'), 'stos': opis}
+    try:
+        w, ok, dk = KX.ocen_punkt(pk, sb, m, e, elf_sciezka, sesja)
+    except BLEDY_STRUKTURY as ex:
+        w, ok, dk = None, f'struktura ({type(ex).__name__}: {ex})', {}
+    k.w(w, f'{P}: kontekst obserwacji {dk.get("sciezka") or "?"} ({ok})')
+
+
+def ocen_wykonanie(k, kg, d, wyk):
+    """Tryb natywny: dowody RZECZYWISTEJ procedury wykonania (model zaufania: lokalna przestrzen nazw wlasciciela,
+    jedynym zapisujacym jest procedura; brak podpisu kryptograficznego). wyk: {'przestrzen': NS}."""
+    s = kg['sesja']
+    ns = pathlib.Path((wyk or {}).get('przestrzen') or '/nieistniejacy')
+    if not ns.is_dir() or ns.is_symlink():
+        k.w(None, 'wykonanie: przestrzen nazw procedury')
+        return
+    w = d.get('wykonanie') if isinstance(d.get('wykonanie'), dict) else {}
+    nonce = w.get('nonce')
+    k.w(isinstance(nonce, str) and re.fullmatch(RE_NONCE, nonce) is not None and w.get('sesja') == s if w else None,
+        'wykonanie: nonce procedury w dossier adaptera')
+
+    def js(rel):
+        p = ns / rel
+        try:
+            return None if p.is_symlink() else json.loads(p.read_text())
+        except (OSError, ValueError):
+            return None
+    z = js('ZUZYTA.json')
+    inw = ns / 'procedura' / 'inwentarz-wykonania.json'
+    try:
+        hi = AW.sha256_bajtow(inw.read_bytes()) if not inw.is_symlink() else None
+        zat = (ns / 'procedura' / 'ZATWIERDZENIE-WLASCICIELA.txt').read_text().split('\n')
+    except OSError:
+        hi, zat = None, None
+    iw = js('procedura/inwentarz-wykonania.json')
+    k.w(isinstance(z, dict) and z.get('sesja') == s and z.get('nonce') == nonce and
+        z.get('kontrakt_sha256') == AW.sha256_json(kg) and z.get('inwentarz_wykonania_sha256') == hi
+        if (z is not None and hi) else None,
+        'wykonanie: ZUZYTA (jedno uruchomienie) == sesja, nonce, kontrakt, skrot inwentarza wykonania')
+    k.w(iw.get('sesja') == s and iw.get('kontrakt_sha256') == AW.sha256_json(kg) if isinstance(iw, dict) else None,
+        'wykonanie: inwentarz wykonania wiaze ten kontrakt i sesje')
+    k.w([x for x in zat if x.strip()] == [f'ZATWIERDZAM INWENTARZ {hi}', f'SESJA {s}', 'AUTORYZUJE JEDNA SESJE NATYWNA KVM']
+        if zat is not None and hi else None, 'wykonanie: zatwierdzenie wlasciciela tego inwentarza i tej sesji')
+    u, kn, pd = js(f'obciazenia/{s}.uruchomienie.json'), js(f'obciazenia/{s}.koniec-uruchamiacza.json'), \
+        js(f'obciazenia/{s}.podsumowanie.json')
+    k.w(u.get('id') == s and all((u.get('limity') or {}).get(x) == v for x, v in LIMITY_SESJI.items())
+        if isinstance(u, dict) else None, 'wykonanie: uruchamiacz tej sesji z limitami 2816M / 3G / swap 256M')
+    k.w(kn.get('stan') == 'ZAKONCZONE' and kn.get('kod') == 0 if isinstance(kn, dict) else None,
+        'wykonanie: obciazenie (adapter) zakonczone kodem 0')
+    ev = (pd or {}).get('events_agenta_koniec') or {}
+    k.w(pd.get('wynik') == 'OK' and not ev.get('oom') and not ev.get('oom_kill') if isinstance(pd, dict) else None,
+        'wykonanie: wynik straznika OK, brak OOM')
+    k.w(not (ns / 'obciazenia' / f'{s}.znacznik.json').exists(), 'wykonanie: brak interwencji straznika (znacznik)')
+    inv = ns / 'wyniki' / f'dowody-{s}.sha256'
+    kat = ns / 'sesja' / s
+    try:
+        wp = {}
+        for l in inv.read_text().splitlines():
+            if l.strip():
+                wp[l[66:]] = l[:64]
+        pliki = {str(p.relative_to(kat)) for p in kat.rglob('*') if p.is_file() or p.is_symlink()}
+        zle = [r for r, h in wp.items() if '..' in pathlib.PurePosixPath(r).parts or (kat / r).is_symlink() or
+               AW.sha256_bajtow((kat / r).read_bytes()) != h]
+        k.w(not zle and set(wp) == pliki if wp else None,
+            f'wykonanie: kompletny inwentarz dowodow sesji ({len(wp)} plikow, zgodne skroty, brak nadmiaru / braku)')
+    except OSError:
+        k.w(None, 'wykonanie: inwentarz dowodow sesji')
+
+
+def ocen_dowody(k, dw, kg, uklad, elf_sha, e, elf_sciezka, kontekst=True):
+    """Predykat GPU (+ kontekst obserwacji, gdy kontekst=True) na dossier v2."""
+    oc = k.oc
     try:
         d = dw.d
         k.w(d.get('scenariusz') == 'GPU1' and d.get('sesja') == kg['sesja'], 'dowody: scenariusz GPU1 i sesja kontraktu')
@@ -780,37 +1039,87 @@ def decyduj(kat, kg, uklad, elf_sha, elf=None):
         k.w(not uklad.get('braki') and (uklad.get('gpu') or {}).get('kod') == KOD_GPU1, 'uklad GPU1 bez brakow')
         com1_sekwencja(k, dw.com1)
         obs = d.get('obserwacje')
-        if not isinstance(obs, list) or [o.get('punkt') for o in obs if isinstance(o, dict)] != PUNKTY:
-            k.w(None, f'obserwacje == punkty kontraktu {PUNKTY} (komplet, kolejnosc)')
+        nazwy = [o.get('punkt') for o in obs if isinstance(o, dict)] if isinstance(obs, list) else None
+        if nazwy != PUNKTY:
+            obce = [o for o in (obs or []) if isinstance(o, dict) and o.get('sesja') not in (None, kg['sesja'])]
+            k.w(False if obce else None, 'obserwacje innej sesji w dossier' if obce else
+                f'obserwacje == punkty kontraktu {PUNKTY} (komplet, kolejnosc, bez duplikatow): {nazwy}')
+            if nazwy is not None and (len(set(nazwy)) != len(nazwy) or
+                                      [x for x in nazwy if x in PUNKTY] != [x for x in PUNKTY if x in nazwy]):
+                k.w(False, f'obserwacje zduplikowane / poza kolejnoscia kontraktu: {nazwy}')
         else:
-            try:
-                e = AW.Elf(elf) if elf is not None and AW.sha256_bajtow(elf) == elf_sha else None
-            except AW.BladElf:
-                e = None
-            shim = {'awaryjny': {'funkcje': uklad['gpu']['funkcje']}}
             zd = []
-            for o in obs:
-                k.w(o.get('status') == 'PRZECHWYCONY' and o.get('vm_nieruchoma') is True,
-                    f'{o.get("punkt")}: obserwacja kompletna przy nieruchomej VM', brak=True)
+            for i, o in enumerate(obs):
+                k.w(o.get('status') == 'PRZECHWYCONY', f'{o.get("punkt")}: obserwacja przechwycona', brak=True)
                 k.w(o.get('sesja') == kg['sesja'], f'{o.get("punkt")}: obserwacja z sesji kontraktu')
-                r = AW.rejestry(oc, o)
-                if r is not None:
-                    try:
-                        r['RSP'] = int((o.get('rejestry') or {})['RSP'], 16)
-                    except (KeyError, TypeError, ValueError):
-                        pass
-                    AW.w_oknie(oc, dw, o, r, shim, {'elf': e, 'sesja': kg['sesja']})
+                if kontekst:
+                    ocen_kontekst(k, dw, o, i, e, elf_sciezka, kg['sesja'])
                 zd.append(dekoduj_obserwacje(k, dw, o, uklad))
             if None not in zd:
-                ocen_punkty(k, zd, d.get('qemu'))
+                ocen_punkty(k, zd)
         koniec = d.get('koniec') or {}
         k.w(koniec.get('powod') == 'ZAKONCZONO-PO-OBSERWACJACH' if koniec else None,
             'sesja zakonczona przez adapter po komplecie obserwacji', brak=True)
     except BLEDY_STRUKTURY as ex:
         oc.braki.append(f'dowody: struktura nieprawidlowa ({type(ex).__name__}: {ex}) - ocena przerwana')
+
+
+def _elf(elf, elf_sha):
+    try:
+        return AW.Elf(elf) if elf is not None and AW.sha256_bajtow(elf) == elf_sha else None
+    except AW.BladElf:
+        return None
+
+
+def decyduj(kat, kg, uklad, elf_sha, elf=None, elf_sciezka=None, tryb='natywny', wykonanie=None):
+    """Decyzja. tryb 'natywny': kontrakt ZATWIERDZONY + narzedzia_commit + inwentarz wykonania, dossier natywne i
+    dowody procedury wykonania -> AKCEPTACJA-NATYWNA. tryb 'syntetyczny': ten sam predykat i kontekst na dossier
+    oznaczonym jako syntetyczne -> co najwyzej AKCEPTACJA-TESTOWA (SYNTHETIC PASS IS NOT NATIVE PASS)."""
+    if tryb not in TRYBY:
+        raise ValueError(f'tryb {tryb!r}')
+    bk = bledy_kontraktu(kg)
+    if bk:
+        return wynik_decyzji('ZABLOKOWANE', kg, blokady=bk)
+    if tryb == 'natywny' and (kg.get('status') != 'ZATWIERDZONY' or
+                              not re.fullmatch(r'[0-9a-f]{40}', str(kg.get('narzedzia_commit')))):
+        return wynik_decyzji('ZABLOKOWANE', kg, blokady=['kontrakt nie jest ZATWIERDZONY albo narzedzia niezatwierdzone '
+                                                          '(brak narzedzia_commit) - PROJEKT nie autoryzuje decyzji '
+                                                          'natywnej'])
+    oc = AW.Ocena()
+    k = Kontekst(oc)
+    dw = Dowody(kat)
+    if dw.d is None:
+        return wynik_decyzji('NIEKOMPLETNE', kg, braki=dw.braki)
+    td = dw.d.get('tryb')
+    if tryb == 'natywny':
+        k.w(td == 'natywny' if td in TRYBY else None, f'dossier natywne (adapter: tryb {td!r}); dowody syntetyczne nie sa '
+            'sesja natywna')
+    else:
+        k.w(td == 'syntetyczny' if td in TRYBY else None, f'dossier syntetyczne (tryb {td!r})')
+    ocen_dowody(k, dw, kg, uklad, elf_sha, _elf(elf, elf_sha), elf_sciezka)
+    if tryb == 'natywny':
+        ocen_wykonanie(k, kg, dw.d, wykonanie)
     oc.braki += [b for b in dw.braki if b not in oc.braki]
-    dec = 'ODRZUCONE' if oc.odrzucenia else ('NIEKOMPLETNE' if oc.braki or not oc.spelnione else 'AKCEPTACJA-NATYWNA')
-    return wynik_decyzji(dec, kg, oc.odrzucenia, oc.braki, oc.spelnione)
+    sukces = 'AKCEPTACJA-NATYWNA' if tryb == 'natywny' else 'AKCEPTACJA-TESTOWA'
+    dec = 'ODRZUCONE' if oc.odrzucenia else ('NIEKOMPLETNE' if oc.braki or not oc.spelnione else sukces)
+    return wynik_decyzji(dec, kg, oc.odrzucenia, oc.braki, oc.spelnione, tryb=tryb)
+
+
+def decyduj_predykat(kat, kg, uklad, elf_sha):
+    """Test PREDYKATU GPU (slad, PMM, sterownik, QMP) bez kontekstu obserwacji i bez wykonania: nigdy akceptacja.
+    Kontrakt musi byc poprawny formalnie (status dowolny). -> PREDYKAT-SPELNIONY / ODRZUCONE / NIEKOMPLETNE / ZABLOKOWANE."""
+    bk = bledy_kontraktu(kg)
+    if bk:
+        return wynik_decyzji('ZABLOKOWANE', kg, blokady=bk)
+    oc = AW.Ocena()
+    k = Kontekst(oc)
+    dw = Dowody(kat)
+    if dw.d is None:
+        return wynik_decyzji('NIEKOMPLETNE', kg, braki=dw.braki)
+    ocen_dowody(k, dw, kg, uklad, elf_sha, None, None, kontekst=False)
+    oc.braki += [b for b in dw.braki if b not in oc.braki]
+    dec = 'ODRZUCONE' if oc.odrzucenia else ('NIEKOMPLETNE' if oc.braki or not oc.spelnione else 'PREDYKAT-SPELNIONY')
+    return wynik_decyzji(dec, kg, oc.odrzucenia, oc.braki, oc.spelnione, tryb='predykat')
 
 
 def main(argv=None):   # pragma: no cover - CLI
@@ -827,6 +1136,9 @@ def main(argv=None):   # pragma: no cover - CLI
     dc = s.add_parser('decyduj')
     for x in ('--katalog', '--kontrakt', '--uklad', '--elf'):
         dc.add_argument(x, required=True)
+    dc.add_argument('--tryb', choices=TRYBY, default='natywny')
+    dc.add_argument('--przestrzen', default=None, help='tryb natywny: przestrzen nazw procedury wykonania')
+    dc.add_argument('--wyjscie', default=None, help='zapis decyzji (tryb x: istniejacy plik = odmowa)')
     o = a.parse_args(argv)
     if o.cmd == 'uklad':
         w = zbuduj_uklad(o.elf)
@@ -846,8 +1158,12 @@ def main(argv=None):   # pragma: no cover - CLI
     kg = json.loads(pathlib.Path(o.kontrakt).read_text())
     u = json.loads(pathlib.Path(o.uklad).read_text())
     elf = pathlib.Path(o.elf).read_bytes()
-    w = decyduj(o.katalog, kg, u, hashlib.sha256(elf).hexdigest(), elf)
-    print(json.dumps({'decyzja': w['decyzja'], 'kod': w['kod']}))
+    w = decyduj(o.katalog, kg, u, hashlib.sha256(elf).hexdigest(), elf, pathlib.Path(o.elf).resolve(), o.tryb,
+                {'przestrzen': o.przestrzen} if o.przestrzen else None)
+    if o.wyjscie:
+        with open(o.wyjscie, 'x') as f:
+            json.dump(w, f, indent=1, ensure_ascii=False)
+    print(json.dumps({'decyzja': w['decyzja'], 'kod': w['kod'], 'tryb': w['tryb']}))
     return w['kod']
 
 

@@ -8,6 +8,13 @@
    nierozstrzygniecie, brak dowodu, dowod sprzeczny, zly resource_id, przedwczesne zwolnienie, zle potwierdzenie
    resetu, ponowne uzycie przy retencji, dowody innej sesji, fallback VGA, twierdzenie PMM != bitmapa, kontrakt PROJEKT.
    Wartosci logiczne adaptera (np. 'rip_powrot_do_okna') nie sa przyjmowane bez dowodu.
+
+6-S.5a-GPU-NATIVE-ADAPTER (polityka v2, minimalna adaptacja, ta sama liczba testow): dossier w wersji 2 z SUROWYMI
+odpowiedziami QMP w kazdej obserwacji (fikstura_gpu_6s5a.surowe_qmp) zamiast splaszczonego 'qemu'; predykat GPU
+oceniany przez GN.decyduj_predykat (wynik PREDYKAT-SPELNIONY - nigdy AKCEPTACJA-NATYWNA z dossier syntetycznego);
+testy kontraktu - GN.decyduj w trybie natywnym; testy pol logicznych adaptera - GN.decyduj w trybie syntetycznym
+(dossier bez surowych rejestrow / stosu / migawki = NIEKOMPLETNE). Integracja z adapterem:
+test_6s5a_gpu_native_adapter.py.
 """
 import copy
 import hashlib
@@ -24,6 +31,8 @@ import unittest
 KORZEN = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(KORZEN / 'narzedzia' / 'brb'))
 sys.path.insert(0, str(KORZEN / 'narzedzia' / 'fixtures' / 'diag6s5a_g'))
+sys.path.insert(0, str(KORZEN / 'testy'))
+import fikstura_gpu_6s5a as FG  # noqa: E402
 import gpu_natywne_6s5a as GN  # noqa: E402
 import awaryjne_6s5a as AW  # noqa: E402
 import zastosuj_latke_g as LG  # noqa: E402
@@ -379,14 +388,10 @@ def com1(dodatki=()):
 class Dossier:
     def __init__(self, kat, m, kontrakt=KONTRAKT):
         self.kat, self.m, self.kontrakt = pathlib.Path(kat), m, kontrakt
-        self.d = {'format': GN.FORMAT_DOWODOW, 'wersja': 1, 'scenariusz': 'GPU1', 'sesja': SESJA,
-                  'artefakty': {'elf_sha256': UKLAD['elf_sha256'], 'uklad_sha256': UKLAD['uklad_sha256'],
-                                'kontrakt_sha256': AW.sha256_json(kontrakt)},
-                  'qemu': {'pci': [{'bus': 0, 'slot': 3, 'func': 0, 'vendor_id': GN.VENDOR_VIRTIO, 'device_id': GN.DEVICE_GPU,
-                                    'class': 0x0380}, {'bus': 0, 'slot': 0, 'func': 0, 'vendor_id': 0x8086,
-                                                       'device_id': 0x29C0, 'class': 0x0600}],
-                           'virtio': [{'name': 'virtio-gpu', 'path': '/machine/peripheral-anon/device[0]/virtio-backend'}],
-                           'status_po_resecie': 0},
+        self.d = {'format': GN.FORMAT_DOWODOW, 'wersja': GN.WERSJA_DOWODOW, 'scenariusz': 'GPU1', 'sesja': SESJA,
+                  'tryb': 'syntetyczny', 'artefakty': {'elf_sha256': UKLAD['elf_sha256'],
+                                                       'uklad_sha256': UKLAD['uklad_sha256'],
+                                                       'kontrakt_sha256': AW.sha256_json(kontrakt)},
                   'koniec': {'powod': 'ZAKONCZONO-PO-OBSERWACJACH'}, 'obserwacje': []}
         self.pliki = {}
 
@@ -402,11 +407,18 @@ class Dossier:
                    'g_virtio_devices': bajty_urzadzen(), 'mapa_bitowa': mg['mapa'], 'mapa_dostepnosci': mg['dost'],
                    'g_odmowy_sanityzacji': mg['odmowy'].to_bytes(8, 'little'), 'g_zatrzymane_ramki': (3).to_bytes(8, 'little')}
             self.d['obserwacje'].append({
-                'punkt': p, 'numer': i + 1, 'sesja': SESJA, 'status': 'PRZECHWYCONY', 'vm_nieruchoma': True,
+                'punkt': p, 'numer': i, 'sesja': SESJA,   # v2: numeracja adaptera (od 0)
+                'status': 'PRZECHWYCONY', 'vm_nieruchoma': True,
                 'rejestry': {'RIP': f'{OKNO[0] + 0x20:016x}', 'RFL': '0000000000000002', 'CS': '0000000000000008',
                              'CR3': '0000000000100000', 'RSP': 'ffffffff80900f00'},
-                'pamiec': {n: self.plik(f'{p}/{n}.bin', b) for n, b in pam.items()}})
+                'pamiec': {n: self.plik(f'{p}/{n}.bin', b) for n, b in pam.items()},
+                'qmp': {n: self.plik(f'{p}/qmp-{n}.json', FG.bajty_json(x)) for n, x in FG.surowe_qmp(i).items()}})
         return self
+
+    def pci(self, i, odp):
+        """Surowa odpowiedz query-pci obserwacji i."""
+        x = {'polecenie': 'query-pci', 'argumenty': {}, 'odpowiedz': odp}
+        self.d['obserwacje'][i]['qmp']['query-pci'] = self.plik(f'{GN.PUNKTY[i]}/qmp-query-pci.json', FG.bajty_json(x))
 
     def zapisz(self):
         for rel, b in self.pliki.items():
@@ -423,7 +435,8 @@ class TestPolityka(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.t)
 
-    def decyzja(self, mut=None, modyfikuj=None, kontrakt=KONTRAKT, com=None, scen_rekordu=1, model=None):
+    def decyzja(self, mut=None, modyfikuj=None, kontrakt=KONTRAKT, com=None, scen_rekordu=1, model=None,
+                tryb='predykat'):
         m = model or Model()
         if model is None:
             m.przebieg(mut)
@@ -431,7 +444,9 @@ class TestPolityka(unittest.TestCase):
         if modyfikuj:
             modyfikuj(ds)
         ds.zapisz()
-        return GN.decyduj(self.t, kontrakt, UKLAD, UKLAD['elf_sha256'])
+        if tryb == 'predykat':
+            return GN.decyduj_predykat(self.t, kontrakt, UKLAD, UKLAD['elf_sha256'])
+        return GN.decyduj(self.t, kontrakt, UKLAD, UKLAD['elf_sha256'], tryb=tryb)
 
     def oczekuj(self, w, dec, wzorzec=None):
         self.assertEqual(w['decyzja'], dec, json.dumps({k: w[k] for k in ('odrzucenia', 'braki', 'blokady')}, indent=1,
@@ -444,17 +459,19 @@ class TestPolityka(unittest.TestCase):
     # --- sukces
     def test_sukces(self):
         w = self.decyzja()
-        self.oczekuj(w, 'AKCEPTACJA-NATYWNA')
-        self.assertEqual(w['obowiazkowe'], {'G3': True, 'G5': True})
+        self.oczekuj(w, 'PREDYKAT-SPELNIONY')          # v2: dossier syntetyczne nigdy nie daje AKCEPTACJA-NATYWNA
+        self.assertFalse(w['natywna'])
+        self.assertNotIn(False, w['obowiazkowe'].values())
         self.assertGreater(len(w['spelnione']), 100)
 
     # --- kontrakt
     def test_kontrakt_projekt_zablokowany(self):
         k = dict(KONTRAKT, status='PROJEKT', narzedzia_commit=None)
-        self.oczekuj(self.decyzja(kontrakt=k), 'ZABLOKOWANE', 'ZATWIERDZONY')
+        self.oczekuj(self.decyzja(kontrakt=k, tryb='natywny'), 'ZABLOKOWANE', 'ZATWIERDZONY')
 
     def test_kontrakt_bez_commita_narzedzi(self):
-        self.oczekuj(self.decyzja(kontrakt=dict(KONTRAKT, narzedzia_commit=None)), 'ZABLOKOWANE', 'narzedzia')
+        self.oczekuj(self.decyzja(kontrakt=dict(KONTRAKT, narzedzia_commit=None), tryb='natywny'), 'ZABLOKOWANE',
+                     'narzedzia')
 
     def test_kontrakt_zla_polityka(self):
         self.oczekuj(self.decyzja(kontrakt=dict(KONTRAKT, polityka_sha256='0' * 64)), 'ZABLOKOWANE', 'polityka')
@@ -517,10 +534,14 @@ class TestPolityka(unittest.TestCase):
             o = ds.d['obserwacje'][2]
             o['rejestry']['RIP'] = f'{OKNO[1] + 0x40:016x}'
             o['rip_powrot_do_okna'] = True     # twierdzenie adaptera bez stosu / CFI
-        self.oczekuj(self.decyzja(modyfikuj=mod), 'NIEKOMPLETNE', 'sciezka powrotu|stosu')
+        self.oczekuj(self.decyzja(modyfikuj=mod, tryb='syntetyczny'), 'NIEKOMPLETNE', 'sciezka powrotu|stosu')
 
     def test_vm_nieruchoma_brak(self):
-        self.oczekuj(self.decyzja(modyfikuj=lambda ds: ds.d['obserwacje'][1].pop('vm_nieruchoma')), 'NIEKOMPLETNE')
+        # v2: pole adaptera nie jest dowodem; bez surowych query-status / rejestrow przed i po = NIEKOMPLETNE
+        w = self.decyzja(tryb='syntetyczny')
+        self.oczekuj(w, 'NIEKOMPLETNE', 'surowe rejestry i query-status')
+        self.oczekuj(self.decyzja(modyfikuj=lambda ds: ds.d['obserwacje'][1].pop('vm_nieruchoma'), tryb='syntetyczny'),
+                     'NIEKOMPLETNE', 'surowe rejestry i query-status')
 
     # --- zly resource_id
     def test_zly_resource_id(self):
@@ -586,17 +607,17 @@ class TestPolityka(unittest.TestCase):
     # --- tozsamosc urzadzenia (falszywy PASS z VGA)
     def test_fallback_vga(self):
         def mod(ds):
-            ds.d['qemu']['pci'].append({'bus': 0, 'slot': 2, 'func': 0, 'vendor_id': 0x1234, 'device_id': 0x1111,
-                                        'class': 0x0300})
+            ds.pci(2, FG.odp_pci(dodatkowe=[FG.urzadzenie_pci(5, 0x1234, 0x1111, 0x0300, 'VGA controller')]))
         self.oczekuj(self.decyzja(modyfikuj=mod), 'ODRZUCONE', 'VGA')
 
     def test_brak_virtio_gpu_w_qemu(self):
         def mod(ds):
-            ds.d['qemu']['pci'] = [x for x in ds.d['qemu']['pci'] if x['device_id'] != GN.DEVICE_GPU]
+            ds.pci(0, FG.odp_pci(bez_gpu=True))
         self.oczekuj(self.decyzja(modyfikuj=mod), 'ODRZUCONE', 'virtio-gpu-pci')
 
     def test_brak_qemu_pci(self):
-        self.oczekuj(self.decyzja(modyfikuj=lambda ds: ds.d['qemu'].pop('pci')), 'NIEKOMPLETNE', 'query-pci')
+        self.oczekuj(self.decyzja(modyfikuj=lambda ds: ds.d['obserwacje'][4]['qmp'].pop('query-pci')), 'NIEKOMPLETNE',
+                     'query-pci')
 
     # --- ciaglosc sladu
     def test_slad_przepisany(self):
