@@ -1,0 +1,855 @@
+#!/usr/bin/env python3
+"""Faza 6-S.5a-GPU-NATIVE-PREP: PROJEKT polityki akceptacji natywnej walidacji VirtIO-GPU (GPU-SAFE, G0-G5) dla sesji
+pozytywnej kvm-gpu-1 (artefakt diagnostyczny GPU1, nakladka narzedzia/fixtures/diag6s5a_g).
+
+STATUS: PROJEKT. Kontrakt z polem 'status' != 'ZATWIERDZONY' albo bez narzedzia_commit (narzedzia niezatwierdzone)
+daje decyzje ZABLOKOWANE (3) BEZ oceny dowodow. Ten modul nie uruchamia QEMU i nie jest adapterem sesji.
+
+Polityka pozytywna V6 (akceptacja_kvm3v6) i awaryjna (awaryjne_6s5a, POLITYKA_AWARYJNA_6S5A_v2) pozostaja NIETKNIETE.
+Reuzyte z awaryjne_6s5a (bez zmian): Ocena, sekwencja/linie, semantyka bitmapy PMM W-2 (stan_ramki, mapy_spojne,
+wolne_w_mapie), kontekst obserwacji W-3 (w_oknie: RIP w oknie albo zweryfikowana sciezka powrotu CFI + stos tej samej
+obserwacji), Elf, sha256_*. Uklad: uklad_jadra_kvm3 (nm + DWARF/gdb) + sekcja 'gpu'.
+
+ZASADY (L: brak paniki nie jest sukcesem):
+  - kazdy warunek wymaga DODATNIEGO dowodu; brak danych / pliku / pola / znacznika = NIEKOMPLETNE, nigdy akceptacja;
+  - twierdzenie jadra (rekord g_diag6s5ag_dowod) jest porownywane ze stanem niezaleznym: g_gpu_drivers (DWARF),
+    g_virtio_devices, bitmapy PMM, g_odmowy_sanityzacji, QEMU query-pci / x-query-virtio; rozbieznosc = ODRZUCONE;
+  - wynik polecenia z fence jest WYLICZANY PONOWNIE z surowej odpowiedzi (flagi, fence_id, typ) - pole wyniku jadra
+    nie jest dowodem; niezgodnosc = ODRZUCONE (dowod sprzeczny);
+  - zwolnienie bez wczesniejszego potwierdzenia (DETACH z fence dla tego zasobu po jego ATTACH albo potwierdzony reset)
+    = ODRZUCONE (przedwczesne zwolnienie); ponowne uzycie resource_id z nierozwiazanym backingiem = ODRZUCONE;
+  - polecenie z fence ODRZUCONE przez urzadzenie albo NIEROZSTRZYGNIETE, reset niepotwierdzony = porazka nieoczekiwana
+    w sesji pozytywnej = ODRZUCONE (konwencja FAIL-PREP), z osobnym powodem; poprawnosc retencji raportowana osobno;
+  - slad tylko dopisywany: slad punktu k jest prefiksem sladu punktu k+1, inaczej ODRZUCONE;
+  - dowody innej sesji / scenariusza / artefaktu = ODRZUCONE.
+Decyzje: AKCEPTACJA-NATYWNA (0), ODRZUCONE (1), NIEKOMPLETNE (2), ZABLOKOWANE (3).
+
+Podkomendy:
+  uklad ELF WYJSCIE.json                       uklad bazowy kvm3 + sekcja 'gpu' (symbole, pola DWARF, okno audytu)
+  polityka                                     tabela warunkow G0-G5 (JSON) - wejscie raportu i kontraktu
+  kontrakt-projekt --tozsamosc K.json --uklad U.json --wyjscie KG.json
+                                               PROJEKT kontraktu (status PROJEKT, bez narzedzia_commit)
+  decyduj --katalog SESJA --kontrakt KG.json --uklad U.json --elf ELF
+"""
+import argparse
+import hashlib
+import json
+import pathlib
+import re
+import struct
+import sys
+
+KAT = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(KAT))
+import awaryjne_6s5a as AW  # noqa: E402
+
+FORMAT_KONTRAKTU = 'bursztyn-kontrakt-gpu-natywny-6s5a'
+FORMAT_DOWODOW = 'bursztyn-dowody-gpu-natywne-6s5a'
+FORMAT_DECYZJI = 'bursztyn-decyzja-gpu-natywna-6s5a'
+POLITYKA = 'POLITYKA_GPU_NATYWNA_6S5A_v1'
+WERSJA_DOWODOW = 1
+KODY_DECYZJI = {'AKCEPTACJA-NATYWNA': 0, 'ODRZUCONE': 1, 'NIEKOMPLETNE': 2, 'ZABLOKOWANE': 3}
+SESJA_RE = r'kvm-gpu-[1-9][0-9]{0,5}'
+WEJSCIA_NARZEDZI = ('gpu_natywne_6s5a.py', 'awaryjne_6s5a.py', 'uklad_jadra_kvm3.py', 'migawka_6s5a.py',
+                    'uruchom_obciazenie.py', 'manifest_narzedzi_kvm3p.py')
+
+# ------------------------------------------------------------------------------------------------ rekord (diag6s5ag_wspolne.h)
+MAGIA, WERSJA, KOD_GPU1, SLOW, ZDARZEN, ZAKRESOW = 0x3150455250555047, 1, 1, 64, 128, 384
+ROZMIAR_REKORDU = 8 * (4 + SLOW + 5) + 56 * ZDARZEN + 16 * ZAKRESOW
+ZD = dict(KOMENDA=1, BACKING=2, KURSOR=3, ALOKACJA=4, ZWOLNIENIE=5, ROZSTRZYGNIECIE=6, RESET_ZADANIE=7,
+          RESET_POTWIERDZONY=8, RESET_NIEPOTWIERDZONY=9, PUNKT=10)
+G = dict(ETAP=0, DRV=1, DEV=2, BDF=3, PREZENTACJA=4, W_WZORZEC_G0=5, W_KURSOR_KSZTALT=6, W_KURSOR_RUCH=7,
+         W_SETUP_G2=8, W_WZORZEC_G2=9, W_SETUP_WZ=10, W_WYCOFANIE=11, W_RESET=12, W_REINIT=13, WOLNE0=14,
+         TRYB_TESTOWY=21, HPET=22, KONIEC=23)
+W_PRAWDA = 1
+PUNKTY = ['G0-init', 'G1-kursor', 'G2-modeset', 'G3-potwierdzenie', 'WZ-wycofanie', 'G5-reset', 'G5R-reinit']
+# protokol VirtIO-GPU (sterowniki/virtio/virtio_gpu.h)
+C = dict(GET_DISPLAY_INFO=0x100, CREATE_2D=0x101, UNREF=0x102, SET_SCANOUT=0x103, FLUSH=0x104, TRANSFER=0x105,
+         ATTACH=0x106, DETACH=0x107, UPDATE_CURSOR=0x300, MOVE_CURSOR=0x301)
+RESP_OK_NODATA, FLAG_FENCE = 0x1100, 1
+WYNIK = {0: 'NIE_WYSLANA', 1: 'POTWIERDZONA', 2: 'ODRZUCONA', 3: 'NIEROZSTRZYGNIETA'}
+VENDOR_VIRTIO, DEVICE_GPU = 0x1AF4, 0x1050
+STANY_BACKINGU = {0: 'PUSTY', 1: 'DOSTEP_MOZLIWY', 2: 'ODMOWA_PMM'}
+ZASOB_FB0, ZASOB_FB1, ZASOB_KURSOR = 1, 2, 3
+STRONY_KURSORA = 4
+
+# ------------------------------------------------------------------------------------------------ uklad
+AN = AW.AN
+SYMBOLE = {'g_diag6s5ag_dowod': 'g_diag6s5ag_dowod', 'g_gpu_drivers': AN + 'g_gpu_drivers',
+           'g_gpu_driver_count': AN + 'g_gpu_driver_count', 'g_virtio_devices': AN + 'g_virtio_devices',
+           'mapa_bitowa': AN + 'mapa_bitowa', 'mapa_dostepnosci': AN + 'mapa_dostepnosci',
+           'g_odmowy_sanityzacji': AN + 'g_odmowy_sanityzacji', 'g_zatrzymane_ramki': AN + 'g_zatrzymane_ramki'}
+FUNKCJE = {'diag6s5a_okno_audytu': r'diag6s5a_okno_audytu'}
+POLA_GPU = ('dev', 'initialized', 'has_error', 'resource_id', 'fb_vaddr', 'fb_pages', 'fb_width', 'fb_height',
+            'old_resource_id', 'old_fb_vaddr', 'old_fb_pages', 'cursor_resource_id', 'cursor_vaddr', 'cursor_pages',
+            'cursor_ready', 'cursor_visible', 'scanout_set', 'initial_scanout_pending', 'scanout_id',
+            'backing_zatrzymanych', 'backing_licznik_zatrzymane', 'backing_licznik_zwolnione', 'backing_licznik_odmowy',
+            'backing_fence_id')
+POLA_GB = ('stan', 'resource_id', 'vaddr', 'pages')
+POLA_VD = ('bus', 'slot', 'func', 'pci_vendor_id', 'pci_device_id')
+
+
+def wyrazenia_ukladu():
+    w = {'gpu_rozmiar': 'sizeof(VirtioGpuDriver)', 'gb_rozmiar': 'sizeof(VirtioGpuBacking)',
+         'vd_rozmiar': 'sizeof(VirtioPciDevice)', 'gpu_backing_zatrzymane': '(long)&((VirtioGpuDriver*)0)->backing_zatrzymane',
+         'gpu_backing_maks': 'sizeof(((VirtioGpuDriver*)0)->backing_zatrzymane)/sizeof(VirtioGpuBacking)'}
+    for t, pre, pola in (('VirtioGpuDriver', 'gpu', POLA_GPU), ('VirtioGpuBacking', 'gb', POLA_GB),
+                         ('VirtioPciDevice', 'vd', POLA_VD)):
+        for p in pola:
+            w[f'{pre}_{p}'] = f'(long)&(({t}*)0)->{p}'
+            w[f'{pre}_{p}_n'] = f'sizeof((({t}*)0)->{p})'
+    return w
+
+
+def zbuduj_uklad(elf):   # pragma: no cover - gdb / nm na rzeczywistym ELF (bramka budowy)
+    import uklad_jadra_kvm3 as UK
+    u = UK.zbuduj(elf, False)
+    sym, rozm, braki = UK.symbole(elf, SYMBOLE)
+    fs, fr, fb = UK.symbole(elf, FUNKCJE)
+    wyr = wyrazenia_ukladu()
+    w, err = UK.gdb(elf, wyr, {})
+    braki += [f'DWARF: brak {k}' for k in wyr if k not in w] + fb
+    if rozm.get('g_diag6s5ag_dowod') not in (None, ROZMIAR_REKORDU):
+        braki.append(f'rozmiar g_diag6s5ag_dowod {rozm.get("g_diag6s5ag_dowod")} != {ROZMIAR_REKORDU}')
+    u['gpu'] = {'scenariusz': 'GPU1', 'kod': KOD_GPU1, 'symbole': {k: hex(v) for k, v in sym.items()},
+                'rozmiary': {k: rozm[k] for k in sym}, 'funkcje': {k: [hex(fs[k]), hex(fs[k] + fr[k])] for k in fs},
+                'pola': w}
+    u['braki'] = list(u.get('braki') or []) + [f'gpu: {x}' for x in braki]
+    u['diagnostyczny'] = True
+    if err:
+        u['gdb_stderr_gpu'] = err[-2000:]
+    u['uklad_sha256'] = UK.kanoniczny(u)
+    return u
+
+
+# ------------------------------------------------------------------------------------------------ polityka (tabela)
+WARUNKI = [
+    {'id': 'G0', 'obowiazkowy': False, 'punkt': 'G0-init', 'cele': ['A'],
+     'obserwacja': 'po virtio_gpu_init (sonda) i pierwszej pelnej ramce: urzadzenie VirtIO-GPU, kolejki, zasob 1 z '
+                   'backingiem, publikacja (TRANSFER, odroczony SET_SCANOUT, FLUSH)',
+     'dowody': 'QEMU query-pci (1af4:1050, BDF) == g_virtio_devices[dev] == rekord G_BDF; g_gpu_drivers[0]; slad: '
+               'CREATE_2D(1) -> ALOKACJA -> ATTACH(1) z fence (echo FLAG_FENCE i fence_id) -> TRANSFER(1) -> '
+               'SET_SCANOUT(1, w x h) -> FLUSH(1); ramki backingu ZAJETE w bitmapie PMM',
+     'zrodlo': 'sterownik VirtIO-GPU (produkcja 15c1329, bez zmian od 48f0f8d) + haki obserwacji GPU1',
+     'akceptacja': 'wszystkie kontrole punktu dodatnie', 'odrzucenie': 'inne urzadzenie wyswietlania (np. VGA), '
+     'tozsamosc PCI niezgodna, ATTACH bez echa a jadro twierdzi POTWIERDZONA, has_error, rekord zatrzymania',
+     'niekompletne': 'brak obserwacji / pliku / pola / zdarzenia', 'scenariusz': 'kvm-gpu-1',
+     'ograniczenie': 'zachowanie urzadzenia QEMU 10.2.1 (virtio-gpu-pci 2D), nie sprzet fizyczny'},
+    {'id': 'G1', 'obowiazkowy': False, 'punkt': 'G1-kursor', 'cele': ['B'],
+     'obserwacja': 'UPDATE_CURSOR (zasob 3) i MOVE_CURSOR przez cursorq', 'dowody': 'zasob kursora 3 (4 strony), '
+     'ATTACH(3) z fence przed G0, zdarzenia cursorq zwrocone, liczniki backingu bez zmian (cursorq nie potwierdza '
+     'backingu), ramki kursora ZAJETE', 'zrodlo': 'virtio_gpu_cursor_set_shape / move (produkcja)',
+     'akceptacja': 'wszystkie kontrole dodatnie', 'odrzucenie': 'zmiana licznikow backingu przez cursorq, zwolnienie',
+     'niekompletne': 'brak dowodu', 'scenariusz': 'kvm-gpu-1', 'ograniczenie': 'cursorq bez fence: brak dowodu '
+     'zakonczenia dostepu do backingu kursora poza resetem albo DETACH na controlq'},
+    {'id': 'G2', 'obowiazkowy': False, 'punkt': 'G2-modeset', 'cele': ['B', 'C', 'E'],
+     'obserwacja': 'zmiana rozdzielczosci 1280x720 -> 1024x768 (virtio_gpu_setup_framebuffer + publikacja)',
+     'dowody': 'old_resource_id 1 == zasob G0 (ten sam vaddr i liczba stron), zasob 2 opublikowany (SET_SCANOUT(2) '
+     'po ATTACH(2) z fence), brak DETACH(1) i brak zwolnien od G1, ramki starego i nowego backingu ZAJETE i rozlaczne',
+     'zrodlo': 'produkcja', 'akceptacja': 'kontrole dodatnie', 'odrzucenie': 'zwolnienie lub DETACH starego przed '
+     'potwierdzeniem, wspolne ramki', 'niekompletne': 'brak dowodu', 'scenariusz': 'kvm-gpu-1', 'ograniczenie': '-'},
+    {'id': 'G3', 'obowiazkowy': True, 'punkt': 'G3-potwierdzenie', 'cele': ['C', 'D', 'G', 'H'],
+     'obserwacja': 'virtio_gpu_free_stale_resource: DETACH(1) z fence, UNREF(1), zwolnienie wylacznie po '
+                   'odpowiedzi controlq z echem FLAG_FENCE i tym samym fence_id',
+     'dowody': 'slad: BACKING DETACH(1) (wynik WYLICZONY z surowej odpowiedzi = POTWIERDZONA) -> UNREF(1) -> '
+               'ROZSTRZYGNIECIE(1, vaddr G0, dostep_zakonczony=1) -> ZWOLNIENIE(vaddr G0, zakresy == zakresy '
+               'ALOKACJI zasobu 1, wynik 1); backing_licznik_zwolnione +1; ramki zwolnione WOLNE, ramki zywe ZAJETE',
+     'zrodlo': 'produkcja (GPU-SAFE) + haki obserwacji', 'akceptacja': 'kontrole dodatnie',
+     'odrzucenie': 'zwolnienie bez potwierdzenia / przed nim, zly zasob, zakresy niezgodne, wynik jadra != wynik '
+                   'wyliczony, ramka zwolniona przydzielona zywemu backingowi GPU, DETACH odrzucony / '
+                   'nierozstrzygniety (porazka nieoczekiwana; poprawnosc retencji raportowana osobno)',
+     'niekompletne': 'brak dowodu (obserwacji, pliku, pola, zdarzenia); ramka zwolniona niewidoczna jako WOLNA',
+     'scenariusz': 'kvm-gpu-1', 'ograniczenie': 'fence potwierdza wylacznie polecenia controlq tej samej kolejki; '
+     'nie jest globalna bariera DMA (O1, O3)'},
+    {'id': 'G4', 'obowiazkowy': False, 'punkt': None, 'cele': ['F', 'G'],
+     'obserwacja': 'HISTORYCZNIE: SET_SCANOUT nowego zasobu ODRZUCONY przez urzadzenie, powrot do starego',
+     'dowody': 'wymaga wstrzykniecia na udokumentowanej granicy (QEMU nie odrzuca poprawnego SET_SCANOUT)',
+     'zrodlo': '-', 'akceptacja': '-', 'odrzucenie': '-', 'niekompletne': '-',
+     'scenariusz': 'kvm-gpu-f1 (PROPOZYCJA, osobna autoryzacja i artefakt; NIE przygotowany)',
+     'ograniczenie': 'w kvm-gpu-1 zastapiony punktem WZ (zwykle wycofanie, bez odmowy urzadzenia) - to NIE jest G4'},
+    {'id': 'WZ', 'obowiazkowy': False, 'punkt': 'WZ-wycofanie', 'cele': ['F', 'H'],
+     'obserwacja': 'przygotowany tryb 800x600 (prepare_only, niepublikowany) wycofany virtio_gpu_rollback_modeset',
+     'dowody': 'CREATE_2D(1) dopiero po zwolnieniu poprzedniego backingu zasobu 1; brak SET_SCANOUT od G3 (scanout '
+               'nie opuscil zasobu 2); DETACH(1) z fence POTWIERDZONA -> zwolnienie nowego backingu; zasob 2 aktywny',
+     'zrodlo': 'produkcja', 'akceptacja': 'kontrole dodatnie', 'odrzucenie': 'ponowne uzycie id z nierozwiazanym '
+     'backingiem, zwolnienie bez potwierdzenia, zmiana scanoutu', 'niekompletne': 'brak dowodu',
+     'scenariusz': 'kvm-gpu-1', 'ograniczenie': 'nie obejmuje odmowy SET_SCANOUT (G4)'},
+    {'id': 'G5', 'obowiazkowy': True, 'punkt': 'G5-reset', 'cele': ['I', 'J', 'K'],
+     'obserwacja': 'virtio_gpu_reset: zapis statusu 0, potwierdzajacy odczyt 0, dopiero potem zwolnienie backingow',
+     'dowody': 'slad: RESET_ZADANIE(dev) -> RESET_POTWIERDZONY -> ROZSTRZYGNIECIE/ZWOLNIENIE kursora (3) i bufora (2) '
+               'z zakresami == zakresy ich ALOKACJI; brak zwolnien przed potwierdzeniem; slot: initialized 0, dev 0, '
+               'brak backingow i rekordow, licznik zwolnien +2, odmowy 0; ramki WOLNE',
+     'zrodlo': 'produkcja + haki obserwacji; QEMU x-query-virtio-status wylacznie informacyjnie',
+     'akceptacja': 'kontrole dodatnie', 'odrzucenie': 'zwolnienie przed potwierdzeniem, RESET_NIEPOTWIERDZONY a '
+     'zwolnienie, rekord terminalny traktowany jako zwolniony, reset niepotwierdzony (porazka nieoczekiwana)',
+     'niekompletne': 'brak dowodu', 'scenariusz': 'kvm-gpu-1',
+     'ograniczenie': 'status 0 != jawne zatrzymanie DMA (O2); brak IOMMU; tylko QEMU'},
+    {'id': 'G5R', 'obowiazkowy': False, 'punkt': 'G5R-reinit', 'cele': ['A'],
+     'obserwacja': 'virtio_gpu_init po potwierdzonym resecie', 'dowody': 'slot zainicjalizowany, ten sam dev, nowe '
+     'backingi z fence, liczniki od zera', 'zrodlo': 'produkcja', 'akceptacja': 'kontrole dodatnie',
+     'odrzucenie': 'inny dev, rekordy', 'niekompletne': 'brak dowodu', 'scenariusz': 'kvm-gpu-1', 'ograniczenie': '-'},
+]
+CELE = {'A': 'init', 'B': 'wlasnosc scanoutu/kursora', 'C': 'backing zachowany, gdy dostepny', 'D': 'udana wymiana '
+        'zwalnia tylko niedostepne', 'E': 'zmiana rozdzielczosci', 'F': 'wycofanie przywraca poprzedni scanout',
+        'G': 'porazki nie zwalniaja przedwczesnie', 'H': 'brak ponownego uzycia id przy nierozwiazanym',
+        'I': 'potwierdzenie resetu przed zwolnieniem', 'J': 'retencja terminalna identyfikowalna',
+        'K': 'niezwiazany PMM spojny', 'L': 'brak sukcesu z braku paniki'}
+
+
+def polityka():
+    return {'polityka': POLITYKA, 'status': 'PROJEKT', 'punkty': PUNKTY, 'warunki': WARUNKI, 'cele': CELE,
+            'obowiazkowe': [w['id'] for w in WARUNKI if w['obowiazkowy']], 'kody': KODY_DECYZJI}
+
+
+# ------------------------------------------------------------------------------------------------ dekodowanie
+def u64(b, off=0):
+    return struct.unpack_from('<Q', b, off)[0]
+
+
+def rekord(b):
+    """Bajty g_diag6s5ag_dowod -> slownik albo napis bledu. Format (magia, wersja, scenariusz, slowa) sprawdzany."""
+    if not isinstance(b, (bytes, bytearray)) or len(b) != ROZMIAR_REKORDU:
+        return 'rekord: brak / dlugosc != rozmiar ukladu'
+    if (u64(b, 0), u64(b, 8), u64(b, 24)) != (MAGIA, WERSJA, SLOW):
+        return 'rekord: magia / wersja / liczba slow'
+    o = 32
+    p = [u64(b, o + 8 * i) for i in range(SLOW)]
+    o += 8 * SLOW
+    uzbr, nz, pz, nk, pk = (u64(b, o + 8 * i) for i in range(5))
+    o += 40
+    zd = []
+    for i in range(min(nz, ZDARZEN)):
+        seq, rodzaj, pol = struct.unpack_from('<QII', b, o + 56 * i)
+        a, bb, c, d, e = struct.unpack_from('<5Q', b, o + 56 * i + 16)
+        zd.append({'seq': seq, 'rodzaj': rodzaj, 'polecenie': pol, 'a': a, 'b': bb, 'c': c, 'd': d, 'e': e})
+    o += 56 * ZDARZEN
+    zk = [struct.unpack_from('<2Q', b, o + 16 * i) for i in range(min(nk, ZAKRESOW))]
+    return {'scenariusz': u64(b, 16), 'p': p, 'uzbrojony': uzbr, 'liczba_zdarzen': nz, 'przepelnienie_zdarzen': pz,
+            'liczba_zakresow': nk, 'przepelnienie_zakresow': pk, 'zdarzenia': zd, 'zakresy': zk}
+
+
+def pole(b, pola, pre, nazwa, baza=0):
+    off, n = pola[f'{pre}_{nazwa}'], pola[f'{pre}_{nazwa}_n']
+    return int.from_bytes(b[baza + off:baza + off + n], 'little')
+
+
+def sterownik(b, pola):
+    """Slot 0 g_gpu_drivers -> pola + rekordy backingu. Wyjatek KeyError/IndexError = brak ukladu (NIEKOMPLETNE)."""
+    r = pola['gpu_rozmiar']
+    if not isinstance(b, (bytes, bytearray)) or len(b) < r:
+        return None
+    d = {k: pole(b, pola, 'gpu', k) for k in POLA_GPU}
+    rek = []
+    for j in range(pola['gpu_backing_maks']):
+        baza = pola['gpu_backing_zatrzymane'] + j * pola['gb_rozmiar']
+        e = {k: pole(b, pola, 'gb', k, baza) for k in POLA_GB}
+        if e['stan']:
+            rek.append(dict(e, stan=STANY_BACKINGU.get(e['stan'], f'NIEZNANY({e["stan"]})')))
+    d['rekordy'] = rek
+    return d
+
+
+def urzadzenie(tab, pola, dev, baza_tab):
+    """drv->dev musi wskazywac DOKLADNIE element g_virtio_devices (bez podazania za wskaznikiem spoza tablicy)."""
+    r = pola['vd_rozmiar']
+    if not dev or not r or dev < baza_tab or (dev - baza_tab) % r or dev - baza_tab + r > len(tab):
+        return None
+    return {k: pole(tab, pola, 'vd', k, dev - baza_tab) for k in POLA_VD}
+
+
+# ------------------------------------------------------------------------------------------------ ocena sladu
+def wynik_wyliczony(z):
+    """Wynik BACKING wyliczony z surowej odpowiedzi (spec. 5.7; GPU-SAFE virtio_gpu_backing_wynik_fence)."""
+    przed = z['e'] & 0xFF
+    flagi, typ = z['c'] & 0xFFFFFFFF, z['c'] >> 32
+    if przed not in (1, 2):
+        return przed
+    if not flagi & FLAG_FENCE or z['d'] != z['b']:
+        return 3
+    if przed == 1 and typ != RESP_OK_NODATA:
+        return 3   # zakonczenie OK wymaga odpowiedzi OK_NODATA (inaczej odpowiedz jest bledem / znieksztalcona)
+    return przed
+
+
+class Slad:
+    """Zdarzenia jednego (ostatniego) rekordu + zakresy; pomocnicze wyszukiwanie w przedziale seq."""
+    def __init__(self, r):
+        self.z, self.zk = r['zdarzenia'], r['zakresy']
+
+    def przedzial(self, od, do):
+        return [z for z in self.z if od < z['seq'] <= do]
+
+    def zakresy(self, z):
+        return [tuple(x) for x in self.zk[z['c']:z['c'] + z['d']]] if z['c'] + z['d'] <= len(self.zk) else None
+
+
+def suma_stron(zak):
+    return sum(s for _, s in zak) if zak is not None else None
+
+
+def ramki(zak):
+    return [pa + 0x1000 * j for pa, s in zak for j in range(s)]
+
+
+class Kontekst:
+    def __init__(self, oc):
+        self.oc, self.punkty = oc, {}
+
+    def w(self, warunek, opis, brak=False):
+        self.oc.wymagaj(warunek, opis, brak)
+        return warunek is True
+
+
+def pierwsze(lst, **kw):
+    for z in lst:
+        if all(z.get(k) == v for k, v in kw.items()):
+            return z
+    return None
+
+
+def ocen_slad_globalny(k, slad):
+    """Niezmienniki calego sladu: wynik fence wyliczony == wynik jadra; zwolnienie tylko po rozstrzygnieciu z
+    potwierdzeniem (DETACH z fence tego zasobu po jego ATTACH albo potwierdzony reset); brak ponownego uzycia id."""
+    ostatni_attach, potw_detach, reset_potw = {}, {}, None
+    zatrzymane = set()  # resource_id z rozstrzygnieciem bez dostep_zakonczony (nie wolno zwolnic ani uzyc id)
+    roz_vaddr = {}
+    bledy = 0
+    for z in slad.z:
+        r, s = z['rodzaj'], z['seq']
+        if r == ZD['BACKING']:
+            wy, wj = wynik_wyliczony(z), z['e'] >> 8
+            if wy != wj:
+                k.w(False, f'slad seq {s}: wynik {WYNIK.get(wj)} twierdzony przez jadro != wyliczony z odpowiedzi '
+                           f'{WYNIK.get(wy)} (dowod sprzeczny)')
+                bledy += 1
+            if z['polecenie'] == C['ATTACH']:
+                ostatni_attach[z['a']] = s
+            elif z['polecenie'] == C['DETACH'] and wy == 1:
+                potw_detach[z['a']] = s
+        elif r == ZD['KOMENDA'] and z['polecenie'] == C['CREATE_2D'] and z['b'] == 1:
+            if z['a'] in zatrzymane:
+                k.w(False, f'slad seq {s}: CREATE_2D({z["a"]}) przy zatrzymanym backingu tego id (ponowne uzycie)')
+                bledy += 1
+        elif r == ZD['RESET_POTWIERDZONY']:
+            reset_potw = s
+        elif r == ZD['ROZSTRZYGNIECIE']:
+            rid = z['a']
+            if z['c'] == 1:
+                uzas = (potw_detach.get(rid, -1) > ostatni_attach.get(rid, 0)) or \
+                       (reset_potw is not None and reset_potw > ostatni_attach.get(rid, 0))
+                if not uzas:
+                    k.w(False, f'slad seq {s}: rozstrzygniecie zasobu {rid} jako niedostepnego bez potwierdzonego '
+                               'DETACH z fence po ATTACH ani potwierdzonego resetu (przedwczesne zwolnienie)')
+                    bledy += 1
+                roz_vaddr[z['b']] = rid
+                zatrzymane.discard(rid)
+            else:
+                zatrzymane.add(rid)
+        elif r == ZD['ZWOLNIENIE']:
+            if z['a'] not in roz_vaddr:
+                k.w(False, f'slad seq {s}: zwolnienie vaddr {z["a"]:#x} bez rozstrzygniecia z potwierdzeniem')
+                bledy += 1
+            else:
+                del roz_vaddr[z['a']]
+    k.w(bledy == 0, 'slad: wyniki fence wyliczone == twierdzone, zwolnienia tylko po potwierdzeniu, brak ponownego '
+                    'uzycia id z zatrzymanym backingiem')
+
+
+def alokacja_dla(slad, vaddr, do_seq):
+    """Ostatnia ALOKACJA o danym vaddr przed seq (tozsamosc backingu: vaddr + zakresy)."""
+    kand = [z for z in slad.z if z['rodzaj'] == ZD['ALOKACJA'] and z['a'] == vaddr and z['seq'] < do_seq]
+    return kand[-1] if kand else None
+
+
+def stan_zakresow(mapa, dost, zak, oczek):
+    if zak is None:
+        return None
+    st = [AW.stan_ramki(mapa, dost, pa) for pa in ramki(zak)]
+    if any(x is None for x in st):
+        return None
+    return all(x == oczek for x in st)
+
+
+def sprawdz_backing_zywy(k, p, o, slad, vaddr, strony, opis, do_seq):
+    """Zywy backing: ostatnia ALOKACJA z tym vaddr PRZED granica punktu (VA slotow bufora grafiki wracaja do puli po
+    zwolnieniu), suma stron zakresow == strony, kazda ramka ZAJETA."""
+    a = alokacja_dla(slad, vaddr, do_seq)
+    if not k.w(a is not None if vaddr else None, f'{p}: ALOKACJA backingu {opis} (vaddr {vaddr:#x}) w sladzie'):
+        return None
+    zak = slad.zakresy(a)
+    k.w(suma_stron(zak) == strony == a['b'] == a['e'] if zak is not None else None,
+        f'{p}: zakresy backingu {opis} pokrywaja dokladnie {strony} stron')
+    k.w(stan_zakresow(o['mapa'], o['dost'], zak, 'ZAJETA'), f'{p}: ramki backingu {opis} ZAJETE (zarzadzane, '
+        'przydzielone) w bitmapie PMM')
+    return zak
+
+
+def sprawdz_zwolnienie(k, p, o, slad, od, do, rid, vaddr, strony, opis):
+    """W przedziale seq: ROZSTRZYGNIECIE(rid, vaddr, 1) -> ZWOLNIENIE(vaddr, zakresy == ALOKACJA, wynik 1); ramki WOLNE."""
+    rz = [z for z in slad.przedzial(od, do) if z['rodzaj'] == ZD['ROZSTRZYGNIECIE'] and z['a'] == rid and z['b'] == vaddr]
+    zw = [z for z in slad.przedzial(od, do) if z['rodzaj'] == ZD['ZWOLNIENIE'] and z['a'] == vaddr]
+    if not k.w(len(rz) == 1 and rz[0]['c'] == 1 and rz[0]['d'] == strony if rz else None,
+               f'{p}: rozstrzygniecie {opis} (zasob {rid}) jako niedostepnego, {strony} stron'):
+        return None
+    if not k.w(len(zw) == 1 if zw else None, f'{p}: dokladnie jedno zwolnienie {opis}'):
+        return None
+    z = zw[0]
+    k.w(z['seq'] > rz[0]['seq'], f'{p}: zwolnienie {opis} po rozstrzygnieciu')
+    k.w(z['e'] == 1 if z['e'] in (0, 1) else None, f'{p}: zwolnienie {opis} udane (wynik 1, brak odmowy PMM)')
+    a = alokacja_dla(slad, vaddr, z['seq'])
+    zz, za = slad.zakresy(z), slad.zakresy(a) if a else None
+    k.w(zz == za and suma_stron(zz) == strony if (zz is not None and za is not None) else None,
+        f'{p}: zakresy zwolnienia {opis} == zakresy jego ALOKACJI (ta sama tozsamosc fizyczna)')
+    st = stan_zakresow(o['mapa'], o['dost'], zz, 'WOLNA')
+    k.w(st, f'{p}: ramki zwolnione {opis} WOLNE w bitmapie PMM', brak=st is False)
+    return zz
+
+
+def sprawdz_backing_fence(k, p, slad, od, do, typ, rid, opis):
+    """Dokladnie jedno polecenie BACKING typ(rid) w przedziale; wynik WYLICZONY == POTWIERDZONA."""
+    zs = [z for z in slad.przedzial(od, do) if z['rodzaj'] == ZD['BACKING'] and z['polecenie'] == C[typ] and z['a'] == rid]
+    if not zs:
+        k.w(None, f'{p}: {typ}({rid}) z fence w sladzie ({opis})')
+        return None
+    z = zs[-1]
+    wy = wynik_wyliczony(z)
+    if wy == 1:
+        k.w(True, f'{p}: {typ}({rid}) z fence POTWIERDZONA (echo FLAG_FENCE, fence_id {z["b"]}, OK_NODATA)')
+    else:
+        # ODRZUCONA = odpowiedz bledu urzadzenia; NIEROZSTRZYGNIETA = brak dowodu zakonczenia (timeout / brak echa);
+        # w sesji pozytywnej oba = porazka nieoczekiwana (konwencja FAIL-PREP: ODRZUCONE). Zwolnienie mimo braku
+        # potwierdzenia ocenia slad globalny osobno (przedwczesne zwolnienie).
+        k.w(False, f'{p}: {typ}({rid}) z fence {WYNIK.get(wy)} - porazka nieoczekiwana w sesji pozytywnej '
+                   '(cel niewykazany)')
+    return z
+
+
+def komenda(slad, od, do, typ, rid=None, ok=True):
+    return [z for z in slad.przedzial(od, do) if z['rodzaj'] == ZD['KOMENDA'] and z['polecenie'] == C[typ] and
+            (rid is None or z['a'] == rid) and (ok is None or z['b'] == (1 if ok else 0))]
+
+
+# ------------------------------------------------------------------------------------------------ punkty
+def ocen_punkty(k, obs, qemu):
+    """obs: lista 7 obserwacji zdekodowanych (punkt, rek, drv, dev, mapa, dost, odmowy, zatrzymane_ramki)."""
+    rk = [o['rek'] for o in obs]
+    # ciaglosc sladu (tylko dopisywanie) i granice punktow
+    for i in range(1, len(rk)):
+        a, b = rk[i - 1]['zdarzenia'], rk[i]['zdarzenia']
+        k.w(b[:len(a)] == a and rk[i]['zakresy'][:len(rk[i - 1]['zakresy'])] == rk[i - 1]['zakresy'],
+            f'{PUNKTY[i]}: slad punktu poprzedniego jest prefiksem (slad tylko dopisywany)')
+    gr = []
+    for i, o in enumerate(obs):
+        r = o['rek']
+        pk = [z for z in r['zdarzenia'] if z['rodzaj'] == ZD['PUNKT']]
+        k.w(r['p'][G['ETAP']] == i + 1 and len(pk) == i + 1 and pk[-1]['polecenie'] == i and
+            pk[-1]['seq'] == r['liczba_zdarzen'], f'{PUNKTY[i]}: rekord w punkcie {i + 1} (etap, granica sladu)')
+        k.w(r['przepelnienie_zdarzen'] == 0 and r['przepelnienie_zakresow'] == 0 and r['uzbrojony'] == 1,
+            f'{PUNKTY[i]}: slad kompletny (bez przepelnien, uzbrojony)', brak=True)
+        k.w(all(z['seq'] == j + 1 for j, z in enumerate(r['zdarzenia'])), f'{PUNKTY[i]}: numeracja seq ciagla')
+        gr.append(pk[-1]['seq'] if pk else 0)
+        # PMM: twierdzenie jadra == bitmapa niezalezna; spojnosc map; brak odmow PMM w calym scenariuszu
+        wol = AW.wolne_w_mapie(o['mapa'])
+        k.w(AW.mapy_spojne(o['mapa'], o['dost']), f'{PUNKTY[i]}: bitmapy PMM pelne i spojne (wolne ⊆ dostepne)')
+        k.w(r['p'][G['WOLNE0'] + i] == wol if wol is not None else None,
+            f'{PUNKTY[i]}: pmm_pobierz_wolne_ramki() jadra == popcount bitmapy')
+        k.w(o['odmowy'] == obs[0]['odmowy'] and o['zatrzymane_ramki'] == obs[0]['zatrzymane_ramki']
+            if None not in (o['odmowy'], obs[0]['odmowy']) else None,
+            f'{PUNKTY[i]}: g_odmowy_sanityzacji i g_zatrzymane_ramki bez zmian (niezwiazany PMM spojny)')
+        k.w(True if o['drv'] is not None else None, f'{PUNKTY[i]}: g_gpu_drivers[0] zdekodowany')
+    if any(o['drv'] is None for o in obs):
+        return   # brak danych sterownika: NIEKOMPLETNE (bez ocen punktowych na pustych danych)
+    slad = Slad(rk[-1])
+    ocen_slad_globalny(k, slad)
+    D = [o['drv'] or {} for o in obs]
+    p0 = obs[0]['rek']['p']
+
+    # ---------------------------------------------------------------- G0
+    P, d, o = PUNKTY[0], D[0], obs[0]
+    dev = o.get('dev')
+    k.w(p0[G['DRV']] == o['drv_va'], f'{P}: rekord G_DRV == adres g_gpu_drivers[0]')
+    k.w(d.get('dev') == p0[G['DEV']] != 0, f'{P}: drv->dev == rekord G_DEV')
+    k.w(dev is not None and (dev['pci_vendor_id'], dev['pci_device_id']) == (VENDOR_VIRTIO, DEVICE_GPU) if dev else None,
+        f'{P}: g_virtio_devices[dev] = 1af4:1050 (virtio-gpu, transport modern)')
+    bdf = (dev['bus'] << 16 | dev['slot'] << 8 | dev['func']) if dev else None
+    k.w(bdf == p0[G['BDF']] if dev else None, f'{P}: BDF urzadzenia == rekord G_BDF')
+    pci = (qemu or {}).get('pci')
+    if not isinstance(pci, list):
+        k.w(None, f'{P}: QEMU query-pci (niezalezna tozsamosc urzadzenia)')
+    else:
+        gpu = [x for x in pci if (x.get('vendor_id'), x.get('device_id')) == (VENDOR_VIRTIO, DEVICE_GPU)]
+        wysw = [x for x in pci if x.get('class') == 0x0300 and x not in gpu]
+        k.w(len(gpu) == 1 and dev is not None and (gpu[0].get('bus'), gpu[0].get('slot'), gpu[0].get('func')) ==
+            (dev['bus'], dev['slot'], dev['func']), f'{P}: QEMU: dokladnie jedno virtio-gpu-pci pod BDF sterownika')
+        k.w(not wysw, f'{P}: QEMU: brak innego urzadzenia wyswietlania (VGA/bochs) - brak falszywego PASS z fallbacku')
+    vir = (qemu or {}).get('virtio')
+    k.w(isinstance(vir, list) and sum(1 for x in vir if x.get('name') == 'virtio-gpu') == 1 if vir is not None else None,
+        f'{P}: QEMU x-query-virtio: jedno urzadzenie virtio-gpu')
+    k.w(p0[G['PREZENTACJA']] == W_PRAWDA and p0[G['W_WZORZEC_G0']] == W_PRAWDA and p0[G['HPET']] == W_PRAWDA,
+        f'{P}: publikacja dozwolona, wzorzec G0 opublikowany, HPET')
+    fbp = -(-d.get('fb_width', 0) * d.get('fb_height', 0) * 4 // 4096)
+    k.w(d.get('initialized') == 1 and d.get('has_error') == 0 and d.get('resource_id') == ZASOB_FB0 and
+        d.get('fb_vaddr', 0) != 0 and d.get('fb_pages') == fbp > 0 and d.get('scanout_set') == 1 and
+        d.get('initial_scanout_pending') == 0 and d.get('old_resource_id') == 0 and d.get('backing_zatrzymanych') == 0
+        and not d.get('rekordy') and d.get('backing_licznik_zatrzymane') == 0 and d.get('backing_licznik_odmowy') == 0,
+        f'{P}: slot: zainicjalizowany, zasob 1 opublikowany, brak rekordow / zatrzyman / odmow')
+    g0 = gr[0]
+    cr = komenda(slad, 0, g0, 'CREATE_2D', ZASOB_FB0)
+    att = sprawdz_backing_fence(k, P, slad, 0, g0, 'ATTACH', ZASOB_FB0, 'bufor ramki')
+    tr = komenda(slad, 0, g0, 'TRANSFER', ZASOB_FB0)
+    ss = komenda(slad, 0, g0, 'SET_SCANOUT', ZASOB_FB0)
+    fl = komenda(slad, 0, g0, 'FLUSH', ZASOB_FB0)
+    rect = (d.get('fb_width', 0) << 32) | d.get('fb_height', 0)
+    k.w(bool(cr and att and tr and ss and fl) and cr[0]['seq'] < att['seq'] < tr[0]['seq'] < ss[0]['seq'] < fl[0]['seq']
+        and ss[0]['d'] == rect if (cr and att and tr and ss and fl) else None,
+        f'{P}: CREATE_2D(1) -> ATTACH(1) -> TRANSFER(1) -> SET_SCANOUT(1, w x h) -> FLUSH(1)')
+    zfb0 = sprawdz_backing_zywy(k, P, o, slad, d.get('fb_vaddr', 0), d.get('fb_pages'), 'bufora ramki 1', gr[0])
+    zk0 = sprawdz_backing_zywy(k, P, o, slad, d.get('cursor_vaddr', 0), STRONY_KURSORA, 'kursora 3', gr[0])
+    if zfb0 and zk0:
+        k.w(not set(ramki(zfb0)) & set(ramki(zk0)), f'{P}: backingi bufora i kursora rozlaczne')
+
+    # ---------------------------------------------------------------- G1
+    P, d, o = PUNKTY[1], D[1], obs[1]
+    p1 = obs[1]['rek']['p']
+    k.w(p1[G['W_KURSOR_KSZTALT']] == W_PRAWDA and p1[G['W_KURSOR_RUCH']] == W_PRAWDA, f'{P}: ksztalt i ruch kursora')
+    k.w(d.get('cursor_resource_id') == ZASOB_KURSOR and d.get('cursor_vaddr') == D[0].get('cursor_vaddr') != 0 and
+        d.get('cursor_pages') == STRONY_KURSORA and d.get('cursor_ready') == 1 and d.get('cursor_visible') == 1,
+        f'{P}: zasob kursora 3 (4 strony) gotowy i widoczny, ten sam backing co G0')
+    k.w(sprawdz_backing_fence(k, P, slad, 0, g0, 'ATTACH', ZASOB_KURSOR, 'kursor') is not None and
+        bool(komenda(slad, 0, g0, 'CREATE_2D', ZASOB_KURSOR)), f'{P}: CREATE_2D(3) i ATTACH(3) z fence przed G0')
+    ku = [z for z in slad.przedzial(g0, gr[1]) if z['rodzaj'] == ZD['KURSOR']]
+    k.w(any(z['polecenie'] == C['UPDATE_CURSOR'] and z['a'] == ZASOB_KURSOR and z['b'] == 1 for z in ku) and
+        any(z['polecenie'] == C['MOVE_CURSOR'] and z['b'] == 1 for z in ku) if ku else None,
+        f'{P}: UPDATE_CURSOR(3) i MOVE_CURSOR zwrocone przez cursorq')
+    lz = ('backing_licznik_zatrzymane', 'backing_licznik_zwolnione', 'backing_licznik_odmowy', 'backing_fence_id')
+    k.w(all(d.get(x) == D[0].get(x) for x in lz), f'{P}: liczniki backingu i fence bez zmian (cursorq nie potwierdza)')
+    k.w(not [z for z in slad.przedzial(g0, gr[1]) if z['rodzaj'] in (ZD['ZWOLNIENIE'], ZD['ROZSTRZYGNIECIE'])],
+        f'{P}: brak rozstrzygniec i zwolnien')
+    sprawdz_backing_zywy(k, P, o, slad, d.get('cursor_vaddr', 0), STRONY_KURSORA, 'kursora 3', gr[1])
+
+    # ---------------------------------------------------------------- G2
+    P, d, o = PUNKTY[2], D[2], obs[2]
+    p2 = obs[2]['rek']['p']
+    k.w(p2[G['W_SETUP_G2']] == W_PRAWDA and p2[G['W_WZORZEC_G2']] == W_PRAWDA, f'{P}: setup 1024x768 i publikacja')
+    k.w(d.get('resource_id') == ZASOB_FB1 and (d.get('fb_width'), d.get('fb_height')) == (1024, 768) and
+        d.get('fb_pages') == 768 and d.get('old_resource_id') == ZASOB_FB0 and d.get('old_fb_vaddr') ==
+        D[0].get('fb_vaddr') and d.get('old_fb_pages') == D[0].get('fb_pages') and d.get('scanout_set') == 1 and
+        d.get('initial_scanout_pending') == 0 and not d.get('rekordy') and
+        d.get('backing_licznik_zwolnione') == D[1].get('backing_licznik_zwolnione'),
+        f'{P}: zasob 2 1024x768 opublikowany, stary zasob 1 (ten sam backing co G0) w old_*, brak zwolnien')
+    g1, g2 = gr[1], gr[2]
+    att2 = sprawdz_backing_fence(k, P, slad, g1, g2, 'ATTACH', ZASOB_FB1, 'nowy bufor')
+    ss2 = komenda(slad, g1, g2, 'SET_SCANOUT', ZASOB_FB1)
+    k.w(bool(komenda(slad, g1, g2, 'CREATE_2D', ZASOB_FB1)) and att2 is not None and bool(ss2) and
+        ss2[0]['seq'] > att2['seq'] and ss2[0]['d'] == (1024 << 32 | 768) if (att2 and ss2) else None,
+        f'{P}: CREATE_2D(2) -> ATTACH(2) -> SET_SCANOUT(2, 1024x768)')
+    k.w(not [z for z in slad.przedzial(g1, g2) if z['rodzaj'] in (ZD['ZWOLNIENIE'], ZD['ROZSTRZYGNIECIE'])
+             or (z['rodzaj'] in (ZD['BACKING'], ZD['KOMENDA']) and z['polecenie'] in (C['DETACH'], C['UNREF']))],
+        f'{P}: brak DETACH/UNREF/zwolnien starego zasobu przed potwierdzeniem (backing zachowany, gdy dostepny)')
+    zstary = sprawdz_backing_zywy(k, P, o, slad, D[0].get('fb_vaddr', 0), D[0].get('fb_pages'), 'starego zasobu 1', gr[2])
+    znowy = sprawdz_backing_zywy(k, P, o, slad, d.get('fb_vaddr', 0), 768, 'nowego zasobu 2', gr[2])
+    if zstary and znowy:
+        k.w(not set(ramki(zstary)) & set(ramki(znowy)), f'{P}: backingi starego i nowego zasobu rozlaczne')
+
+    # ---------------------------------------------------------------- G3 (OBOWIAZKOWY)
+    P, d, o = PUNKTY[3], D[3], obs[3]
+    g3 = gr[3]
+    k.w(d.get('old_resource_id') == 0 and d.get('old_fb_vaddr') == 0 and d.get('resource_id') == ZASOB_FB1 and
+        d.get('fb_vaddr') == D[2].get('fb_vaddr') and not d.get('rekordy') and d.get('has_error') == 0 and
+        d.get('backing_licznik_zwolnione') == D[2].get('backing_licznik_zwolnione', -9) + 1 and
+        d.get('backing_licznik_zatrzymane') == D[2].get('backing_licznik_zatrzymane') and
+        d.get('backing_licznik_odmowy') == D[2].get('backing_licznik_odmowy') and
+        d.get('backing_fence_id') == D[2].get('backing_fence_id', -9) + 1,
+        f'{P}: old_* wyczyszczone, zasob 2 aktywny, zwolnienia +1, fence +1, brak rekordow i odmow')
+    det = sprawdz_backing_fence(k, P, slad, g2, g3, 'DETACH', ZASOB_FB0, 'stary zasob')
+    if det is not None and wynik_wyliczony(det) != 1:
+        # informacyjnie: czy sterownik POPRAWNIE zatrzymal backing (GPU-SAFE) mimo braku potwierdzenia
+        zat = [r for r in d.get('rekordy') or [] if r['resource_id'] == ZASOB_FB0 and r['vaddr'] == D[0].get('fb_vaddr')]
+        k.w(len(zat) == 1 and zat[0]['stan'] == 'DOSTEP_MOZLIWY' and not [z for z in slad.przedzial(g2, g3) if
+            z['rodzaj'] == ZD['ZWOLNIENIE'] and z['a'] == D[0].get('fb_vaddr')],
+            f'{P}: przy braku potwierdzenia backing zasobu 1 zatrzymany jako DOSTEP_MOZLIWY (bez zwolnienia)')
+    if det is not None:
+        k.w(det['b'] == d.get('backing_fence_id'), f'{P}: fence_id DETACH == backing_fence_id sterownika')
+    un = komenda(slad, g2, g3, 'UNREF', ZASOB_FB0, ok=None)
+    k.w(bool(un) and det is not None and un[0]['seq'] > det['seq'] if (un and det) else None, f'{P}: UNREF(1) po DETACH')
+    zz = sprawdz_zwolnienie(k, P, o, slad, g2, g3, ZASOB_FB0, D[0].get('fb_vaddr', 0), D[0].get('fb_pages'),
+                            'starego zasobu 1')
+    if zz is not None and det is not None:
+        rz = pierwsze(slad.przedzial(g2, g3), rodzaj=ZD['ROZSTRZYGNIECIE'], a=ZASOB_FB0)
+        k.w(rz is not None and rz['seq'] > det['seq'], f'{P}: rozstrzygniecie po potwierdzonym DETACH')
+    zyw = sprawdz_backing_zywy(k, P, o, slad, d.get('fb_vaddr', 0), 768, 'zasobu 2', gr[3])
+    if zz and zyw:
+        k.w(not set(ramki(zz)) & set(ramki(zyw)), f'{P}: zadna ramka zwolniona nie nalezy do zywego backingu')
+    k.w(len([z for z in slad.przedzial(g2, g3) if z['rodzaj'] == ZD['ZWOLNIENIE']]) == 1, f'{P}: dokladnie jedno zwolnienie')
+
+    # ---------------------------------------------------------------- WZ
+    P, d, o = PUNKTY[4], D[4], obs[4]
+    p4 = obs[4]['rek']['p']
+    g4 = gr[4]
+    k.w(p4[G['W_SETUP_WZ']] == W_PRAWDA and p4[G['W_WYCOFANIE']] == W_PRAWDA, f'{P}: przygotowanie i wycofanie udane')
+    k.w(d.get('resource_id') == ZASOB_FB1 and d.get('fb_vaddr') == D[2].get('fb_vaddr') and
+        (d.get('fb_width'), d.get('fb_height')) == (1024, 768) and d.get('scanout_set') == 1 and
+        d.get('initial_scanout_pending') == 0 and d.get('old_resource_id') == 0 and not d.get('rekordy') and
+        d.get('backing_licznik_zwolnione') == D[3].get('backing_licznik_zwolnione', -9) + 1,
+        f'{P}: zasob 2 (1024x768) aktywny i opublikowany, zwolnienia +1, brak rekordow')
+    cr1 = komenda(slad, g3, g4, 'CREATE_2D', ZASOB_FB0)
+    att1 = sprawdz_backing_fence(k, P, slad, g3, g4, 'ATTACH', ZASOB_FB0, 'przygotowany tryb')
+    det1 = sprawdz_backing_fence(k, P, slad, g3, g4, 'DETACH', ZASOB_FB0, 'przygotowany tryb')
+    k.w(bool(cr1) and att1 is not None and det1 is not None and cr1[0]['seq'] < att1['seq'] < det1['seq']
+        if (cr1 and att1 and det1) else None, f'{P}: CREATE_2D(1) -> ATTACH(1) -> DETACH(1)')
+    k.w(not [z for z in slad.przedzial(g3, g4) if z['rodzaj'] == ZD['KOMENDA'] and z['polecenie'] == C['SET_SCANOUT']],
+        f'{P}: brak SET_SCANOUT (scanout nie opuscil zasobu 2)')
+    ost = [z for z in slad.przedzial(0, g4) if z['rodzaj'] == ZD['KOMENDA'] and z['polecenie'] == C['SET_SCANOUT'] and z['b'] == 1]
+    k.w(ost[-1]['a'] == ZASOB_FB1 if ost else None, f'{P}: ostatni udany SET_SCANOUT = zasob 2 (poprzedni scanout)')
+    nowe = [z for z in slad.przedzial(g3, g4) if z['rodzaj'] == ZD['ALOKACJA']]
+    if k.w(len(nowe) == 1 if nowe else None, f'{P}: jedna ALOKACJA przygotowanego trybu'):
+        sprawdz_zwolnienie(k, P, o, slad, g3, g4, ZASOB_FB0, nowe[0]['a'], -(-800 * 600 * 4 // 4096), 'przygotowanego trybu')
+    sprawdz_backing_zywy(k, P, o, slad, d.get('fb_vaddr', 0), 768, 'zasobu 2', gr[4])
+
+    # ---------------------------------------------------------------- G5 (OBOWIAZKOWY)
+    P, d, o = PUNKTY[5], D[5], obs[5]
+    p5 = obs[5]['rek']['p']
+    g5 = gr[5]
+    k.w(p5[G['W_RESET']] == W_PRAWDA, f'{P}: virtio_gpu_reset zwrocil true')
+    k.w(d.get('initialized') == 0 and d.get('has_error') == 0 and d.get('dev') == 0 and d.get('fb_vaddr') == 0 and
+        d.get('cursor_vaddr') == 0 and d.get('old_fb_vaddr') == 0 and d.get('resource_id') == 0 and
+        d.get('backing_zatrzymanych') == 0 and not d.get('rekordy') and d.get('backing_licznik_odmowy') == 0 and
+        d.get('backing_licznik_zatrzymane') == 0 and
+        d.get('backing_licznik_zwolnione') == D[4].get('backing_licznik_zwolnione', -9) + 2,
+        f'{P}: slot zwolniony (dev 0, brak backingow i rekordow), zwolnienia +2, odmowy 0')
+    zr = [z for z in slad.przedzial(g4, g5) if z['rodzaj'] == ZD['RESET_ZADANIE']]
+    zp = [z for z in slad.przedzial(g4, g5) if z['rodzaj'] == ZD['RESET_POTWIERDZONY']]
+    zn = [z for z in slad.przedzial(g4, g5) if z['rodzaj'] == ZD['RESET_NIEPOTWIERDZONY']]
+    k.w(not zn, f'{P}: brak RESET_NIEPOTWIERDZONY (reset niepotwierdzony = porazka nieoczekiwana w sesji pozytywnej)')
+    if k.w(len(zr) == 1 and len(zp) == 1 and zr[0]['seq'] < zp[0]['seq'] and zr[0]['a'] == p0[G['DEV']]
+           if (zr and zp) else None, f'{P}: zadanie resetu (status 0) urzadzenia G_DEV, potem potwierdzajacy odczyt 0'):
+        przed = [z for z in slad.przedzial(g4, zp[0]['seq']) if z['rodzaj'] in (ZD['ZWOLNIENIE'], ZD['ROZSTRZYGNIECIE'])]
+        k.w(not przed, f'{P}: zadne rozstrzygniecie / zwolnienie przed potwierdzeniem resetu')
+        zk5 = sprawdz_zwolnienie(k, P, o, slad, zp[0]['seq'], g5, ZASOB_KURSOR, D[4].get('cursor_vaddr', 0),
+                                 STRONY_KURSORA, 'kursora 3')
+        zf5 = sprawdz_zwolnienie(k, P, o, slad, zp[0]['seq'], g5, ZASOB_FB1, D[4].get('fb_vaddr', 0), 768, 'bufora 2')
+        _ = (zk5, zf5)
+    k.w(len([z for z in slad.przedzial(g4, g5) if z['rodzaj'] == ZD['ZWOLNIENIE']]) == 2, f'{P}: dokladnie dwa zwolnienia')
+    st = (qemu or {}).get('status_po_resecie')
+    k.w(True, f'{P}: status urzadzenia QEMU po resecie (informacyjnie, nie dowod wyciszenia DMA): {st!r}')
+
+    # ---------------------------------------------------------------- G5R
+    P, d, o = PUNKTY[6], D[6], obs[6]
+    p6 = obs[6]['rek']['p']
+    g6 = gr[6]
+    k.w(p6[G['W_REINIT']] == W_PRAWDA, f'{P}: virtio_gpu_init po resecie')
+    k.w(d.get('initialized') == 1 and d.get('dev') == p0[G['DEV']] and d.get('has_error') == 0 and
+        d.get('resource_id') == ZASOB_FB0 and d.get('fb_vaddr', 0) != 0 and d.get('cursor_resource_id') == ZASOB_KURSOR
+        and d.get('cursor_vaddr', 0) != 0 and not d.get('rekordy') and d.get('backing_licznik_zwolnione') == 0 and
+        d.get('backing_fence_id') == 2, f'{P}: slot ponownie zainicjalizowany (ten sam dev, liczniki od zera, fence 2)')
+    k.w(sprawdz_backing_fence(k, P, slad, g5, g6, 'ATTACH', ZASOB_KURSOR, 'kursor') is not None and
+        sprawdz_backing_fence(k, P, slad, g5, g6, 'ATTACH', ZASOB_FB0, 'bufor') is not None,
+        f'{P}: ATTACH(3) i ATTACH(1) z fence po resecie')
+    sprawdz_backing_zywy(k, P, o, slad, d.get('fb_vaddr', 0), d.get('fb_pages'), 'bufora 1 (po reinit)', gr[6])
+    sprawdz_backing_zywy(k, P, o, slad, d.get('cursor_vaddr', 0), STRONY_KURSORA, 'kursora 3 (po reinit)', gr[6])
+
+
+# ------------------------------------------------------------------------------------------------ kontrakt i decyzja
+def kontrakt_projekt(toz, toz_sha, uklad):
+    return {'format': FORMAT_KONTRAKTU, 'wersja': 1, 'polityka': POLITYKA, 'status': 'PROJEKT',
+            'scenariusz': 'GPU1', 'kod_scenariusza': KOD_GPU1, 'sesja': toz.get('sesja'), 'punkty': PUNKTY,
+            'tozsamosc_sha256': toz_sha, 'uklad_sha256': uklad.get('uklad_sha256'), 'elf_sha256': uklad.get('elf_sha256'),
+            'polityka_sha256': AW.sha256_json(polityka()), 'narzedzia_commit': None,
+            'uwaga': 'PROJEKT - nie wolno finalizowac wzgledem niezatwierdzonych narzedzi; decyzja = ZABLOKOWANE'}
+
+
+def bledy_kontraktu(kg):
+    if not isinstance(kg, dict) or kg.get('format') != FORMAT_KONTRAKTU or kg.get('wersja') != 1:
+        return ['kontrakt: format / wersja']
+    b = []
+    if kg.get('polityka') != POLITYKA or kg.get('polityka_sha256') != AW.sha256_json(polityka()):
+        b.append('kontrakt: polityka / skrot polityki')
+    if kg.get('scenariusz') != 'GPU1' or kg.get('kod_scenariusza') != KOD_GPU1 or kg.get('punkty') != PUNKTY:
+        b.append('kontrakt: scenariusz / punkty')
+    if not re.fullmatch(SESJA_RE, str(kg.get('sesja'))):
+        b.append('kontrakt: sesja')
+    for n in ('tozsamosc_sha256', 'uklad_sha256', 'elf_sha256'):
+        if not re.fullmatch(r'[0-9a-f]{64}', str(kg.get(n))):
+            b.append(f'kontrakt: {n}')
+    return b
+
+
+def wynik_decyzji(decyzja, kg, odrzucenia=(), braki=(), spelnione=(), blokady=()):
+    zaufany = isinstance(kg, dict) and not bledy_kontraktu(kg)
+    return {'format': FORMAT_DECYZJI, 'polityka': POLITYKA, 'sesja': kg['sesja'] if zaufany else None,
+            'decyzja': decyzja, 'kod': KODY_DECYZJI[decyzja], 'blokady': list(blokady), 'odrzucenia': list(odrzucenia),
+            'braki': list(braki), 'spelnione': list(spelnione),
+            'obowiazkowe': {w: True if decyzja == 'AKCEPTACJA-NATYWNA' else
+                            (False if any(x.startswith((f'{p}:', f'{p}/')) for x in list(odrzucenia) + list(braki)) else None)
+                            for w, p in (('G3', PUNKTY[3]), ('G5', PUNKTY[5]))},
+            'uwaga': 'NO SUCCESS FROM ABSENCE OF PANIC; FENCE IS NOT A GLOBAL DMA BARRIER; DEVICE STATUS 0 IS NOT '
+                     'EXPLICIT DMA STOP; QEMU ONLY, NO IOMMU, NO REAL HARDWARE CLAIM'}
+
+
+class Dowody(AW.Dowody):
+    """Dossier sesji GPU (ten sam mechanizm plikow ze skrotami co awaryjne_6s5a.Dowody, inny format)."""
+    def __init__(self, kat):   # noqa: D401 - nadpisanie formatu
+        self.kat = pathlib.Path(kat)
+        self.braki, self.d, self.com1 = [], None, None
+        try:
+            self.d = json.loads((self.kat / 'dowody.json').read_text())
+        except (OSError, ValueError) as e:
+            self.braki.append(f'dowody.json: {e}')
+            return
+        if not isinstance(self.d, dict) or self.d.get('format') != FORMAT_DOWODOW or self.d.get('wersja') != WERSJA_DOWODOW:
+            self.braki.append('dowody.json: format / wersja')
+            self.d = None
+            return
+        c = self.plik(self.d.get('com1') or {}, 'com1')
+        self.com1 = c.decode('utf-8', 'replace') if c is not None else None
+
+
+ZAKAZANE = (r'\[6S5A-G\] SCENARIUSZ BLAD', r'\[6S5A-F\]', r'\[6S5A-KVM\]', r'\[6S5A-R', r'\[KERNEL-PANIC\]',
+            r'GPU-SAFE: (odmowa|backing zatrzymany|nowy bufor ramki zablokowany|brak miejsca)',
+            r'Reset sprzetu niepotwierdzony', r'\[VIRTIO-GPU-RECOVERY\]', r'\[VIRTIO-GPU\] BLAD')
+
+
+def com1_sekwencja(k, com1):
+    if com1 is None:
+        k.w(None, 'COM1')
+        return
+    ls = AW.linie(com1)
+    wz = [r'^\[6S5A-G\] SONDA virtio_gpu=1$', r'^\[6S5A-G\] SCENARIUSZ START GPU1$']
+    for p in PUNKTY:
+        e = re.escape(p)
+        wz += [rf'^\[6S5A-G\] PUNKT {e} STAN ', rf'^\[6S5A-G\] PUNKT {e} OKNO ms=4000$', rf'^\[6S5A-G\] PUNKT {e} KONIEC-OKNA ']
+    wz.append(r'^\[6S5A-G\] SCENARIUSZ ZAKONCZONY$')
+    AW.sekwencja(k.oc, ls, wz, 'COM1 GPU1')
+    for z in ZAKAZANE:
+        k.w(re.search(z, com1) is None, f'COM1 bez {z!r} (porazka / inny scenariusz / inny artefakt)')
+
+
+def dekoduj_obserwacje(k, dw, o, uklad):
+    gu = uklad['gpu']
+    pola, sym, rozm = gu['pola'], gu['symbole'], gu['rozmiary']
+    pam = {}
+    for n in ('g_diag6s5ag_dowod', 'g_gpu_drivers', 'g_virtio_devices', 'mapa_bitowa', 'mapa_dostepnosci',
+              'g_odmowy_sanityzacji', 'g_zatrzymane_ramki'):
+        opis = (o.get('pamiec') or {}).get(n)
+        b = dw.plik(opis, f'{o.get("punkt")}/{n}') if opis is not None else None
+        if b is not None and len(b) != rozm.get(n):
+            dw.braki.append(f'{o.get("punkt")}/{n}: dlugosc {len(b)} != rozmiar symbolu {rozm.get(n)}')
+            b = None
+        pam[n] = b
+    r = rekord(pam['g_diag6s5ag_dowod'])
+    if isinstance(r, str):
+        k.w(None, f'{o.get("punkt")}: {r}')
+        return None
+    if r['scenariusz'] != KOD_GPU1:
+        k.w(False, f'{o.get("punkt")}: rekord scenariusza {r["scenariusz"]} != GPU1 (artefakt innego scenariusza)')
+        return None
+    drv = sterownik(pam['g_gpu_drivers'], pola) if pam['g_gpu_drivers'] is not None else None
+    dev = None
+    if drv and pam['g_virtio_devices'] is not None:
+        dev = urzadzenie(pam['g_virtio_devices'], pola, drv['dev'], int(sym['g_virtio_devices'], 16))
+    u = lambda n: int.from_bytes(pam[n], 'little') if pam[n] is not None else None  # noqa: E731
+    return {'punkt': o.get('punkt'), 'rek': r, 'drv': drv, 'dev': dev, 'drv_va': int(sym['g_gpu_drivers'], 16),
+            'mapa': pam['mapa_bitowa'], 'dost': pam['mapa_dostepnosci'], 'odmowy': u('g_odmowy_sanityzacji'),
+            'zatrzymane_ramki': u('g_zatrzymane_ramki')}
+
+
+BLEDY_STRUKTURY = AW.BLEDY_STRUKTURY
+
+
+def decyduj(kat, kg, uklad, elf_sha, elf=None):
+    """Czysta funkcja decyzji. Kontrakt PROJEKT / bez narzedzia_commit -> ZABLOKOWANE (bez oceny)."""
+    bk = bledy_kontraktu(kg)
+    if bk:
+        return wynik_decyzji('ZABLOKOWANE', kg, blokady=bk)
+    if kg.get('status') != 'ZATWIERDZONY' or not re.fullmatch(r'[0-9a-f]{40}', str(kg.get('narzedzia_commit'))):
+        return wynik_decyzji('ZABLOKOWANE', kg, blokady=['kontrakt nie jest ZATWIERDZONY albo narzedzia niezatwierdzone '
+                                                          '(brak narzedzia_commit) - PROJEKT nie autoryzuje decyzji'])
+    oc = AW.Ocena()
+    k = Kontekst(oc)
+    dw = Dowody(kat)
+    if dw.d is None:
+        return wynik_decyzji('NIEKOMPLETNE', kg, braki=dw.braki)
+    try:
+        d = dw.d
+        k.w(d.get('scenariusz') == 'GPU1' and d.get('sesja') == kg['sesja'], 'dowody: scenariusz GPU1 i sesja kontraktu')
+        art = d.get('artefakty') or {}
+        k.w(art.get('elf_sha256') == kg['elf_sha256'] == elf_sha == uklad.get('elf_sha256'), 'ELF: dowody == kontrakt == '
+            'podany == uklad')
+        k.w(art.get('uklad_sha256') == kg['uklad_sha256'] == uklad.get('uklad_sha256'), 'uklad: dowody == kontrakt')
+        k.w(art.get('kontrakt_sha256') == AW.sha256_json(kg), 'dowody zwiazane z tym kontraktem')
+        k.w(not uklad.get('braki') and (uklad.get('gpu') or {}).get('kod') == KOD_GPU1, 'uklad GPU1 bez brakow')
+        com1_sekwencja(k, dw.com1)
+        obs = d.get('obserwacje')
+        if not isinstance(obs, list) or [o.get('punkt') for o in obs if isinstance(o, dict)] != PUNKTY:
+            k.w(None, f'obserwacje == punkty kontraktu {PUNKTY} (komplet, kolejnosc)')
+        else:
+            try:
+                e = AW.Elf(elf) if elf is not None and AW.sha256_bajtow(elf) == elf_sha else None
+            except AW.BladElf:
+                e = None
+            shim = {'awaryjny': {'funkcje': uklad['gpu']['funkcje']}}
+            zd = []
+            for o in obs:
+                k.w(o.get('status') == 'PRZECHWYCONY' and o.get('vm_nieruchoma') is True,
+                    f'{o.get("punkt")}: obserwacja kompletna przy nieruchomej VM', brak=True)
+                k.w(o.get('sesja') == kg['sesja'], f'{o.get("punkt")}: obserwacja z sesji kontraktu')
+                r = AW.rejestry(oc, o)
+                if r is not None:
+                    try:
+                        r['RSP'] = int((o.get('rejestry') or {})['RSP'], 16)
+                    except (KeyError, TypeError, ValueError):
+                        pass
+                    AW.w_oknie(oc, dw, o, r, shim, {'elf': e, 'sesja': kg['sesja']})
+                zd.append(dekoduj_obserwacje(k, dw, o, uklad))
+            if None not in zd:
+                ocen_punkty(k, zd, d.get('qemu'))
+        koniec = d.get('koniec') or {}
+        k.w(koniec.get('powod') == 'ZAKONCZONO-PO-OBSERWACJACH' if koniec else None,
+            'sesja zakonczona przez adapter po komplecie obserwacji', brak=True)
+    except BLEDY_STRUKTURY as ex:
+        oc.braki.append(f'dowody: struktura nieprawidlowa ({type(ex).__name__}: {ex}) - ocena przerwana')
+    oc.braki += [b for b in dw.braki if b not in oc.braki]
+    dec = 'ODRZUCONE' if oc.odrzucenia else ('NIEKOMPLETNE' if oc.braki or not oc.spelnione else 'AKCEPTACJA-NATYWNA')
+    return wynik_decyzji(dec, kg, oc.odrzucenia, oc.braki, oc.spelnione)
+
+
+def main(argv=None):   # pragma: no cover - CLI
+    a = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    s = a.add_subparsers(dest='cmd', required=True)
+    u = s.add_parser('uklad')
+    u.add_argument('elf')
+    u.add_argument('wyjscie')
+    s.add_parser('polityka')
+    kp = s.add_parser('kontrakt-projekt')
+    kp.add_argument('--tozsamosc', required=True)
+    kp.add_argument('--uklad', required=True)
+    kp.add_argument('--wyjscie', required=True)
+    dc = s.add_parser('decyduj')
+    for x in ('--katalog', '--kontrakt', '--uklad', '--elf'):
+        dc.add_argument(x, required=True)
+    o = a.parse_args(argv)
+    if o.cmd == 'uklad':
+        w = zbuduj_uklad(o.elf)
+        pathlib.Path(o.wyjscie).write_text(json.dumps(w, indent=1, sort_keys=True) + '\n')
+        print(json.dumps({'uklad_sha256': w['uklad_sha256'], 'braki': w['braki']}))
+        return 0 if not w['braki'] else 3
+    if o.cmd == 'polityka':
+        print(json.dumps(polityka(), indent=1, ensure_ascii=False))
+        return 0
+    if o.cmd == 'kontrakt-projekt':
+        toz = json.loads(pathlib.Path(o.tozsamosc).read_text())
+        u = json.loads(pathlib.Path(o.uklad).read_text())
+        kg = kontrakt_projekt(toz, AW.sha256_pliku(o.tozsamosc), u)
+        pathlib.Path(o.wyjscie).write_text(json.dumps(kg, indent=1, sort_keys=True) + '\n')
+        print(json.dumps({'status': kg['status'], 'bledy': bledy_kontraktu(kg)}))
+        return 0
+    kg = json.loads(pathlib.Path(o.kontrakt).read_text())
+    u = json.loads(pathlib.Path(o.uklad).read_text())
+    elf = pathlib.Path(o.elf).read_bytes()
+    w = decyduj(o.katalog, kg, u, hashlib.sha256(elf).hexdigest(), elf)
+    print(json.dumps({'decyzja': w['decyzja'], 'kod': w['kod']}))
+    return w['kod']
+
+
+if __name__ == '__main__':
+    sys.exit(main())
