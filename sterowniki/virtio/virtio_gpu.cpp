@@ -748,7 +748,9 @@ bool virtio_gpu_cmd_resource_create_2d(
 
     /* Zabezpieczenie przed overflow */
     if (width > 4096 || height > 4096) return false;
-    if(drv->resource_id&&drv->fb_vaddr&&drv->fb_width==width&&drv->fb_height==height)
+    // GPU-MODESET-R: rowne wymiary nie dowodza tozsamosci zasobu. CREATE pomijany wylacznie dla zasobu o TEJ SAMEJ
+    // tozsamosci, ktory juz istnieje jako aktywny; inny identyfikator wymaga rzeczywistego, udanego CREATE.
+    if(drv->resource_id==resource_id&&drv->resource_created&&drv->fb_vaddr&&drv->fb_width==width&&drv->fb_height==height)
         return true;
 
     const uint64_t stride = static_cast<uint64_t>(width) * 4ULL;
@@ -1527,8 +1529,17 @@ bool virtio_gpu_setup_framebuffer(VirtioGpuDriver* drv, uint32_t width, uint32_t
     /*
      * 0. Jesli istnial poprzedni niezwolniony zasob oczekujacy, posprzataj go
      */
+    const uint32_t przywracany=drv->old_resource_id;   // GPU-MODESET-R: tozsamosc zasobu przywracanego przez krok 0
     if(drv->old_resource_id&&drv->initial_scanout_pending&&!drv->old_scanout_pending) {
         if(!virtio_gpu_rollback_modeset(drv))return false;
+        // GPU-MODESET-R: wycofanie zmienilo aktywny zasob - ponowna ocena stanu transakcji przed kontynuacja.
+        // Zadanie spelnia przywrocony zasob tylko, gdy to dokladnie on (tozsamosc), istnieje z backingiem,
+        // ma potwierdzony scanout i zadane wymiary; wtedy bez CREATE/ATTACH (jak wczesny powrot powyzej).
+        if(drv->resource_id==przywracany&&drv->resource_created&&drv->backing_attached&&drv->fb_vaddr&&
+           drv->scanout_set&&!drv->initial_scanout_pending&&drv->fb_width==width&&drv->fb_height==height){
+            gpu_klog("[VIRTIO-GPU] Modeset: zadanie spelnia przywrocony zasob po wycofaniu (bez nowego zasobu).");
+            return true;
+        }
     }
     virtio_gpu_free_stale_resource(drv);
     // GPU-SAFE: nie nadpisujemy pol old_* z nierozwiazanym zasobem i nie przydzielamy nowego backingu, dopoki

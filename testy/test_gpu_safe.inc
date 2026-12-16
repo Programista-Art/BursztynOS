@@ -474,3 +474,313 @@ void test_gpu_safe_zwykly_cykl() {
     TEST_ASSERT(drv->backing_zatrzymanych == 0 && drv->backing_licznik_zatrzymane == 0, "brak zatrzyman w zwyklym cyklu");
 #endif
 }
+
+// =====================================================================================================================
+// 6-S.5a-GPU-MODESET-R: tozsamosc zasobu urzadzenia w transakcji modesetu (model istnienia zasobow wyroczni).
+//
+// Stan wejsciowy przypadkow: A = potwierdzony scanout (pelna klatka), B = przygotowany aktywny zasob z oczekujacym
+// pierwszym scanoutem (prepare_only), old = A, old_scanout_pending = false. Wyrocznia z model_zasobow odpowiada na
+// komende do nieistniejacego zasobu ERR_INVALID_RESOURCE_ID (odwzorowanie zrodla QEMU, nie obserwacja natywna) i
+// zglasza naruszenie dla ATTACH bez udanego CREATE tej tozsamosci. Asercje kompiluja sie na sterowniku sprzed korekty.
+// =====================================================================================================================
+namespace {
+
+struct GmAB { void* a_fb = nullptr; uint32_t a_id = 0; void* b_fb = nullptr; uint32_t b_id = 0; uint32_t a_w = 0, a_h = 0; };
+
+void gm_slad(const char* etap, size_t od) {
+    std::printf("  [SLAD] %s:", etap);
+    for (size_t i = od; i < g_gpu_wyrocznia.slad.size(); ++i) std::printf(" %s", g_gpu_wyrocznia.slad[i].c_str());
+    std::printf("\n");
+}
+
+void gm_stan(const char* etap, const VirtioGpuDriver* drv) {
+    std::printf("  [STAN] %s: aktywny=%u(%s) %ux%u fb=%p pending=%d old=%u(%s) zatrzymanych=%u scanout_urz=%u "
+                "backingi=%zu zwolnien=%zu attach_nieistn=%u komend_nieistn=%u naruszen=%zu\n",
+                etap, drv->resource_id, g_gpu_wyrocznia.stan_zasobu(drv->resource_id), drv->fb_width, drv->fb_height,
+                drv->fb_vaddr, int(drv->initial_scanout_pending), drv->old_resource_id,
+                drv->old_resource_id ? g_gpu_wyrocznia.stan_zasobu(drv->old_resource_id) : "-", drv->backing_zatrzymanych,
+                g_gpu_wyrocznia.scanout_zasob, g_host_fb_allocs.size(), g_host_fb_zwolnienia.size(),
+                g_gpu_wyrocznia.attach_nieistniejacy, g_gpu_wyrocznia.komend_nieistniejacy, g_gpu_wyrocznia.naruszenia.size());
+}
+
+VirtioGpuDriver* gm_start(VirtioPciDevice* dev) {
+    g_gpu_wyrocznia.model_zasobow = true;   // przed virtio_gpu_init: wyrocznia zna kazdy CREATE od poczatku
+    return gs_start(dev);
+}
+
+// Stan wejsciowy A (potwierdzony) + B (oczekujacy pierwszy scanout).
+bool gm_ab(VirtioGpuDriver* drv, GmAB* s, uint32_t bw = 1024, uint32_t bh = 768) {
+    s->a_fb = drv->fb_vaddr; s->a_id = drv->resource_id; s->a_w = drv->fb_width; s->a_h = drv->fb_height;
+    if (drv->initial_scanout_pending || g_gpu_wyrocznia.scanout_zasob != s->a_id) return false;
+    if (!virtio_gpu_setup_framebuffer(drv, bw, bh, true)) return false;
+    s->b_fb = drv->fb_vaddr; s->b_id = drv->resource_id;
+    return drv->initial_scanout_pending && drv->old_resource_id == s->a_id && !drv->old_scanout_pending &&
+           s->b_id != s->a_id && g_gpu_wyrocznia.istnieje(s->b_id) && g_gpu_wyrocznia.istnieje(s->a_id);
+}
+
+// Tozsamosc po stronie urzadzenia i wlasnosc pamieci aktywnego (i ewentualnie starego) zasobu.
+bool gm_spojny(const VirtioGpuDriver* drv) {
+    if (!g_gpu_wyrocznia.istnieje(drv->resource_id) || !gs_fb_zyje(drv->fb_vaddr)) return false;
+    if (g_gpu_wyrocznia.przylaczone[drv->resource_id].empty()) return false;
+    if (drv->old_resource_id && (!g_gpu_wyrocznia.istnieje(drv->old_resource_id) || !gs_fb_zyje(drv->old_fb_vaddr))) return false;
+    return g_gpu_wyrocznia.attach_nieistniejacy == 0 && g_gpu_wyrocznia.naruszenia.empty();
+}
+
+size_t gm_ile(uint32_t typ, size_t od) {
+    size_t n = 0;
+    for (size_t i = od; i < g_mock.gpu_commands_seen.size(); ++i) n += g_mock.gpu_commands_seen[i] == typ;
+    return n;
+}
+
+}  // namespace
+
+// A potwierdzony, B oczekujacy, zadanie wymiarow A (sekwencja A-H dyrektywy).
+void test_gpu_modeset_r_wymiary_a() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A potwierdzony + B oczekujacy");
+    gm_stan("przed", drv);
+    const size_t sl = g_gpu_wyrocznia.slad.size(), kom = g_mock.gpu_commands_seen.size(), zw = g_host_fb_zwolnienia.size();
+    const uint32_t utw = g_gpu_wyrocznia.utworzonych;
+    const bool ok = virtio_gpu_setup_framebuffer(drv, s.a_w, s.a_h, true);
+    gm_slad("zadanie wymiarow A", sl); gm_stan("po", drv);
+    TEST_ASSERT(g_gpu_wyrocznia.attach_nieistniejacy == 0, "brak ATTACH do nieistniejacego zasobu");
+    TEST_ASSERT(gs_brak_naruszen(), "wyrocznia: brak naruszen");
+    TEST_ASSERT(ok, "zadanie spelnione");
+    TEST_ASSERT(drv->resource_id == s.a_id && drv->fb_vaddr == s.a_fb && !drv->initial_scanout_pending &&
+                drv->old_resource_id == 0, "aktywny = przywrocony A (tozsamosc, backing, potwierdzony scanout)");
+    TEST_ASSERT(g_gpu_wyrocznia.scanout_zasob == s.a_id, "scanout urzadzenia na A");
+    TEST_ASSERT(!gs_fb_zyje(s.b_fb) && g_host_fb_zwolnienia.size() == zw + 1, "backing B zwolniony po potwierdzonym DETACH (jedno zwolnienie)");
+    TEST_ASSERT(drv->backing_zatrzymanych == 0, "brak zatrzyman");
+    TEST_ASSERT(gm_spojny(drv), "spojna tozsamosc i wlasnosc");
+    TEST_ASSERT(g_gpu_wyrocznia.utworzonych == utw && gm_ile(VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING, kom) == 0,
+                "brak zbednego CREATE/ATTACH (A spelnia zadanie)");
+    void* a2 = nullptr; uint32_t z2 = 0;
+    TEST_ASSERT(gs_modeset(drv, &a2, &z2, true, 800, 600) && gm_spojny(drv), "kolejny modeset nie jest zablokowany");
+}
+
+// A potwierdzony, B oczekujacy, zadanie niezwiazanych wymiarow C.
+void test_gpu_modeset_r_wymiary_c() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A + B");
+    const size_t sl = g_gpu_wyrocznia.slad.size();
+    const bool ok = virtio_gpu_setup_framebuffer(drv, 800, 600, true);
+    gm_slad("zadanie C", sl); gm_stan("po", drv);
+    TEST_ASSERT(ok && gs_brak_naruszen(), "C przygotowany, brak naruszen");
+    TEST_ASSERT(drv->old_resource_id == s.a_id && drv->fb_width == 800 && drv->resource_id != s.a_id, "C aktywny, A zachowany jako stary");
+    TEST_ASSERT(!gs_fb_zyje(s.b_fb), "B zwolniony");
+    TEST_ASSERT(gm_spojny(drv), "spojna tozsamosc (CREATE tej tozsamosci przed ATTACH)");
+}
+
+// Udane wycofanie bez zbednego tworzenia zasobu: dokladna sekwencja polecen.
+void test_gpu_modeset_r_wycofanie_bez_create() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A + B");
+    const size_t kom = g_mock.gpu_commands_seen.size();
+    TEST_ASSERT(virtio_gpu_setup_framebuffer(drv, s.a_w, s.a_h, true), "zadanie wymiarow A");
+    std::vector<uint32_t> sek(g_mock.gpu_commands_seen.begin() + long(kom), g_mock.gpu_commands_seen.end());
+    TEST_ASSERT(sek == (std::vector<uint32_t>{VIRTIO_GPU_CMD_RESOURCE_DETACH_BACKING, VIRTIO_GPU_CMD_RESOURCE_UNREF}),
+                "polecenia = DETACH(B), UNREF(B); bez CREATE, ATTACH, SET_SCANOUT");
+    TEST_ASSERT(std::string(g_gpu_wyrocznia.stan_zasobu(s.b_id)) == "USUNIETY" && gm_spojny(drv), "B usuniety, A spojny");
+}
+
+// Udane wycofanie, potem rzeczywiscie nowy zasob: CREATE tej tozsamosci przed ATTACH.
+void test_gpu_modeset_r_wycofanie_potem_nowy() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A + B");
+    TEST_ASSERT(virtio_gpu_setup_framebuffer(drv, s.a_w, s.a_h, true), "wycofanie do A");
+    const size_t sl = g_gpu_wyrocznia.slad.size();
+    TEST_ASSERT(virtio_gpu_setup_framebuffer(drv, 1920, 1080, true), "nowy zasob");
+    gm_slad("nowy zasob po wycofaniu", sl);
+    const uint32_t n = drv->resource_id;
+    char c[32], a[32]; std::snprintf(c, sizeof c, "CREATE(%u)=OK", n); std::snprintf(a, sizeof a, "ATTACH(%u)=OK", n);
+    size_t ic = SIZE_MAX, ia = SIZE_MAX;
+    for (size_t i = sl; i < g_gpu_wyrocznia.slad.size(); ++i) {
+        if (g_gpu_wyrocznia.slad[i] == c && ic == SIZE_MAX) ic = i;
+        if (g_gpu_wyrocznia.slad[i] == a && ia == SIZE_MAX) ia = i;
+    }
+    TEST_ASSERT(ic != SIZE_MAX && ia != SIZE_MAX && ic < ia, "udany CREATE nowej tozsamosci poprzedza ATTACH");
+    TEST_ASSERT(n != s.a_id && drv->old_resource_id == s.a_id && gm_spojny(drv), "nowy aktywny, A stary, spojnosc");
+}
+
+// Istniejacy zasob o identycznych wymiarach, inna tozsamosc: CREATE nie moze byc pominiety.
+void test_gpu_modeset_r_te_same_wymiary_inna_tozsamosc() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    const uint32_t inny = 7;
+    TEST_ASSERT(!g_gpu_wyrocznia.istnieje(inny), "zasob 7 nie istnieje");
+    const size_t kom = g_mock.gpu_commands_seen.size();
+    const bool ok = virtio_gpu_cmd_resource_create_2d(drv, inny, VIRTIO_GPU_FORMAT_B8G8R8X8_UNORM, drv->fb_width, drv->fb_height);
+    std::printf("  [STAN] create_2d(7, wymiary aktywnego %ux%u) = %d, CREATE wyslanych=%zu, zasob 7: %s\n", drv->fb_width,
+                drv->fb_height, int(ok), gm_ile(VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, kom), g_gpu_wyrocznia.stan_zasobu(inny));
+    TEST_ASSERT(gm_ile(VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, kom) == 1, "rowne wymiary nie dowodza tozsamosci: CREATE(7) wyslany");
+    TEST_ASSERT(ok && g_gpu_wyrocznia.istnieje(inny), "zasob 7 utworzony w urzadzeniu");
+    TEST_ASSERT(virtio_gpu_cmd_resource_unref(drv, inny) && !g_gpu_wyrocznia.istnieje(inny), "sprzatanie zasobu 7");
+    // Ten sam zasob (aktywny) - istniejacy, bez ponownego CREATE.
+    const size_t kom2 = g_mock.gpu_commands_seen.size();
+    TEST_ASSERT(virtio_gpu_cmd_resource_create_2d(drv, drv->resource_id, VIRTIO_GPU_FORMAT_B8G8R8X8_UNORM, drv->fb_width, drv->fb_height) &&
+                gm_ile(VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, kom2) == 0, "aktywny zasob tej samej tozsamosci: bez ponownego CREATE");
+    TEST_ASSERT(gs_brak_naruszen() && g_gpu_wyrocznia.create_istniejacego == 0, "brak naruszen, brak CREATE istniejacego");
+}
+
+// Odrzucony CREATE: brak ATTACH, brak alokacji, transakcja zakonczona bezpiecznie.
+void test_gpu_modeset_r_create_odrzucony() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A + B");
+    gs_regula(VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, 0, GpuAkcjaUrzadzenia::ODRZUC);
+    const size_t kom = g_mock.gpu_commands_seen.size(), fb = g_host_fb_allocs.size();
+    const bool ok = virtio_gpu_setup_framebuffer(drv, 800, 600, true);
+    gm_stan("po odrzuconym CREATE", drv);
+    TEST_ASSERT(!ok, "modeset nieudany");
+    TEST_ASSERT(gm_ile(VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING, kom) == 0, "brak ATTACH po nieudanym CREATE");
+    TEST_ASSERT(g_host_fb_allocs.size() == fb - 1, "brak nowego backingu (B zwolniony przez wycofanie)");
+    TEST_ASSERT(drv->resource_id == s.a_id && gm_spojny(drv) && gs_brak_naruszen(), "A aktywny i spojny");
+    void* x = nullptr; uint32_t zx = 0;
+    TEST_ASSERT(gs_modeset(drv, &x, &zx, true, 800, 600) && gm_spojny(drv), "kolejny modeset po odrzuceniu");
+}
+
+// Odrzucony ATTACH: DETACH z fence, zwolnienie dopiero po potwierdzeniu, nowy zasob usuniety.
+void test_gpu_modeset_r_attach_odrzucony() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A + B");
+    gs_regula(VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING, 0, GpuAkcjaUrzadzenia::ODRZUC);
+    const size_t sl = g_gpu_wyrocznia.slad.size();
+    const bool ok = virtio_gpu_setup_framebuffer(drv, 800, 600, true);
+    gm_slad("odrzucony ATTACH", sl); gm_stan("po", drv);
+    TEST_ASSERT(!ok && gs_brak_naruszen(), "modeset nieudany, brak naruszen");
+    TEST_ASSERT(drv->resource_id == s.a_id && gm_spojny(drv) && drv->backing_zatrzymanych == 0, "A aktywny, nowy backing zwolniony po potwierdzonym DETACH");
+}
+
+// Nierozstrzygniete CREATE albo ATTACH (wykonane bez odpowiedzi).
+void test_gpu_modeset_r_nierozstrzygniete() {
+    {
+        VirtioPciDevice dev{}; GsScope g;
+        VirtioGpuDriver* drv = gm_start(&dev);
+        TEST_ASSERT(drv, "GPU gotowe");
+        GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A + B");
+        gs_regula(VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, 0, GpuAkcjaUrzadzenia::WYKONAJ_BEZ_ODPOWIEDZI);
+        const size_t kom = g_mock.gpu_commands_seen.size(), fb = g_host_fb_allocs.size();
+        gs_czas_atrapy();
+        const bool ok = virtio_gpu_setup_framebuffer(drv, 800, 600, true);
+        g_host_use_mock_time = false;
+        gm_stan("CREATE bez odpowiedzi", drv);
+        TEST_ASSERT(!ok && gm_ile(VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING, kom) == 0, "CREATE nierozstrzygniety: brak ATTACH");
+        TEST_ASSERT(g_host_fb_allocs.size() == fb - 1 && gs_fb_zyje(s.a_fb) && gs_brak_naruszen(), "brak nowego backingu, A zywy");
+        TEST_ASSERT(g_gpu_wyrocznia.attach_nieistniejacy == 0, "brak ATTACH do nieistniejacego");
+    }
+    {
+        VirtioPciDevice dev{}; GsScope g;
+        VirtioGpuDriver* drv = gm_start(&dev);
+        TEST_ASSERT(drv, "GPU gotowe");
+        GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A + B");
+        gs_regula(VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING, 0, GpuAkcjaUrzadzenia::WYKONAJ_BEZ_ODPOWIEDZI);
+        const size_t fb = g_host_fb_allocs.size();
+        gs_czas_atrapy();
+        const bool ok = virtio_gpu_setup_framebuffer(drv, 800, 600, true);
+        g_host_use_mock_time = false;
+        gm_stan("ATTACH bez odpowiedzi", drv);
+        TEST_ASSERT(!ok && gs_brak_naruszen(), "ATTACH nierozstrzygniety: brak zwolnienia przylaczonego backingu");
+        TEST_ASSERT(g_host_fb_allocs.size() == fb, "nowy backing zachowany (B zwolniony, nowy zatrzymany)");
+        TEST_ASSERT(g_gpu_wyrocznia.attach_nieistniejacy == 0 && gs_fb_zyje(s.a_fb), "brak ATTACH do nieistniejacego, A zywy");
+    }
+}
+
+// Odrzucony DETACH podczas wycofania: B zatrzymany, transakcja NIE jest kontynuowana.
+void test_gpu_modeset_r_detach_odrzucony_przy_wycofaniu() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A + B");
+    gs_regula(VIRTIO_GPU_CMD_RESOURCE_DETACH_BACKING, s.b_id, GpuAkcjaUrzadzenia::ODRZUC);
+    const size_t kom = g_mock.gpu_commands_seen.size();
+    const bool ok = virtio_gpu_setup_framebuffer(drv, s.a_w, s.a_h, true);
+    gm_stan("odrzucony DETACH(B)", drv);
+    TEST_ASSERT(!ok, "nierozstrzygniete wycofanie: transakcja nieudana");
+    TEST_ASSERT(gs_fb_zyje(s.b_fb) && gs_zatrzymany(drv, s.b_fb, s.b_id, GpuBackingStan::DOSTEP_MOZLIWY), "B zatrzymany z tozsamoscia");
+    TEST_ASSERT(gm_ile(VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, kom) == 0 && gm_ile(VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING, kom) == 0,
+                "brak kontynuacji transakcji (CREATE/ATTACH)");
+    TEST_ASSERT(gs_brak_naruszen() && g_gpu_wyrocznia.attach_nieistniejacy == 0, "brak naruszen");
+}
+
+// Retencja terminalna blokuje ponowne uzycie identyfikatora zatrzymanego zasobu.
+void test_gpu_modeset_r_retencja_blokuje_id() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A + B");
+    gs_regula(VIRTIO_GPU_CMD_RESOURCE_DETACH_BACKING, s.b_id, GpuAkcjaUrzadzenia::ODRZUC);
+    TEST_ASSERT(!virtio_gpu_setup_framebuffer(drv, s.a_w, s.a_h, true), "B zatrzymany");
+    const size_t kom = g_mock.gpu_commands_seen.size(), fb = g_host_fb_allocs.size();
+    for (int i = 0; i < 2; ++i)
+        TEST_ASSERT(!virtio_gpu_setup_framebuffer(drv, i ? 1920 : 800, i ? 1080 : 600, true), "kolejny modeset zablokowany");
+    TEST_ASSERT(gm_ile(VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, kom) == 0 && g_host_fb_allocs.size() == fb, "brak CREATE (ponownego uzycia id) i alokacji");
+    TEST_ASSERT(gs_zatrzymany(drv, s.b_fb, s.b_id, GpuBackingStan::DOSTEP_MOZLIWY) && drv->resource_id == s.a_id && gs_brak_naruszen(),
+                "rekord nienaruszony, A aktywny");
+}
+
+// Powtarzane cykle: B oczekujacy -> zadanie wymiarow A.
+void test_gpu_modeset_r_powtarzane() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    for (int i = 0; i < 4; ++i) {
+        GmAB s; TEST_ASSERT(gm_ab(drv, &s, i % 2 ? 1920 : 1024, i % 2 ? 1080 : 768), "stan A + B");
+        TEST_ASSERT(virtio_gpu_setup_framebuffer(drv, s.a_w, s.a_h, true), "zadanie wymiarow A");
+        TEST_ASSERT(drv->resource_id == s.a_id && !gs_fb_zyje(s.b_fb) && gm_spojny(drv), "A aktywny, B zwolniony");
+        TEST_ASSERT(g_host_fb_allocs.size() == 1 && drv->backing_zatrzymanych == 0, "jeden backing, brak zatrzyman");
+    }
+    gm_stan("po 4 cyklach", drv);
+    TEST_ASSERT(g_gpu_wyrocznia.komend_nieistniejacy == 0 && gs_brak_naruszen(), "brak komend do nieistniejacych zasobow");
+}
+
+// Zwykly udany modeset z prezentacja i zatwierdzeniem (model istnienia zasobow wlaczony).
+void test_gpu_modeset_r_pozytywny() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    void* a = nullptr; uint32_t za = 0;
+    TEST_ASSERT(gs_modeset(drv, &a, &za, true), "przygotowany modeset");
+    TEST_ASSERT(virtio_gpu_transfer_and_flush(drv, 0, 0, drv->fb_width, drv->fb_height) && !drv->initial_scanout_pending,
+                "pierwsza pelna prezentacja");
+    TEST_ASSERT(g_gpu_wyrocznia.scanout_zasob == drv->resource_id, "scanout urzadzenia na nowym zasobie");
+    virtio_gpu_free_stale_resource(drv);
+    TEST_ASSERT(!gs_fb_zyje(a) && drv->old_resource_id == 0 && !g_gpu_wyrocznia.istnieje(za), "A zwolniony i usuniety po zatwierdzeniu");
+    TEST_ASSERT(gm_spojny(drv) && g_gpu_wyrocznia.komend_nieistniejacy == 0, "spojnosc, brak komend do nieistniejacych");
+}
+
+// Zwykle wycofanie (bezposrednie API) z modelem istnienia zasobow.
+void test_gpu_modeset_r_zwykle_wycofanie() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A + B");
+    TEST_ASSERT(virtio_gpu_rollback_modeset(drv), "wycofanie udane");
+    TEST_ASSERT(drv->resource_id == s.a_id && drv->fb_vaddr == s.a_fb && !gs_fb_zyje(s.b_fb) && !g_gpu_wyrocznia.istnieje(s.b_id),
+                "A aktywny, B zwolniony i usuniety");
+    TEST_ASSERT(gm_spojny(drv) && g_gpu_wyrocznia.komend_nieistniejacy == 0, "spojnosc");
+}
+
+// Kursor i scanout: zasob kursora i scanout urzadzenia nienaruszone przez wycofanie do wymiarow A.
+void test_gpu_modeset_r_kursor_i_scanout() {
+    VirtioPciDevice dev{}; GsScope g;
+    VirtioGpuDriver* drv = gm_start(&dev);
+    TEST_ASSERT(drv, "GPU gotowe");
+    TEST_ASSERT(gs_kursor_init(drv) && g_gpu_wyrocznia.istnieje(3), "kursor (zasob 3) utworzony");
+    GmAB s; TEST_ASSERT(gm_ab(drv, &s), "stan A + B");
+    TEST_ASSERT(s.b_id != 3, "B nie uzywa identyfikatora kursora");
+    TEST_ASSERT(virtio_gpu_setup_framebuffer(drv, s.a_w, s.a_h, true), "zadanie wymiarow A");
+    TEST_ASSERT(g_gpu_wyrocznia.istnieje(3) && !g_gpu_wyrocznia.przylaczone[3].empty(), "kursor istnieje i ma backing");
+    TEST_ASSERT(g_gpu_wyrocznia.scanout_zasob == s.a_id && drv->resource_id == s.a_id && gm_spojny(drv), "scanout na A");
+}

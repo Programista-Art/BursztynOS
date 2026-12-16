@@ -368,6 +368,10 @@ static void* host_phys_to_virt(uint64_t paddr) {
 #include "mock_gpu_scanout.h"
 #include "gpu_wyrocznia_backingu.h"   // 6-S.5a-GPU-SAFE: niezalezny model dostepu urzadzenia do backingu
 static GpuWyroczniaBackingu g_gpu_wyrocznia;
+// GPU-MODESET-R: przesuniecia pola resource_id uzyte przez model istnienia zasobow wyroczni.
+static_assert(offsetof(VirtioGpuSetScanout, resource_id) == 44 && offsetof(VirtioGpuResourceFlush, resource_id) == 40 &&
+              offsetof(VirtioGpuTransferToHost2d, resource_id) == 48 && offsetof(VirtioGpuResourceCreate2d, resource_id) == 24 &&
+              offsetof(VirtioGpuResourceAttachBacking, resource_id) == 24, "uklad polecen VirtIO-GPU");
 static std::set<void*> g_host_fb_odmowa;            // GPU-SAFE: VA, dla ktorych fizyczne zwolnienie jest odmowione (slot terminalny)
 static std::map<void*, uint32_t> g_host_fb_zwolnienia;   // GPU-SAFE: liczba prob fizycznego zwolnienia per VA
 static std::vector<std::set<uint64_t>> gpu_oczekujace_attach();
@@ -1074,9 +1078,15 @@ void host_mmio_write16(volatile void* addr, uint16_t val) {
                                     const auto* req_hdr = static_cast<const VirtioGpuCtrlHdr*>(vreq);
                                     auto* resp_hdr = static_cast<VirtioGpuCtrlHdr*>(vresp);
                                     g_mock.gpu_commands_seen.push_back(req_hdr->type);
-                                    if (wykonaj_gpu && req_hdr->type != g_mock.gpu_fail_cmd_type)
+                                    // GPU-MODESET-R: model istnienia zasobu (tylko g_gpu_wyrocznia.model_zasobow) - komenda do
+                                    // nieistniejacego zasobu nie ma skutku i dostaje odpowiedz bledu urzadzenia (wg QEMU).
+                                    const uint32_t blad_zasobu = (wykonaj_gpu && req_hdr->type != g_mock.gpu_fail_cmd_type) ?
+                                        g_gpu_wyrocznia.sprawdz_zasob(req_hdr->type, vreq, req_len) : 0;
+                                    if (wykonaj_gpu && req_hdr->type != g_mock.gpu_fail_cmd_type && !blad_zasobu)
                                         g_gpu_wyrocznia.wykonaj(req_hdr->type, vreq, req_len);
-                                    if(req_hdr->type!=g_mock.gpu_fail_cmd_type&&!g_mock.gpu_override_resp_type)
+                                    if (blad_zasobu == 0 && akcja_gpu == GpuAkcjaUrzadzenia::WYKONAJ_BEZ_ODPOWIEDZI)
+                                        g_gpu_wyrocznia.oznacz_bez_odpowiedzi(req_hdr->type, vreq, req_len);
+                                    if(req_hdr->type!=g_mock.gpu_fail_cmd_type&&!g_mock.gpu_override_resp_type&&!blad_zasobu)
                                         gpu_scanout_model.execute(vreq,req_len);
                                     if(g_mock.gpu_capture_transfer&&req_hdr->type==VIRTIO_GPU_CMD_TRANSFER_TO_HOST_2D) {
                                         auto* drv=virtio_gpu_get_driver(0);
@@ -1109,6 +1119,7 @@ void host_mmio_write16(volatile void* addr, uint16_t val) {
                                             resp_hdr->type = (g_mock.gpu_override_resp_type > 0) ? g_mock.gpu_override_resp_type : VIRTIO_GPU_RESP_OK_NODATA;
                                         }
                                         used_len = sizeof(VirtioGpuCtrlHdr);
+                                        if (blad_zasobu) resp_hdr->type = blad_zasobu;
                                         if (akcja_gpu == GpuAkcjaUrzadzenia::ODRZUC) resp_hdr->type = VIRTIO_GPU_RESP_ERR_INVALID_PARAMETER;
                                         if (akcja_gpu == GpuAkcjaUrzadzenia::ODRZUC_PO_WYKONANIU) resp_hdr->type = VIRTIO_GPU_RESP_ERR_UNSPEC;
                                         if (akcja_gpu == GpuAkcjaUrzadzenia::NIEOCZEKIWANA) resp_hdr->type = VIRTIO_GPU_RESP_OK_DISPLAY_INFO;
@@ -7798,6 +7809,21 @@ int main() {
     RUN_TEST(test_gpu_safe_pojemnosc_i_blokada);
 #endif
     RUN_TEST(test_gpu_safe_zwykly_cykl);
+    // 6-S.5a-GPU-MODESET-R
+    RUN_TEST(test_gpu_modeset_r_wymiary_a);
+    RUN_TEST(test_gpu_modeset_r_wymiary_c);
+    RUN_TEST(test_gpu_modeset_r_wycofanie_bez_create);
+    RUN_TEST(test_gpu_modeset_r_wycofanie_potem_nowy);
+    RUN_TEST(test_gpu_modeset_r_te_same_wymiary_inna_tozsamosc);
+    RUN_TEST(test_gpu_modeset_r_create_odrzucony);
+    RUN_TEST(test_gpu_modeset_r_attach_odrzucony);
+    RUN_TEST(test_gpu_modeset_r_nierozstrzygniete);
+    RUN_TEST(test_gpu_modeset_r_detach_odrzucony_przy_wycofaniu);
+    RUN_TEST(test_gpu_modeset_r_retencja_blokuje_id);
+    RUN_TEST(test_gpu_modeset_r_powtarzane);
+    RUN_TEST(test_gpu_modeset_r_pozytywny);
+    RUN_TEST(test_gpu_modeset_r_zwykle_wycofanie);
+    RUN_TEST(test_gpu_modeset_r_kursor_i_scanout);
 #if BURSZTYNDIAGVIRTIOINPUTINIT
     RUN_TEST(test_input_activation_emergency_exception_record);
 #endif
