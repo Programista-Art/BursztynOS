@@ -11,6 +11,12 @@ Do kopii trafiaja: pliki nakladki (narzedzia/fixtures/diag6s5a_g/*.h, *.inc) ora
 Wynik: KATALOG/.diag6s5ag.json (scenariusz, zmienione pliki z sumami SHA-256 przed/po, sumy plikow nakladki).
 Nie dotyka repozytorium roboczego. Odmawia, gdy KATALOG jest repozytorium git albo nakladka jest juz obecna
 (takze nakladka FAIL-PREP: jeden artefakt = jedna nakladka).
+
+6-S.5a-GPU-NATIVE-FINAL (artefakt GPU1-R, rekord wersja 2): trzy dodatkowe kotwice virtio_gpu.cpp - kasowanie zapisu
+zakonczenia na poczatku virtio_gpu_execute_locked (G_EXE), zapis zakonczenia na wejsciu
+virtio_gpu_finish_completion_locked (G_FIN) - oraz zmieniona kotwica petli potwierdzenia resetu (G_RP): jedyny odczyt
+statusu przypisany do zmiennej lokalnej, ktora steruje TA SAMA decyzja i trafia do dowodu (zadnego drugiego odczytu).
+Zadna kotwica nie zmienia polecenia, odpowiedzi, wyniku, decyzji backingu ani PMM.
 """
 import argparse
 import hashlib
@@ -103,20 +109,38 @@ G_KUR3 = ('    drv->cursor_faulted = true;\n    return false;\n}\n\nstatic void 
           '    drv->cursor_faulted = true;\n    diag6s5ag_kursor_wynik(false);\n    return false;\n}\n\n'
           'static void virtio_gpu_cursor_release_locked')
 G_RZ = ('        virtio_pci_set_status(drv->dev, VIRTIO_STATUS_RESET);\n',
-        '        diag6s5ag_reset(ZD_RESET_ZADANIE, reinterpret_cast<uint64_t>(drv->dev), 0);\n'
+        '        diag6s5ag_reset_zadanie(reinterpret_cast<uint64_t>(drv->dev), VIRTIO_STATUS_RESET);\n'
         '        virtio_pci_set_status(drv->dev, VIRTIO_STATUS_RESET);\n')
-G_RP = ('                reset_confirmed = true;\n                break;\n',
+# GPU1-R: ten sam JEDEN odczyt statusu na iteracje; wartosc zapamietana w zmiennej, ktora steruje warunkiem i dowodem
+G_RP = ('        while (spin-- > 0) {\n'
+        '            if (virtio_pci_get_status(drv->dev) == VIRTIO_STATUS_RESET) {\n'
+        '                reset_confirmed = true;\n                break;\n',
+        '        while (spin-- > 0) {\n'
+        '            const auto diag_status = virtio_pci_get_status(drv->dev);   // jedyny odczyt: decyzja i dowod\n'
+        '            diag6s5ag_reset_odczyt(diag_status);\n'
+        '            if (diag_status == VIRTIO_STATUS_RESET) {\n'
         '                reset_confirmed = true;\n'
-        '                diag6s5ag_reset(ZD_RESET_POTWIERDZONY, VIRTIO_STATUS_RESET, spin);\n'
+        '                diag6s5ag_reset_potwierdzony(diag_status, spin);\n'
         '                break;\n')
 G_RN = ('    if (!reset_confirmed) {\n        gpu_klog("[VIRTIO-GPU] OSTRZEZENIE: Reset sprzetu niepotwierdzony! Kwarantanna DMA.");\n',
-        '    if (!reset_confirmed) {\n        diag6s5ag_reset(ZD_RESET_NIEPOTWIERDZONY, 0, 0);\n'
+        '    if (!reset_confirmed) {\n        diag6s5ag_reset_niepotwierdzony();\n'
         '        gpu_klog("[VIRTIO-GPU] OSTRZEZENIE: Reset sprzetu niepotwierdzony! Kwarantanna DMA.");\n')
+# GPU1-R: zakonczenie controlq - kasowanie na poczatku wykonania, zapis na wejsciu walidacji zakonczenia
+G_EXE = ('    *wynik = GpuWynikKomendy::NIE_WYSLANA;\n'
+         '    const uint32_t cmd_type = static_cast<const VirtioGpuCtrlHdr*>(drv->cmd_vaddr)->type;\n',
+         '    *wynik = GpuWynikKomendy::NIE_WYSLANA;\n'
+         '    diag6s5ag_zakonczenie_kasuj();\n'
+         '    const uint32_t cmd_type = static_cast<const VirtioGpuCtrlHdr*>(drv->cmd_vaddr)->type;\n')
+G_FIN = ('                                                bool* device_rejected) {\n    *device_rejected = false;\n',
+         '                                                bool* device_rejected) {\n    *device_rejected = false;\n'
+         '    diag6s5ag_zakonczenie(drv->cmd_vaddr, VIRTIO_GPU_CMD_REQ_MAX_SIZE,\n'
+         '                          static_cast<const uint8_t*>(drv->cmd_vaddr) + VIRTIO_GPU_CMD_RESP_OFFSET,\n'
+         '                          VIRTIO_GPU_CMD_RESP_MAX_SIZE, used_len, resp_len, exact_len, expected_resp_type);\n')
 
 PLAN = {
     'GPU1': [('jadro/rdzen/kernel.cpp', (K_DEF, K_GPU)),
              ('sterowniki/virtio/virtio_gpu.cpp', (G_INC, G_ALOK, G_ZWOL, G_NIEWYSL, G_KOM, G_ATT, G_DET, G_ROZ, G_POR,
-                                                   G_KUR1, G_KUR2, G_KUR3, G_RZ, G_RP, G_RN))],
+                                                   G_KUR1, G_KUR2, G_KUR3, G_RZ, G_RP, G_RN, G_EXE, G_FIN))],
 }
 
 

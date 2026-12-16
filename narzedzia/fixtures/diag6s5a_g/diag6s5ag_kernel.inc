@@ -10,7 +10,10 @@
  *
  * Punkty obserwacji: "[6S5A-G] PUNKT <n> STAN ...", "[6S5A-G] PUNKT <n> OKNO ms=<d>", petla diag6s5a_okno_audytu z
  * IF = 0 (host zatrzymuje VM w oknie, czyta pamiec i wznawia), "[6S5A-G] PUNKT <n> KONIEC-OKNA pauza_ms=<d>".
- * Krok nieudany konczy scenariusz (bez dalszych krokow, bez ponowien): "[6S5A-G] SCENARIUSZ BLAD: <krok>".
+ * Krok nieudany konczy scenariusz (bez dalszych krokow, bez ponowien): "[6S5A-G] SCENARIUSZ BLAD: <krok>". *
+ * 6-S.5a-GPU-NATIVE-FINAL (GPU1-R): sterownik scenariusza BEZ ZMIAN (te same wywolania produkcyjne, ta sama kolejnosc
+ * punktow); rekord w wersji 2 (diag6s5ag_wspolne.h). Scenariusz wykonuje sie przed grafika_aktywuj_virtio_gpu, wiec NIE
+ * waliduje sciezki porazki pulpitu (GPU-DESKTOP-OWN-R) ani bez wstrzykniec - sciezek porazki modesetu (GPU-MODESET-R).
  */
 #if BURSZTYN_DIAG_6S5A_G
 #include "narzedzia/fixtures/diag6s5a_g/diag6s5ag_wspolne.h"
@@ -65,6 +68,11 @@ static void zdarzenie_punktu(unsigned idx, uint64_t wolne) {
     z.c = 0;
     z.d = 0;
     z.e = 0;
+    z.f = 0;   // wersja 2: pola zakonczenia controlq nie dotycza granicy punktu
+    z.g = 0;
+    z.h = 0;
+    z.i = 0;
+    z.j = 0;
     D.liczba_zdarzen = i + 1;
 }
 

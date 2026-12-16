@@ -15,6 +15,12 @@ oceniany przez GN.decyduj_predykat (wynik PREDYKAT-SPELNIONY - nigdy AKCEPTACJA-
 testy kontraktu - GN.decyduj w trybie natywnym; testy pol logicznych adaptera - GN.decyduj w trybie syntetycznym
 (dossier bez surowych rejestrow / stosu / migawki = NIEKOMPLETNE). Integracja z adapterem:
 test_6s5a_gpu_native_adapter.py.
+
+6-S.5a-GPU-NATIVE-FINAL (polityka v3, rekord wersja 2, minimalna adaptacja, ta sama liczba testow): Model zapisuje
+zakonczenie controlq kazdego polecenia (used_len, deskryptor, kontrakt dlugosci, zlecona tozsamosc, surowy naglowek
+DMA) i rzeczywisty status resetu; koder rekordu w ukladzie wersji 2 (zdarzenie 96 B); lista udokumentowanych
+zastapien linii produkcji obejmuje kotwice petli potwierdzenia resetu (jedyny odczyt statusu w zmiennej).
+Nowe przypadki: test_6s5a_gpu_native_final.py.
 """
 import copy
 import hashlib
@@ -116,7 +122,8 @@ class TestLatka(unittest.TestCase):
                 '    if (!virtio_gpu_controlq_ready_locked(drv)) return false;',
                 '    return virtio_gpu_execute_locked(drv, req_len, resp_len, false, resp, expected_resp_type);',
                 '    return virtio_gpu_backing_wynik_fence(w, resp, req.hdr.fence_id);',
-                '        if (reap()) return true;'},
+                '        if (reap()) return true;',
+                '            if (virtio_pci_get_status(drv->dev) == VIRTIO_STATUS_RESET) {'},
             'jadro/rdzen/kernel.cpp': set()}
         for rel, s in przed.items():
             po = (self.t / rel).read_text().splitlines()
@@ -163,7 +170,8 @@ SESJA = 'kvm-gpu-1'
 KONTRAKT = {'format': GN.FORMAT_KONTRAKTU, 'wersja': 1, 'polityka': GN.POLITYKA, 'status': 'ZATWIERDZONY',
             'scenariusz': 'GPU1', 'kod_scenariusza': 1, 'sesja': SESJA, 'punkty': GN.PUNKTY, 'tozsamosc_sha256': 't' * 64,
             'uklad_sha256': 'u' * 64, 'elf_sha256': 'e' * 64, 'polityka_sha256': AW.sha256_json(GN.polityka()),
-            'narzedzia_commit': 'c' * 40}
+            'narzedzia_commit': 'c' * 40, 'artefakt': GN.ARTEFAKT, 'wersja_rekordu': GN.WERSJA,   # v3: GPU1-R, rekord v2
+            'rozmiar_rekordu': GN.ROZMIAR_REKORDU}
 KONTRAKT['tozsamosc_sha256'] = '1' * 64
 KONTRAKT['uklad_sha256'] = UKLAD['uklad_sha256'] = '2' * 64
 KONTRAKT['elf_sha256'] = UKLAD['elf_sha256'] = '3' * 64
@@ -182,20 +190,35 @@ class Model:
         self.fence = 0
         self.odmowy = 7
 
-    def zd(self, rodzaj, pol=0, a=0, b=0, c=0, d=0, e=0):
-        self.z.append({'seq': len(self.z) + 1, 'rodzaj': GN.ZD[rodzaj], 'polecenie': pol, 'a': a, 'b': b, 'c': c, 'd': d,
-                       'e': e})
+    def zd(self, rodzaj, pol=0, a=0, b=0, c=0, d=0, e=0, **v2):
+        self.z.append(dict({'seq': len(self.z) + 1, 'rodzaj': GN.ZD[rodzaj], 'polecenie': pol, 'a': a, 'b': b, 'c': c,
+                            'd': d, 'e': e}, **{x: v2.get(x, 0) for x in 'fghij'}))
         return self.z[-1]
 
+    def zakonczenie(self, typ, rid, flagi, typ_odp, fence, used=None):
+        """Wersja 2: zakonczenie controlq jak zapisuje hak finish_completion (rzeczywiste wartosci przebiegu)."""
+        ocz, dokl = GN.POLECENIA_CONTROLQ[GN.C[typ]]
+        desk = GN.DL_ODPOWIEDZI[ocz]
+        used = (GN.DL_ODPOWIEDZI.get(typ_odp, GN.HDR) if used is None else used)
+        v = {'f': used | desk << 32, 'g': ocz | (GN.ZAK_DOKLADNA if dokl else 0) | GN.ZAK_OBSERWOWANE,
+             'h': GN.C[typ] | rid << 32, 'i': flagi | typ_odp << 32, 'j': fence}
+        self.p[GN.G['ODP_BUFOR']] = GN.BUFOR_ODPOWIEDZI
+        self.p[GN.G['ZAKONCZEN']] += 1
+        for n, x in (('ZAK_DLUGOSC', 'f'), ('ZAK_OCZEKIWANE', 'g'), ('ZAK_ZLECONE', 'h'), ('ZAK_ODP', 'i'), ('ZAK_FENCE', 'j')):
+            self.p[GN.G[n]] = v[x]
+        return v
+
     def kom(self, typ, rid=0, ok=1, d=0):
-        self.zd('KOMENDA', GN.C[typ], rid, ok, GN.RESP_OK_NODATA, d, 1 if ok else 3)
+        ocz = GN.POLECENIA_CONTROLQ[GN.C[typ]][0]
+        self.zd('KOMENDA', GN.C[typ], rid, ok, ocz, d, 1 if ok else 3, **self.zakonczenie(typ, rid, 0, ocz, 0))
 
     def backing(self, typ, rid, echo=True, przed=1, po=None, typ_odp=GN.RESP_OK_NODATA):
         self.fence += 1
         self.d['backing_fence_id'] = self.fence
         po = (przed if echo else 3) if po is None else po
-        return self.zd('BACKING', GN.C[typ], rid, self.fence, (GN.FLAG_FENCE if echo else 0) | typ_odp << 32,
-                       self.fence if echo else 0, przed | po << 8)
+        fl, fe = (GN.FLAG_FENCE if echo else 0), (self.fence if echo else 0)
+        return self.zd('BACKING', GN.C[typ], rid, self.fence, fl | typ_odp << 32, fe, przed | po << 8,
+                       **self.zakonczenie(typ, rid, fl, typ_odp, fe))
 
     def alokuj(self, strony):
         va = 0xFFFF900000000000 + self.nast
@@ -311,12 +334,18 @@ class Model:
         self.kom('UNREF', 2)
         if mut.get('g5_zwolnij_przed'):
             self.zwolnij(3, self.kva, self.kzak, 4)
-        self.zd('RESET_ZADANIE', 0, DEV)
+        self.zd('RESET_ZADANIE', 0, DEV, 0)
+        if mut.get('g5_zwolnij_po_zadaniu'):     # FINAL: zwolnienie po zadaniu, PRZED odczytem potwierdzajacym
+            self.zwolnij(3, self.kva, self.kzak, 4)
         if mut.get('g5_niepotwierdzony'):
-            self.zd('RESET_NIEPOTWIERDZONY')
+            # v2: rzeczywiste odczyty petli (ostatni niezerowy), brak potwierdzenia
+            self.p[GN.G['RESET_ODCZYTY']], self.p[GN.G['RESET_OSTATNI']] = 1000, 0x0F
+            self.zd('RESET_NIEPOTWIERDZONY', 0, 0x0F, 0, 1000, 0, 1)
         else:
-            self.zd('RESET_POTWIERDZONY', 0, 0, 999)
-        if not mut.get('g5_zwolnij_przed'):
+            # v2: dwa odczyty - pierwszy status 0x0F (urzadzenie jeszcze aktywne), drugi 0 (potwierdzajacy)
+            self.p[GN.G['RESET_ODCZYTY']], self.p[GN.G['RESET_OSTATNI']] = 2, 0
+            self.zd('RESET_POTWIERDZONY', 0, 0, 999, 2, 0, 1)
+        if not mut.get('g5_zwolnij_przed') and not mut.get('g5_zwolnij_po_zadaniu'):
             self.zwolnij(3, self.kva, self.kzak, 4)
         self.zwolnij(2, self.f1, self.f1zak, 768)
         d.update({n: 0 for n in ('initialized', 'dev', 'fb_vaddr', 'fb_pages', 'cursor_vaddr', 'cursor_pages',
@@ -349,8 +378,9 @@ def bajty_rekordu(m, scen=1):
     struct.pack_into('<5Q', b, o, 1, len(m['z']), 0, len(m['zk']), 0)
     o += 40
     for i, z in enumerate(m['z']):
-        struct.pack_into('<QII5Q', b, o + 56 * i, z['seq'], z['rodzaj'], z['polecenie'], z['a'], z['b'], z['c'], z['d'], z['e'])
-    o += 56 * GN.ZDARZEN
+        struct.pack_into('<QII10Q', b, o + GN.ZDARZENIE * i, z['seq'], z['rodzaj'], z['polecenie'],
+                         *(z.get(x, 0) for x in 'abcdefghij'))
+    o += GN.ZDARZENIE * GN.ZDARZEN
     for i, (pa, s) in enumerate(m['zk']):
         struct.pack_into('<2Q', b, o + 16 * i, pa, s)
     return bytes(b)

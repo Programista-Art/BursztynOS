@@ -9,6 +9,13 @@ Bez drugiego frameworku - ponowne uzycie:
 Bajty rekordu / sterownika / urzadzen / map PMM kazdego punktu sa zapisywane w pamieci swiata pod PA tlumaczonym z
 tablic swiata (VA symboli GPU jak w tescie PREP); adapter odczytuje je RZECZYWISTA sciezka (ZrodloQMP -> pmemsave).
 Surowe odpowiedzi QMP query-pci / x-query-virtio / x-query-virtio-status maja schemat QEMU 10.2 (qemu-qmp-ref).
+
+6-S.5a-GPU-NATIVE-FINAL: (1) SCIEZKA B - bajty stosu punktu (adres powrotu do czas_monotoniczny_ns, adres powrotu do
+okna, zachowane rejestry) zapisywane w pamieci swiata pod PA tlumaczonym z tablic swiata dla RSP atrapy; RIP w
+hpet_odczytaj_tick, R12 = czas_monotoniczny_ns (ten sam syntetyczny ELF co V6-OBS-R). Adapter przechwytuje stos
+rzeczywistym zrzut_stosu, polityka ocenia kontekst kontekst_v6_6s5a (CFI, K1-K5) - wynik nie jest wstawiany.
+(2) M11 - drugie 'info registers' TEJ SAMEJ obserwacji zwraca poprawnie sformatowane rejestry ze zmieniona wartoscia
+(drugie_rejestry: {punkt: funkcja(tekst) -> tekst}); dziennik atrapy zapisuje kazde polecenie adaptera.
 """
 import copy
 import hashlib
@@ -97,7 +104,7 @@ class Swiat:
         if k not in Swiat._cache:
             Swiat._cache[k] = F.G.zbuduj(2, liscie, 'legalny')
         self.swiat = Swiat._cache[k]
-        self.elf, _ = ELX.zbuduj(kat_elf)
+        self.elf, self.sym = ELX.zbuduj(kat_elf)
         self.elf_sha = hashlib.sha256(self.elf.read_bytes()).hexdigest()
         n0 = F.Natywna(swiat=self.swiat)
         P = tp()
@@ -134,10 +141,17 @@ class Swiat:
         m.przebieg(mut)
         return m
 
-    def natywna(self, mg):
-        """Swiat punktu: bajty GPU i obie mapy PMM z migawki modelu pod PA symboli."""
+    def pa_va(self, va):
+        pa = A.tlumacz(A.CzytnikSlownikowy(self.swiat[0].t), self.baza, va)
+        return pa if isinstance(pa, int) else pa[0]
+
+    def natywna(self, mg, stos=None):
+        """Swiat punktu: bajty GPU i obie mapy PMM z migawki modelu pod PA symboli; stos (sciezka B): bajty od RSP
+        atrapy QMP pod PA tlumaczonym z tablic swiata."""
         P = tp()
         n = self.F.Natywna(swiat=self.swiat)
+        if stos is not None:
+            n.blok(self.pa_va(RSP), stos)
         n.wej = dict(n.wej, pmm=dict(n.wej['pmm'], wolne=mg['mapa'], dostepne=mg['dost']))
         n.u = self.u
         pam = {'g_diag6s5ag_dowod': P.bajty_rekordu(mg), 'g_gpu_drivers': P.bajty_sterownika(mg['d'], mg['rek']),
@@ -150,15 +164,23 @@ class Swiat:
 
 class QmpSesji:
     """Atrapa QMP calej sesji: punkt i obslugiwany przez QmpNatywny swiata i; 'cont' konczy okno i publikuje
-    kolejne linie COM1 (jak gosc). Surowe odpowiedzi urzadzenia z odp_* (mod(i, nazwa, arg, odp) -> odp)."""
-    def __init__(self, swiaty, log, kw=None, mod=None, pomin=()):
+    kolejne linie COM1 (jak gosc). Surowe odpowiedzi urzadzenia z odp_* (mod(i, nazwa, arg, odp) -> odp).
+    drugie_rejestry {i: f}: DRUGI i kazdy kolejny odczyt 'info registers' w obserwacji i zwraca f(tekst) (M11)."""
+    def __init__(self, swiaty, log, kw=None, mod=None, pomin=(), drugie_rejestry=None):
         self.q = [n.qmp(**((kw or {}).get(i, {}))) for i, n in enumerate(swiaty)]
         self.log, self.i, self.mod, self.dziennik, self.pomin = log, 0, mod, [], set(pomin)
+        self.drugie, self.odczyty_rej = dict(drugie_rejestry or {}), {}
         self.log.append(linie_punktu(0))
 
     def polecenie(self, nazwa, **arg):
         self.dziennik.append((self.i, nazwa, arg))
         i = min(self.i, len(self.q) - 1)
+        if nazwa == 'human-monitor-command' and arg.get('command-line') == 'info registers':
+            n = self.odczyty_rej[i] = self.odczyty_rej.get(i, 0) + 1
+            odp = self.q[i].polecenie(nazwa, **arg)
+            if n >= 2 and i in self.drugie:
+                odp = dict(odp, **{'return': self.drugie[i](odp['return'])})
+            return self.mod(i, nazwa, arg, odp) if self.mod else odp
         if nazwa == 'query-pci':
             odp = odp_pci()
         elif nazwa == 'x-query-virtio':
@@ -196,18 +218,20 @@ def kontrakt(sw, status='PROJEKT', **zm):
     return k
 
 
-def sesja(baza, sw, mut=None, kw=None, mod=None, modyfikuj_model=None, kg=None, tryb='syntetyczny', pomin=()):
-    """Rzeczywisty adapter (sesja_gpu_6s5a.petla_obserwacji + zapisz_dossier) na swiatach punktow. -> (kat, kg)."""
+def sesja(baza, sw, mut=None, kw=None, mod=None, modyfikuj_model=None, kg=None, tryb='syntetyczny', pomin=(),
+          stosy=None, drugie_rejestry=None):
+    """Rzeczywisty adapter (sesja_gpu_6s5a.petla_obserwacji + zapisz_dossier) na swiatach punktow. -> (kat, kg).
+    stosy {i: bajty}: stos punktu w pamieci swiata (sciezka B); drugie_rejestry: QmpSesji (M11)."""
     import sesja_gpu_6s5a as SG
     m = sw.model(mut)
     if modyfikuj_model:
         modyfikuj_model(m)
-    swiaty = [sw.natywna(mg) for mg in m.migawki]
+    swiaty = [sw.natywna(mg, (stosy or {}).get(i)) for i, mg in enumerate(m.migawki)]
     kg = kg or kontrakt(sw)
     kat = SG.katalog_sesji(baza, kg['sesja'])
     kat.mkdir(parents=True)
     log = [POCZATEK]
-    q = QmpSesji(swiaty, log, kw, mod, pomin)
+    q = QmpSesji(swiaty, log, kw, mod, pomin, drugie_rejestry)
     czytaj = lambda: ''.join(log)  # noqa: E731
     zegar = iter(range(10 ** 6)).__next__
     obs, koniec = SG.petla_obserwacji(q, kat, list(kg['punkty']), sw.u, czytaj, kg['sesja'], tryb, lambda: True, 10 ** 6,
@@ -216,6 +240,26 @@ def sesja(baza, sw, mut=None, kw=None, mod=None, modyfikuj_model=None, kg=None, 
     art = {'elf_sha256': sw.elf_sha, 'uklad_sha256': sw.u['uklad_sha256'], 'adapter_sha256': '5' * 64}
     SG.zapisz_dossier(kat, kg, obs, koniec, tryb, None, art)
     return kat, kg, q
+
+
+RSP = 0xD80000      # RSP atrapy QmpNatywny (fikstura_kvm3) - stos jadra syntetycznego ELF (stack_bottom..stack_top)
+
+
+def stos(slowa, n=512):
+    return (b''.join(x.to_bytes(8, 'little') for x in slowa) + bytes(n))[:n]
+
+
+def sciezka_b(sw, ra=None, slowa=None):
+    """SCIEZKA B dla 7 punktow (jak V6-OBS-R ZB): RIP = hpet_ret (hpet_odczytaj_tick), R12 = czas_monotoniczny_ns;
+    stos: [ns_ra, ra okna, rbx, rbp, r12]; ra okna naprzemiennie okno_ra1 / okno_ra2 (oba wywolania zegara w oknie).
+    ra {i: adres} / slowa {i: lista}: podmiana dla punktu (przypadki negatywne). -> (kw, stosy)."""
+    s, ns = sw.sym, sw.sym['czas_monotoniczny_ns']
+    kw, st = {}, {}
+    for i in range(len(GN.PUNKTY)):
+        r_ok = (ra or {}).get(i, s['okno_ra2'] if i % 2 == 0 else s['okno_ra1'])
+        kw[i] = {'rip': s['hpet_ret'], 'ogolne': {'R12': ns}}
+        st[i] = stos((slowa or {}).get(i, [s['ns_ra'], r_ok, 0x1111, 0x2222, ns]))
+    return kw, st
 
 
 def decyzja(kat, kg, sw, tryb='syntetyczny', wykonanie=None):

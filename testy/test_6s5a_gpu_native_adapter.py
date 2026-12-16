@@ -4,6 +4,11 @@
 Rzeczywisty adapter (petla_obserwacji / obserwuj / zapisz_dossier), atrapa QMP (fikstura_kvm3), rzeczywisty parser
 rejestrow, zrzut stosu, migawka, dekodowanie rekordu, polityka GPU i decyzja koncowa. Zaden wynik pozytywny nie jest
 wstawiany recznie. SYNTHETIC PASS IS NOT NATIVE PASS: sukces syntetyczny = AKCEPTACJA-TESTOWA (kod 10).
+
+6-S.5a-GPU-NATIVE-FINAL (polityka v3, rekord wersja 2): minimalna adaptacja - TestKlasyfikacja.test_tabela buduje
+zdarzenie z pelnym zakonczeniem wersji 2 (oczekiwane wyniki bez zmian, plus brak zakonczenia = None), test_kody
+sprawdza nazwe polityki v3. Pozostale przypadki bez zmian (model PREP zapisuje zakonczenia wersji 2). Nowe przypadki:
+test_6s5a_gpu_native_final.py.
 """
 import json
 import pathlib
@@ -398,7 +403,12 @@ class TestWykonanie(unittest.TestCase):
 # ================================================================================================ jednostkowe
 class TestKlasyfikacja(unittest.TestCase):
     def z(self, przed, typ, echo=True, fence=5, odp=5):
-        return {'e': przed, 'c': (GN.FLAG_FENCE if echo else 0) | typ << 32, 'b': fence, 'd': odp}
+        # v3 (GPU-NATIVE-FINAL): zdarzenie DETACH(1) z obserwowanym zakonczeniem wersji 2 (used_len 24 w deskryptorze
+        # 24 B, surowy naglowek DMA == kopia); oczekiwane wyniki tabeli bez zmian
+        c = (GN.FLAG_FENCE if echo else 0) | typ << 32
+        return {'e': przed, 'c': c, 'b': fence, 'd': odp, 'polecenie': GN.C['DETACH'], 'a': 1,
+                'f': 24 | 24 << 32, 'g': GN.RESP_OK_NODATA | GN.ZAK_OBSERWOWANE, 'h': GN.C['DETACH'] | 1 << 32,
+                'i': c, 'j': odp}
 
     def test_tabela(self):
         ok, err = GN.RESP_OK_NODATA, 0x1203
@@ -413,6 +423,7 @@ class TestKlasyfikacja(unittest.TestCase):
         self.assertEqual(GN.wynik_wyliczony(self.z(1, 0x1101)), 3)           # OK z danymi: nie BACKING
         self.assertEqual(GN.wynik_wyliczony(self.z(0, 0)), 0)
         self.assertEqual(GN.wynik_wyliczony(self.z(3, ok)), 3)
+        self.assertIsNone(GN.wynik_wyliczony(dict(self.z(1, ok), g=0)))     # v3: brak zakonczenia = brak dowodu
 
     def test_liczniki_pmm(self):
         mapa, dost = bytearray(AW.MAPA_BAJTY), bytearray(AW.MAPA_BAJTY)
@@ -439,7 +450,8 @@ class TestKlasyfikacja(unittest.TestCase):
 
     def test_kody(self):
         self.assertEqual(GN.KODY_DECYZJI['AKCEPTACJA-TESTOWA'], 10)
-        self.assertEqual(GN.POLITYKA, 'POLITYKA_GPU_NATYWNA_6S5A_v2')
+        self.assertEqual(GN.POLITYKA, 'POLITYKA_GPU_NATYWNA_6S5A_v3')     # GPU-NATIVE-FINAL (v2: historyczna)
+        self.assertEqual(GN.POLITYKA_ADAPTER, 'POLITYKA_GPU_NATYWNA_6S5A_v2')
         self.assertEqual(GN.WERSJA_DOWODOW, 2)
 
 

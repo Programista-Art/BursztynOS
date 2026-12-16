@@ -44,6 +44,24 @@ syntetyczny), PREDYKAT-SPELNIONY (11, tylko decyduj_predykat - test predykatu GP
     wynik straznika OK, brak interwencji, kompletny
     inwentarz dowodow sesji); dossier syntetyczne w trybie natywnym = ODRZUCONE.
 
+6-S.5a-GPU-NATIVE-FINAL (POLITYKA_GPU_NATYWNA_6S5A_v3, rekord diagnostyczny WERSJA 2, artefakt GPU1-R):
+  - rekord: magia + wersja sprawdzane PRZED dlugoscia; wersja != 2 (w tym historyczny rekord GPU1 w wersji 1) =
+    ODRZUCONE (rekord niezgodny; nigdy reinterpretowany);
+  - zakonczenie controlq kazdego polecenia (pola f..j zdarzenia): RZECZYWISTY used_len, dlugosc deskryptora
+    odpowiedzi, kontrakt dlugosci produkcji, zlecona tozsamosc (typ, resource_id z bufora DMA), surowy naglowek
+    odpowiedzi z DMA. Polityka NIEZALEZNIE: (1) pola naglowka interpretowane wylacznie przy used_len >= 24;
+    (2) used_len <= dlugosc deskryptora <= przydzielony obszar; (3) kontrakt produkcyjny (dokladna: used_len ==
+    deskryptor; zakres: 24 <= used_len <= deskryptor); (4) autorytatywna dlugosc odpowiedzi danego typu
+    (DL_ODPOWIEDZI; blad 0x12xx = sam naglowek); (5) deskryptor, oczekiwany typ i tryb == tabela polecen;
+    (6) zlecona tozsamosc == zdarzenie; (7) kopia odpowiedzi == surowy naglowek DMA; (8) wynik (ok / POTWIERDZONA /
+    ODRZUCONA) wyliczony z powyzszego == twierdzenie jadra. Brak zakonczenia przy twierdzeniu jadra o zakonczeniu =
+    NIEKOMPLETNE (used_len nie jest wytwarzany z oczekiwanej dlugosci); obcieta / niezgodna odpowiedz = ODRZUCONE;
+    zgodny fence_id NIE zamienia odpowiedzi bledu ani obcietej w potwierdzenie;
+  - reset: RESET_POTWIERDZONY niesie RZECZYWISTA wartosc odczytu decydujacego; autoryzuje zwolnienie wylacznie przy
+    wartosci 0, zapisanej z odczytu (e = 1), bedacej ostatnim odczytem petli (numer == G_RESET_ODCZYTY, wartosc ==
+    G_RESET_OSTATNI); brak = NIEKOMPLETNE, niezerowa / sprzeczna = ODRZUCONE. Status QMP w G5 opisuje stan urzadzenia
+    w chwili obserwacji, NIE kolejnosc zdarzen; potwierdzony reset nie dowodzi izolacji IOMMU ani braku DMA.
+
 Podkomendy:
   uklad ELF WYJSCIE.json                       uklad bazowy kvm3 + sekcja 'gpu' (symbole, pola DWARF, okno audytu)
   polityka                                     tabela warunkow G0-G5 (JSON) - wejscie raportu i kontraktu
@@ -69,8 +87,10 @@ import migawka_6s5a as M  # noqa: E402
 FORMAT_KONTRAKTU = 'bursztyn-kontrakt-gpu-natywny-6s5a'
 FORMAT_DOWODOW = 'bursztyn-dowody-gpu-natywne-6s5a'
 FORMAT_DECYZJI = 'bursztyn-decyzja-gpu-natywna-6s5a'
-POLITYKA = 'POLITYKA_GPU_NATYWNA_6S5A_v2'
+POLITYKA = 'POLITYKA_GPU_NATYWNA_6S5A_v3'
+POLITYKA_ADAPTER = 'POLITYKA_GPU_NATYWNA_6S5A_v2'   # historyczny PROJEKT GPU-NATIVE-ADAPTER (rekord wersja 1, GPU1)
 POLITYKA_PREP = 'POLITYKA_GPU_NATYWNA_6S5A_v1'   # historyczny PROJEKT GPU-NATIVE-PREP (niewazny dla decyzji v2)
+ARTEFAKT = 'GPU1-R'
 WERSJA_DOWODOW = 2
 KODY_DECYZJI = {'AKCEPTACJA-NATYWNA': 0, 'ODRZUCONE': 1, 'NIEKOMPLETNE': 2, 'ZABLOKOWANE': 3, 'AKCEPTACJA-TESTOWA': 10,
                 'PREDYKAT-SPELNIONY': 11}
@@ -83,19 +103,34 @@ WEJSCIA_NARZEDZI = ('gpu_natywne_6s5a.py', 'awaryjne_6s5a.py', 'uklad_jadra_kvm3
                     'uruchom_obciazenie.py', 'manifest_narzedzi_kvm3p.py')
 
 # ------------------------------------------------------------------------------------------------ rekord (diag6s5ag_wspolne.h)
-MAGIA, WERSJA, KOD_GPU1, SLOW, ZDARZEN, ZAKRESOW = 0x3150455250555047, 1, 1, 64, 128, 384
-ROZMIAR_REKORDU = 8 * (4 + SLOW + 5) + 56 * ZDARZEN + 16 * ZAKRESOW
+MAGIA, WERSJA, KOD_GPU1, SLOW, ZDARZEN, ZAKRESOW = 0x3150455250555047, 2, 1, 64, 128, 384
+WERSJA_GPU1 = 1                     # historyczny rekord GPU1 (zdarzenie 56 B) - niezgodny, odrzucany
+ZDARZENIE = 96                      # wersja 2: seq, rodzaj, polecenie, a..e, f..j
+ROZMIAR_REKORDU = 8 * (4 + SLOW + 5) + ZDARZENIE * ZDARZEN + 16 * ZAKRESOW
 ZD = dict(KOMENDA=1, BACKING=2, KURSOR=3, ALOKACJA=4, ZWOLNIENIE=5, ROZSTRZYGNIECIE=6, RESET_ZADANIE=7,
           RESET_POTWIERDZONY=8, RESET_NIEPOTWIERDZONY=9, PUNKT=10)
 G = dict(ETAP=0, DRV=1, DEV=2, BDF=3, PREZENTACJA=4, W_WZORZEC_G0=5, W_KURSOR_KSZTALT=6, W_KURSOR_RUCH=7,
          W_SETUP_G2=8, W_WZORZEC_G2=9, W_SETUP_WZ=10, W_WYCOFANIE=11, W_RESET=12, W_REINIT=13, WOLNE0=14,
-         TRYB_TESTOWY=21, HPET=22, KONIEC=23)
+         TRYB_TESTOWY=21, HPET=22, KONIEC=23, RESET_ODCZYTY=24, RESET_OSTATNI=25, ZAK_WAZNE=26, ZAK_DLUGOSC=27,
+         ZAK_OCZEKIWANE=28, ZAK_ZLECONE=29, ZAK_ODP=30, ZAK_FENCE=31, ODP_BUFOR=32, ZAKONCZEN=33)
 W_PRAWDA = 1
 PUNKTY = ['G0-init', 'G1-kursor', 'G2-modeset', 'G3-potwierdzenie', 'WZ-wycofanie', 'G5-reset', 'G5R-reinit']
 # protokol VirtIO-GPU (sterowniki/virtio/virtio_gpu.h)
 C = dict(GET_DISPLAY_INFO=0x100, CREATE_2D=0x101, UNREF=0x102, SET_SCANOUT=0x103, FLUSH=0x104, TRANSFER=0x105,
          ATTACH=0x106, DETACH=0x107, UPDATE_CURSOR=0x300, MOVE_CURSOR=0x301)
-RESP_OK_NODATA, FLAG_FENCE = 0x1100, 1
+RESP_OK_NODATA, RESP_OK_DISPLAY_INFO, FLAG_FENCE = 0x1100, 0x1101, 1
+# Zakonczenie controlq (wersja 2). Autorytatywne dlugosci odpowiedzi (virtio_gpu.h; spec. VirtIO 1.2 5.7.6.7):
+# naglowek virtio_gpu_ctrl_hdr = 24 B; OK_DISPLAY_INFO = naglowek + 16 x virtio_gpu_display_one (24 B) = 408 B;
+# odpowiedz bledu 0x12xx = sam naglowek. Polecenia sterownika: oczekiwany typ i deskryptor = sizeof(resp) wolajacego.
+HDR = 24
+DL_ODPOWIEDZI = {RESP_OK_NODATA: HDR, RESP_OK_DISPLAY_INFO: HDR + 16 * 24}
+BUFOR_ODPOWIEDZI = 16 * 1024        # VIRTIO_GPU_CMD_RESP_MAX_SIZE (przydzielony obszar odpowiedzi)
+ZAK_DOKLADNA, ZAK_OBSERWOWANE = 1 << 32, 1 << 33
+# polecenie controlq -> (oczekiwany typ odpowiedzi, kontrakt dokladnej dlugosci) w produkcyjnym sterowniku
+# (send_command_locked: zakres; attach_backing: dokladna; detach_backing: zakres)
+POLECENIA_CONTROLQ = {C[n]: (RESP_OK_DISPLAY_INFO if n == 'GET_DISPLAY_INFO' else RESP_OK_NODATA, n == 'ATTACH')
+                      for n in ('GET_DISPLAY_INFO', 'CREATE_2D', 'UNREF', 'SET_SCANOUT', 'FLUSH', 'TRANSFER', 'ATTACH',
+                                'DETACH')}
 WYNIK = {0: 'NIE_WYSLANA', 1: 'POTWIERDZONA', 2: 'ODRZUCONA', 3: 'NIEROZSTRZYGNIETA', 9: 'SPRZECZNA'}
 VENDOR_VIRTIO, DEVICE_GPU = 0x1AF4, 0x1050
 KLASA_GPU, VIRTIO_ID_GPU = 0x0380, 16     # PCI_CLASS_DISPLAY_OTHER; VIRTIO_ID_GPU
@@ -164,7 +199,9 @@ WARUNKI = [
                'device-id 16, bez VIRGL / RESOURCE_BLOB, DRIVER_OK); g_gpu_drivers[0]; slad: '
                'CREATE_2D(1) -> ALOKACJA -> ATTACH(1) z fence (echo FLAG_FENCE i fence_id) -> TRANSFER(1) -> '
                'SET_SCANOUT(1, w x h) -> FLUSH(1); ramki backingu ZAJETE w bitmapie PMM',
-     'zrodlo': 'sterownik VirtIO-GPU (produkcja 15c1329, bez zmian od 48f0f8d) + haki obserwacji GPU1',
+     'zrodlo': 'sterownik VirtIO-GPU (produkcja a2423e4: GPU-SAFE, LOADER-OWN-FIX, GPU-DESKTOP-OWN-R, GPU-MODESET-R) + '
+               'haki obserwacji GPU1-R (rekord wersja 2: rzeczywisty used_len, deskryptor, surowy naglowek DMA kazdego '
+               'zakonczenia controlq)',
      'akceptacja': 'wszystkie kontrole punktu dodatnie', 'odrzucenie': 'inne urzadzenie wyswietlania (np. VGA), '
      'tozsamosc PCI niezgodna, ATTACH bez echa a jadro twierdzi POTWIERDZONA, has_error, rekord zatrzymania',
      'niekompletne': 'brak obserwacji / pliku / pola / zdarzenia', 'scenariusz': 'kvm-gpu-1',
@@ -187,7 +224,9 @@ WARUNKI = [
                    'odpowiedzi controlq z echem FLAG_FENCE i tym samym fence_id',
      'dowody': 'slad: BACKING DETACH(1) (wynik WYLICZONY z surowej odpowiedzi = POTWIERDZONA) -> UNREF(1) -> '
                'ROZSTRZYGNIECIE(1, vaddr G0, dostep_zakonczony=1) -> ZWOLNIENIE(vaddr G0, zakresy == zakresy '
-               'ALOKACJI zasobu 1, wynik 1); backing_licznik_zwolnione +1; ramki zwolnione WOLNE, ramki zywe ZAJETE',
+               'ALOKACJI zasobu 1, wynik 1); backing_licznik_zwolnione +1; ramki zwolnione WOLNE, ramki zywe ZAJETE; '
+               'v3: DETACH(1) z rzeczywistym used_len == 24 w deskryptorze 24 B, surowy naglowek DMA (OK_NODATA, '
+               'FLAG_FENCE, fence_id) == kopia, zlecony DETACH(1) z bufora DMA',
      'zrodlo': 'produkcja (GPU-SAFE) + haki obserwacji', 'akceptacja': 'kontrole dodatnie',
      'odrzucenie': 'zwolnienie bez potwierdzenia / przed nim, zly zasob, zakresy niezgodne, wynik jadra != wynik '
                    'wyliczony, ramka zwolniona przydzielona zywemu backingowi GPU, DETACH odrzucony / '
@@ -213,12 +252,16 @@ WARUNKI = [
      'dowody': 'slad: RESET_ZADANIE(dev) -> RESET_POTWIERDZONY -> ROZSTRZYGNIECIE/ZWOLNIENIE kursora (3) i bufora (2) '
                'z zakresami == zakresy ich ALOKACJI; brak zwolnien przed potwierdzeniem; slot: initialized 0, dev 0, '
                'brak backingow i rekordow, licznik zwolnien +2, odmowy 0; ramki WOLNE',
-     'zrodlo': 'produkcja + haki obserwacji (RESET_POTWIERDZONY wylacznie w galezi odczytu statusu == 0); QEMU '
-               'x-query-virtio-status: status urzadzenia pusty w G5 (stan urzadzenia, NIE kolejnosc zwolnien)',
+     'zrodlo': 'produkcja + haki obserwacji (v3: RESET_POTWIERDZONY niesie RZECZYWISTA wartosc jedynego odczytu '
+               'statusu, ktory steruje decyzja - musi byc 0, ostatnim odczytem petli, e = 1); QEMU '
+               'x-query-virtio-status: status urzadzenia pusty w G5 (stan urzadzenia w chwili obserwacji, NIE kolejnosc '
+               'zwolnien)',
      'akceptacja': 'kontrole dodatnie', 'odrzucenie': 'zwolnienie przed potwierdzeniem, RESET_NIEPOTWIERDZONY a '
-     'zwolnienie, rekord terminalny traktowany jako zwolniony, reset niepotwierdzony (porazka nieoczekiwana)',
+     'zwolnienie, rekord terminalny traktowany jako zwolniony, reset niepotwierdzony (porazka nieoczekiwana), '
+     'niezerowy lub sprzeczny status potwierdzajacy',
      'niekompletne': 'brak dowodu', 'scenariusz': 'kvm-gpu-1',
-     'ograniczenie': 'status 0 != jawne zatrzymanie DMA (O2); brak IOMMU; tylko QEMU'},
+     'ograniczenie': 'status 0 != jawne zatrzymanie DMA (O2); brak IOMMU; tylko QEMU; pozniejszy status QMP nie '
+                     'ustala kolejnosci czasowej'},
     {'id': 'G5R', 'obowiazkowy': False, 'punkt': 'G5R-reinit', 'cele': ['A'],
      'obserwacja': 'virtio_gpu_init po potwierdzonym resecie', 'dowody': 'slot zainicjalizowany, ten sam dev, nowe '
      'backingi z fence, liczniki od zera', 'zrodlo': 'produkcja', 'akceptacja': 'kontrole dodatnie',
@@ -241,12 +284,29 @@ def u64(b, off=0):
     return struct.unpack_from('<Q', b, off)[0]
 
 
+def wersja_rekordu(b):
+    """(magia, wersja) z naglowka rekordu PRZED kontrola dlugosci; None: mniej niz 16 bajtow."""
+    if not isinstance(b, (bytes, bytearray)) or len(b) < 16:
+        return None
+    return u64(b, 0), u64(b, 8)
+
+
+class RekordNiezgodny(str):
+    """Rekord innej wersji / magii: dowod niezgodny (ODRZUCONE), a nie brak."""
+
+
 def rekord(b):
-    """Bajty g_diag6s5ag_dowod -> slownik albo napis bledu. Format (magia, wersja, scenariusz, slowa) sprawdzany."""
-    if not isinstance(b, (bytes, bytearray)) or len(b) != ROZMIAR_REKORDU:
-        return 'rekord: brak / dlugosc != rozmiar ukladu'
-    if (u64(b, 0), u64(b, 8), u64(b, 24)) != (MAGIA, WERSJA, SLOW):
-        return 'rekord: magia / wersja / liczba slow'
+    """Bajty g_diag6s5ag_dowod -> slownik albo napis bledu. Magia i wersja sprawdzane PRZED dlugoscia: rekord
+    historyczny GPU1 (wersja 1) ani zaden inny nie jest reinterpretowany ukladem wersji 2 (RekordNiezgodny)."""
+    mw = wersja_rekordu(b)
+    if mw is None:
+        return 'rekord: brak / krotszy niz naglowek'
+    if mw != (MAGIA, WERSJA):
+        return RekordNiezgodny(f'rekord: niezgodna magia / wersja rekordu diagnostycznego ({mw[0]:#x}, {mw[1]}); '
+                               f'wymagana wersja {WERSJA} ({ARTEFAKT}); rekord historyczny GPU1 (wersja {WERSJA_GPU1}) '
+                               'nie jest reinterpretowany')
+    if len(b) != ROZMIAR_REKORDU or u64(b, 24) != SLOW:
+        return 'rekord: dlugosc != rozmiar ukladu wersji 2 / liczba slow'
     o = 32
     p = [u64(b, o + 8 * i) for i in range(SLOW)]
     o += 8 * SLOW
@@ -254,10 +314,10 @@ def rekord(b):
     o += 40
     zd = []
     for i in range(min(nz, ZDARZEN)):
-        seq, rodzaj, pol = struct.unpack_from('<QII', b, o + 56 * i)
-        a, bb, c, d, e = struct.unpack_from('<5Q', b, o + 56 * i + 16)
-        zd.append({'seq': seq, 'rodzaj': rodzaj, 'polecenie': pol, 'a': a, 'b': bb, 'c': c, 'd': d, 'e': e})
-    o += 56 * ZDARZEN
+        seq, rodzaj, pol = struct.unpack_from('<QII', b, o + ZDARZENIE * i)
+        w = struct.unpack_from('<10Q', b, o + ZDARZENIE * i + 16)
+        zd.append(dict({'seq': seq, 'rodzaj': rodzaj, 'polecenie': pol}, **dict(zip('abcdefghij', w))))
+    o += ZDARZENIE * ZDARZEN
     zk = [struct.unpack_from('<2Q', b, o + 16 * i) for i in range(min(nk, ZAKRESOW))]
     return {'scenariusz': u64(b, 16), 'p': p, 'uzbrojony': uzbr, 'liczba_zdarzen': nz, 'przepelnienie_zdarzen': pz,
             'liczba_zakresow': nk, 'przepelnienie_zakresow': pk, 'zdarzenia': zd, 'zakresy': zk}
@@ -303,21 +363,79 @@ def klasa_odpowiedzi(typ):
     return None
 
 
+def zakonczenie(z):
+    """Pola zakonczenia controlq zdarzenia (wersja 2) -> slownik; obserwowane False = brak zakonczenia w sladzie."""
+    g = z.get('g', 0)
+    return {'obserwowane': bool(g & ZAK_OBSERWOWANE), 'used_len': z.get('f', 0) & 0xFFFFFFFF,
+            'deskryptor': z.get('f', 0) >> 32, 'oczekiwany_typ': g & 0xFFFFFFFF, 'dokladna': bool(g & ZAK_DOKLADNA),
+            'zlecony_typ': z.get('h', 0) & 0xFFFFFFFF, 'zlecony_zasob': z.get('h', 0) >> 32,
+            'flagi': z.get('i', 0) & 0xFFFFFFFF, 'typ': z.get('i', 0) >> 32, 'fence_id': z.get('j', 0),
+            'nieznane_bity': g & ~(0xFFFFFFFF | ZAK_DOKLADNA | ZAK_OBSERWOWANE)}
+
+
+def wady_zakonczenia(z, bufor):
+    """NIEZALEZNA walidacja zakonczenia obserwowanego (kontrakt produkcyjny + autorytatywne dlugosci + tozsamosc).
+    -> lista wad (pusta = odpowiedz poprawna i interpretowalna). bufor = przydzielony obszar odpowiedzi z rekordu."""
+    q, w = zakonczenie(z), []
+    tab = POLECENIA_CONTROLQ.get(z['polecenie'])
+    if tab is None:
+        return [f'polecenie {z["polecenie"]:#x} spoza tabeli polecen controlq']
+    if q['nieznane_bity']:
+        w.append('nieznane bity pola kontraktu dlugosci')
+    if (q['zlecony_typ'], q['zlecony_zasob']) != (z['polecenie'], z['a']):
+        w.append(f'tozsamosc odpowiedzi: zlecone polecenie {q["zlecony_typ"]:#x}({q["zlecony_zasob"]}) z bufora DMA != '
+                 f'zdarzenie {z["polecenie"]:#x}({z["a"]})')
+    if (q['oczekiwany_typ'], q['dokladna'], q['deskryptor']) != (tab[0], tab[1], DL_ODPOWIEDZI[tab[0]]):
+        w.append(f'kontrakt zakonczenia (oczekiwany typ {q["oczekiwany_typ"]:#x}, dokladna {q["dokladna"]}, deskryptor '
+                 f'{q["deskryptor"]}) != tabela polecenia ({tab[0]:#x}, {tab[1]}, {DL_ODPOWIEDZI[tab[0]]})')
+    if q['deskryptor'] > (bufor or 0):
+        w.append(f'deskryptor odpowiedzi {q["deskryptor"]} > przydzielony obszar {bufor}')
+    u = q['used_len']
+    if u > q['deskryptor']:
+        w.append(f'used_len {u} > dlugosc deskryptora {q["deskryptor"]} (zapis poza deskryptorem)')
+    if u < HDR:
+        w.append(f'obcieta odpowiedz: used_len {u} < {HDR} - pola naglowka (typ, flagi, fence_id) poza zwrocona dlugoscia '
+                 'nie sa interpretowane')
+        return w
+    if (u != q['deskryptor']) if q['dokladna'] else not (HDR <= u <= q['deskryptor']):
+        w.append(f'kontrakt produkcyjny dlugosci naruszony: used_len {u}, deskryptor {q["deskryptor"]}, '
+                 f'{"dokladna" if q["dokladna"] else "zakres"}')
+    if q['typ'] in DL_ODPOWIEDZI:
+        if u != DL_ODPOWIEDZI[q['typ']]:
+            w.append(f'dlugosc odpowiedzi typu {q["typ"]:#x}: used_len {u} != autorytatywna {DL_ODPOWIEDZI[q["typ"]]} '
+                     '(dane odpowiedzi poza zwrocona dlugoscia albo nadmiar)')
+    elif klasa_odpowiedzi(q['typ']) == 2:
+        if u != HDR:
+            w.append(f'odpowiedz bledu {q["typ"]:#x}: used_len {u} != {HDR} (sam naglowek)')
+    else:
+        w.append(f'typ odpowiedzi {q["typ"]:#x} nieznany (ani OK o znanej dlugosci, ani blad 0x12xx)')
+    return w
+
+
 def wynik_wyliczony(z):
     """Wynik BACKING wyliczony z SUROWEJ odpowiedzi (GPU-SAFE virtio_gpu_backing_wynik_fence + finish_completion).
     przed = klasyfikacja produkcyjna execute (1 = dlugosc poprawna i typ == OK_NODATA, 2 = dlugosc poprawna i typ
     bledu); surowy typ musi ja potwierdzac (inaczej SPRZECZNA = 9). Echo FLAG_FENCE i rowny fence_id sa warunkiem
-    KONIECZNYM dowodu zakonczenia, nie wystarczajacym: odpowiedz bledu z poprawnym fence_id pozostaje ODRZUCONA."""
+    KONIECZNYM dowodu zakonczenia, nie wystarczajacym: odpowiedz bledu z poprawnym fence_id pozostaje ODRZUCONA.
+    v3: typ / flagi / fence_id z SUROWEGO naglowka DMA (zakonczenie wersji 2), wylacznie przy poprawnej dlugosci;
+    None = brak zakonczenia w sladzie (dowod niekompletny); obcieta / niezgodna odpowiedz nie jest dowodem (3)."""
     przed = z['e'] & 0xFF
-    flagi, typ = z['c'] & 0xFFFFFFFF, z['c'] >> 32
     if przed not in (1, 2):
         return przed            # NIE_WYSLANA / NIEROZSTRZYGNIETA: brak odpowiedzi bedacej dowodem
+    q = zakonczenie(z)
+    if not q['obserwowane']:
+        return None
+    if wady_zakonczenia(z, BUFOR_ODPOWIEDZI):
+        return 3
+    flagi, typ = q['flagi'], q['typ']
+    if z['c'] != (flagi | typ << 32) or z['d'] != q['fence_id']:
+        return 9                # kopia odpowiedzi != surowy naglowek DMA
     kl = klasa_odpowiedzi(typ)
     if kl is None:
         return 3
     if kl != przed:
         return 9
-    if not flagi & FLAG_FENCE or z['d'] != z['b']:
+    if not flagi & FLAG_FENCE or q['fence_id'] != z['b']:
         return 3
     return kl
 
@@ -358,10 +476,60 @@ def pierwsze(lst, **kw):
     return None
 
 
+def reset_potwierdzony_wazny(z):
+    """RESET_POTWIERDZONY autoryzuje zwolnienie wylacznie z RZECZYWISTA wartoscia 0 odczytu decydujacego (e = 1)."""
+    return z['rodzaj'] == ZD['RESET_POTWIERDZONY'] and z['e'] == 1 and z['a'] == 0 and z['c'] >= 1
+
+
+def ocen_odpowiedzi(k, slad, p):
+    """v3: kazde zdarzenie controlq (KOMENDA, BACKING) - zakonczenie wersji 2 oceniane NIEZALEZNIE od jadra.
+    p = slowa rekordu (ostatnia obserwacja): przydzielony obszar odpowiedzi, liczba obserwowanych zakonczen."""
+    bufor = p[G['ODP_BUFOR']]
+    brak, wady, obs = [], [], 0
+    for z in slad.z:
+        if z['rodzaj'] not in (ZD['KOMENDA'], ZD['BACKING']):
+            continue
+        q, s = zakonczenie(z), z['seq']
+        twierdzi = (z['e'] & 0xFF) in (1, 2) if z['rodzaj'] == ZD['BACKING'] else (z['e'] in (1, 2) or z['b'] == 1)
+        if not q['obserwowane']:
+            if twierdzi:
+                brak.append(s)
+            elif z['f'] or z['h'] or z['i'] or z['j']:
+                wady.append(f'seq {s}: dane zakonczenia bez bitu obserwacji')
+            continue
+        obs += 1
+        wz = wady_zakonczenia(z, bufor)
+        wady += [f'seq {s} {z["polecenie"]:#x}({z["a"]}): {x}' for x in wz]
+        if wz:
+            continue
+        if z['rodzaj'] == ZD['KOMENDA']:
+            ok = q['typ'] == q['oczekiwany_typ']
+            if z['c'] != q['typ']:
+                wady.append(f'seq {s}: kopia typu odpowiedzi {z["c"]:#x} != surowy typ DMA {q["typ"]:#x} (dowod sprzeczny)')
+            if (z['b'] == 1) != ok or z['e'] != (1 if ok else 2):
+                wady.append(f'seq {s}: wynik jadra (ok {z["b"]}, {WYNIK.get(z["e"])}) != wyliczony z odpowiedzi '
+                            f'{"POTWIERDZONA" if ok else "ODRZUCONA"} (dowod sprzeczny)')
+    k.w(bufor == BUFOR_ODPOWIEDZI if obs else None,
+        f'zakonczenia: przydzielony obszar odpowiedzi {bufor} == VIRTIO_GPU_CMD_RESP_MAX_SIZE {BUFOR_ODPOWIEDZI}')
+    k.w(None if brak else True, f'zakonczenia: rzeczywisty used_len dla kazdego polecenia, ktorego wynik jadro '
+        f'twierdzi (brak dla seq {brak[:8]} - wynik jadra nie jest dowodem)' if brak else
+        'zakonczenia: rzeczywisty used_len dla kazdego polecenia, ktorego wynik jadro twierdzi')
+    for x in wady[:12]:
+        k.w(False, f'zakonczenie: {x}')
+    k.w(not wady, f'zakonczenia: {obs} odpowiedzi poprawnych wzgledem kontraktu produkcyjnego, autorytatywnych dlugosci i '
+        'tozsamosci (pola naglowka tylko przy used_len >= 24)')
+    k.w(p[G['ZAKONCZEN']] == obs and p[G['ZAK_WAZNE']] == 0,
+        f'zakonczenia: licznik obserwowanych zakonczen {p[G["ZAKONCZEN"]]} == zdarzenia z zakonczeniem {obs}, brak '
+        'nieprzypisanego zakonczenia (zadne zakonczenie bez polecenia / pozne)')
+
+
 def ocen_slad_globalny(k, slad):
     """Niezmienniki calego sladu: wynik fence wyliczony == wynik jadra; zwolnienie tylko po rozstrzygnieciu z
-    potwierdzeniem (DETACH z fence tego zasobu po jego ATTACH albo potwierdzony reset); brak ponownego uzycia id."""
+    potwierdzeniem (DETACH z fence tego zasobu po jego ATTACH albo potwierdzony reset); brak ponownego uzycia id.
+    v3: wynik wyliczony z surowego naglowka DMA; reset autoryzuje wylacznie RZECZYWISTY status 0
+    (reset_potwierdzony_wazny)."""
     ostatni_attach, potw_detach, reset_potw = {}, {}, None
+    nieznany_detach, reset_nieznany, nieustalone = {}, None, 0   # v3: brak dowodu zakonczenia / statusu (nie sukces)
     zatrzymane = set()  # resource_id z rozstrzygnieciem bez dostep_zakonczony (nie wolno zwolnic ani uzyc id)
     roz_vaddr = {}
     bledy = 0
@@ -369,7 +537,11 @@ def ocen_slad_globalny(k, slad):
         r, s = z['rodzaj'], z['seq']
         if r == ZD['BACKING']:
             wy, wj = wynik_wyliczony(z), z['e'] >> 8
-            if wy != wj:
+            if wy is None:
+                k.w(None, f'slad seq {s}: brak zakonczenia (used_len) polecenia z fence, ktorego wynik jadro twierdzi')
+                if z['polecenie'] == C['DETACH']:
+                    nieznany_detach[z['a']] = s
+            elif wy != wj:
                 k.w(False, f'slad seq {s}: wynik {WYNIK.get(wj)} twierdzony przez jadro != wyliczony z odpowiedzi '
                            f'{WYNIK.get(wy)} (dowod sprzeczny)')
                 bledy += 1
@@ -382,13 +554,22 @@ def ocen_slad_globalny(k, slad):
                 k.w(False, f'slad seq {s}: CREATE_2D({z["a"]}) przy zatrzymanym backingu tego id (ponowne uzycie)')
                 bledy += 1
         elif r == ZD['RESET_POTWIERDZONY']:
-            reset_potw = s
+            if reset_potwierdzony_wazny(z):
+                reset_potw = s
+            elif z['e'] != 1:
+                reset_nieznany = s       # brak rzeczywistego statusu: nie autoryzuje, ale nie jest dowodem przeciw
         elif r == ZD['ROZSTRZYGNIECIE']:
             rid = z['a']
             if z['c'] == 1:
                 uzas = (potw_detach.get(rid, -1) > ostatni_attach.get(rid, 0)) or \
                        (reset_potw is not None and reset_potw > ostatni_attach.get(rid, 0))
-                if not uzas:
+                nieust = (nieznany_detach.get(rid, -1) > ostatni_attach.get(rid, 0)) or \
+                         (reset_nieznany is not None and reset_nieznany > ostatni_attach.get(rid, 0))
+                if not uzas and nieust:
+                    k.w(None, f'slad seq {s}: rozstrzygniecie zasobu {rid} jako niedostepnego - uzasadnienie nieustalone '
+                              '(brak zakonczenia DETACH albo rzeczywistego statusu resetu); nie autoryzuje zwolnienia')
+                    nieustalone += 1
+                elif not uzas:
                     k.w(False, f'slad seq {s}: rozstrzygniecie zasobu {rid} jako niedostepnego bez potwierdzonego '
                                'DETACH z fence po ATTACH ani potwierdzonego resetu (przedwczesne zwolnienie)')
                     bledy += 1
@@ -402,8 +583,9 @@ def ocen_slad_globalny(k, slad):
                 bledy += 1
             else:
                 del roz_vaddr[z['a']]
-    k.w(bledy == 0, 'slad: wyniki fence wyliczone == twierdzone, zwolnienia tylko po potwierdzeniu, brak ponownego '
-                    'uzycia id z zatrzymanym backingiem')
+    k.w(None if (nieustalone and not bledy) else bledy == 0,
+        'slad: wyniki fence wyliczone == twierdzone, zwolnienia tylko po potwierdzeniu, brak ponownego uzycia id z '
+        'zatrzymanym backingiem')
 
 
 def alokacja_dla(slad, vaddr, do_seq):
@@ -475,7 +657,9 @@ def sprawdz_backing_fence(k, p, slad, od, do, typ, rid, opis):
         return None
     z = zs[-1]
     wy = wynik_wyliczony(z)
-    if wy == 1:
+    if wy is None:
+        k.w(None, f'{p}: {typ}({rid}) z fence: brak zakonczenia (used_len) w sladzie - wynik jadra nie jest dowodem')
+    elif wy == 1:
         k.w(True, f'{p}: {typ}({rid}) z fence POTWIERDZONA (echo FLAG_FENCE, fence_id {z["b"]}, OK_NODATA)')
     else:
         # ODRZUCONA = odpowiedz bledu urzadzenia; NIEROZSTRZYGNIETA = brak dowodu zakonczenia (timeout / brak echa);
@@ -617,6 +801,7 @@ def ocen_punkty(k, obs, qemu=None):
         return   # brak danych sterownika: NIEKOMPLETNE (bez ocen punktowych na pustych danych)
     slad = Slad(rk[-1])
     ocen_slad_globalny(k, slad)
+    ocen_odpowiedzi(k, slad, rk[-1]['p'])
     D = [o['drv'] or {} for o in obs]
     p0 = obs[0]['rek']['p']
 
@@ -708,7 +893,7 @@ def ocen_punkty(k, obs, qemu=None):
         d.get('backing_fence_id') == D[2].get('backing_fence_id', -9) + 1,
         f'{P}: old_* wyczyszczone, zasob 2 aktywny, zwolnienia +1, fence +1, brak rekordow i odmow')
     det = sprawdz_backing_fence(k, P, slad, g2, g3, 'DETACH', ZASOB_FB0, 'stary zasob')
-    if det is not None and wynik_wyliczony(det) != 1:
+    if det is not None and wynik_wyliczony(det) not in (1, None):   # v3: brak dowodu zakonczenia nie ocenia retencji
         # informacyjnie: czy sterownik POPRAWNIE zatrzymal backing (GPU-SAFE) mimo braku potwierdzenia
         zat = [r for r in d.get('rekordy') or [] if r['resource_id'] == ZASOB_FB0 and r['vaddr'] == D[0].get('fb_vaddr')]
         k.w(len(zat) == 1 and zat[0]['stan'] == 'DOSTEP_MOZLIWY' and not [z for z in slad.przedzial(g2, g3) if
@@ -776,8 +961,19 @@ def ocen_punkty(k, obs, qemu=None):
         zf5 = sprawdz_zwolnienie(k, P, o, slad, zp[0]['seq'], g5, ZASOB_FB1, D[4].get('fb_vaddr', 0), 768, 'bufora 2')
         _ = (zk5, zf5)
     k.w(len([z for z in slad.przedzial(g4, g5) if z['rodzaj'] == ZD['ZWOLNIENIE']]) == 2, f'{P}: dokladnie dwa zwolnienia')
-    k.w(zp[0]['a'] == 0 if zp else None, f'{P}: RESET_POTWIERDZONY zapisany w galezi odczytu statusu == 0 (hak w '
-        'virtio_gpu_reset tylko po virtio_pci_get_status == VIRTIO_STATUS_RESET)')
+    # v3: RZECZYWISTY status z odczytu decydujacego (nie stala haka)
+    if zp:
+        z = zp[0]
+        if k.w(True if z['e'] == 1 else (None if z['e'] == 0 else False),
+               f'{P}: RESET_POTWIERDZONY niesie rzeczywista wartosc odczytu statusu, ktory sterowal decyzja (e = 1)'):
+            k.w(z['a'] == 0, f'{P}: rzeczywisty status potwierdzajacy == 0 (odczytany {z["a"]:#x}; niezerowy nie '
+                'autoryzuje zwolnienia DMA)')
+            k.w(z['c'] >= 1 and z['c'] == p5[G['RESET_ODCZYTY']] and p5[G['RESET_OSTATNI']] == z['a'] and
+                bool(zr) and zr[0]['b'] == 0,
+                f'{P}: potwierdzenie = ostatni odczyt petli (numer {z["c"]} == odczytow {p5[G["RESET_ODCZYTY"]]}, wartosc '
+                f'== ostatnia {p5[G["RESET_OSTATNI"]]:#x}); zadanie zapisalo status 0 (brak sprzecznosci)')
+    else:
+        k.w(None, f'{P}: rzeczywisty status potwierdzenia resetu')
 
     # ---------------------------------------------------------------- G5R
     P, d, o = PUNKTY[6], D[6], obs[6]
@@ -799,6 +995,7 @@ def ocen_punkty(k, obs, qemu=None):
 def kontrakt_projekt(toz, toz_sha, uklad):
     return {'format': FORMAT_KONTRAKTU, 'wersja': 1, 'polityka': POLITYKA, 'status': 'PROJEKT',
             'scenariusz': 'GPU1', 'kod_scenariusza': KOD_GPU1, 'sesja': toz.get('sesja'), 'punkty': PUNKTY,
+            'artefakt': ARTEFAKT, 'wersja_rekordu': WERSJA, 'rozmiar_rekordu': ROZMIAR_REKORDU,
             'tozsamosc_sha256': toz_sha, 'uklad_sha256': uklad.get('uklad_sha256'), 'elf_sha256': uklad.get('elf_sha256'),
             'polityka_sha256': AW.sha256_json(polityka()), 'narzedzia_commit': None,
             'uwaga': 'PROJEKT - nie wolno finalizowac wzgledem niezatwierdzonych narzedzi; decyzja = ZABLOKOWANE'}
@@ -812,6 +1009,8 @@ def bledy_kontraktu(kg):
         b.append('kontrakt: polityka / skrot polityki')
     if kg.get('scenariusz') != 'GPU1' or kg.get('kod_scenariusza') != KOD_GPU1 or kg.get('punkty') != PUNKTY:
         b.append('kontrakt: scenariusz / punkty')
+    if (kg.get('artefakt'), kg.get('wersja_rekordu'), kg.get('rozmiar_rekordu')) != (ARTEFAKT, WERSJA, ROZMIAR_REKORDU):
+        b.append(f'kontrakt: artefakt / wersja rekordu diagnostycznego (wymagane {ARTEFAKT}, wersja {WERSJA})')
     if not re.fullmatch(SESJA_RE, str(kg.get('sesja'))):
         b.append('kontrakt: sesja')
     for n in ('tozsamosc_sha256', 'uklad_sha256', 'elf_sha256'):
@@ -879,13 +1078,16 @@ def dekoduj_obserwacje(k, dw, o, uklad):
               'g_odmowy_sanityzacji', 'g_zatrzymane_ramki'):
         opis = (o.get('pamiec') or {}).get(n)
         b = dw.plik(opis, f'{o.get("punkt")}/{n}') if opis is not None else None
+        if n == 'g_diag6s5ag_dowod' and b is not None and wersja_rekordu(b) not in (None, (MAGIA, WERSJA)):
+            k.w(False, f'{o.get("punkt")}: {rekord(b)}')
+            return None
         if b is not None and len(b) != rozm.get(n):
             dw.braki.append(f'{o.get("punkt")}/{n}: dlugosc {len(b)} != rozmiar symbolu {rozm.get(n)}')
             b = None
         pam[n] = b
     r = rekord(pam['g_diag6s5ag_dowod'])
     if isinstance(r, str):
-        k.w(None, f'{o.get("punkt")}: {r}')
+        k.w(False if isinstance(r, RekordNiezgodny) else None, f'{o.get("punkt")}: {r}')
         return None
     if r['scenariusz'] != KOD_GPU1:
         k.w(False, f'{o.get("punkt")}: rekord scenariusza {r["scenariusz"]} != GPU1 (artefakt innego scenariusza)')
