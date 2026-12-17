@@ -19,6 +19,14 @@ x-query-virtio-status). Okna '[6S5A-G] PUNKT <n> OKNO ms=4000' w kolejnosci kont
 Obserwacja: surowe query-status i 'info registers' (przed i po), bajty symboli GPU z ukladu (rekord, sterownik,
 urzadzenia VirtIO, obie bitmapy PMM, liczniki sanityzacji), stos 512 B, migawka, surowe QMP: query-pci,
 x-query-virtio, x-query-virtio-status (pelne odpowiedzi, takze bledy). Brak / blad = obserwacja niekompletna.
+
+6-S.5a-GPU-PROFILE-R (gpu-adapter-2): profil grafiki z kontraktu ('profil_grafiki'; brak pola = historyczny
+virtio-gpu-pci, polityka v3). Profil virtio-vga (polityka v4): '-vga none -device virtio-vga,disable-legacy=on,id=gpu0'
+- jeden kontroler; OVMF QemuVideoDxe daje BRB liniowy GOP (Virtio10Dxe pozostawia virtio-vga QemuVideoDxe), jadro
+steruje tym samym urzadzeniem przez VirtIO-GPU. id=gpu0 wiaze query-pci (qdev_id) z x-query-virtio
+(/machine/peripheral/gpu0/virtio-backend). Dodatkowo: wczesne surowe QMP (query-pci, x-query-virtio, status) PRZED
+oczekiwaniem na znaczniki jadra; odmowa rozruchu BRB przed jadrem ('Jadro nie zostalo uruchomione') konczy sesje
+powodem ODMOWA-ROZRUCHU-BRB (kod 5) - to brak dowodow GPU, nie porazka GPU, i nie jest ponawiana.
 """
 import argparse
 import json
@@ -41,7 +49,10 @@ import migawka_6s5a as M  # noqa: E402
 import sesja_awaryjna_6s5a as SA  # noqa: E402
 import sesja_kvm3_6s5a as S  # noqa: E402
 
-WERSJA_ADAPTERA = 'gpu-adapter-1'
+WERSJA_ADAPTERA = 'gpu-adapter-2'
+KOD_ODMOWA_ROZRUCHU = 5   # BRB odmowil rozruchu przed jadrem (brak dowodow GPU; nie porazka GPU)
+RE_BLAD_BRB = re.compile(r'\[BRB\] blad fazy [^:\r\n]*: (BRB-E\d{3})[^\r\n]*')
+JADRO_NIE_URUCHOMIONE = 'Jadro nie zostalo uruchomione'
 BUDZET_S = 300.0
 RE_OKNO_G = re.compile(r'\[6S5A-G\] PUNKT (\S+) OKNO ms=(\d+)\r?\n')
 KONIEC = '[6S5A-G] SCENARIUSZ ZAKONCZONY'
@@ -55,31 +66,43 @@ ZAKAZANE_SLOWA = ('tcg', 'virgl', 'blob', 'venus', 'gl=on', 'opengl', 'rutabaga'
 ROZMIAR_STOSU = KX.STOS_BAJTY
 
 
-def profil_gpu():
+def urzadzenie_profilu(profil=GN.PROFIL_V3):
+    """Dokladny argument -device urzadzenia wyswietlania profilu (v3: virtio-gpu-pci; v4: virtio-vga,...,id=gpu0)."""
+    if profil not in GN.PROFILE_GRAFIKI:
+        raise ValueError(f'profil grafiki {profil!r}')
+    return GN.PROFILE_GRAFIKI[profil]['urzadzenie']
+
+
+def profil_gpu(profil=GN.PROFIL_V3):
     """Zatwierdzony profil 6-S.5a (S.PROFIL_QEMU) z jedyna zmiana grafiki."""
     p = list(S.PROFIL_QEMU)
     i = p.index('-vga')
     if p[i:i + 4] != ['-vga', 'std', '-global', 'VGA.vgamem_mb=64'] or p.count('-vga') != 1:
         raise ValueError('profil 6-S.5a zmieniony: brak oczekiwanego -vga std -global VGA.vgamem_mb=64')
-    return tuple(p[:i] + ['-vga', 'none', '-device', URZADZENIE_GPU] + p[i + 4:])
+    return tuple(p[:i] + ['-vga', 'none', '-device', urzadzenie_profilu(profil)] + p[i + 4:])
 
 
-def polecenie(kod_ovmf, zmienne, iso, com1, sock):
+def polecenie(kod_ovmf, zmienne, iso, com1, sock, profil=GN.PROFIL_V3):
     """Polecenie QEMU: S.polecenie_qemu (dyski, port szeregowy, QMP, -display none) z profilem GPU."""
     p = S.polecenie_qemu(kod_ovmf, zmienne, iso, com1, sock)
     n = len(S.PROFIL_QEMU)
     if p[1:1 + n] != list(S.PROFIL_QEMU):
         raise ValueError('polecenie_qemu nie zaczyna sie profilem 6-S.5a')
-    return [p[0], *profil_gpu(), *p[1 + n:]]
+    return [p[0], *profil_gpu(profil), *p[1 + n:]]
 
 
 def wartosci(argv, opcja):
     return [argv[i + 1] for i, x in enumerate(argv[:-1]) if x == opcja]
 
 
-def sprawdz_polecenie(argv, zmienne_systemowe=None):
-    """Synteteczna walidacja wektora argumentow (bez uruchamiania). -> lista bledow (pusta = zgodny z profilem GPU)."""
+def sprawdz_polecenie(argv, zmienne_systemowe=None, profil=GN.PROFIL_V3):
+    """Synteteczna walidacja wektora argumentow (bez uruchamiania). -> lista bledow (pusta = zgodny z profilem GPU).
+    profil: v3 virtio-gpu-pci (domyslny, historyczny) albo v4 virtio-vga (dokladny argument, jeden kontroler)."""
     b = []
+    if profil not in GN.PROFILE_GRAFIKI:
+        return [f'profil grafiki {profil!r}']
+    urz_ocz = urzadzenie_profilu(profil)
+    typ = urz_ocz.split(',')[0]
     if not isinstance(argv, list) or not argv or not all(isinstance(x, str) for x in argv):
         return ['argv: nie jest lista napisow']
     if argv[0] != 'qemu-system-x86_64':
@@ -98,11 +121,11 @@ def sprawdz_polecenie(argv, zmienne_systemowe=None):
         if opc in argv:
             b.append(f'niedozwolona opcja {opc}')
     urz = wartosci(argv, '-device')
-    gpu = [u for u in urz if u.split(',')[0] == URZADZENIE_GPU]
-    if gpu != [URZADZENIE_GPU]:
-        b.append(f'-device {URZADZENIE_GPU}: {gpu} (dokladnie raz, bez wlasciwosci)')
+    gpu = [u for u in urz if u.split(',')[0] == typ]
+    if gpu != [urz_ocz]:
+        b.append(f'-device {typ}: {gpu} (dokladnie raz, dokladnie {urz_ocz!r})')
     for u in urz:
-        if u.split(',')[0] != URZADZENIE_GPU and GRAFIKA_ZAKAZANA.search(u.split(',')[0]):
+        if u.split(',')[0] != typ and GRAFIKA_ZAKAZANA.search(u.split(',')[0]):
             b.append(f'niedozwolony adapter grafiki / wyswietlania: {u}')
     if [x for x in argv if x == '-global' or x.startswith('VGA.')]:
         b.append('-global (wlasciwosci VGA) niedozwolone w profilu GPU')
@@ -140,7 +163,7 @@ def surowe_qmp(qmp, nazwa, **arg):
     return {'polecenie': nazwa, 'argumenty': arg, 'odpowiedz': odp if isinstance(odp, dict) else {'niepoprawna': str(odp)}}
 
 
-def zbierz_qmp(qmp, kat, nn):
+def zbierz_qmp(qmp, kat, nn, prefiks='obs-'):
     """Surowe dowody urzadzenia z QEMU dla obserwacji: query-pci, x-query-virtio, x-query-virtio-status (sciezka
     virtio-gpu z x-query-virtio TEJ obserwacji; brak jednoznacznej sciezki = brak statusu, nie zgadywanie)."""
     w = {}
@@ -150,7 +173,7 @@ def zbierz_qmp(qmp, kat, nn):
     gpu = [x.get('path') for x in lst if isinstance(x, dict) and x.get('name') == 'virtio-gpu'] if isinstance(lst, list) else []
     if len(gpu) == 1 and isinstance(gpu[0], str):
         w['x-query-virtio-status'] = surowe_qmp(qmp, 'x-query-virtio-status', path=gpu[0])
-    return {n: zapisz_json(kat, f'obs-{nn}/qmp-{n}.json', x) for n, x in w.items()}
+    return {n: zapisz_json(kat, f'{prefiks}{nn}/qmp-{n}.json', x) for n, x in w.items()}
 
 
 def zrodlo_obserwacji(qmp, uklad, plik_tmp, surowe, rej):
@@ -228,14 +251,29 @@ def nastepny(log, obs, punkty):
     return 'OBSERWUJ', nowe[0]
 
 
+def odmowa_rozruchu(log):
+    """BRB zakonczyl sie przed jadrem: lista kodow BRB-E (moze byc pusta) albo None (brak odmowy w logu)."""
+    if JADRO_NIE_URUCHOMIONE not in log:
+        return None
+    return [m[1] for m in RE_BLAD_BRB.finditer(log)]
+
+
 def petla_obserwacji(qmp, kat, punkty, uklad, czytaj, sesja, tryb, trwa, termin, zegar=time.monotonic,
-                     spij=time.sleep):
+                     spij=time.sleep, wczesne=False):
     """Okna COM1 w kolejnosci kontraktu: stop -> obserwacja -> cont. Okno poza kolejnoscia / pominiete konczy sesje.
-    Po komplecie: oczekiwanie (ograniczone) na znacznik konca scenariusza. -> (obserwacje, koniec)."""
-    obs = []
+    Po komplecie: oczekiwanie (ograniczone) na znacznik konca scenariusza. -> (obserwacje, koniec).
+    wczesne=True (gpu-adapter-2): surowe QMP urzadzenia PRZED oczekiwaniem na jadro (koniec['wczesne_qmp']).
+    Odmowa rozruchu BRB przed pierwszym oknem konczy sesje (ODMOWA-ROZRUCHU-BRB, bez ponowienia)."""
+    obs, wq = [], None
+    if wczesne:
+        wq = zbierz_qmp(qmp, kat, 'wczesne', prefiks='')
     while zegar() < termin and trwa() and len(obs) < len(punkty):
-        n = nastepny(czytaj(), obs, punkty)
+        log = czytaj()
+        n = nastepny(log, obs, punkty)
         if n is None:
+            brb = odmowa_rozruchu(log) if not obs else None
+            if brb is not None:
+                return obs, dict({'powod': GN.ODMOWA_ROZRUCHU, 'brb': brb}, **({'wczesne_qmp': wq} if wczesne else {}))
             spij(0.2)
             continue
         if n[0] == 'POZA-KOLEJNOSCIA':
@@ -248,8 +286,13 @@ def petla_obserwacji(qmp, kat, punkty, uklad, czytaj, sesja, tryb, trwa, termin,
         while KONIEC not in czytaj() and zegar() < min(termin, t1 + 30) and trwa():
             spij(0.2)
     pelne = len(obs) == len(punkty) and all(x.get('status') == 'PRZECHWYCONY' for x in obs) and KONIEC in czytaj()
-    return obs, {'powod': 'ZAKONCZONO-PO-OBSERWACJACH' if pelne else
-                 ('PROCES-ZAKONCZONY' if not trwa() else 'BUDZET-LUB-NIEKOMPLETNE')}
+    koniec = {'powod': 'ZAKONCZONO-PO-OBSERWACJACH' if pelne else
+              ('PROCES-ZAKONCZONY' if not trwa() else 'BUDZET-LUB-NIEKOMPLETNE')}
+    if not obs and not pelne and odmowa_rozruchu(czytaj()) is not None:
+        koniec = {'powod': GN.ODMOWA_ROZRUCHU, 'brb': odmowa_rozruchu(czytaj())}
+    if wczesne:
+        koniec['wczesne_qmp'] = wq
+    return obs, koniec
 
 
 def zapisz_dossier(kat, kg, obs, koniec, tryb, nonce, artefakty):
@@ -323,9 +366,10 @@ def przebieg(o):  # pragma: no cover - QEMU/KVM: WYLACZNIE po osobnej autoryzacj
     kg, uklad, b = kontrola_startowa(o)
     if b:
         return S.odmowa(f'kontrola startowa: {b}')
+    pr = GN.profil_kontraktu(kg)
     pol = polecenie(U.KOD, pathlib.Path('/zmienne-prywatne'), pathlib.Path(o.iso).resolve(), pathlib.Path('/com1'),
-                    pathlib.Path('/qmp'))
-    bp = sprawdz_polecenie(pol, U.ZMIENNE)
+                    pathlib.Path('/qmp'), pr)
+    bp = sprawdz_polecenie(pol, U.ZMIENNE, pr)
     if bp:
         return S.odmowa(f'polecenie: {bp}')
     if not o.wykonaj_kvm:
@@ -333,8 +377,8 @@ def przebieg(o):  # pragma: no cover - QEMU/KVM: WYLACZNIE po osobnej autoryzacj
             katalog_sesji(o.katalog, kg['sesja'])
         except ValueError as e:
             return S.odmowa(f'katalog sesji: {e}')
-        print(json.dumps({'tozsamosc': 'ZGODNA', 'polecenie': 'ZGODNE', 'qemu': 'NIE URUCHOMIONO',
-                          'kod_wyjscia': S.KOD_NA_SUCHO}))
+        print(json.dumps({'tozsamosc': 'ZGODNA', 'polecenie': 'ZGODNE', 'profil_grafiki': pr, 'adapter': WERSJA_ADAPTERA,
+                          'argv': pol, 'qemu': 'NIE URUCHOMIONO', 'kod_wyjscia': S.KOD_NA_SUCHO}))
         return S.KOD_NA_SUCHO
     if kg.get('status') != 'ZATWIERDZONY' or not re.fullmatch(r'[0-9a-f]{40}', str(kg.get('narzedzia_commit'))):
         return S.odmowa('kontrakt nie jest ZATWIERDZONY (PROJEKT nie autoryzuje wykonania)')
@@ -352,8 +396,8 @@ def przebieg(o):  # pragma: no cover - QEMU/KVM: WYLACZNIE po osobnej autoryzacj
     zmienne = kat / 'OVMF_VARS_4M.prywatna.fd'
     shutil.copyfile(U.ZMIENNE, zmienne)
     com1, sock = kat / 'com1.log', kat / 'qmp.sock'
-    pol = polecenie(U.KOD, zmienne, pathlib.Path(o.iso).resolve(), com1, sock)
-    if sprawdz_polecenie(pol, U.ZMIENNE):
+    pol = polecenie(U.KOD, zmienne, pathlib.Path(o.iso).resolve(), com1, sock, pr)
+    if sprawdz_polecenie(pol, U.ZMIENNE, pr):
         return S.odmowa('polecenie po utworzeniu katalogu niezgodne')
     S.zapisz_json_atomowo(kat / 'polecenie.json', pol)
     czytaj = lambda: com1.read_bytes().decode('latin-1') if com1.exists() else ''  # noqa: E731
@@ -381,7 +425,7 @@ def przebieg(o):  # pragma: no cover - QEMU/KVM: WYLACZNIE po osobnej autoryzacj
                 koniec = {'powod': 'KVM-NIEAKTYWNE'}
                 raise S.PrzerwanieSesji('kvm')
             obs, koniec = petla_obserwacji(qmp, kat, punkty, uklad, czytaj, kg['sesja'], 'natywny',
-                                           lambda: proc.poll() is None, termin - 20)
+                                           lambda: proc.poll() is None, termin - 20, wczesne=True)
         except S.PrzerwanieSesji:
             pass
         except BaseException as e:  # noqa: BLE001
@@ -402,7 +446,8 @@ def przebieg(o):  # pragma: no cover - QEMU/KVM: WYLACZNIE po osobnej autoryzacj
                           iso_po='NIEZMIENIONE' if S.sha256_pliku(o.iso) == art['iso_sha256'] else 'ZMIENIONE')
             zapisz_dossier(kat, kg, obs, koniec, 'natywny', o.nonce, art)
             S.zapisz_json_atomowo(kat / 'sesja.json', w)
-    kod = 0 if koniec.get('powod') == 'ZAKONCZONO-PO-OBSERWACJACH' else S.KOD_NIEKOMPLETNA
+    kod = 0 if koniec.get('powod') == 'ZAKONCZONO-PO-OBSERWACJACH' else \
+        (KOD_ODMOWA_ROZRUCHU if koniec.get('powod') == GN.ODMOWA_ROZRUCHU else S.KOD_NIEKOMPLETNA)
     print(json.dumps({'koniec': koniec, 'obserwacje': [x.get('status') for x in obs], 'kod_wyjscia': kod,
                       'uwaga': 'status sesji nie jest akceptacja: gpu_natywne_6s5a.py decyduj --tryb natywny'}))
     return kod

@@ -55,18 +55,25 @@ def urzadzenie_pci(slot, vendor, device, klasa, opis, qdev=''):
                    'subsystem': 0x1100}, 'irq_pin': 1, 'qdev_id': qdev, 'regions': []}
 
 
-def odp_pci(gpu_id=GN.DEVICE_GPU, gpu_klasa=GN.KLASA_GPU, dodatkowe=(), bez_gpu=False):
+def profil_qmp(profil=GN.PROFIL_V3):
+    """(klasa PCI, qdev_id, sciezka virtio) urzadzenia wyswietlania profilu (v3: virtio-gpu-pci anonimowe; v4: virtio-vga
+    id=gpu0 - QEMU: qdev_id 'gpu0', /machine/peripheral/gpu0/virtio-backend)."""
+    pr = GN.PROFILE_GRAFIKI[profil]
+    return pr['klasa'], pr['qdev'] or '', pr['sciezka_virtio'] or SCIEZKA_VIRTIO
+
+
+def odp_pci(gpu_id=GN.DEVICE_GPU, gpu_klasa=GN.KLASA_GPU, dodatkowe=(), bez_gpu=False, gpu_qdev=''):
     dev = [urzadzenie_pci(0, 0x8086, 0x1237, 0x0600, 'Host bridge'), urzadzenie_pci(1, 0x8086, 0x7000, 0x0601, 'ISA bridge'),
            urzadzenie_pci(2, 0x8086, 0x100e, 0x0200, 'Ethernet controller')]
     if not bez_gpu:
-        dev.append(urzadzenie_pci(3, GN.VENDOR_VIRTIO, gpu_id, gpu_klasa, 'Display controller'))
+        dev.append(urzadzenie_pci(3, GN.VENDOR_VIRTIO, gpu_id, gpu_klasa, 'Display controller', gpu_qdev))
     dev.append(urzadzenie_pci(4, 0x8086, 0x2668, 0x0403, 'Audio controller'))
     dev += list(dodatkowe)
     return {'return': [{'bus': 0, 'devices': dev}]}
 
 
-def odp_virtio():
-    return {'return': [{'path': SCIEZKA_VIRTIO, 'name': 'virtio-gpu'}]}
+def odp_virtio(sciezka=SCIEZKA_VIRTIO):
+    return {'return': [{'path': sciezka, 'name': 'virtio-gpu'}]}
 
 
 def odp_status(i, statusy=None, cechy=None):
@@ -166,7 +173,8 @@ class QmpSesji:
     """Atrapa QMP calej sesji: punkt i obslugiwany przez QmpNatywny swiata i; 'cont' konczy okno i publikuje
     kolejne linie COM1 (jak gosc). Surowe odpowiedzi urzadzenia z odp_* (mod(i, nazwa, arg, odp) -> odp).
     drugie_rejestry {i: f}: DRUGI i kazdy kolejny odczyt 'info registers' w obserwacji i zwraca f(tekst) (M11)."""
-    def __init__(self, swiaty, log, kw=None, mod=None, pomin=(), drugie_rejestry=None):
+    def __init__(self, swiaty, log, kw=None, mod=None, pomin=(), drugie_rejestry=None, profil=GN.PROFIL_V3):
+        self.klasa, self.qdev, self.sciezka = profil_qmp(profil)
         self.q = [n.qmp(**((kw or {}).get(i, {}))) for i, n in enumerate(swiaty)]
         self.log, self.i, self.mod, self.dziennik, self.pomin = log, 0, mod, [], set(pomin)
         self.drugie, self.odczyty_rej = dict(drugie_rejestry or {}), {}
@@ -182,12 +190,12 @@ class QmpSesji:
                 odp = dict(odp, **{'return': self.drugie[i](odp['return'])})
             return self.mod(i, nazwa, arg, odp) if self.mod else odp
         if nazwa == 'query-pci':
-            odp = odp_pci()
+            odp = odp_pci(gpu_klasa=self.klasa, gpu_qdev=self.qdev)
         elif nazwa == 'x-query-virtio':
-            odp = odp_virtio()
+            odp = odp_virtio(self.sciezka)
         elif nazwa == 'x-query-virtio-status':
-            odp = odp_status(i) if arg.get('path') == SCIEZKA_VIRTIO else {'error': {'class': 'GenericError',
-                                                                                       'desc': 'Path does not exist'}}
+            odp = odp_status(i) if arg.get('path') == self.sciezka else {'error': {'class': 'GenericError',
+                                                                                     'desc': 'Path does not exist'}}
         elif nazwa == 'cont':
             odp = self.q[i].polecenie('cont')
             p = GN.PUNKTY[i]
@@ -211,15 +219,15 @@ POCZATEK = ('[VIRTIO-GPU] Karta graficzna gotowa do pracy w trybie 2D.\n[6S5A-G]
             '[6S5A-G] SCENARIUSZ START GPU1\n')
 
 
-def kontrakt(sw, status='PROJEKT', **zm):
-    k = GN.kontrakt_projekt({'commit': 'c' * 40}, '1' * 64, sw.u)
+def kontrakt(sw, status='PROJEKT', profil=GN.PROFIL_V3, **zm):
+    k = GN.kontrakt_projekt({'commit': 'c' * 40}, '1' * 64, sw.u, profil)
     k.update(status=status, sesja=SESJA)
     k.update(zm)
     return k
 
 
 def sesja(baza, sw, mut=None, kw=None, mod=None, modyfikuj_model=None, kg=None, tryb='syntetyczny', pomin=(),
-          stosy=None, drugie_rejestry=None):
+          stosy=None, drugie_rejestry=None, poczatek=None, wczesne=None):
     """Rzeczywisty adapter (sesja_gpu_6s5a.petla_obserwacji + zapisz_dossier) na swiatach punktow. -> (kat, kg).
     stosy {i: bajty}: stos punktu w pamieci swiata (sciezka B); drugie_rejestry: QmpSesji (M11)."""
     import sesja_gpu_6s5a as SG
@@ -230,12 +238,14 @@ def sesja(baza, sw, mut=None, kw=None, mod=None, modyfikuj_model=None, kg=None, 
     kg = kg or kontrakt(sw)
     kat = SG.katalog_sesji(baza, kg['sesja'])
     kat.mkdir(parents=True)
-    log = [POCZATEK]
-    q = QmpSesji(swiaty, log, kw, mod, pomin, drugie_rejestry)
+    pr = GN.profil_kontraktu(kg) or GN.PROFIL_V3
+    log = [POCZATEK if poczatek is None else poczatek]
+    q = QmpSesji(swiaty, log, kw, mod, pomin, drugie_rejestry, pr)
     czytaj = lambda: ''.join(log)  # noqa: E731
     zegar = iter(range(10 ** 6)).__next__
     obs, koniec = SG.petla_obserwacji(q, kat, list(kg['punkty']), sw.u, czytaj, kg['sesja'], tryb, lambda: True, 10 ** 6,
-                                      zegar=lambda: float(zegar()), spij=lambda s: None)
+                                      zegar=lambda: float(zegar()), spij=lambda s: None,
+                                      wczesne=(pr == GN.PROFIL_V4) if wczesne is None else wczesne)
     (kat / 'com1.log').write_bytes(czytaj().encode())
     art = {'elf_sha256': sw.elf_sha, 'uklad_sha256': sw.u['uklad_sha256'], 'adapter_sha256': '5' * 64}
     SG.zapisz_dossier(kat, kg, obs, koniec, tryb, None, art)
