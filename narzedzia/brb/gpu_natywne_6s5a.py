@@ -74,6 +74,21 @@ syntetyczny), PREDYKAT-SPELNIONY (11, tylko decyduj_predykat - test predykatu GP
   - adapter gpu-adapter-2 rozroznia odmowe rozruchu BRB przed jadrem (koniec 'ODMOWA-ROZRUCHU-BRB'): w v4 to brak
     dowodow GPU (NIEKOMPLETNE), a nie porazka sterownika GPU; bufor ramki firmware nigdy nie spelnia akceptacji GPU.
 
+6-S.5a-GPU-PROFILE-AUD-R (POLITYKA_GPU_NATYWNA_6S5A_v5, adapter gpu-adapter-3; v3 i v4 bez zmian, wybierane jawnie):
+  - B-1: wczesny zbior QMP jest WYMAGANY i oceniany w pelni: surowe query-pci i x-query-virtio (bledy QMP / nieczytelne /
+    brak = NIEKOMPLETNE; strukturalnie niepoprawne = ODRZUCONE); jedyny kontroler 0x03xx = 1af4:1050 klasy 0x0300 o
+    qdev_id gpu0; dokladnie jeden backend virtio-gpu pod /machine/peripheral/gpu0/virtio-backend (brak = NIEKOMPLETNE,
+    inna sciezka / duplikat = ODRZUCONE); znormalizowana tozsamosc (bus, slot, funkcja, wendor, urzadzenie, klasa,
+    qdev_id; domena PCI nieobecna w schemacie QMP i w rekordzie goscia) == urzadzenie sterownika goscia (G0) == kazda z 7
+    obserwacji (query-pci i sciezka x-query-virtio); wczesny status VirtIO NIE wymaga DRIVER_OK;
+  - B-2: v4 twierdzila zbior 'przed jadrem' bez dowodu. v5: OPIS_WCZESNY (zbior przed rozpoczeciem oczekiwania adaptera
+    na pierwszy znacznik jadra; NIE dowod, ze jadro nie wykonuje sie). Adapter gpu-adapter-3 zapisuje diagnostyczny
+    kontekst COM1 (bajty, przekazanie BRB, znacznik jadra, scenariusz, okna, czas monotoniczny przed i po zbiorze);
+    kontekst nie wplywa na akceptacje (obecny znacznik jadra nie uniewaznia tozsamosci; brak znacznika nie dowodzi
+    stanu sprzed jadra);
+  - kontrakt v4 o statusie ZATWIERDZONY jest odrzucany (v4 zastapiona przed jakimkolwiek wykonaniem); przyszly
+    kontrakt wykonawczy kvm-gpu-2 wymaga v5 (wybor jawny: kontrakt_projekt(..., wersja=POLITYKA_V5)).
+
 Podkomendy:
   uklad ELF WYJSCIE.json                       uklad bazowy kvm3 + sekcja 'gpu' (symbole, pola DWARF, okno audytu)
   polityka                                     tabela warunkow G0-G5 (JSON) - wejscie raportu i kontraktu
@@ -101,6 +116,10 @@ FORMAT_DOWODOW = 'bursztyn-dowody-gpu-natywne-6s5a'
 FORMAT_DECYZJI = 'bursztyn-decyzja-gpu-natywna-6s5a'
 POLITYKA = 'POLITYKA_GPU_NATYWNA_6S5A_v3'
 POLITYKA_V4 = 'POLITYKA_GPU_NATYWNA_6S5A_v4'   # 6-S.5a-GPU-PROFILE-R: profil virtio-vga (wersjonowane rozszerzenie)
+POLITYKA_V5 = 'POLITYKA_GPU_NATYWNA_6S5A_v5'   # 6-S.5a-GPU-PROFILE-AUD-R: pelna wczesna tozsamosc (B-1), semantyka (B-2)
+ADAPTER_V5 = 'gpu-adapter-3'                   # adapter v5: wczesne QMP + diagnostyczny kontekst COM1
+OPIS_WCZESNY = ('Wczesny zbiór QMP wykonany przed rozpoczęciem oczekiwania adaptera na pierwszy znacznik jądra. '
+                'Nie stanowi dowodu, że jądro nie rozpoczęło jeszcze wykonywania.')
 POLITYKA_ADAPTER = 'POLITYKA_GPU_NATYWNA_6S5A_v2'   # historyczny PROJEKT GPU-NATIVE-ADAPTER (rekord wersja 1, GPU1)
 POLITYKA_PREP = 'POLITYKA_GPU_NATYWNA_6S5A_v1'   # historyczny PROJEKT GPU-NATIVE-PREP (niewazny dla decyzji v2)
 ARTEFAKT = 'GPU1-R'
@@ -321,6 +340,25 @@ def _warunki_v4():
     return w
 
 
+def _warunki_v5():
+    """Warunki v5 = warunki v4 z poprawionym opisem dowodow G0 (pelna wczesna tozsamosc, bez twierdzenia o jadrze)."""
+    w = _warunki_v4()
+    g0 = w[0]
+    a = ('query-pci (wczesne przed jadrem i w kazdej obserwacji: jedyny kontroler klasy 0x03xx = 1af4:1050 klasy 0x0300, '
+         'qdev_id gpu0, BDF == g_virtio_devices[dev] == rekord G_BDF), x-query-virtio: jedno virtio-gpu pod '
+         '/machine/peripheral/gpu0/virtio-backend (to samo urzadzenie PCI)')
+    assert g0['dowody'].count(a) == 1
+    g0['dowody'] = g0['dowody'].replace(a, (
+        'query-pci i x-query-virtio wczesnego zbioru (' + OPIS_WCZESNY + ') oraz kazdej z 7 obserwacji: jedyny kontroler '
+        'klasy 0x03xx = 1af4:1050 klasy 0x0300, qdev_id gpu0, jedno virtio-gpu pod /machine/peripheral/gpu0/virtio-backend; '
+        'znormalizowana tozsamosc wczesna (bus, slot, funkcja, wendor, urzadzenie, klasa, qdev_id) == g_virtio_devices[dev] '
+        '== rekord G_BDF == kazda obserwacja; wczesny status VirtIO bez wymogu DRIVER_OK'))
+    g0['odrzucenie'] += ('; wczesna tozsamosc sprzeczna (BDF, qdev, backend innego urzadzenia, duplikat virtio-gpu, '
+                         'dodatkowy kontroler) albo strukturalnie niepoprawna; brak / blad wczesnego query-pci lub '
+                         'x-query-virtio = NIEKOMPLETNE')
+    return w
+
+
 def polityka(wersja=POLITYKA):
     """Tabela polityki. wersja v3 (domyslna): dokladnie historyczna tabela (skrot niezmieniony). v4: profil virtio-vga."""
     if wersja == POLITYKA:
@@ -333,7 +371,34 @@ def polityka(wersja=POLITYKA):
                 'obowiazkowe': [x['id'] for x in w if x['obowiazkowy']], 'kody': KODY_DECYZJI, 'profil_grafiki': pr,
                 'rozszerza': POLITYKA, 'zmiana': 'tozsamosc urzadzenia wyswietlania (virtio-vga) i odmowa rozruchu BRB '
                 'jako brak; pozostale wymagania v3 bez zmian'}
+    if wersja == POLITYKA_V5:
+        w = _warunki_v5()
+        pr = dict(PROFILE_GRAFIKI[PROFIL_V4], nazwa=PROFIL_V4, polityka=POLITYKA_V5, adapter=ADAPTER_V5)
+        return {'polityka': POLITYKA_V5, 'status': 'PROJEKT', 'punkty': PUNKTY, 'warunki': w, 'cele': CELE,
+                'obowiazkowe': [x['id'] for x in w if x['obowiazkowy']], 'kody': KODY_DECYZJI, 'profil_grafiki': pr,
+                'rozszerza': POLITYKA_V4,
+                'wczesne_qmp': {
+                    'opis': OPIS_WCZESNY,
+                    'wymagane': ['query-pci', 'x-query-virtio'],
+                    'diagnostyczne': ['x-query-virtio-status (bez wymogu DRIVER_OK)',
+                                      'kontekst COM1 (bajty, przekazanie BRB, znacznik jadra, okna, czas monotoniczny)'],
+                    'semantyka': {'brak / blad QMP / nieczytelne': 'NIEKOMPLETNE',
+                                  'strukturalnie niepoprawne': 'ODRZUCONE (fail closed)',
+                                  'sprzeczny BDF / qdev / backend innego urzadzenia / dodatkowy kontroler / '
+                                  'duplikat virtio-gpu': 'ODRZUCONE',
+                                  'brak DRIVER_OK we wczesnym statusie': 'dozwolone'}},
+                'zmiana': 'B-1: pelna wczesna tozsamosc PCI + VirtIO zwiazana ze sterownikiem i 7 obserwacjami; B-2: bez '
+                          'twierdzenia o stanie jadra; v4 zastapiona przed wykonaniem; pozostale wymagania v3 bez zmian'}
     raise ValueError(f'polityka {wersja!r}')
+
+
+def wersja_polityki(kg):
+    return kg.get('polityka') if isinstance(kg, dict) else None
+
+
+def adapter_kontraktu(kg):
+    """Wersja adaptera wymagana przez kontrakt: v5 -> gpu-adapter-3; pozostale (v3 / v4) -> gpu-adapter-2."""
+    return ADAPTER_V5 if wersja_polityki(kg) == POLITYKA_V5 else PROFILE_GRAFIKI[PROFIL_V4]['adapter']
 
 
 def profil_kontraktu(kg):
@@ -342,7 +407,7 @@ def profil_kontraktu(kg):
         return None
     if kg.get('polityka') == POLITYKA:
         return PROFIL_V3 if kg.get('profil_grafiki', PROFIL_V3) == PROFIL_V3 else None
-    if kg.get('polityka') == POLITYKA_V4:
+    if kg.get('polityka') in (POLITYKA_V4, POLITYKA_V5):
         return PROFIL_V4 if kg.get('profil_grafiki') == PROFIL_V4 else None
     return None
 
@@ -1086,7 +1151,14 @@ def ocen_punkty(k, obs, qemu=None, profil=PROFIL_V3):
 
 
 # ------------------------------------------------------------------------------------------------ kontrakt i decyzja
-def kontrakt_projekt(toz, toz_sha, uklad, profil=PROFIL_V3):
+def kontrakt_projekt(toz, toz_sha, uklad, profil=PROFIL_V3, wersja=None):
+    if profil == PROFIL_V4 and wersja == POLITYKA_V5:
+        kg = kontrakt_projekt(toz, toz_sha, uklad, PROFIL_V4)
+        kg.update(polityka=POLITYKA_V5, polityka_sha256=AW.sha256_json(polityka(POLITYKA_V5)), adapter_wersja=ADAPTER_V5)
+        return kg
+    if wersja not in (None, POLITYKA, POLITYKA_V4) or (wersja == POLITYKA_V4 and profil != PROFIL_V4) or \
+            (wersja == POLITYKA and profil != PROFIL_V3):
+        raise ValueError(f'polityka {wersja!r} / profil {profil!r}')
     if profil == PROFIL_V4:
         kg = kontrakt_projekt(toz, toz_sha, uklad)
         kg.update(polityka=POLITYKA_V4, polityka_sha256=AW.sha256_json(polityka(POLITYKA_V4)), profil_grafiki=PROFIL_V4,
@@ -1106,14 +1178,17 @@ def bledy_kontraktu(kg):
     if not isinstance(kg, dict) or kg.get('format') != FORMAT_KONTRAKTU or kg.get('wersja') != 1:
         return ['kontrakt: format / wersja']
     b = []
-    if kg.get('polityka') not in (POLITYKA, POLITYKA_V4) or \
+    if kg.get('polityka') not in (POLITYKA, POLITYKA_V4, POLITYKA_V5) or \
             kg.get('polityka_sha256') != AW.sha256_json(polityka(kg.get('polityka'))):
         b.append('kontrakt: polityka / skrot polityki')
     pr = profil_kontraktu(kg)
     if pr is None:
         b.append('kontrakt: profil grafiki niezgodny z wersja polityki (v3: virtio-gpu-pci; v4: virtio-vga)')
-    elif pr == PROFIL_V4 and kg.get('adapter_wersja') != PROFILE_GRAFIKI[PROFIL_V4]['adapter']:
-        b.append('kontrakt: adapter_wersja != gpu-adapter-2 (profil virtio-vga)')
+    elif pr == PROFIL_V4 and kg.get('adapter_wersja') != adapter_kontraktu(kg):
+        b.append(f'kontrakt: adapter_wersja != {adapter_kontraktu(kg)} ({kg.get("polityka")}, profil virtio-vga)')
+    if kg.get('polityka') == POLITYKA_V4 and kg.get('status') == 'ZATWIERDZONY':
+        b.append('kontrakt: polityka v4 zastapiona przez v5 przed wykonaniem (B-1 / B-2) - kontrakt wykonawczy wymaga '
+                 'POLITYKA_GPU_NATYWNA_6S5A_v5')
     if kg.get('scenariusz') != 'GPU1' or kg.get('kod_scenariusza') != KOD_GPU1 or kg.get('punkty') != PUNKTY:
         b.append('kontrakt: scenariusz / punkty')
     if (kg.get('artefakt'), kg.get('wersja_rekordu'), kg.get('rozmiar_rekordu')) != (ARTEFAKT, WERSJA, ROZMIAR_REKORDU):
@@ -1363,6 +1438,123 @@ def ocen_profil_v4(k, dw, d):
     tozsamosc_vga(k, 'WCZESNE', pci, None, 'query-pci przed jadrem')
 
 
+def _wczesny_plik(k, dw, wq, nazwa):
+    """Surowy plik wczesnego QMP -> odpowiedz (dict) albo None (brak / nieczytelny / blad QMP = NIEKOMPLETNE;
+    strukturalnie niepoprawny wrapper = ODRZUCONE)."""
+    P = 'WCZESNE'
+    if not isinstance(wq, dict) or nazwa not in wq:
+        k.w(None, f'{P}: wymagany surowy {nazwa} wczesnego zbioru QMP')
+        return None
+    b = dw.plik(wq[nazwa], f'wczesne/qmp/{nazwa}')
+    try:
+        x = json.loads(b) if b is not None else None
+    except ValueError:
+        x = None
+    if x is None:
+        k.w(None, f'{P}: {nazwa}: plik wczesnego zbioru nieczytelny / niezgodny ze skrotem')
+        return None
+    if not isinstance(x, dict) or x.get('polecenie') != nazwa or not isinstance(x.get('odpowiedz'), dict) or \
+            (nazwa != 'x-query-virtio-status' and x.get('argumenty') != {}):
+        k.w(False, f'{P}: {nazwa}: zapis wczesnego zbioru strukturalnie niepoprawny (polecenie / argumenty / odpowiedz)')
+        return None
+    odp = x['odpowiedz']
+    if 'error' in odp:
+        k.w(None, f'{P}: {nazwa}: blad QMP {str(odp.get("error"))[:120]}')
+        return None
+    return odp
+
+
+def tozsamosc_pci_gpu0(pci):
+    """Znormalizowana tozsamosc (bus, slot, funkcja, wendor, urzadzenie, klasa, qdev_id) urzadzen 1af4:1050 / qdev gpu0."""
+    return [x for x in pci if (x[3], x[4]) == (VENDOR_VIRTIO, DEVICE_GPU) or x[6] == PROFILE_GRAFIKI[PROFIL_V4]['qdev']]
+
+
+def ocen_profil_v5(k, dw, d, zd):
+    """v5 (B-1, B-2): adapter gpu-adapter-3, diagnostyczny kontekst COM1, pelna wczesna tozsamosc PCI + VirtIO
+    zwiazana z urzadzeniem sterownika (G0) i z kazda z 7 obserwacji. zd: zdekodowane obserwacje albo None."""
+    P, pr = 'WCZESNE', PROFILE_GRAFIKI[PROFIL_V4]
+    k.w(d.get('adapter') == ADAPTER_V5, f'dowody: adapter {d.get("adapter")!r} == {ADAPTER_V5!r} (polityka v5)')
+    koniec = d.get('koniec') or {}
+    if koniec.get('powod') == ODMOWA_ROZRUCHU:
+        k.w(None, f'rozruch BRB odrzucony (komunikat BRB: jadro nie zostalo uruchomione; {koniec.get("brb") or "?"}) - '
+            'brak dowodow GPU; to NIE jest porazka sterownika VirtIO-GPU')
+    kx = koniec.get('wczesne_qmp_kontekst')
+    if isinstance(kx, dict) and isinstance(kx.get('przed'), dict) and isinstance(kx.get('po'), dict):
+        a, b = kx['przed'], kx['po']
+        k.w(True, f'{P}: kontekst COM1 zapisany (DIAGNOSTYCZNY, nie wplywa na akceptacje): bajty {a.get("com1_bajty")} -> '
+            f'{b.get("com1_bajty")}, przekazanie BRB {a.get("przekazanie_brb")} -> {b.get("przekazanie_brb")}, znacznik '
+            f'jadra {a.get("znacznik_jadra")} -> {b.get("znacznik_jadra")}, okna {a.get("okna")} -> {b.get("okna")}; '
+            + OPIS_WCZESNY)
+    else:
+        k.w(None, f'{P}: diagnostyczny kontekst COM1 wczesnego zbioru (schemat gpu-adapter-3)')
+    wq = koniec.get('wczesne_qmp')
+    dev = (zd[0] or {}).get('dev') if zd else None
+    # ---- PCI
+    odp = _wczesny_plik(k, dw, wq, 'query-pci')
+    wczesna = None
+    if odp is not None:
+        pci = urzadzenia_pci(odp)
+        if pci is None:
+            k.w(False, f'{P}: query-pci: odpowiedz niezgodna ze schematem PciInfo (fail closed)')
+        else:
+            g = tozsamosc_pci_gpu0(pci)
+            k.w(len(g) == 1 if g else False, f'{P}: dokladnie jedno urzadzenie 1af4:1050 / qdev gpu0 ({len(g)}): '
+                f'{[x[:3] for x in g]}')
+            tozsamosc_vga(k, P, pci, None, 'query-pci (wczesny zbior)')
+            if len(g) == 1:
+                wczesna = g[0]
+    # ---- VirtIO
+    odp = _wczesny_plik(k, dw, wq, 'x-query-virtio')
+    if odp is not None:
+        lst = odp.get('return')
+        if not isinstance(lst, list) or not all(isinstance(x, dict) and isinstance(x.get('path'), str) and
+                                                isinstance(x.get('name'), str) for x in lst):
+            k.w(False, f'{P}: x-query-virtio: odpowiedz niezgodna ze schematem VirtioInfo (fail closed)')
+        else:
+            sc = [x['path'] for x in lst if x['name'] == 'virtio-gpu']
+            if not sc:
+                k.w(None, f'{P}: x-query-virtio: brak wymaganego backendu virtio-gpu')
+            else:
+                k.w(len(sc) == 1, f'{P}: x-query-virtio: dokladnie jeden backend virtio-gpu (brak duplikatu / '
+                    f'niejednoznacznosci): {sc}')
+                k.w(all(s == pr['sciezka_virtio'] for s in sc), f'{P}: x-query-virtio: backend virtio-gpu {sc} == '
+                    f'{pr["sciezka_virtio"]!r} (urzadzenie qdev gpu0, nie inne urzadzenie)')
+    # ---- wczesny status VirtIO: diagnostyczny; DRIVER_OK NIE jest wymagany (sterownik goscia moze byc nieaktywny)
+    if isinstance(wq, dict) and 'x-query-virtio-status' in wq:
+        b = dw.plik(wq['x-query-virtio-status'], 'wczesne/qmp/x-query-virtio-status')
+        try:
+            x = json.loads(b) if b is not None else None
+        except ValueError:
+            x = None
+        st = ((x or {}).get('odpowiedz') or {}).get('return') if isinstance(x, dict) else None
+        if isinstance(st, dict):
+            k.w(st.get('device-id') == VIRTIO_ID_GPU and st.get('broken') is False,
+                f'{P}: x-query-virtio-status: device-id 16, nie broken (DRIVER_OK nie jest wymagany we wczesnym zbiorze)')
+    # ---- wiazanie: sterownik goscia (G0) i 7 obserwacji
+    if wczesna is None:
+        return
+    if dev is None:
+        k.w(None, f'{P}: tozsamosc wczesna vs urzadzenie sterownika goscia (brak zdekodowanego g_virtio_devices[dev])')
+    else:
+        sd = (dev['bus'], dev['slot'], dev['func'], dev['pci_vendor_id'], dev['pci_device_id'])
+        k.w(wczesna[:5] == sd, f'{P}: tozsamosc wczesna {wczesna[:5]} == urzadzenie sterownika goscia {sd} '
+            '(bus, slot, funkcja, wendor, urzadzenie)')
+    for j, o in enumerate(zd or []):
+        q = (o or {}).get('qmp') or {}
+        pj = urzadzenia_pci((q.get('query-pci') or {}).get('odpowiedz'))
+        gj = tozsamosc_pci_gpu0(pj) if pj is not None else None
+        k.w(gj == [wczesna] if gj is not None else None,
+            f'{P}: znormalizowana tozsamosc wczesna == {PUNKTY[j]} query-pci {gj}')
+        vq = (q.get('x-query-virtio') or {}).get('odpowiedz')
+        lj = vq.get('return') if isinstance(vq, dict) and 'error' not in vq else None
+        sj = [x.get('path') for x in lj if isinstance(x, dict) and x.get('name') == 'virtio-gpu'] if \
+            isinstance(lj, list) else None
+        k.w(sj == [pr['sciezka_virtio']] if sj is not None else None,
+            f'{P}: backend virtio-gpu wczesny == {PUNKTY[j]} x-query-virtio {sj}')
+    if not zd:
+        k.w(None, f'{P}: tozsamosc wczesna vs 7 obserwacji (brak kompletu zdekodowanych obserwacji)')
+
+
 def ocen_dowody(k, dw, kg, uklad, elf_sha, e, elf_sciezka, kontekst=True):
     """Predykat GPU (+ kontekst obserwacji, gdy kontekst=True) na dossier v2."""
     oc = k.oc
@@ -1376,8 +1568,10 @@ def ocen_dowody(k, dw, kg, uklad, elf_sha, e, elf_sciezka, kontekst=True):
         k.w(art.get('kontrakt_sha256') == AW.sha256_json(kg), 'dowody zwiazane z tym kontraktem')
         k.w(not uklad.get('braki') and (uklad.get('gpu') or {}).get('kod') == KOD_GPU1, 'uklad GPU1 bez brakow')
         pr = profil_kontraktu(kg)
-        if pr == PROFIL_V4:
+        v5 = wersja_polityki(kg) == POLITYKA_V5
+        if pr == PROFIL_V4 and not v5:
             ocen_profil_v4(k, dw, d)
+        zd = None
         com1_sekwencja(k, dw.com1)
         obs = d.get('obserwacje')
         nazwy = [o.get('punkt') for o in obs if isinstance(o, dict)] if isinstance(obs, list) else None
@@ -1398,6 +1592,10 @@ def ocen_dowody(k, dw, kg, uklad, elf_sha, e, elf_sciezka, kontekst=True):
                 zd.append(dekoduj_obserwacje(k, dw, o, uklad))
             if None not in zd:
                 ocen_punkty(k, zd, profil=pr)
+            else:
+                zd = None
+        if v5:
+            ocen_profil_v5(k, dw, d, zd)
         koniec = d.get('koniec') or {}
         k.w(koniec.get('powod') == 'ZAKONCZONO-PO-OBSERWACJACH' if koniec else None,
             'sesja zakonczona przez adapter po komplecie obserwacji', brak=True)
@@ -1470,12 +1668,14 @@ def main(argv=None):   # pragma: no cover - CLI
     u.add_argument('elf')
     u.add_argument('wyjscie')
     pp = s.add_parser('polityka')
-    pp.add_argument('--wersja', choices=(POLITYKA, POLITYKA_V4), default=POLITYKA)
+    pp.add_argument('--wersja', choices=(POLITYKA, POLITYKA_V4, POLITYKA_V5), default=POLITYKA)
     kp = s.add_parser('kontrakt-projekt')
     kp.add_argument('--tozsamosc', required=True)
     kp.add_argument('--uklad', required=True)
     kp.add_argument('--wyjscie', required=True)
     kp.add_argument('--profil', choices=tuple(PROFILE_GRAFIKI), default=PROFIL_V3)
+    kp.add_argument('--polityka', choices=(POLITYKA, POLITYKA_V4, POLITYKA_V5), default=None,
+                    help='jawny wybor wersji polityki (domyslnie: v3 dla virtio-gpu-pci, v4 dla virtio-vga)')
     dc = s.add_parser('decyduj')
     for x in ('--katalog', '--kontrakt', '--uklad', '--elf'):
         dc.add_argument(x, required=True)
@@ -1494,7 +1694,7 @@ def main(argv=None):   # pragma: no cover - CLI
     if o.cmd == 'kontrakt-projekt':
         toz = json.loads(pathlib.Path(o.tozsamosc).read_text())
         u = json.loads(pathlib.Path(o.uklad).read_text())
-        kg = kontrakt_projekt(toz, AW.sha256_pliku(o.tozsamosc), u, o.profil)
+        kg = kontrakt_projekt(toz, AW.sha256_pliku(o.tozsamosc), u, o.profil, o.polityka)
         pathlib.Path(o.wyjscie).write_text(json.dumps(kg, indent=1, sort_keys=True) + '\n')
         print(json.dumps({'status': kg['status'], 'bledy': bledy_kontraktu(kg)}))
         return 0

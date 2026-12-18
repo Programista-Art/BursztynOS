@@ -219,8 +219,8 @@ POCZATEK = ('[VIRTIO-GPU] Karta graficzna gotowa do pracy w trybie 2D.\n[6S5A-G]
             '[6S5A-G] SCENARIUSZ START GPU1\n')
 
 
-def kontrakt(sw, status='PROJEKT', profil=GN.PROFIL_V3, **zm):
-    k = GN.kontrakt_projekt({'commit': 'c' * 40}, '1' * 64, sw.u, profil)
+def kontrakt(sw, status='PROJEKT', profil=GN.PROFIL_V3, wersja=None, **zm):
+    k = GN.kontrakt_projekt({'commit': 'c' * 40}, '1' * 64, sw.u, profil, wersja)
     k.update(status=status, sesja=SESJA)
     k.update(zm)
     return k
@@ -245,7 +245,8 @@ def sesja(baza, sw, mut=None, kw=None, mod=None, modyfikuj_model=None, kg=None, 
     zegar = iter(range(10 ** 6)).__next__
     obs, koniec = SG.petla_obserwacji(q, kat, list(kg['punkty']), sw.u, czytaj, kg['sesja'], tryb, lambda: True, 10 ** 6,
                                       zegar=lambda: float(zegar()), spij=lambda s: None,
-                                      wczesne=(pr == GN.PROFIL_V4) if wczesne is None else wczesne)
+                                      wczesne=(pr == GN.PROFIL_V4) if wczesne is None else wczesne,
+                                      wersja=SG.wersja_adaptera(kg))
     (kat / 'com1.log').write_bytes(czytaj().encode())
     art = {'elf_sha256': sw.elf_sha, 'uklad_sha256': sw.u['uklad_sha256'], 'adapter_sha256': '5' * 64}
     SG.zapisz_dossier(kat, kg, obs, koniec, tryb, None, art)

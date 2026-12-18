@@ -27,6 +27,12 @@ steruje tym samym urzadzeniem przez VirtIO-GPU. id=gpu0 wiaze query-pci (qdev_id
 (/machine/peripheral/gpu0/virtio-backend). Dodatkowo: wczesne surowe QMP (query-pci, x-query-virtio, status) PRZED
 oczekiwaniem na znaczniki jadra; odmowa rozruchu BRB przed jadrem ('Jadro nie zostalo uruchomione') konczy sesje
 powodem ODMOWA-ROZRUCHU-BRB (kod 5) - to brak dowodow GPU, nie porazka GPU, i nie jest ponawiana.
+
+6-S.5a-GPU-PROFILE-AUD-R (gpu-adapter-3, wylacznie dla kontraktu POLITYKA_GPU_NATYWNA_6S5A_v5; kontrakty v3 / v4 nadal
+otrzymuja dossier gpu-adapter-2 bez zmian schematu): koniec['wczesne_qmp_kontekst'] = DIAGNOSTYCZNY stan COM1 przed i po
+wczesnym zbiorze QMP (bajty, przekazanie BRB '[BRB] 4C skok:', znacznik jadra '[WEJSCIE64]' / '[ROZRUCH] Wejscie
+natywne', linie '[6S5A-G]', liczba okien, czas monotoniczny) i kolejnosc. Wczesny zbior: przed rozpoczeciem oczekiwania
+adaptera na pierwszy znacznik jadra - NIE dowod, ze jadro nie rozpoczelo wykonywania (VM bez -S).
 """
 import argparse
 import json
@@ -51,6 +57,8 @@ import sesja_kvm3_6s5a as S  # noqa: E402
 
 WERSJA_ADAPTERA = 'gpu-adapter-2'
 KOD_ODMOWA_ROZRUCHU = 5   # BRB odmowil rozruchu przed jadrem (brak dowodow GPU; nie porazka GPU)
+RE_PRZEKAZANIE_BRB = re.compile(r'\[BRB\] 4C skok:')
+RE_ZNACZNIK_JADRA = re.compile(r'^(\[WEJSCIE64\]|\[ROZRUCH\] Wejscie natywne)', re.M)
 RE_BLAD_BRB = re.compile(r'\[BRB\] blad fazy [^:\r\n]*: (BRB-E\d{3})[^\r\n]*')
 JADRO_NIE_URUCHOMIONE = 'Jadro nie zostalo uruchomione'
 BUDZET_S = 300.0
@@ -184,7 +192,7 @@ def zrodlo_obserwacji(qmp, uklad, plik_tmp, surowe, rej):
     return z
 
 
-def obserwuj(qmp, kat, nazwa, numer, uklad, czytaj_log, sesja, tryb, zegar=time.monotonic):
+def obserwuj(qmp, kat, nazwa, numer, uklad, czytaj_log, sesja, tryb, zegar=time.monotonic, wersja=WERSJA_ADAPTERA):
     """Jedna obserwacja zatrzymanej VM w oknie punktu. VM NIE jest wznawiana tutaj (wolajacy: cont)."""
     nn = f'{numer:02d}-{nazwa}'
     o = {'punkt': nazwa, 'numer': numer, 'sesja': sesja, 'status': None, 'czas_s': round(zegar(), 3), 'pamiec': {}}
@@ -215,7 +223,7 @@ def obserwuj(qmp, kat, nazwa, numer, uklad, czytaj_log, sesja, tryb, zegar=time.
         except Exception as e:  # noqa: BLE001 - brak stosu: kontekst nieweryfikowalny (nigdy zgadywany)
             o['stos_blad'] = f'{type(e).__name__}: {e}'
         dod = {'cpu': None, 'segmenty': [], 'shm': None, 'punkt': nazwa, 'tryb': tryb,
-               'artefakty': {'sesja': sesja, 'punkt': nazwa, 'numer_punktu': numer, 'adapter_wersja': WERSJA_ADAPTERA}}
+               'artefakty': {'sesja': sesja, 'punkt': nazwa, 'numer_punktu': numer, 'adapter_wersja': wersja}}
         m = M.zbierz_migawke(z, uklad, dod)
         o['migawka_zrodla_niekompletne'] = sorted(n for n, x in m['zrodla'].items() if not x['kompletne'])
         M.zapisz_migawke(m, staging)
@@ -251,6 +259,13 @@ def nastepny(log, obs, punkty):
     return 'OBSERWUJ', nowe[0]
 
 
+def stan_com1(log, zegar):
+    """Diagnostyczny stan COM1 (gpu-adapter-3): nie jest dowodem stanu wykonania jadra."""
+    return {'com1_bajty': len(log.encode('latin-1', 'replace')), 'przekazanie_brb': bool(RE_PRZEKAZANIE_BRB.search(log)),
+            'znacznik_jadra': bool(RE_ZNACZNIK_JADRA.search(log)), 'linie_6s5a_g': log.count('[6S5A-G]'),
+            'okna': len(RE_OKNO_G.findall(log)), 'odmowa_brb': JADRO_NIE_URUCHOMIONE in log, 'czas_monotoniczny_s': zegar()}
+
+
 def odmowa_rozruchu(log):
     """BRB zakonczyl sie przed jadrem: lista kodow BRB-E (moze byc pusta) albo None (brak odmowy w logu)."""
     if JADRO_NIE_URUCHOMIONE not in log:
@@ -259,27 +274,35 @@ def odmowa_rozruchu(log):
 
 
 def petla_obserwacji(qmp, kat, punkty, uklad, czytaj, sesja, tryb, trwa, termin, zegar=time.monotonic,
-                     spij=time.sleep, wczesne=False):
+                     spij=time.sleep, wczesne=False, wersja=WERSJA_ADAPTERA):
     """Okna COM1 w kolejnosci kontraktu: stop -> obserwacja -> cont. Okno poza kolejnoscia / pominiete konczy sesje.
     Po komplecie: oczekiwanie (ograniczone) na znacznik konca scenariusza. -> (obserwacje, koniec).
     wczesne=True (gpu-adapter-2): surowe QMP urzadzenia PRZED oczekiwaniem na jadro (koniec['wczesne_qmp']).
     Odmowa rozruchu BRB przed pierwszym oknem konczy sesje (ODMOWA-ROZRUCHU-BRB, bez ponowienia)."""
-    obs, wq = [], None
+    obs, wq, kx = [], None, None
     if wczesne:
+        przed = stan_com1(czytaj(), zegar) if wersja == GN.ADAPTER_V5 else None
         wq = zbierz_qmp(qmp, kat, 'wczesne', prefiks='')
+        if przed is not None:
+            kx = {'opis': GN.OPIS_WCZESNY, 'przed': przed, 'po': stan_com1(czytaj(), zegar),
+                  'kolejnosc': ['stan COM1 przed', *[f'wczesne {n}' for n in wq], 'stan COM1 po',
+                                'oczekiwanie na pierwsze okno obserwacji'],
+                  'uwaga': 'diagnostyczne; brak znacznika jadra nie dowodzi, ze jadro nie wykonuje sie'}
+    dod = {'wczesne_qmp_kontekst': kx} if kx is not None else {}
     while zegar() < termin and trwa() and len(obs) < len(punkty):
         log = czytaj()
         n = nastepny(log, obs, punkty)
         if n is None:
             brb = odmowa_rozruchu(log) if not obs else None
             if brb is not None:
-                return obs, dict({'powod': GN.ODMOWA_ROZRUCHU, 'brb': brb}, **({'wczesne_qmp': wq} if wczesne else {}))
+                return obs, dict({'powod': GN.ODMOWA_ROZRUCHU, 'brb': brb}, **({'wczesne_qmp': wq} if wczesne else {}),
+                                 **dod)
             spij(0.2)
             continue
         if n[0] == 'POZA-KOLEJNOSCIA':
             obs.append({'punkt': n[1], 'numer': len(obs), 'status': 'POZA-KOLEJNOSCIA-LUB-POMINIETY', 'sesja': sesja})
             break
-        obs.append(obserwuj(qmp, kat, n[1], len(obs), uklad, czytaj, sesja, tryb, zegar))
+        obs.append(obserwuj(qmp, kat, n[1], len(obs), uklad, czytaj, sesja, tryb, zegar, wersja))
         qmp.polecenie('cont')
     if len(obs) == len(punkty):
         t1 = zegar()
@@ -292,6 +315,7 @@ def petla_obserwacji(qmp, kat, punkty, uklad, czytaj, sesja, tryb, trwa, termin,
         koniec = {'powod': GN.ODMOWA_ROZRUCHU, 'brb': odmowa_rozruchu(czytaj())}
     if wczesne:
         koniec['wczesne_qmp'] = wq
+        koniec.update(dod)
     return obs, koniec
 
 
@@ -323,10 +347,15 @@ def katalog_sesji(baza, sesja):
 def dowody(kg, sesja, obserwacje, com1_opis, koniec, tryb, nonce, artefakty):
     if tryb not in GN.TRYBY:
         raise ValueError(f'tryb {tryb!r}')
-    return {'format': GN.FORMAT_DOWODOW, 'wersja': GN.WERSJA_DOWODOW, 'adapter': WERSJA_ADAPTERA, 'scenariusz': 'GPU1',
+    return {'format': GN.FORMAT_DOWODOW, 'wersja': GN.WERSJA_DOWODOW, 'adapter': wersja_adaptera(kg), 'scenariusz': 'GPU1',
             'sesja': sesja, 'tryb': tryb, 'wykonanie': {'nonce': nonce, 'sesja': sesja} if nonce else None,
             'artefakty': dict(artefakty, kontrakt_sha256=AW.sha256_json(kg)), 'com1': com1_opis,
             'obserwacje': obserwacje, 'koniec': koniec}
+
+
+def wersja_adaptera(kg):
+    """gpu-adapter-3 dla kontraktu v5; gpu-adapter-2 (schemat bez zmian) dla v3 / v4."""
+    return GN.ADAPTER_V5 if GN.wersja_polityki(kg) == GN.POLITYKA_V5 else WERSJA_ADAPTERA
 
 
 def kontrola_startowa(o):
@@ -377,7 +406,7 @@ def przebieg(o):  # pragma: no cover - QEMU/KVM: WYLACZNIE po osobnej autoryzacj
             katalog_sesji(o.katalog, kg['sesja'])
         except ValueError as e:
             return S.odmowa(f'katalog sesji: {e}')
-        print(json.dumps({'tozsamosc': 'ZGODNA', 'polecenie': 'ZGODNE', 'profil_grafiki': pr, 'adapter': WERSJA_ADAPTERA,
+        print(json.dumps({'tozsamosc': 'ZGODNA', 'polecenie': 'ZGODNE', 'profil_grafiki': pr, 'adapter': wersja_adaptera(kg),
                           'argv': pol, 'qemu': 'NIE URUCHOMIONO', 'kod_wyjscia': S.KOD_NA_SUCHO}))
         return S.KOD_NA_SUCHO
     if kg.get('status') != 'ZATWIERDZONY' or not re.fullmatch(r'[0-9a-f]{40}', str(kg.get('narzedzia_commit'))):
@@ -401,7 +430,7 @@ def przebieg(o):  # pragma: no cover - QEMU/KVM: WYLACZNIE po osobnej autoryzacj
         return S.odmowa('polecenie po utworzeniu katalogu niezgodne')
     S.zapisz_json_atomowo(kat / 'polecenie.json', pol)
     czytaj = lambda: com1.read_bytes().decode('latin-1') if com1.exists() else ''  # noqa: E731
-    obs, koniec, w = [], {}, {'mem_available_mib_przed': mem, 'adapter': WERSJA_ADAPTERA}
+    obs, koniec, w = [], {}, {'mem_available_mib_przed': mem, 'adapter': wersja_adaptera(kg)}
     punkty = list(kg['punkty'])
     art = {'elf_sha256': S.sha256_pliku(o.elf), 'stripped_sha256': S.sha256_pliku(o.stripped),
            'iso_sha256': S.sha256_pliku(o.iso), 'uklad_sha256': uklad['uklad_sha256'],
@@ -425,7 +454,8 @@ def przebieg(o):  # pragma: no cover - QEMU/KVM: WYLACZNIE po osobnej autoryzacj
                 koniec = {'powod': 'KVM-NIEAKTYWNE'}
                 raise S.PrzerwanieSesji('kvm')
             obs, koniec = petla_obserwacji(qmp, kat, punkty, uklad, czytaj, kg['sesja'], 'natywny',
-                                           lambda: proc.poll() is None, termin - 20, wczesne=True)
+                                           lambda: proc.poll() is None, termin - 20, wczesne=True,
+                                           wersja=wersja_adaptera(kg))
         except S.PrzerwanieSesji:
             pass
         except BaseException as e:  # noqa: BLE001
