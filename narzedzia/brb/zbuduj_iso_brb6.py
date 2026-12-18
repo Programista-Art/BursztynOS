@@ -66,6 +66,7 @@ def main():
     a.add_argument('--epoka', type=int, required=True)
     a.add_argument('--wideo', default='1280x720')
     a.add_argument('--odswiezanie', type=int, default=60)
+    a.add_argument('--lokalne-dev', action='store_true', help='Oznacz wyłącznie lokalny obraz deweloperski BRB')
     a.add_argument('--cfg-dodatkowe', action='append', default=[], help='dodatkowe argumenty generatora (testy)')
     # WYLACZNIE fikstury testowe (katalog .brb-build/6/fikstury-natywne/): modyfikacje drzewa ISO po wygenerowaniu BRB.CFG.
     a.add_argument('--usun', action='append', default=[], help='FIKSTURA: usun plik ISO (sciezka podstawowa)')
@@ -75,6 +76,13 @@ def main():
     o = a.parse_args()
     kat = os.path.abspath(o.katalog)
     iso = os.path.abspath(o.iso)
+    label = 'BURSZTYN_BRB'
+    if o.lokalne_dev:
+        from dev_metadata import LABEL, MARKER, MARKER_TEXT, ISO_NAME
+        if (tuple(os.path.normpath(R).split(os.sep)[-4:]) != ('.brb-build', 'local-brb-dev', 'workflow', 'budowa')
+                or kat != os.path.join(R, 'lokalne') or iso != os.path.join(kat, ISO_NAME)):
+            raise SystemExit('ISO-BRB6: oznaczenie deweloperskie wymaga lokalnego katalogu budowy')
+        label = LABEL
     if os.path.basename(iso) == 'BursztynOS.iso' or not iso.startswith(kat + os.sep):
         raise SystemExit('zbuduj_iso_brb6: BLAD: ISO musi lezec w katalogu wyjsciowym i nie moze byc BursztynOS.iso')
     if os.path.exists(iso) and not os.access(iso, os.W_OK):
@@ -142,6 +150,9 @@ def main():
                 f.seek(int(off, 0))
                 f.write(bytes.fromhex(hx))
             fikstura.append(f'latka {sc} @{off} = {hx}')
+    if o.lokalne_dev:
+        with open(os.path.join(st, MARKER), 'w', encoding='utf-8') as f:
+            f.write(MARKER_TEXT)
     # Maly efi.img: tylko BRB i BRB.CFG.
     img = os.path.join(st, 'efi.img')
     dane = os.path.getsize(o.brb) + os.path.getsize(cfg)
@@ -161,7 +172,7 @@ def main():
     if os.path.exists(iso):
         os.unlink(iso)
     data = time.strftime('%Y%m%d%H%M%S00', time.gmtime(t))
-    run(['xorriso', '-as', 'mkisofs', '-o', iso, '-V', 'BURSZTYN_BRB', '-iso-level', '3', '-R',
+    run(['xorriso', '-as', 'mkisofs', '-o', iso, '-V', label, '-iso-level', '3', '-R',
          '--modification-date=' + data, '-uid', '0', '-gid', '0', '-e', 'efi.img', '-no-emul-boot', st], env)
     dodatkowe = sorted(os.path.relpath(os.path.join(d, x), st) for d, _, fs in os.walk(st) for x in fs
                        if '/' + os.path.relpath(os.path.join(d, x), st) not in pliki and x != 'efi.img')

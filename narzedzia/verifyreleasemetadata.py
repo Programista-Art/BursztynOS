@@ -53,9 +53,45 @@ def pe(data):
  debug_rva, debug_size=struct.unpack_from('<II',data,base+6*8) if count>6 else (0,0)
  return dict(symbols=symbols,symbol_offset=symoff,debug_rva=debug_rva,debug_bytes=debug_size)
 
-def inspect(root, scan_efi=True):
+def brb_gallery_identity(artifact):
+ """Tożsamość galerii w podstawowej przestrzeni wyłącznie lokalnego ISO BRB."""
+ from brb.waliduj_iso_brb import Blad, deskryptory, drzewo_iso, u32
+ if not artifact.is_file() or artifact.name != 'BursztynOS-BRB-Live-DEV.iso':
+  raise ValueError('Tryb BRB wymaga lokalnej nazwy ISO')
+ data=artifact.read_bytes()
+ try:
+  pvds=[d for t, _, d in deskryptory(data) if t==1]
+  if len(pvds)!=1 or pvds[0][40:72].decode('ascii').rstrip()!='BURSZTYN_BRB_DEV':
+   raise ValueError('Tryb BRB wymaga etykiety deweloperskiej ISO')
+  root=pvds[0][156:190]
+  tree=drzewo_iso(data,u32(root,2),u32(root,10))
+ except Blad as exc:
+  raise ValueError('Niepoprawne drzewo ISO BRB') from exc
+ names=[path.upper() for path, _ in tree]
+ if len(names)!=len(set(names)):
+  raise ValueError('Niejednoznaczne nazwy w podstawowej przestrzeni ISO BRB')
+ gallery={}
+ for path, entry in tree:
+  if path.upper()!='/BOOT/ZDJECIA.PAK':continue
+  start=entry['lba']*2048
+  end=start+entry['rozmiar']
+  if path!='/BOOT/ZDJECIA.PAK' or entry['katalog'] or end>len(data):
+   raise ValueError('Niejednoznaczna galeria w podstawowej przestrzeni ISO BRB')
+  gallery[path[1:]]=sha(data[start:end])
+ return gallery
+
+def inspect(root, scan_efi=True, *, brb_gallery=None):
  inventory=[]; findings=[]; baselines=[]
- for p in sorted(root.rglob('*')):
+ paths_to_scan=sorted(root.rglob('*'))
+ gallery_ok=False
+ if brb_gallery is not None:
+  aliases=[p.relative_to(root).as_posix() for p in paths_to_scan
+           if p.relative_to(root).as_posix().lower()=='boot/zdjecia.pak']
+  gallery_ok=(aliases==list(brb_gallery)
+              and all((root/path).is_file() and not (root/path).is_symlink() for path in aliases))
+  if not gallery_ok:
+   findings.append(dict(path='BOOT/ZDJECIA.PAK',kind='gallery-path-ambiguous'))
+ for p in paths_to_scan:
   rel=p.relative_to(root).as_posix()
   if p.is_symlink():
    findings.append(dict(path=rel,kind='symlink'));continue
@@ -72,7 +108,11 @@ def inspect(root, scan_efi=True):
   # jak kazdy tekst; dane pikseli sa walidowane wg formatu zdjecia (galeria_skaner.py), nie skanowane jako tekst.
   # Niepoprawny kontener lub wpis => finding + skan SUROWYCH bajtow (nic nie jest pomijane po cichu).
   blobs=[(None,data)]
-  if rel=='boot/zdjecia.pak' and data[:4]==b'BZP3':
+  legacy_gallery=brb_gallery is None and rel=='boot/zdjecia.pak' and data[:4]==b'BZP3'
+  brb_candidate=brb_gallery is not None and gallery_ok and rel in brb_gallery
+  brb_verified=brb_candidate and sha(data)==brb_gallery[rel]
+  if brb_candidate and not brb_verified:issue('gallery-identity-mismatch')
+  if legacy_gallery or brb_verified:
    regions,problems,entry_count=galeria_skaner.skanuj(data)
    if regions is None:
     for _,why in problems:issue('gallery-container-invalid',reason=why)
@@ -119,7 +159,7 @@ def inspect(root, scan_efi=True):
      subprocess.run(['mcopy','-s','-i',str(p.resolve()),'::*',td],
                     check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                     timeout=60)
-     nested=inspect(pathlib.Path(td),scan_efi=False)
+     nested=inspect(pathlib.Path(td),scan_efi=False,brb_gallery={} if brb_gallery is not None else None)
      if not nested['inventory']:
       findings.append(dict(path=prefix,kind='empty-efi-filesystem'))
      for key, target in [('inventory',inventory),('findings',findings),
@@ -131,8 +171,13 @@ def inspect(root, scan_efi=True):
  return dict(inventory=inventory,findings=findings,string_baseline=baselines)
 
 def main():
- ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('artifact',type=pathlib.Path);ap.add_argument('--output',type=pathlib.Path,required=True);ap.add_argument('--report-only',action='store_true');a=ap.parse_args()
+ ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('artifact',type=pathlib.Path);ap.add_argument('--output',type=pathlib.Path,required=True);ap.add_argument('--report-only',action='store_true');ap.add_argument('--brb-dev-iso9660',action='store_true',help='Wyłącznie lokalne ISO BRB: zweryfikowana galeria w podstawowej przestrzeni ISO 9660');a=ap.parse_args()
  if not a.artifact.exists(): ap.error('artifact does not exist')
+ brb_gallery=None
+ if a.brb_dev_iso9660:
+  if a.report_only:ap.error('Tryb BRB wymaga rygorystycznego kodu wyjścia')
+  try:brb_gallery=brb_gallery_identity(a.artifact)
+  except (OSError,ValueError,struct.error) as exc:ap.error(str(exc))
  with tempfile.TemporaryDirectory(prefix='bursztyn-release-') as td:
   root=a.artifact
   if root.is_file():
@@ -140,7 +185,7 @@ def main():
    if root.suffix.lower()=='.iso':run('xorriso','-osirrox','on','-indev',str(root),'-extract','/',str(dest))
    else:dest.mkdir(parents=True,exist_ok=True);(dest/root.name).write_bytes(root.read_bytes())
    root=dest
-  result=inspect(root)
+  result=inspect(root,brb_gallery=brb_gallery)
   if not result['inventory']: result['findings'].append(dict(path='.',kind='empty-artifact'))
   result['artifact_sha256']=sha(a.artifact.read_bytes()) if a.artifact.is_file() else None
   a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(result,indent=2)+'\n')

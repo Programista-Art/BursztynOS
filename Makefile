@@ -2045,6 +2045,10 @@ help:
 	@echo "Bursztyn OS - cele Makefile:"
 	@echo "  make all       - zbuduj kernel"
 	@echo "  make iso       - zbuduj kanoniczne hybrydowe ISO GRUB (BursztynOS.iso)"
+	@echo "  make iso-brb-live - lokalne ISO Live BRB z bieżącego drzewa źródeł"
+	@echo "  make runuefi-brb - lokalny start BRB (KVM, OVMF, standard VGA)"
+	@echo "  make runuefi-grub - dotychczasowy start UEFI przez GRUB"
+	@echo "  make runuefi-brb-argv - pokaż polecenie QEMU bez uruchamiania"
 	@echo "  make iso8k     - zbuduj developerskie ISO z modulem 8K BMP (~97 MiB)"
 	@echo "  make bios      - zbuduj ISO do startu BIOS"
 	@echo "  make uefi      - zbuduj ISO do startu UEFI"
@@ -3894,6 +3898,25 @@ iso-brb6: $(BRB_EFI) $(TAPETY_PAK)
 	$(PYTHON) narzedzia/brb/waliduj_iso_brb.py $(BRB6_ISO) --faza6 $(BRB6_DIR)/iso-brb6-manifest.json \
 		--raport $(BRB6_DIR)/walidacja-iso6.json
 	@echo "[ISO-BRB6] Gotowe: $(BRB6_ISO) (BursztynOS.iso i ISO Fazy 5 nie sa modyfikowane)"
+
+# Lokalne środowisko deweloperskie BRB (osobne drzewo budowy i ISO).
+BRB_DEV_CC = $(if $(filter command line,$(origin CC)),$(CC),x86_64-linux-gnu-gcc-13)
+BRB_DEV_CXX = $(if $(filter command line,$(origin CXX)),$(CXX),x86_64-linux-gnu-g++-13)
+BRB_DEV_ARGS = --cc "$(BRB_DEV_CC)" --cxx "$(BRB_DEV_CXX)" --qemu "$(QEMU)" \
+	--code "$(OVMF_CODE)" --vars "$(OVMF_VARS)" --wideo "$(BURSZTYN_VIDEO_MODE)" \
+	--odswiezanie "$(BURSZTYN_REFRESH_HZ)" --muzyka "$(MUZYKA_W_ISO)"
+
+.PHONY: iso-brb-live runuefi-brb runuefi-grub runuefi-brb-argv
+iso-brb-live:
+	$(PYTHON) narzedzia/brb/dev_workflow.py buduj $(BRB_DEV_ARGS)
+
+runuefi-brb:
+	$(PYTHON) narzedzia/brb/dev_workflow.py uruchom $(BRB_DEV_ARGS)
+
+runuefi-brb-argv:
+	$(PYTHON) narzedzia/brb/dev_workflow.py polecenie $(BRB_DEV_ARGS)
+
+runuefi-grub: runuefi
 
 # Faza R2: WARIANT DIAGNOSTYCZNY historycznej sciezki adresu stalego (Faza 4A) dla jader BEZ metadanych natywnych
 # (fixture'y syntetyczne, dowody 4A-R). Zwykly brb-x64.efi nigdy nie probuje adresu stalego.
