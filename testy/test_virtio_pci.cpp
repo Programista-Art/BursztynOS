@@ -7610,6 +7610,7 @@ void test_input_pointer_ownership_and_no_duplicate_motion() {
 #include "test_virtio_gpu_recovery.inc"
 #include "test_virtio_r_dma.inc"
 #include "test_gpu_safe.inc"
+#include "test_gpu_g4.inc"
 
 int main() {
     input_set_pointer_ready(true);
@@ -7824,6 +7825,10 @@ int main() {
     RUN_TEST(test_gpu_modeset_r_pozytywny);
     RUN_TEST(test_gpu_modeset_r_zwykle_wycofanie);
     RUN_TEST(test_gpu_modeset_r_kursor_i_scanout);
+    RUN_TEST(test_gpu_g4_odmowa_scanout);
+    RUN_TEST(test_gpu_g4_scanout_bez_odpowiedzi);
+    RUN_TEST(test_gpu_g4_wz_bez_odmowy);
+    RUN_TEST(test_gpu_g4_retencja_blokuje_id);
 #if BURSZTYNDIAGVIRTIOINPUTINIT
     RUN_TEST(test_input_activation_emergency_exception_record);
 #endif
