@@ -120,10 +120,17 @@ class HostTestowy(N.Host):
         N.zapisz(self.ns / 'sesja' / 'granica-testowa.json', {'plan': argv, 'proces': 'serwer-fikstury'})
         return subprocess.Popen([*PY, 'qmp', str(self.ns), self.mut], stdout=log, stderr=subprocess.STDOUT)
 
-    def proces(self, proc, argv):
-        cmd = pathlib.Path(f'/proc/{proc.pid}/cmdline').read_bytes().rstrip(b'\0').decode().split('\0')
-        return {'pid': proc.pid, 'exe': os.readlink(f'/proc/{proc.pid}/exe'), 'argv': cmd,
-                'scope': SCOPE, 'start': N.U.S.czas_startu(proc.pid), 'tryb': 'testowy'}
+    def diagnoza_procesu(self, proc, argv):
+        # Rzeczywista funkcja tożsamości na rzeczywistym potomku (interpreter serwera fikstury), bez QEMU.
+        exe = N.QEMU if self.mut == 'proces-obcy' else os.path.realpath(sys.executable)
+        return N.tozsamosc_procesu(proc.pid, exe, [*PY, 'qmp', str(self.ns), self.mut],
+                                   N.U.cgroup_abs('self'), os.getpid(), N.U.S.czas_startu(os.getpid()))
+
+    def proces(self, proc, argv, diag):
+        N.wymagaj(diag['wynik'] == 'ZGODNY' and not diag['niespelnione'], N.opis_diagnozy(diag))
+        return {'pid': proc.pid, 'exe': diag['odczyty']['exe']['wartosc'], 'argv': diag['odczyty']['cmdline']['wartosc'],
+                'scope': SCOPE, 'start': diag['stat_przed']['wartosc']['start'],
+                'tryb': 'testowy'}
 
     def proces_zgodny(self, proc, argv):
         return proc['tryb'] == 'testowy' and proc['exe'] == os.path.realpath(sys.executable) and (
@@ -332,6 +339,41 @@ class TestProcedura(unittest.TestCase):
         w = N.czytaj(p.wyniki / 'decyzja.json')
         self.assertIn('zgodna z rozmową QMP', ' '.join(w['odrzucenia']))
 
+    def test_proces_obcy(self):
+        # Rzeczywista diagnoza potomka: plik wykonywalny inny niż oczekiwany. Diagnoza zapisana, rekord procesu nie.
+        p = self.przebieg('proces-obcy', 2, 'NIEKOMPLETNE')
+        d = N.czytaj(p.kat / 'proces-diagnoza.json')
+        self.assertEqual((d['wynik'], d['proces'], d['warunki']['exe']), ('NIEZGODNY', 'ZYWY', 'NIEZGODNY'))
+        self.assertEqual({n: s for n, s in d['warunki'].items() if n != 'exe'}, dict.fromkeys(('cmdline', 'cgroup', 'rodzic', 'start'), 'ZGODNY'))
+        self.assertFalse((p.kat / 'proces.json').exists())
+        koniec = N.czytaj(p.kat / 'dowody.json')['koniec']
+        self.assertIn('exe=NIEZGODNY', koniec['blad'])
+        self.assertFalse(N.czytaj(p.wyniki / 'decyzja.json')['natywna'])
+
+    def test_diagnoza_procesu_podmieniona(self):
+        p = self.przygotuj()
+        self.assertEqual(p.main(['uruchom']), 0)
+        edytuj(p.kat / 'proces-diagnoza.json', lambda d: d['warunki'].update(cgroup='NIEZGODNY'))
+        (p.obc / 'inwentarz-dossier.json').write_text(json.dumps(N.inwentarz(p.kat)))
+        seal = p.obc / 'inwentarz-obciazenia.json'
+        seal.write_text(json.dumps(N.inwentarz(p.obc, bez=seal)))
+        self.assertEqual(p.main(['akceptuj']), 1)
+        w = N.czytaj(p.wyniki / 'decyzja.json')
+        self.assertIn('Diagnoza tożsamości procesu', ' '.join(w['odrzucenia']))
+        self.assertFalse(w['natywna'])
+
+    def test_brak_diagnozy_procesu(self):
+        p = self.przygotuj()
+        self.assertEqual(p.main(['uruchom']), 0)
+        (p.kat / 'proces-diagnoza.json').unlink()
+        (p.obc / 'inwentarz-dossier.json').write_text(json.dumps(N.inwentarz(p.kat)))
+        seal = p.obc / 'inwentarz-obciazenia.json'
+        seal.write_text(json.dumps(N.inwentarz(p.obc, bez=seal)))
+        self.assertEqual(p.main(['akceptuj']), 2)
+        w = N.czytaj(p.wyniki / 'decyzja.json')
+        self.assertEqual(w['decyzja'], 'NIEKOMPLETNE')
+        self.assertFalse(w['natywna'])
+
     def test_straznik(self):
         self.przebieg('straznik', 0, 'ODRZUCONE')
 
@@ -424,11 +466,19 @@ class TestProcedura(unittest.TestCase):
         self.assertFalse(N.czytaj(p.wyniki / 'decyzja.json')['natywna'])
 
     def test_rzeczywisty_punkt_wejscia(self):
-        self.assertFalse(N.Host.ns.exists())
+        # Przestrzeń kvm-gpu-f1 jest zużyta (sesja 2026-12-21). Każdy tryb musi blokować bez żadnej zmiany przestrzeni.
+        def stan():
+            if not N.Host.ns.exists():
+                return None
+            return {str(p.relative_to(N.Host.ns)): (p.is_file() and N.sha(p), p.stat().st_mode, p.stat().st_mtime_ns)
+                    for p in sorted(N.Host.ns.rglob('*'))}
+        przed = stan()
         for tryb in ('sprawdz', 'uruchom', 'akceptuj'):
             rc = subprocess.call([*N.PY, str(N.TU / N.WEJSCIA[0]), tryb])
             self.assertEqual(rc, 3)
-        self.assertFalse(N.Host.ns.exists())
+        self.assertEqual(stan(), przed)
+        if przed is not None:
+            self.assertIn('ZUZYTA.json', przed)
 
 
 def dziecko(args):

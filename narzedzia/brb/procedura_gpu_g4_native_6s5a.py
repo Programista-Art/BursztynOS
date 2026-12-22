@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
-"""Procedura kvm-gpu-f1. Finalizacja offline i jednorazowa zgoda właściciela są wymagane."""
+"""Procedura kvm-gpu-f1. Finalizacja offline i jednorazowa zgoda właściciela są wymagane.
+
+6-S.5a-GPU-G4-PROCESS-R: tożsamość rzeczywistego procesu QEMU jest oceniana funkcją tozsamosc_procesu. Każdy warunek
+(plik wykonywalny, wiersz poleceń, grupa zasobów, rodzic, czas startu) dostaje osobny stan: ZGODNY, NIEZGODNY,
+BRAK-DOWODU albo BLAD-ODCZYTU. Stan procesu: ZYWY, ZAKONCZONY albo NIESPOJNY. Runner zapisuje surową diagnozę
+(sesja/proces-diagnoza.json) przed decyzją. Rekord sesja/proces.json powstaje wyłącznie po spełnieniu wszystkich warunków.
+Każdy inny wynik blokuje sesję (fail closed) z komunikatem wskazującym warunki i stan.
+"""
 import datetime
+import errno
 import hashlib
 import json
 import os
@@ -53,6 +61,101 @@ KODY = {'AKCEPTACJA-NATYWNA': 0, 'AKCEPTACJA-TESTOWA': 0, 'ODRZUCONE': 1, 'NIEKO
 
 class Blokada(ValueError):
     pass
+
+
+WARUNKI_PROCESU = ('exe', 'cmdline', 'cgroup', 'rodzic', 'start')
+FORMAT_DIAGNOZY = 'bursztyn-diagnoza-procesu-g4-1'
+
+
+def _odczyt(f):
+    """Jeden odczyt /proc: {'stan': 'ODCZYT', 'wartosc': ...} albo {'stan': 'BLAD-ODCZYTU', 'errno', 'blad'}."""
+    try:
+        return {'stan': 'ODCZYT', 'wartosc': f()}
+    except OSError as ex:
+        return {'stan': 'BLAD-ODCZYTU', 'errno': ex.errno, 'kod': errno.errorcode.get(ex.errno), 'blad': str(ex)}
+
+
+def _stat(pid):
+    """(stan jednoznakowy, starttime) z /proc/PID/stat."""
+    t = pathlib.Path(f'/proc/{pid}/stat').read_text()
+    pola = t.rsplit(')', 1)[1].split()
+    return {'stan': pola[0], 'start': int(pola[19])}
+
+
+def _cgroup(pid):
+    linie = [l[3:].strip() for l in pathlib.Path(f'/proc/{pid}/cgroup').read_text().splitlines() if l.startswith('0::')]
+    return '/sys/fs/cgroup' + linie[0] if len(linie) == 1 and linie[0] else None
+
+
+def _rodzic(pid):
+    linie = [l.split(':', 1)[1].strip() for l in pathlib.Path(f'/proc/{pid}/status').read_text().splitlines()
+             if l.startswith('PPid:')]
+    return int(linie[0]) if len(linie) == 1 else None
+
+
+def tozsamosc_procesu(pid, exe, argv, cgroup, rodzic, nie_wczesniej_niz):
+    """Diagnoza tożsamości procesu PID względem oczekiwań. Każdy warunek oceniany i zapisywany osobno.
+    Wynik: ZGODNY wyłącznie, gdy wszystkie warunki są ZGODNY, a proces jest ZYWY i spójny (ten sam czas startu
+    przed odczytami i po nich, start nie wcześniej niż nie_wczesniej_niz). Inaczej, w kolejności pierwszeństwa:
+    ZAKONCZONY, NIESPOJNY, NIEZGODNY, BLAD-ODCZYTU, BRAK-DOWODU."""
+    d = {'format': FORMAT_DIAGNOZY, 'pid': pid, 'czas_monotoniczny_s': time.monotonic(),
+         'oczekiwane': {'exe': exe, 'cmdline': list(argv), 'cgroup': cgroup, 'rodzic': rodzic,
+                        'start_nie_wczesniej_niz': nie_wczesniej_niz}}
+    przed = _odczyt(lambda: _stat(pid))
+    od = {'exe': _odczyt(lambda: os.readlink(f'/proc/{pid}/exe')),
+          'cmdline': _odczyt(lambda: pathlib.Path(f'/proc/{pid}/cmdline').read_bytes()),
+          'cgroup': _odczyt(lambda: _cgroup(pid)),
+          'rodzic': _odczyt(lambda: _rodzic(pid))}
+    po = _odczyt(lambda: _stat(pid))
+    surowy = od['cmdline'].get('wartosc')
+    if surowy is not None:
+        od['cmdline']['wartosc'] = surowy.rstrip(b'\0').decode('utf-8', 'surrogateescape').split('\0') if surowy else []
+        od['cmdline']['bajty'] = len(surowy)
+    if od['exe']['stan'] == 'ODCZYT':
+        try:
+            a, b = os.stat(f'/proc/{pid}/exe'), os.stat(exe)
+            od['exe']['ten_sam_plik_co_oczekiwany'] = (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
+        except OSError as ex:
+            od['exe']['ten_sam_plik_co_oczekiwany'] = f'BLAD-ODCZYTU: {ex}'
+    d.update(stat_przed=przed, stat_po=po, odczyty=od)
+
+    def ocena(o, oczekiwane):
+        if o['stan'] == 'BLAD-ODCZYTU':
+            return 'BLAD-ODCZYTU'
+        if o['wartosc'] in (None, [], ''):
+            return 'BRAK-DOWODU'
+        return 'ZGODNY' if o['wartosc'] == oczekiwane else 'NIEZGODNY'
+    w = {'exe': ocena(od['exe'], exe), 'cmdline': ocena(od['cmdline'], list(argv)),
+         'cgroup': 'BRAK-DOWODU' if cgroup is None else ocena(od['cgroup'], cgroup),
+         'rodzic': ocena(od['rodzic'], rodzic)}
+    if przed['stan'] != 'ODCZYT' or po['stan'] != 'ODCZYT':
+        w['start'] = 'BLAD-ODCZYTU'
+    elif przed['wartosc']['start'] != po['wartosc']['start']:
+        w['start'] = 'NIEZGODNY'
+    elif nie_wczesniej_niz is None:
+        w['start'] = 'BRAK-DOWODU'
+    else:
+        w['start'] = 'ZGODNY' if przed['wartosc']['start'] >= nie_wczesniej_niz else 'NIEZGODNY'
+    martwy = {errno.ENOENT, errno.ESRCH}
+    if po['stan'] != 'ODCZYT' and po.get('errno') in martwy or any(
+            x['stan'] == 'ODCZYT' and x['wartosc']['stan'] in 'ZXx' for x in (przed, po)):
+        proces = 'ZAKONCZONY'
+    elif w['start'] == 'NIEZGODNY' or w['rodzic'] == 'NIEZGODNY':
+        proces = 'NIESPOJNY'
+    else:
+        proces = 'ZYWY'
+    d.update(warunki=w, proces=proces)
+    if proces != 'ZYWY':
+        d['wynik'] = proces
+    else:
+        d['wynik'] = next((s for s in ('NIEZGODNY', 'BLAD-ODCZYTU', 'BRAK-DOWODU') if s in w.values()), 'ZGODNY')
+    d['niespelnione'] = {n: s for n, s in w.items() if s != 'ZGODNY'}
+    return d
+
+
+def opis_diagnozy(d):
+    return (f"Tożsamość procesu QEMU: wynik {d['wynik']}, proces {d['proces']}; " +
+            ', '.join(f'{n}={s}' for n, s in d['warunki'].items()))
 
 
 def wymagaj(warunek, opis):
@@ -223,13 +326,19 @@ class Host:
     def proces_zgodny(self, proc, argv):
         return proc['exe'] == QEMU and proc['argv'] == argv
 
-    def proces(self, proc, argv):
-        exe = os.readlink(f'/proc/{proc.pid}/exe')
-        cmd = pathlib.Path(f'/proc/{proc.pid}/cmdline').read_bytes().rstrip(b'\0').decode().split('\0')
-        wymagaj(exe == QEMU and cmd == argv and U.cgroup_abs(proc.pid) == U.cgroup_abs('self'),
-                'Niezgodny rzeczywisty proces QEMU')
-        return {'pid': proc.pid, 'exe': exe, 'argv': cmd, 'scope': U.cgroup_abs(proc.pid),
-                'start': U.S.czas_startu(proc.pid)}
+    def diagnoza_procesu(self, proc, argv):
+        """Surowe, osobno ocenione odczyty tożsamości potomka QEMU (bez decyzji)."""
+        return tozsamosc_procesu(proc.pid, QEMU, argv, U.cgroup_abs('self'), os.getpid(), U.S.czas_startu(os.getpid()))
+
+    def proces(self, proc, argv, diag):
+        """Rekord procesu wyłącznie po spełnieniu każdego warunku; inaczej Blokada (fail closed)."""
+        wymagaj(diag['pid'] == proc.pid and diag['oczekiwane']['exe'] == QEMU and diag['oczekiwane']['cmdline'] == argv,
+                'Diagnoza nie dotyczy tego procesu i polecenia QEMU')
+        wymagaj(diag['wynik'] == 'ZGODNY' and diag['proces'] == 'ZYWY' and not diag['niespelnione'] and
+                all(diag['warunki'][n] == 'ZGODNY' for n in WARUNKI_PROCESU), opis_diagnozy(diag))
+        od = diag['odczyty']
+        return {'pid': proc.pid, 'exe': od['exe']['wartosc'], 'argv': od['cmdline']['wartosc'],
+                'scope': od['cgroup']['wartosc'], 'start': diag['stat_przed']['wartosc']['start']}
 
 
 class Procedura:
@@ -382,7 +491,9 @@ class Procedura:
             qmp = None
             poprzedni = signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(InterruptedError('SIGTERM')))
             try:
-                zapisz(self.kat / 'proces.json', self.h.proces(proc, argv))
+                diag = self.h.diagnoza_procesu(proc, argv)
+                zapisz(self.kat / 'proces-diagnoza.json', diag)
+                zapisz(self.kat / 'proces.json', self.h.proces(proc, argv, diag))
                 qmp = QT.Qmp(self.kat / 'qmp.sock', proc.pid, termin, prot, gotowosc=min(30, self.h.budzet))
                 wersja = qmp.polecenie('query-version')
                 kvm = qmp.polecenie('query-kvm')
@@ -553,6 +664,7 @@ class Procedura:
         got = czytaj(self.launch('gotowosc'))
         pot = czytaj(self.launch('potwierdzenie'))
         st = czytaj(self.kat / 'start.json')
+        diag = czytaj(self.kat / 'proces-diagnoza.json')
         proc = czytaj(self.kat / 'proces.json')
         k.w(kod == dict(t, kod=kod['kod']) and kn['stan'] == u['stan'] == 'ZAKONCZONE' and
             kn['kod'] == u['kod'] == u['rc'] == w['rc'] == kod['kod'] and w['stan'] == 'WYKONANE',
@@ -587,6 +699,11 @@ class Procedura:
                 'memory.high': str(2816 * 2**20), 'memory.max': str(3 * 2**30),
                 'memory.swap.max': str(256 * 2**20), 'cpu.max': '300000 100000'},
             'Tożsamość i rzeczywiste limity startu')
+        k.w(diag.get('format') == FORMAT_DIAGNOZY and diag['wynik'] == 'ZGODNY' and diag['proces'] == 'ZYWY' and
+            all(diag['warunki'].get(n) == 'ZGODNY' for n in WARUNKI_PROCESU) and diag['pid'] == proc['pid'] and
+            diag['odczyty']['exe']['wartosc'] == proc['exe'] and diag['odczyty']['cmdline']['wartosc'] == proc['argv'] and
+            diag['odczyty']['cgroup']['wartosc'] == diag['oczekiwane']['cgroup'] and
+            diag['stat_przed']['wartosc']['start'] == proc['start'], 'Diagnoza tożsamości procesu zgodna z rekordem procesu')
         k.w(czytaj(self.kat / 'polecenie.json') == self.argv_qemu() and
             self.h.proces_zgodny(proc, self.argv_qemu()) and proc['pid'] > 0 and proc['start'] > 0, 'Rzeczywisty proces i profil QEMU')
         q = czytaj(self.kat / 'qmp-start.json')
