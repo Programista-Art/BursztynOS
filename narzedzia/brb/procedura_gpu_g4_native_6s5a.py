@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Procedura kvm-gpu-f1. Finalizacja offline i jednorazowa zgoda właściciela są wymagane.
+"""Procedura kvm-gpu-f1-r2. Finalizacja offline i jednorazowa zgoda właściciela są wymagane.
+
+6-S.5a-GPU-G4-SESSION-R2-PREP: jedyną wykonywalną sesją jest kvm-gpu-f1-r2 (nowa próba tego samego scenariusza G4).
+Punkt wejścia wymaga jawnego podania sesji: SESJA sprawdz|uruchom|akceptuj. Sesja historyczna kvm-gpu-f1 jest zużyta
+i zawsze odrzucana, każda inna nazwa również. Przestrzeń, kontrakt, inwentarz, decyzje, zużycie, obserwacje i akceptacja
+są związane z SID. Po starcie QEMU procedura czeka (ograniczenie LIMIT_EXEC_S) na zakończenie exec w jądrze, gdy
+/proc/PID/cmdline jest jeszcze pusty. Potem działa niezmieniona, ścisła ocena wszystkich pięciu warunków.
 
 6-S.5a-GPU-G4-PROCESS-R: tożsamość rzeczywistego procesu QEMU jest oceniana funkcją tozsamosc_procesu. Każdy warunek
 (plik wykonywalny, wiersz poleceń, grupa zasobów, rodzic, czas startu) dostaje osobny stan: ZGODNY, NIEZGODNY,
@@ -7,6 +13,7 @@ BRAK-DOWODU albo BLAD-ODCZYTU. Stan procesu: ZYWY, ZAKONCZONY albo NIESPOJNY. Ru
 (sesja/proces-diagnoza.json) przed decyzją. Rekord sesja/proces.json powstaje wyłącznie po spełnieniu wszystkich warunków.
 Każdy inny wynik blokuje sesję (fail closed) z komunikatem wskazującym warunki i stan.
 """
+import contextlib
 import datetime
 import errno
 import hashlib
@@ -41,12 +48,15 @@ import sesja_kvm3_6s5a as K
 import uruchom_obciazenie as U
 import uruchom_ovmf as O
 
-SID = F.SESJA
+SID = 'kvm-gpu-f1-r2'
+SESJE_ZUZYTE = ('kvm-gpu-f1',)   # Historyczne: nigdy wykonywalne, dowody i znacznik zużycia pozostają nienaruszone.
 POLITYKA = 'POLITYKA_GPU_G4_6S5A_NATYWNA_v1'
 FORMAT = 'bursztyn-kontrakt-gpu-g4-native-1'
-BAZA = '0e735412fd1526c703e433467a0966d4e0f6f4e8'
-PROJEKT = '.brb-build/6s5a-gpu-g4-adapter/projekt/kontrakt-kvm-gpu-f1.ADAPTER-R2.PROJEKT.json'
-SHA_PROJEKT = 'a17c1e19777fee56c4f169b51d5e14ea54bc19a58b9f2a5f3a1f1585e72cd741'
+BAZA = '1251e0265f817bfabef106a01ce77b89034ee9a9'
+PROJEKT_BAZOWY = '.brb-build/6s5a-gpu-g4-adapter/projekt/kontrakt-kvm-gpu-f1.ADAPTER-R2.PROJEKT.json'
+SHA_PROJEKT_BAZOWY = 'a17c1e19777fee56c4f169b51d5e14ea54bc19a58b9f2a5f3a1f1585e72cd741'
+PROJEKT = '.brb-build/6s5a-gpu-g4-session-r2-prep/projekt/kontrakt-kvm-gpu-f1-r2.PROJEKT.json'
+SHA_PROJEKT = '96be3580ed019cdfe223700adfea3e33056c162cfa1b38a72a0c57fb414b01d0'
 SHA_POLITYKI = '3f6946bd866be5a3aaac69ec417144b15a8196c1a9469fd2875b4017a6e0b7bd'
 INW_ADAPTER = '.brb-build/6s5a-gpu-g4-adapter/inwentarz-adapter.sha256'
 SHA_INW_ADAPTER = '27e8baee800728c160b3b2ee5276727d858176d08cc9db5fbcc8e75234d02ec7'
@@ -64,7 +74,8 @@ class Blokada(ValueError):
 
 
 WARUNKI_PROCESU = ('exe', 'cmdline', 'cgroup', 'rodzic', 'start')
-FORMAT_DIAGNOZY = 'bursztyn-diagnoza-procesu-g4-1'
+FORMAT_DIAGNOZY = 'bursztyn-diagnoza-procesu-g4-2'
+LIMIT_EXEC_S = 5.0
 
 
 def _odczyt(f):
@@ -153,6 +164,47 @@ def tozsamosc_procesu(pid, exe, argv, cgroup, rodzic, nie_wczesniej_niz):
     return d
 
 
+def czekaj_na_exec(pid, limit=LIMIT_EXEC_S, krok=0.001):
+    """Czeka, aż jądro ustawi wiersz poleceń nowego obrazu. subprocess.Popen wraca, gdy exec zamknie potok błędu, czyli
+    przed ustawieniem mm->env_end; do tego czasu /proc/PID/cmdline zwraca 0 bajtów przy poprawnym już exe.
+    Nie ocenia tożsamości i niczego nie zatwierdza: zwraca wyłącznie zapis oczekiwania. Po nim zawsze następuje
+    pełna ocena, więc LIMIT, ZAKONCZONY i BLAD-ODCZYTU kończą się odmową."""
+    t0, proby = time.monotonic(), 0
+    while True:
+        proby += 1
+        cmd = _odczyt(lambda: pathlib.Path(f'/proc/{pid}/cmdline').read_bytes())
+        st = _odczyt(lambda: _stat(pid))
+        if 'BLAD-ODCZYTU' in (cmd['stan'], st['stan']):
+            stan = 'BLAD-ODCZYTU'
+        elif st['wartosc']['stan'] in 'ZXx':
+            stan = 'ZAKONCZONY'
+        elif cmd['wartosc']:
+            stan = 'GOTOWY'
+        elif time.monotonic() - t0 >= limit:
+            stan = 'LIMIT'
+        else:
+            time.sleep(krok)
+            continue
+        return {'stan': stan, 'proby': proby, 'czas_s': time.monotonic() - t0, 'limit_s': limit}
+
+
+def diagnoza_po_exec(pid, exe, argv, cgroup, rodzic, nie_wczesniej_niz):
+    """Zapis oczekiwania na exec i jedna pełna, ścisła diagnoza wszystkich warunków."""
+    czekanie = czekaj_na_exec(pid)
+    return dict(tozsamosc_procesu(pid, exe, argv, cgroup, rodzic, nie_wczesniej_niz), oczekiwanie_exec=czekanie)
+
+
+@contextlib.contextmanager
+def sesja_predykatow():
+    """Zatwierdzone predykaty G4 (pliki bajtowo niezmienione) porównują obserwacje, stos i migawki ze stałą F.SESJA.
+    Na czas oceny stała wskazuje sesję tej procedury, więc dowody każdej innej sesji są odrzucane."""
+    poprzednia, F.SESJA = F.SESJA, SID
+    try:
+        yield
+    finally:
+        F.SESJA = poprzednia
+
+
 def opis_diagnozy(d):
     return (f"Tożsamość procesu QEMU: wynik {d['wynik']}, proces {d['proces']}; " +
             ', '.join(f'{n}={s}' for n, s in d['warunki'].items()))
@@ -212,7 +264,7 @@ class Host:
     """Jedyna implementacja dostępna z rzeczywistego punktu wejścia."""
     tryb = 'natywny'
     root = ROOT
-    ns = ROOT / '.brb-build/kvm-gpu-f1'
+    ns = ROOT / '.brb-build' / SID
     projekt = ROOT / PROJEKT
     kod_ovmf = O.KOD
     vars_ovmf = O.ZMIENNE
@@ -226,6 +278,11 @@ class Host:
                 'Zmiana programu QEMU względem R4')
         wymagaj(sha(ROOT / INW_ADAPTER) == SHA_INW_ADAPTER, 'Zmiana inwentarza ADAPTER')
         p = czytaj(self.projekt)
+        b = ROOT / PROJEKT_BAZOWY
+        wymagaj(sha(zwykly(b)) == SHA_PROJEKT_BAZOWY, 'Zmiana bazowego projektu G4')
+        wymagaj(p == dict(czytaj(b), sesja=SID, baza_commit=BAZA, projekt_bazowy={
+            'plik': PROJEKT_BAZOWY, 'sha256': SHA_PROJEKT_BAZOWY, 'sesja': SESJE_ZUZYTE[0]}),
+                'Projekt sesji różni się od bazowego projektu G4 poza tożsamością sesji')
         for n, h in p['narzedzia'].items():
             wymagaj(sha(zwykly(ROOT / n)) == h, f'Zmiana zatwierdzonego narzędzia {n}')
         return p
@@ -236,7 +293,7 @@ class Host:
                 and head != BAZA and polecenie('git', 'branch', '--show-current') == 'feature/bootloader'
                 and not polecenie('git', 'status', '--porcelain'), 'Wymagany czysty zatwierdzony commit narzędzi')
         wymagaj(subprocess.run(['git', 'merge-base', '--is-ancestor', BAZA, head], cwd=ROOT).returncode == 0,
-                'Brak zatwierdzonej bazy ADAPTER w historii')
+                'Brak zatwierdzonej bazy PROCESS-R w historii')
         man = MN.zbuduj(WEJSCIA)
         wymagaj(k['narzedzia'] == man and not MN.sprawdz_zaladowane(man), 'Niezgodne domknięcie narzędzi')
         for n, h in man['pliki'].items():
@@ -328,7 +385,7 @@ class Host:
 
     def diagnoza_procesu(self, proc, argv):
         """Surowe, osobno ocenione odczyty tożsamości potomka QEMU (bez decyzji)."""
-        return tozsamosc_procesu(proc.pid, QEMU, argv, U.cgroup_abs('self'), os.getpid(), U.S.czas_startu(os.getpid()))
+        return diagnoza_po_exec(proc.pid, QEMU, argv, U.cgroup_abs('self'), os.getpid(), U.S.czas_startu(os.getpid()))
 
     def proces(self, proc, argv, diag):
         """Rekord procesu wyłącznie po spełnieniu każdego warunku; inaczej Blokada (fail closed)."""
@@ -343,7 +400,7 @@ class Host:
 
 class Procedura:
     def __init__(self, host):
-        wymagaj((type(host) is Host and host.tryb == 'natywny' and host.ns == ROOT / '.brb-build/kvm-gpu-f1'
+        wymagaj((type(host) is Host and host.tryb == 'natywny' and host.ns == ROOT / '.brb-build' / SID
                   and host.root == ROOT and host.projekt == ROOT / PROJEKT) or
                  (type(host) is not Host and host.tryb == 'testowy'),
                  'Niedozwolone pochodzenie procedury')
@@ -359,7 +416,7 @@ class Procedura:
         return self.obc / f'{SID}.{nazwa}.json'
 
     def przestrzen(self, tryb):
-        wymagaj(self.ns.is_dir(), 'Brak przestrzeni finalizacji sesji kvm-gpu-f1')
+        wymagaj(self.ns.is_dir(), f'Brak przestrzeni finalizacji sesji {SID}')
         wymagaj(not any(p.is_symlink() for p in (self.ns, *self.ns.parents, *self.ns.rglob('*'))),
                 'Dowiązanie w przestrzeni sesji')
         ocz = {'procedura'} if tryb in ('sprawdz', 'uruchom') else {'procedura', 'ZUZYTA.json', 'sesja', 'obciazenia'}
@@ -435,7 +492,7 @@ class Procedura:
         return [QEMU, *argv[1:]]
 
     def argv_runner(self, nonce):
-        return [*PY, str(TU / WEJSCIA[0]), '_runner', nonce]
+        return [*PY, str(TU / WEJSCIA[0]), SID, '_runner', nonce]
 
     def argv_launcher(self, nonce):
         return ['/usr/bin/timeout', '420', *PY, str(TU / 'uruchom_obciazenie.py'), '--id', SID,
@@ -502,7 +559,7 @@ class Procedura:
                         'KVM nieaktywne')
                 obs, koniec = S.petla(qmp, self.kat, self.uklad, self.dma, czytaj_com,
                                       lambda: proc.poll() is None, termin - min(20, self.h.budzet / 4),
-                                      'natywny' if self.h.tryb == 'natywny' else 'syntetyczny')
+                                      'natywny' if self.h.tryb == 'natywny' else 'syntetyczny', sesja=SID)
             except Exception as ex:
                 koniec = {'powod': 'BLAD-TRANSPORTU-LUB-BUDZETU', 'blad': str(ex)}
             finally:
@@ -569,7 +626,8 @@ class Procedura:
                 # Nie zapisuje się dossier syntetycznego ani nie używa jego decyzji.
                 dw.d = dict(d, tryb='syntetyczny', wykonanie=None,
                             artefakty=dict(d['artefakty'], kontrakt_sha256=AW.sha256_json(self.p)))
-                AK.ocen(k, dw, self.p, self.uklad, self.dma, self.art['elf'])
+                with sesja_predykatow():
+                    AK.ocen(k, dw, self.p, self.uklad, self.dma, self.art['elf'])
             oc.braki.extend(dw.braki)
             oc.odrzucenia.extend(dw.odrzucenia)
         except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, *G.BLEDY_STRUKTURY) as ex:
@@ -700,6 +758,7 @@ class Procedura:
                 'memory.swap.max': str(256 * 2**20), 'cpu.max': '300000 100000'},
             'Tożsamość i rzeczywiste limity startu')
         k.w(diag.get('format') == FORMAT_DIAGNOZY and diag['wynik'] == 'ZGODNY' and diag['proces'] == 'ZYWY' and
+            diag['oczekiwanie_exec']['stan'] == 'GOTOWY' and
             all(diag['warunki'].get(n) == 'ZGODNY' for n in WARUNKI_PROCESU) and diag['pid'] == proc['pid'] and
             diag['odczyty']['exe']['wartosc'] == proc['exe'] and diag['odczyty']['cmdline']['wartosc'] == proc['argv'] and
             diag['odczyty']['cgroup']['wartosc'] == diag['oczekiwane']['cgroup'] and
@@ -729,7 +788,7 @@ class Procedura:
         zapisz(self.wyniki / 'inwentarz-dowodow.json', inwentarz(self.kat))
         cmd = [*PY, str(TU / 'uruchom_obciazenie.py'), '--id', SID + '-akceptacja',
                '--katalog', str(self.wyniki), '--memory-high', '768M', '--memory-max', '1G',
-               '--swap-max', '0', '--limit', '900', '--', *PY, str(TU / WEJSCIA[0]), '_decyduj']
+               '--swap-max', '0', '--limit', '900', '--', *PY, str(TU / WEJSCIA[0]), SID, '_decyduj']
         rc = self.h.wykonaj(cmd)
         d = czytaj(self.wyniki / 'decyzja-surowa.json')
         ocena_proc = czytaj(self.wyniki / f'{SID}-akceptacja.koniec-uruchamiacza.json')
@@ -758,6 +817,9 @@ class Procedura:
 
     def main(self, args):
         try:
+            wymagaj(not args or args[0] not in SESJE_ZUZYTE, f'Sesja {args[0] if args else None} jest historyczna i zużyta')
+            wymagaj(args and args[0] == SID, f'Wymagana jawna sesja {SID}: SESJA sprawdz|uruchom|akceptuj')
+            args = args[1:]
             if args == ['sprawdz']:
                 self.sprawdz('sprawdz')
                 self.h.zasoby()

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Natywne okna G4: pętla i odczyt DMA wg zatwierdzonego gpu-g4-adapter-1.
 Wersja przechwytywania z jawnym trybem migawki; procedura sprawdza pochodzenie poza adapterem.
+Tożsamość sesji jest jawnym, wymaganym parametrem i trafia do każdej obserwacji, stosu i migawki.
 """
 import pathlib
 import sys
@@ -15,9 +16,9 @@ import sesja_gpu_6s5a as S
 from sesja_gpu_g4_6s5a import ADAPTER
 
 
-def obserwuj(qmp, kat, nazwa, i, uklad, u_dma, czytaj, zegar, tryb):
+def obserwuj(qmp, kat, nazwa, i, uklad, u_dma, czytaj, zegar, tryb, sesja):
     """Sprawdzony zrzut GPU i dodatkowe surowe dane DMA przed wznowieniem VM."""
-    o = S.obserwuj(qmp, kat, nazwa, i, uklad, czytaj, F.SESJA, tryb, zegar, ADAPTER)
+    o = S.obserwuj(qmp, kat, nazwa, i, uklad, czytaj, sesja, tryb, zegar, ADAPTER)
     if o.get('status') != 'PRZECHWYCONY':
         return o
     st = o.get('status_po') or {}
@@ -47,7 +48,7 @@ def obserwuj(qmp, kat, nazwa, i, uklad, u_dma, czytaj, zegar, tryb):
     return o
 
 
-def petla(qmp, kat, uklad, u_dma, czytaj, trwa, termin, tryb, zegar=time.monotonic, spij=time.sleep):
+def petla(qmp, kat, uklad, u_dma, czytaj, trwa, termin, tryb, zegar=time.monotonic, spij=time.sleep, *, sesja):
     przed = S.stan_com1(czytaj(), zegar)
     wczesne = S.zbierz_qmp(qmp, kat, 'wczesne', prefiks='')
     po = S.stan_com1(czytaj(), zegar)
@@ -65,7 +66,7 @@ def petla(qmp, kat, uklad, u_dma, czytaj, trwa, termin, tryb, zegar=time.monoton
         if n[0] != 'OBSERWUJ':
             powod = 'POMINIETE-OKNO' if n[1] in F.PUNKTY[len(obs):] else 'POZA-KOLEJNOSCIA'
             return obs, dict(koniec, powod=powod, obcy_punkt=n[1])
-        o = obserwuj(qmp, kat, n[1], len(obs), uklad, u_dma, czytaj, zegar, tryb)
+        o = obserwuj(qmp, kat, n[1], len(obs), uklad, u_dma, czytaj, zegar, tryb, sesja)
         obs.append(o)
         # Kontynuujemy wyłącznie okno poprawnie zatrzymane; nie ponawiamy żadnej obserwacji.
         if (o.get('status_po_stop') or {}).get('status') != 'paused':
