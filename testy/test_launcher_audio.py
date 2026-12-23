@@ -181,6 +181,13 @@ try:
     p, a = auto(MOCK_PA_OK=1, MOCK_PW_OK=1, MOCK_HELP_FAIL=1)
     check(p.returncode == 3 and 'wymaga listy backendów QEMU' in p.stderr, 'auto bez -audiodev help')
     # parser: naglowek i CRLF pomijane (lista z atrapy ma \r\n)
+    # --audio-wybor (make runuefi-brb): stdout to dokladnie jedna wartosc, bez QEMU i bez cichej zamiany
+    for kw, arg, kod, out in ((dict(MOCK_PA_OK=1, MOCK_PW_OK=1), 'auto', 0, 'pipewire,id=snd\n'),
+                              (dict(MOCK_PA_OK=1, MOCK_PW_OK=0), 'auto', 0, 'pa,id=snd\n'),
+                              (dict(MOCK_PA_OK=1, MOCK_PW_OK=0), 'pipewire', 3, '')):
+        p = e.run('--audio-wybor', '--audio', arg, **kw)
+        check((p.returncode, p.stdout) == (kod, out) and p.stderr.strip(), f'--audio-wybor {arg}: {p.returncode} {p.stdout!r} {p.stderr!r}')
+    check(not e.log.exists(), '--audio-wybor nie uruchamia QEMU')
     p = e.run('--audio-diag', MOCK_PA_OK=1, MOCK_PW_OK=1)
     check(p.returncode == 0 and 'Backendy QEMU:   none alsa dbus jack oss pa pipewire sdl spice wav' in p.stdout, f'diagnostyka:\n{p.stdout}')
     check('kto teraz gra' in p.stdout and 'uruchomione procesy QEMU' in p.stdout, 'diagnostyka: strumienie i procesy')

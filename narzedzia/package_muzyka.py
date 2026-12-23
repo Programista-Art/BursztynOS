@@ -10,6 +10,8 @@ limit nazwy PSF). Odpowiedzialnosc za prawa do tych nagran spoczywa na osobie bu
 zadnej muzyki. Modul jest WYLACZNIE opcjonalny (demonstracja/test): domyslnie (brak zmiennej albo MUZYKA_W_ISO=0)
 nic nie jest pakowane i dane/muzyka nie jest czytane. Wlaczenie: MUZYKA_W_ISO=1 (zmienna srodowiskowa / make).
 Kontener jest binarny i bez kodowania (patrz jadro/fs/galeria_pak.h); skaner wydania skanuje go jak kazdy plik.
+MUZYKA_LIMIT_MODULU=<bajty> (ustawia budowniczy ISO BRB) ogranicza caly plik muzyka.pak do limitu programu rozruchowego;
+bez tej zmiennej (GRUB) obowiazuje MAKS_SUMA. Utwory sa dobierane od najmniejszych, tak jak importuje je jadro.
 Uzycie: package_muzyka.py <katalog-staging> [<grub.cfg>]   |   package_muzyka.py --stamp <plik>
 """
 import os
@@ -65,15 +67,19 @@ def package(stage, cfg=None):
         cfg.write_text(text)
         print('Muzyka: modul muzyka.pak nie jest dodawany (domyslnie wylaczony; MUZYKA_W_ISO=1 wlacza muzyke demonstracyjna z dane/muzyka)')
         return
-    suma = 0
+    limit_modulu = int(os.environ.get('MUZYKA_LIMIT_MODULU') or 0)
+    limit = min(MAKS_SUMA, limit_modulu) if limit_modulu else MAKS_SUMA
+    suma = package_galeria.ROZMIAR_NAGLOWKA if limit_modulu else 0   # limit rozruchu dotyczy calego kontenera
     wybrane = []
     for nazwa, p in sorted(pliki, key=lambda np: np[1].stat().st_size):   # od najmniejszych do limitu modulu
-        r = p.stat().st_size
-        if suma + r > MAKS_SUMA:
-            print(f'POMINIETO (limit modulu {MAKS_SUMA} B): {p.name}')
+        r = p.stat().st_size + (1 + len(nazwa) + 12 if limit_modulu else 0)
+        if suma + r > limit:
+            print(f'POMINIETO (limit modulu {limit} B): {p.name}')
             continue
         suma += r
         wybrane.append((nazwa, p))
+    if not wybrane:
+        raise SystemExit(f'Muzyka: zaden plik nie miesci sie w limicie modulu {limit} B')
     wybrane.sort(key=lambda np: np[1].name.lower())
     blob = package_galeria.zbuduj(wybrane)
     cel.parent.mkdir(parents=True, exist_ok=True)

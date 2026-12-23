@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -46,6 +47,34 @@ def sha(p):
         for b in iter(lambda: f.read(MIB), b''):
             h.update(b)
     return h.hexdigest()
+
+
+def limity_modulow():
+    """(limit jednego modulu, limit sumy) w bajtach - wprost z naglowka BRB, bez drugiej kopii wartosci."""
+    with open(os.path.join(R, 'rozruch/brb/wspolne/moduly_rozruchu.h'), encoding='utf-8') as f:
+        t = f.read()
+    w = [re.search(rf'constexpr uint64_t {n} = (\d+)ULL \* 1024 \* 1024;', t)
+         for n in ('MODUL_MAKS_ROZMIAR', 'MODULY_MAKS_LACZNIE')]
+    if not all(w):
+        raise SystemExit('zbuduj_iso_brb6: BLAD: brak limitow modulow w moduly_rozruchu.h')
+    return tuple(int(x[1]) * MIB for x in w)
+
+
+def moduly_wpisow(cfg):
+    """Sciezki module2 kazdego wpisu menu inwentarza."""
+    return [re.findall(r'(?m)^\s*module2 (\S+)', x) for x in cfg.split('menuentry ')[1:]]
+
+
+def sprawdz_limity(st, cfg):
+    """Przekroczenie limitu (takze przez modul opcjonalny) przerywa rozruch BRB - odmowa juz przy budowie."""
+    maks, lacznie = limity_modulow()
+    for moduly in moduly_wpisow(cfg):
+        rozmiary = {m: os.path.getsize(os.path.join(st, m.lstrip('/'))) for m in moduly}
+        for m, r in rozmiary.items():
+            if r > maks:
+                raise SystemExit(f'zbuduj_iso_brb6: BLAD: modul {m} ma {r} B, limit BRB {maks} B')
+        if sum(rozmiary.values()) > lacznie:
+            raise SystemExit(f'zbuduj_iso_brb6: BLAD: moduly wpisu maja {sum(rozmiary.values())} B, limit BRB {lacznie} B')
 
 
 def run(cmd, env, cwd=R):
@@ -104,8 +133,15 @@ def main():
     shutil.copyfile(o.tapety, os.path.join(st, 'boot', 'tapety.pak'))
     shutil.copyfile(o.instalator_efi, os.path.join(st, 'boot', 'installer', 'BOOTX64.EFI'))
     log = []
+    cfg_grub = os.path.join(st, 'boot', 'grub', 'grub.cfg')
     for s in SKRYPTY:
+        if s == 'package_muzyka':   # ostatni: dostaje to, co zostalo z limitow BRB po modulach wymaganych
+            maks, lacznie = limity_modulow()
+            zajete = max(sum(os.path.getsize(os.path.join(st, m.lstrip('/'))) for m in w)
+                         for w in moduly_wpisow(open(cfg_grub).read()))
+            env['MUZYKA_LIMIT_MODULU'] = str(max(1, min(maks, lacznie - zajete)))
         log.append(run([sys.executable, os.path.join(R, 'narzedzia', s + '.py'), st], env).strip())
+    sprawdz_limity(st, open(cfg_grub).read())
     inwentarz = os.path.join(kat, 'inwentarz-grub-cfg.txt')
     shutil.copyfile(os.path.join(st, 'boot', 'grub', 'grub.cfg'), inwentarz)
     cfg = os.path.join(kat, 'BRB.CFG')

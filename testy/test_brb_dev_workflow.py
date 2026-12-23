@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Próby offline ścieżki roboczej BRB: budowa, publikacja ISO, RAM, strażnik i ocena startu. QEMU nie jest uruchamiane."""
+"""Próby offline ścieżki roboczej BRB: budowa, publikacja ISO, RAM, sieć, dźwięk, strażnik i ocena startu.
+Maszyna QEMU nie jest uruchamiana."""
 import argparse
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -36,21 +39,40 @@ class Atrapa(unittest.TestCase):
         self.psuj = None
         self.log = '\n'.join(W.PULPIT)
         self.wywolania = []
+        self.w_iso, self.pomijane = {}, ()
         self.iso = self.root / W.ISO.name
         for n, v in dict(DEV=dev, WORK=work, PACK=pack, ISO=self.iso, KERNEL=work / 'system_operacyjny.bin',
                          EFI=work / '.brb-build/uefi/brb-x64.efi', PUBLIC=pack / 'system_operacyjny.bin',
                          MANIFEST=pack / 'iso-brb6-manifest.json', run=self.run_atrapa, loads=lambda b: b,
-                         sync=lambda: dict(self.sources), compiler=lambda n: sys.executable,
+                         sync=self.sync_atrapa, muzyka_z_iso=lambda i: dict(self.w_iso), compiler=lambda n: sys.executable,
                          audit_dev=lambda i, e: self.krok('audyt')).items():
             p = patch.object(W, n, v)
             p.start()
             self.addCleanup(p.stop)
+        self.launcher = self.root / 'launcher.sh'
+        self.dzwiek_hosta('echo "PipeWire odpowiada" >&2; echo pipewire,id=snd')
+        p = patch.object(W, 'LAUNCHER', self.launcher)
+        p.start()
+        self.addCleanup(p.stop)
         p = patch.object(W.zasoby, 'meminfo', lambda: {'MemAvailable': self.wolne * MIB})
         p.start()
         self.addCleanup(p.stop)
         p = patch.object(W.blokada_qemu, 'WylacznoscQemu', lambda s: contextlib.nullcontext())
         p.start()
         self.addCleanup(p.stop)
+
+    def argumenty(self, ram='2048', siec='1', audiodev='pipewire,id=snd', karta='hda'):
+        return argparse.Namespace(qemu='/nie/ma/qemu', code=str(self.root / 'CODE.fd'),
+                                  vars=str(self.root / 'VARS.fd'), ram=ram, sha_iso=None,
+                                  siec=siec, audiodev=audiodev, karta_dzwieku=karta)
+
+    def dzwiek_hosta(self, tresc):
+        """Atrapa launchera; zapisuje swoje argumenty i zmienną QEMU."""
+        self.launcher.write_text(f'#!/bin/sh\necho "$QEMU $*" > "{self.root}/.brb-build/launcher.arg"\n{tresc}\n')
+        self.launcher.chmod(0o755)
+
+    def sync_atrapa(self, muzyka):
+        return {n: h for n, h in self.sources.items() if muzyka or not n.startswith(W.MUZYKA)}
 
     def krok(self, nazwa):
         self.wywolania.append(nazwa)
@@ -62,7 +84,7 @@ class Atrapa(unittest.TestCase):
         if c[0] == 'make':
             self.krok('make')
             self.make = c
-            tresc = json.dumps(self.sources).encode()
+            tresc = json.dumps(self.sync_atrapa(False)).encode()
             for f in (W.KERNEL, W.EFI, W.WORK / 'tapety.pak', W.WORK / 'ustawienia.bin',
                       W.WORK / '.installer-build/BOOTX64.EFI'):
                 f.parent.mkdir(parents=True, exist_ok=True)
@@ -73,7 +95,9 @@ class Atrapa(unittest.TestCase):
             self.krok('pakowanie')
             iso = Path(c[c.index('--iso') + 1])
             self.assertNotEqual(iso, self.iso)          # kandydat nigdy nie powstaje w miejscu publikacji
-            iso.write_bytes(b'ISO' + W.KERNEL.read_bytes())
+            self.w_iso = {n[len(W.MUZYKA):]: h for n, h in self.sync_atrapa(env['MUZYKA_W_ISO'] == '1').items()
+                          if n.startswith(W.MUZYKA) and n not in self.pomijane}
+            iso.write_bytes(b'ISO' + W.KERNEL.read_bytes() + json.dumps(self.w_iso).encode())
             h = W.sha
             W.MANIFEST.write_text(json.dumps({
                 'iso': str(iso), 'sha256_iso': h(iso),
@@ -117,7 +141,7 @@ class Publikacja(Atrapa):
         self.assertIn(f'SHA-256: {W.sha(self.iso)}', tekst)
         self.assertEqual(json.loads(W.MANIFEST.read_text())['sha256_iso'], W.sha(self.iso))
         self.assertEqual(sorted(p.name for p in self.root.iterdir()),
-                         ['.brb-build', 'BursztynOS-BRB-Live-DEV.iso', 'CODE.fd', 'VARS.fd'])
+                         ['.brb-build', 'BursztynOS-BRB-Live-DEV.iso', 'CODE.fd', 'VARS.fd', 'launcher.sh'])
 
     def test_przyrostowo_bez_zmian_tylko_walidacja(self):
         self.main('buduj')
@@ -198,10 +222,6 @@ class Publikacja(Atrapa):
 
 
 class Uruchomienie(Atrapa):
-    def argumenty(self, ram='2048'):
-        return argparse.Namespace(qemu='/nie/ma/qemu', code=str(self.root / 'CODE.fd'),
-                                  vars=str(self.root / 'VARS.fd'), ram=ram, sha_iso=None)
-
     def test_polecenie_dla_kazdego_ram(self):
         for ram in ('1024', '2048', '4096'):
             a = W.qemu_args(self.argumenty(ram), 'VARS')
@@ -211,8 +231,8 @@ class Uruchomienie(Atrapa):
             self.assertEqual(a[a.index('-machine') + 1], 'pc,hpet=on')
             self.assertEqual([a[i + 1] for i, x in enumerate(a) if x == '-accel'], ['kvm'])
             self.assertIn(f'media=cdrom,format=raw,readonly=on,file={self.iso}', a)
-            self.assertEqual(a[a.index('-nic') + 1], 'none')
         with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()), \
                 patch.object(sys, 'argv', ['x', 'polecenie', '--ram', '1024']):
             W.main()
         self.assertIn(' -m 1024 ', out.getvalue())
@@ -246,7 +266,7 @@ class Uruchomienie(Atrapa):
                              ('--swap-max', '256M'), ('--cpu-quota', '300%'), ('--ram', ram),
                              ('--sha-iso', W.sha(self.iso))):
                 self.assertEqual(s[s.index(opcja) + 1], w)
-            self.assertEqual('UWAGA' in tekst, ram != '2048')
+            self.assertEqual('UWAGA: RAM=' in tekst, ram != '2048')
 
     def test_za_malo_pamieci_hosta(self):
         for ram, host in (('1024', 2816), ('2048', 3840), ('4096', 5888)):
@@ -302,6 +322,319 @@ class Uruchomienie(Atrapa):
             self.assertIn('System nie potwierdził pulpitu', str(kod))
             self.assertIn(opis, kod)
             self.assertNotIn('potwierdzony', tekst)
+
+
+def pary(a):
+    """Opcje QEMU jako lista (opcja, wartość)."""
+    return list(zip(a[1::2], a[2::2]))
+
+
+SIEC = [('-netdev', 'user,id=n1'), ('-device', 'virtio-net-pci,netdev=n1,disable-legacy=on')]
+HDA = [('-device', 'intel-hda'), ('-device', 'hda-output,audiodev=snd')]
+
+
+class SiecDzwiek(Atrapa):
+    def polecenie(self, *arg):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            kod, out = self.main('polecenie', *arg)
+        return kod, (shlex.split(out) if kod == 0 else out), err.getvalue()
+
+    def test_cztery_kombinacje(self):
+        kod, bez, _ = self.polecenie('--siec=0', '--dzwiek=0')
+        self.assertEqual(kod, 0)
+        self.assertIn(('-nic', 'none'), pary(bez))
+        self.assertFalse([x for x in bez if 'audio' in x or 'hda' in x or 'net' in x.replace('-netdev', 'net') and x != 'none'])
+        dzwiek = [('-audiodev', 'pipewire,id=snd'), *HDA]
+        for arg, nowe in (((), SIEC + dzwiek), (('--dzwiek=1',), SIEC + dzwiek), (('--dzwiek=0',), SIEC),
+                          (('--siec=0',), [('-nic', 'none')] + dzwiek)):
+            with self.subTest(arg):
+                kod, a, _ = self.polecenie(*arg)
+                self.assertEqual(kod, 0)
+                # Poza siecią i dźwiękiem polecenie jest identyczne, z tą samą kolejnością.
+                self.assertEqual([p for p in pary(a) if p not in nowe], [p for p in pary(bez) if p != ('-nic', 'none')])
+                self.assertEqual([p for p in pary(a) if p in nowe], nowe)
+
+    def test_te_same_urzadzenia_co_grub(self):
+        r = subprocess.run(['make', '-s', 'runuefi-argv'], cwd=ROOT, capture_output=True, text=True,
+                           env={k: v for k, v in os.environ.items() if not k.startswith(('MAKE', 'MFLAGS', 'QEMU'))})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        grub = pary(json.loads(r.stdout)['argv'])
+        for p in SIEC + HDA:
+            self.assertIn(p, grub)
+        self.assertIn(('-audiodev', 'alsa,id=snd'), grub)
+        self.assertEqual(list(W.ARG_SIEC), [x for p in SIEC for x in p])
+        self.assertEqual(list(W.ARG_KARTA['hda']), [x for p in HDA for x in p])
+
+    def test_bez_uprzywilejowanej_sieci_i_przekierowan(self):
+        for ram in ('1024', '2048', '4096'):
+            for siec in '01':
+                a = W.qemu_args(self.argumenty(ram, siec), 'VARS')
+                tekst = ' '.join(a)
+                for zle in ('hostfwd', 'guestfwd', 'tap', 'bridge', 'vhost', 'vfio', 'passt', 'smb=', 'tftp', 'sudo', 'socket'):
+                    self.assertNotIn(zle, tekst)
+                self.assertEqual(a.count('-netdev'), int(siec))
+                self.assertEqual(a[a.index('-m') + 1], ram)
+
+    def test_bledne_wartosci(self):
+        for opcja, nazwa, zle in (('--siec', 'SIEC', ('', '2', 'tak', 'auto', '01', '1 ', '1;true', 'user,hostfwd=tcp::1-:1')),
+                                  ('--dzwiek', 'DZWIEK', ('', '2', 'AUTO', 'tak', '1 ')),
+                                  ('--wyjscie-dzwieku', 'AUDIO_BACKEND', ('', 'none', 'wav', 'oss', 'pipewire,x=1')),
+                                  ('--karta-dzwieku', 'QEMU_GUEST_AUDIO', ('', 'sb16', 'HDA'))):
+            for w in zle:
+                for tryb in ('uruchom', 'polecenie', 'wewnatrz'):
+                    with self.subTest(opcja=opcja, w=w, tryb=tryb):
+                        self.assertIn(f'Nieobsługiwana wartość {nazwa}', str(self.main(tryb, f'{opcja}={w}')[0]))
+                        self.assertEqual(self.wywolania, [])
+        for w in ('none,id=snd', 'wav,id=snd,path=/x', 'pipewire', 'pa,id=snd,server=x'):
+            self.assertIn('Nieobsługiwane wyjście', str(self.main('wewnatrz', f'--audiodev={w}')[0]))
+
+    def test_brak_wyjscia_dzwieku_hosta(self):
+        for tresc in ('echo "BLAD: brak serwera" >&2; exit 3', 'echo none,id=snd', 'echo wav,id=snd,path=/x', 'true'):
+            self.dzwiek_hosta(tresc)
+            with self.subTest(tresc):
+                kod, _ = self.main('uruchom', '--dzwiek=1')
+                self.assertIn('DZWIEK=1, ale host nie ma działającego wyjścia dźwięku', kod)
+                self.assertEqual(self.wywolania, [])                      # odmowa przed budową
+                kod, tekst = self.main('uruchom')
+                self.assertEqual(kod, 0)
+                self.assertIn('UWAGA: maszyna bez dźwięku', tekst)
+                self.assertNotIn('--audiodev', self.start)
+                kod, a, err = self.polecenie()
+                self.assertIn('UWAGA: maszyna bez dźwięku', err)
+                self.assertNotIn('-audiodev', a)
+        self.launcher.unlink()
+        self.assertIn('nie ma działającego', self.main('uruchom', '--dzwiek=1')[0])
+
+    def test_wybor_wyjscia_i_karty(self):
+        self.dzwiek_hosta('echo alsa,id=snd')
+        kod, a, _ = self.polecenie('--wyjscie-dzwieku=alsa', '--karta-dzwieku=ac97')
+        self.assertIn(('-audiodev', 'alsa,id=snd'), pary(a))
+        self.assertIn(('-device', 'AC97,audiodev=snd'), pary(a))
+        self.assertNotIn('intel-hda', a)
+        self.assertEqual((self.root / '.brb-build/launcher.arg').read_text().strip(),
+                         '/nie/ma/qemu --audio-wybor --audio alsa --guest-audio ac97')
+
+    def test_pokazane_polecenie_rowne_wykonanemu(self):
+        self.main('buduj')
+        for arg in ((), ('--siec=0',), ('--dzwiek=0',), ('--siec=0', '--dzwiek=0'), ('--ram=1024', '--dzwiek=1'),
+                    ('--karta-dzwieku=ac97',)):
+            with self.subTest(arg):
+                kod, pokazane, _ = self.polecenie(*arg)
+                self.assertEqual(self.main('uruchom', *arg)[0], 0)
+                wewnatrz = self.start[self.start.index('wewnatrz'):]
+                wykonane = []
+                with patch.object(W, 'run', wykonane.append), patch.object(sys, 'argv', ['x', *wewnatrz]), \
+                        patch.object(W.zasoby, 'cgroup_procesu', lambda p: '/x/brb-obc-brb-dev-abc.scope'):
+                    W.main()
+                bez_vars = lambda a: [x for x in a if not x.startswith('if=pflash,format=raw,file=')]
+                self.assertEqual(len(wykonane), 1)
+                self.assertEqual(bez_vars(wykonane[0]), bez_vars(pokazane))
+
+    def test_zmiana_maszyny_bez_budowy(self):
+        self.main('buduj')
+        przed = self.iso.stat()
+        for arg in (('--siec=0',), ('--dzwiek=0',), ('--ram=1024',), ('--karta-dzwieku=ac97',), ()):
+            self.assertEqual(self.main('uruchom', *arg)[0], 0)
+            self.assertEqual(self.wywolania, ['walidacja', 'bsf', 'audyt', 'start'])
+        self.assertEqual((przed.st_ino, przed.st_mtime_ns), (self.iso.stat().st_ino, self.iso.stat().st_mtime_ns))
+
+    def test_muzyka_niezalezna_od_dzwieku(self):
+        self.sources[W.MUZYKA + 'a.wav'] = 'a'
+        for muzyka in '01':
+            for dzwiek in ('auto', '0'):
+                self.assertEqual(self.main('uruchom', '--muzyka', muzyka, '--dzwiek', dzwiek)[0], 0)
+                self.assertEqual('--audiodev' in self.start, dzwiek == 'auto')
+                self.assertEqual(self.w_iso, {'a.wav': 'a'} if muzyka == '1' else {})
+
+    def test_konsola_rozroznia_karte_od_lacznosci(self):
+        pulpit = '\n'.join(W.PULPIT)
+        for log, jest in ((pulpit + '\n[DHCP] IPv4: 10.0.2.15\n[AUDIO] Wyjscie PCM: Intel HDA.',
+                           ('Sieć: adres 10.0.2.15 z DHCP. Dostępu do Internetu to nie potwierdza.',
+                            'Dźwięk: kontroler gotowy. Słyszalności to nie potwierdza.')),
+                          (pulpit + '\n[SIEC] Brak zarejestrowanej karty sieciowej.',
+                           ('jądro nie wykryło karty', 'nie zgłosiło wyjścia PCM')),
+                          (pulpit + '\n[DHCP] Timeout oczekiwania na DHCPOFFER.\npipewire: Failed to connect',
+                           ('brak adresu z DHCP', 'dźwięk hosta: pipewire: Failed'))):
+            self.log = log
+            kod, tekst = self.main('uruchom')
+            self.assertEqual(kod, 0)
+            for x in jest:
+                self.assertIn(x, tekst)
+        kod, tekst = self.main('uruchom', '--siec=0', '--dzwiek=0')
+        self.assertNotIn('DHCP', tekst)
+        self.assertNotIn('PCM', tekst)
+
+    def test_make_przekazuje_opcje(self):
+        def make(*arg):
+            env = {k: v for k, v in os.environ.items()
+                   if not k.startswith(('MAKE', 'MFLAGS')) and k not in ('SIEC', 'DZWIEK', 'AUDIO_BACKEND', 'RAM')}
+            return subprocess.run(['make', '-n', *arg], cwd=ROOT, capture_output=True, text=True, env=env).stdout
+        for cel in ('runuefi-brb', 'runuefi-brb-argv'):
+            self.assertIn("--ram '2048' --siec '1' --dzwiek 'auto' --wyjscie-dzwieku 'auto' --karta-dzwieku 'hda'", make(cel))
+            self.assertIn("--ram '1024' --siec '0' --dzwiek '0'", make(cel, 'RAM=1024', 'SIEC=0', 'DZWIEK=0'))
+        self.assertNotIn('--siec', make('iso-brb-live', 'SIEC=0'))
+
+
+class Muzyka(Atrapa):
+    PAKOWANIE = ['pakowanie', 'walidacja', 'bsf', 'audyt']
+
+    def buduj(self, muzyka='1'):
+        return self.main('buduj', '--muzyka', muzyka)
+
+    def test_dodanie_zmiana_usuniecie_tylko_pakuja(self):
+        self.sources[W.MUZYKA + 'a.wav'] = '1'
+        self.assertEqual(self.buduj()[0], 0)
+        jadro = W.KERNEL.stat().st_mtime_ns
+        for nazwa, tresc in (('b.mp3', '1'), ('a.wav', '2'), ('b.mp3', None)):
+            with self.subTest(nazwa=nazwa, tresc=tresc):
+                if tresc:
+                    self.sources[W.MUZYKA + nazwa] = tresc
+                else:
+                    del self.sources[W.MUZYKA + nazwa]
+                kod, tekst = self.buduj()
+                self.assertEqual((kod, self.wywolania), (0, self.PAKOWANIE))
+                self.assertEqual(self.w_iso.get(nazwa), tresc)
+                self.assertIn('SHA-256 zgodne: ' + ', '.join(self.w_iso), tekst)
+                self.assertEqual(self.buduj()[0], 0)
+                self.assertEqual(self.wywolania, self.PAKOWANIE[1:])     # bez zmian: tylko walidacja
+        self.assertEqual(W.KERNEL.stat().st_mtime_ns, jadro)
+
+    def test_przelaczanie_bez_kompilacji(self):
+        self.sources[W.MUZYKA + 'a.wav'] = '1'
+        self.assertEqual(self.buduj('0')[0], 0)
+        bez = W.sha(self.iso)
+        self.assertEqual(self.w_iso, {})
+        self.assertEqual(self.buduj()[0], 0)
+        self.assertEqual(self.wywolania, self.PAKOWANIE)
+        self.assertEqual(self.w_iso, {'a.wav': '1'})
+        kod, tekst = self.buduj('0')
+        self.assertEqual((kod, self.wywolania, self.w_iso, W.sha(self.iso)), (0, self.PAKOWANIE, {}, bez))
+        self.assertIn('brak w ISO (MUZYKA_W_ISO=0)', tekst)
+        self.sources[W.MUZYKA + 'b.wav'] = '1'                            # wyłączona muzyka nie unieważnia ISO
+        self.assertEqual(self.buduj('0')[0], 0)
+        self.assertEqual(self.wywolania, self.PAKOWANIE[1:])
+
+    def test_pusty_katalog_i_bledna_wartosc(self):
+        self.sources[W.MUZYKA + 'okladka.jpg'] = '1'
+        for arg, opis in (('1', 'nie zawiera plików .wav ani .mp3'), ('2', 'MUZYKA_W_ISO')):
+            kod, _ = self.main('uruchom', '--muzyka', arg)
+            self.assertIn(opis, kod)
+            self.assertEqual(self.wywolania, [])
+        self.assertEqual(self.buduj('0')[0], 0)
+
+    def test_pominiete_wymienione_z_nazwy(self):
+        self.sources.update({W.MUZYKA + 'a.wav': '1', W.MUZYKA + 'Duży.wav': '2'})
+        self.pomijane = (W.MUZYKA + 'Duży.wav',)
+        kod, tekst = self.buduj()
+        self.assertEqual(kod, 0)
+        self.assertIn('w ISO 1 z 2 utworów', tekst)
+        self.assertRegex(tekst, 'UWAGA: pominięto .*: Duży.wav')
+
+    def test_niezgodna_muzyka_nie_jest_publikowana(self):
+        self.sources[W.MUZYKA + 'a.wav'] = '1'
+        for muzyka, w_iso in (('1', {}), ('1', {'a.wav': 'x'}), ('1', {'a.wav': '1', 'obcy.wav': '1'}), ('0', {'a.wav': '1'})):
+            with self.subTest(muzyka=muzyka, w_iso=w_iso), patch.object(W, 'muzyka_z_iso', lambda i: w_iso):
+                kod, _ = self.main('uruchom', '--muzyka', muzyka)
+                self.assertIn('Muzyka w ISO niezgodna', kod)
+                self.assertFalse(self.iso.exists())
+                self.assertNotIn('start', self.wywolania)
+
+
+class PakietMuzyki(unittest.TestCase):
+    """Prawdziwe package_muzyka, limity z nagłówka BRB, sync i odczyt z ISO zbudowanego przez xorriso."""
+
+    def setUp(self):
+        import package_muzyka
+        import zbuduj_iso_brb6
+        self.P, self.B = package_muzyka, zbuduj_iso_brb6
+        t = tempfile.TemporaryDirectory(prefix='brb-muzyka-')
+        self.addCleanup(t.cleanup)
+        self.t = Path(t.name)
+        self.src = self.t / 'src'
+        self.src.mkdir()
+        (self.t / 'st/boot/grub').mkdir(parents=True)
+        self.cfg = self.t / 'st/boot/grub/grub.cfg'
+
+    def pakuj(self, limit=None):
+        self.cfg.write_text(self.B.SZABLON)
+        env = {'MUZYKA_W_ISO': '1', **({'MUZYKA_LIMIT_MODULU': str(limit)} if limit else {})}
+        zbierz = self.P.zbierz
+        with patch.dict(os.environ, env), patch.object(self.P, 'zbierz', lambda: zbierz(self.src)), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            if not limit:
+                os.environ.pop('MUZYKA_LIMIT_MODULU', None)
+            self.P.package(self.t / 'st')
+        return out.getvalue()
+
+    def test_limity_z_naglowka_brb(self):
+        self.assertEqual(self.B.limity_modulow(), (64 * MIB, 128 * MIB))
+        wpisy = self.B.moduly_wpisow(self.B.SZABLON)
+        self.assertEqual([len(w) for w in wpisy], [1, 3])
+        for rozmiar, ile, ok in ((64 * MIB, 1, True), (64 * MIB + 1, 1, False), (64 * MIB, 2, True), (43 * MIB, 3, False)):
+            for i in range(ile):
+                with (self.t / f'm{i}').open('wb') as f:
+                    f.truncate(rozmiar)
+            cfg = 'menuentry "x" {\n' + ''.join(f'  module2 /m{i} m{i}\n' for i in range(ile)) + '}\n'
+            with self.subTest(rozmiar=rozmiar, ile=ile):
+                if ok:
+                    self.B.sprawdz_limity(self.t, cfg)
+                else:
+                    self.assertRaises(SystemExit, self.B.sprawdz_limity, self.t, cfg)
+
+    def test_caly_kontener_w_limicie_a_grub_bez_zmian(self):
+        for n, r in (('a.wav', 1000), ('b.mp3', 2000), ('c.wav', 3000)):
+            (self.src / n).write_bytes(bytes([r % 251]) * r)
+        pak = self.t / 'st/boot/muzyka.pak'
+        self.pakuj()
+        wszystkie = pak.stat().st_size
+        self.assertEqual(wszystkie, 48 + 3 * 18 + 6000)
+        self.pakuj(wszystkie)                                               # dokładnie na granicy
+        self.assertEqual(pak.stat().st_size, wszystkie)
+        tekst = self.pakuj(wszystkie - 1)                                   # o bajt za mało: wypada największy
+        self.assertIn('c.wav', tekst)
+        self.assertEqual(pak.stat().st_size, 48 + 2 * 18 + 3000)
+        self.assertRaises(SystemExit, self.pakuj, 500)
+        self.assertEqual(self.cfg.read_text().count('module2 /boot/muzyka.pak'), 0)
+
+    def iso(self):
+        (self.t / 'iso/BOOT').mkdir(parents=True, exist_ok=True)
+        (self.t / 'iso/BOOT/MUZYKA.PAK').write_bytes((self.t / 'st/boot/muzyka.pak').read_bytes())
+        p = self.t / 'x.iso'
+        p.unlink(missing_ok=True)
+        subprocess.run(['xorriso', '-as', 'mkisofs', '-o', p, '-iso-level', '3', '-R', self.t / 'iso'], check=True, capture_output=True)
+        return p
+
+    def test_odczyt_z_iso(self):
+        (self.src / 'Zażółć (1).WAV').write_bytes(b'RIFF' + os.urandom(5000))
+        (self.src / 'b.mp3').write_bytes(os.urandom(3000))
+        (self.src / 'opis.txt').write_text('nie muzyka')
+        self.pakuj()
+        self.assertEqual(W.muzyka_z_iso(self.iso()), {n: W.sha(self.src / n) for n in ('Zażółć (1).WAV', 'b.mp3')})
+        (self.src / 'B.MP3').write_bytes(b'x')
+        self.pakuj()
+        self.assertRaises(RuntimeError, W.muzyka_z_iso, self.iso())
+        (self.t / 'iso/BOOT/MUZYKA.PAK').unlink()
+        (self.t / 'st/boot/muzyka.pak').write_bytes(b'BZP3' + bytes(60))
+        self.assertRaises(RuntimeError, W.muzyka_z_iso, self.iso())
+
+    def test_sync_czyta_muzyke_tylko_na_zadanie(self):
+        subprocess.run(['git', 'init', '-q', self.t], check=True)
+        (self.t / '.gitignore').write_text('dane/muzyka/\nw/\n')
+        (self.t / 'dane/muzyka').mkdir(parents=True)
+        utwor = self.t / W.MUZYKA / 'a.wav'
+        utwor.write_bytes(b'1')
+        kopia = self.t / 'w/budowa' / W.MUZYKA / 'a.wav'
+        (self.t / 'w/budowa').mkdir(parents=True)
+        with patch.object(W, 'ROOT', self.t), patch.object(W, 'DEV', self.t / 'w'), patch.object(W, 'WORK', self.t / 'w/budowa'):
+            self.assertEqual(W.sync(False), {})
+            self.assertFalse(kopia.exists())
+            self.assertEqual(W.sync(True), {W.MUZYKA + 'a.wav': W.sha(utwor)})
+            utwor.write_bytes(b'22')
+            W.sync(True)
+            self.assertEqual(kopia.read_bytes(), b'22')
+            W.sync(False)
+            self.assertFalse(kopia.exists())
+            self.assertEqual(utwor.read_bytes(), b'22')
 
 
 if __name__ == '__main__':

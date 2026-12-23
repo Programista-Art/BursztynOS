@@ -40,6 +40,7 @@ Linux:
 ./rununix_virtio_latest.sh --dry-run --mode 2 --audio pa   # argv + podsumowanie dźwięku na stderr
 ./rununix_virtio_latest.sh --audio-diag            # diagnostyka dźwięku hosta (tylko odczyt)
 AUDIO_BACKEND=pipewire ./rununix_virtio_latest.sh --mode 2  # dotychczasowa zmienna nadal działa
+./rununix_virtio_latest.sh --audio-wybor --audio auto       # tylko wypisz wybraną wartość -audiodev (używa tego make runuefi-brb)
 ```
 Kody wyjścia (Linux i Windows z `-Mode`): kod QEMU; `2` – zła opcja; `3` (Linux) / `1` (Windows) – błąd
 konfiguracji dźwięku, QEMU **nie** zostało uruchomione.

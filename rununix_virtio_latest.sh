@@ -34,6 +34,7 @@
 #   ./rununix_virtio_latest.sh --mode 2 --audio auto          wybor automatyczny (PipeWire > PulseAudio > ALSA)
 #   ./rununix_virtio_latest.sh --mode 2 --audio wav --audio-wav "nagrania/próba 1.wav"
 #   ./rununix_virtio_latest.sh --audio-diag                  diagnostyka dzwieku hosta (tylko odczyt)
+#   ./rununix_virtio_latest.sh --audio-wybor --audio auto    tylko wypisz wybrana wartosc -audiodev (dla make runuefi-brb)
 #
 # Dzwiek: gosc zawsze ma Intel HDA (-device intel-hda -device hda-output,audiodev=snd, PCI 00:02.0).
 # Zmienia sie tylko backend hosta (-audiodev ...,id=snd). Domyslnie ALSA (jak Makefile / make runuefi),
@@ -138,6 +139,7 @@ AUDIO_CLI=""
 AUDIO_WAV_CLI=""
 AUDIO_OVERWRITE=false
 AUDIO_DIAG=false
+AUDIO_WYBOR=false
 AUDIO_WAV_PATH="${AUDIO_WAV_PATH:-}"
 # Kod wyjscia dla bledow konfiguracji dzwieku (backend nieobslugiwany/niedostepny, zly plik WAV).
 AUDIO_EXIT_CODE=3
@@ -160,6 +162,7 @@ Bursztyn OS - launcher QEMU (Linux/macOS)
   --audio-wav PLIK    plik nagrania dla --audio wav (domyslnie logi_qemu/nagrania_audio/...)
   --audio-overwrite   pozwol nadpisac istniejacy plik nagrania
   --audio-diag        diagnostyka dzwieku hosta (tylko odczyt: QEMU, PipeWire/PulseAudio, ALSA, VM)
+  --audio-wybor       wypisz wybrana wartosc -audiodev i zakoncz (bez uruchamiania QEMU; opis na stderr)
   --guest-audio KONTROLER
                       kontroler dzwieku GOSCIA (nie mylic z --audio, ktore wybiera wyjscie hosta):
                         hda   - Intel HDA (domyslnie, wszystkie profile produkcyjne)
@@ -205,6 +208,7 @@ while [[ $# -gt 0 ]]; do
         --audio-wav=*) AUDIO_WAV_CLI="${1#--audio-wav=}" ;;
         --audio-overwrite) AUDIO_OVERWRITE=true ;;
         --audio-diag) AUDIO_DIAG=true ;;
+        --audio-wybor) AUDIO_WYBOR=true ;;
         --guest-audio)
             if [[ $# -lt 2 ]]; then
                 echo "BLAD: --guest-audio wymaga nazwy kontrolera (hda, ac97)." >&2
@@ -1494,6 +1498,14 @@ run_choice() {
 
 if [[ "$AUDIO_DIAG" == "true" ]]; then
     audio_diag
+    exit 0
+fi
+
+# Sam wybor wyjscia dzwieku (make runuefi-brb): te same reguly co przy starcie, stdout = jedna wartosc -audiodev.
+if [[ "$AUDIO_WYBOR" == "true" ]]; then
+    resolve_audio >&2 || exit "$AUDIO_EXIT_CODE"
+    printf '%s\n' "$AUDIO_HOST_INFO" >&2
+    printf '%s\n' "$AUDIO_ARG"
     exit 0
 fi
 
