@@ -22,7 +22,13 @@ static bool add_file(const char* path,bool directory) {
     if(!files.count(parent) || !files[parent])return false;
     files[path]=directory;return true;
 }
-static uint64_t explorer_bws(uint64_t nr,uint64_t a1,uint64_t a2,uint64_t a3,uint64_t) {
+static uint64_t explorer_bws(uint64_t nr,uint64_t a1,uint64_t a2,uint64_t a3,uint64_t a4) {
+    if(nr==53) { // jak bws_pobierz_schowek_plikow z opcja 1: tylko stan, bez sciezki
+        if(a4!=1 || a2 || !a1 || (a3 && a3!=file_clip.generacja))return 0;
+        BwsSchowekPlikow stan{};stan.wersja=BWS_SCHOWEK_WERSJA;stan.operacja=file_clip.operacja;
+        stan.generacja=file_clip.generacja;stan.zarezerwowane=file_clip.zarezerwowane;
+        *reinterpret_cast<BwsSchowekPlikow*>(a1)=stan;return 1;
+    }
     const char* path=reinterpret_cast<const char*>(a1);
     if(nr==10){++launches;launched_app=path;return 1;}
     // Generic file-action fixture models no settings storage; dedicated layout

@@ -66,7 +66,10 @@ def test_makefile_audit() -> None:
     match = re.search(r"tapety_blob\.o:\s*([^\n]+)", makefile)
     report("makefile_tapety_blob_rule_found", match is not None)
     if match:
-        prereqs = match.group(1).split()
+        # Obiekty aplikacji moga byc podane zmienna: rozwiniecie z jej definicji w Makefile.
+        rule = re.sub(r"\$\((\w+)\)", lambda m: (re.search(r"(?m)^" + m.group(1) + r"\s*:?=\s*(.*)$", makefile) or m).group(1)
+                      if re.search(r"(?m)^" + m.group(1) + r"\s*:?=", makefile) else m.group(0), match.group(1))
+        prereqs = rule.split()
         report("makefile_prereq_tapety_tmp", "tapety_tmp.o" in prereqs)
         report("makefile_prereq_btp_ring3", "btp_ring3.o" in prereqs)
         report("makefile_prereq_image_ring3", "image_ring3.o" in prereqs)
@@ -81,7 +84,7 @@ def test_makefile_audit() -> None:
 
 
 def test_source_and_symbol_audit() -> None:
-    source = (ROOT / "programy" / "tapety" / "jadro/gui/tapety.cpp").read_text(encoding="utf-8")
+    source = (ROOT / "programy/tapety/tapety.cpp").read_text(encoding="utf-8")
     report("source_defines_start", 'extern "C" __attribute__((noreturn)) void _start()' in source)
     report("source_defines_naglowek", '__attribute__((section(".naglowek"), used)) NaglowekBur naglowek' in source)
 

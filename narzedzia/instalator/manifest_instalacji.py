@@ -98,7 +98,7 @@ def indeks_blobow():
     for p in list(KORZEN.glob("*.bin.bz")) + list(KORZEN.glob("*.txt")) + [KORZEN / "dane/sponsorze/sponsorzy"]:
         if p.is_file():
             kandydaci[zmangluj(str(p.relative_to(KORZEN)))] = p
-    for katalog in ("ikonki", "grajek_zasoby", "obrazy", "dane/sponsorze"):
+    for katalog in ("ikonki", "grajek_zasoby", "obrazy", "dane/sponsorze", "dane/programisci", "dane/testerzy"):
         for p in (KORZEN / katalog).glob("*"):
             if p.is_file():
                 kandydaci[zmangluj(str(p.relative_to(KORZEN)))] = p

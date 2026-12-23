@@ -28,24 +28,16 @@
 #include <cstdlib>
 #include <cstring>
 
-extern bool host_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages);
-extern void host_dma_free(void* vaddr, uint64_t paddr, size_t pages);
 extern void host_klog(const char* msg);
 extern uint64_t host_czas_monotoniczny_ns(void);
 
 extern bool host_fb_alloc(size_t total_bytes, void** out_vaddr, void** out_frames, size_t max_pages, size_t* out_page_count);
 extern void host_fb_free(void* vaddr, void** frames, size_t page_count);
+extern bool host_fb_free_wynik(void* vaddr, void** frames, size_t page_count);   // GPU-SAFE: wynik jak bufor_grafiki_zwolnij_sprawdzone
 extern void grafika_pobierz_boot_rozmiar(uint32_t* out_w, uint32_t* out_h);
 
 #define gpu_klog host_klog
 
-static bool gpu_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    return host_dma_alloc(size, alignment, vaddr, paddr, pages);
-}
-
-static void gpu_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    host_dma_free(vaddr, paddr, pages);
-}
 
 static inline void* gpu_heap_alloc(size_t size) {
     return std::malloc(size);
@@ -59,8 +51,8 @@ static inline bool gpu_fb_alloc(size_t total_bytes, void** out_vaddr, void** out
     return host_fb_alloc(total_bytes, out_vaddr, out_frames, max_pages, out_page_count);
 }
 
-static inline void gpu_fb_free(void* vaddr, void** frames, size_t page_count) {
-    host_fb_free(vaddr, frames, page_count);
+static inline bool gpu_fb_free(void* vaddr, void** frames, size_t page_count) {
+    return host_fb_free_wynik(vaddr, frames, page_count);
 }
 
 static inline uint64_t gpu_monotonic_ns(void) {
@@ -77,24 +69,6 @@ static inline uint64_t gpu_monotonic_ns(void) {
 
 #define gpu_klog klog_serial
 
-static bool gpu_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    DmaBuffer dma{};
-    if (!dma_allocate(size, alignment, &dma)) {
-        return false;
-    }
-    *vaddr = dma.virtual_address;
-    *paddr = dma.physical_address;
-    *pages = dma.page_count;
-    return true;
-}
-
-static void gpu_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    DmaBuffer dma{};
-    dma.virtual_address = vaddr;
-    dma.physical_address = paddr;
-    dma.page_count = pages;
-    dma_release(&dma);
-}
 
 static inline void* gpu_heap_alloc(size_t size) {
     return kmalloc(static_cast<uint64_t>(size));
@@ -112,12 +86,11 @@ static inline bool gpu_fb_alloc(size_t total_bytes, void** out_vaddr, void** out
     return true;
 }
 
-static inline void gpu_fb_free(void* vaddr, void** frames, size_t page_count) {
+/* VIRTIO-R: wariant sprawdzany (BOOT-SAFE-R2: slot terminalny zachowuje tozsamosc ramek i nie wraca do puli). */
+static inline bool gpu_fb_free(void* vaddr, void** frames, size_t page_count) {
     (void)frames;
     (void)page_count;
-    if (vaddr) {
-        bufor_grafiki_zwolnij(vaddr);
-    }
+    return !vaddr || bufor_grafiki_zwolnij_sprawdzone(vaddr);
 }
 
 static inline uint64_t gpu_monotonic_ns(void) {
@@ -127,6 +100,20 @@ static inline uint64_t gpu_monotonic_ns(void) {
     return 0;
 }
 #endif
+
+/* VIRTIO-R: deskryptor DmaBuffer wlasciciela = jedyne prawo zwolnienia; vaddr/paddr/pages to widoki. */
+static bool gpu_dma_alloc(VirtioPciDevice* dev, DmaBuffer* d, size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
+    if (!virtio_dma_przydziel(dev, size, alignment, d)) return false;
+    *vaddr = d->virtual_address;
+    *paddr = d->physical_address;
+    *pages = d->page_count;
+    return true;
+}
+
+/* true = zwolnienie potwierdzone; false = deskryptor zaparkowany w urzadzeniu (terminalnym). Widoki zeruje wolajacy. */
+static bool gpu_dma_free(VirtioPciDevice* dev, DmaBuffer* d) {
+    return virtio_dma_zwolnij(dev, d);
+}
 
 /*
  * Prawdziwe, nieoptymalizowalne przez kompilator zerowanie pamieci.
@@ -575,9 +562,19 @@ static inline void gpu_wait_for_irq(VirtioGpuDriver* drv) {
  * Submits the request already placed at cmd_vaddr (offset 0) and waits for
  * it: soft deadline VIRTIO_GPU_DEFAULT_TIMEOUT_MS, then the recovery policy.
  */
+/* 6-S.5a-GPU-SAFE: wynik polecenia z punktu widzenia DOSTEPU URZADZENIA (nie tylko "udane/nieudane").
+ * NIE_WYSLANA: lancuch nie trafil do avail ring (urzadzenie go nie widzialo). ODRZUCONA: zwalidowane zakonczenie tego
+ * lancucha z odpowiedzia bledu (kolejka spojna). NIEROZSTRZYGNIETA: timeout, znieksztalcona/obca odpowiedz, blad
+ * kolejki - polecenie moglo zostac (lub zostac pozniej) wykonane. */
+enum class GpuWynikKomendy : uint8_t { NIE_WYSLANA, POTWIERDZONA, ODRZUCONA, NIEROZSTRZYGNIETA };
+
 static bool virtio_gpu_execute_locked(VirtioGpuDriver* drv, size_t req_len, size_t resp_len,
                                       bool exact_resp_len, void* resp_out,
-                                      uint32_t expected_resp_type) {
+                                      uint32_t expected_resp_type,
+                                      GpuWynikKomendy* wynik = nullptr) {
+    GpuWynikKomendy wynik_lokalny = GpuWynikKomendy::NIE_WYSLANA;
+    if (!wynik) wynik = &wynik_lokalny;
+    *wynik = GpuWynikKomendy::NIE_WYSLANA;
     const uint32_t cmd_type = static_cast<const VirtioGpuCtrlHdr*>(drv->cmd_vaddr)->type;
     uint8_t* resp_dma_vaddr = static_cast<uint8_t*>(drv->cmd_vaddr) + VIRTIO_GPU_CMD_RESP_OFFSET;
     gpu_secure_zero(resp_dma_vaddr, resp_len);
@@ -597,6 +594,7 @@ static bool virtio_gpu_execute_locked(VirtioGpuDriver* drv, size_t req_len, size
         drv->error_count++;
         return false;
     }
+    *wynik = GpuWynikKomendy::NIEROZSTRZYGNIETA;   // od tej chwili urzadzenie widzi lancuch
     drv->cmd_state = VIRTIO_GPU_CMD_SUBMITTED;
     drv->pending_head = head;
     drv->pending_cmd_type = cmd_type;
@@ -672,7 +670,8 @@ static bool virtio_gpu_execute_locked(VirtioGpuDriver* drv, size_t req_len, size
     bool rejected = false;
     const bool ok = virtio_gpu_finish_completion_locked(drv, used_len, resp_len, exact_resp_len,
                                                         resp_out, expected_resp_type, &rejected);
-    if (!ok && !rejected) return false; // permanent failure recorded
+    if (!ok && !rejected) return false; // permanent failure recorded (NIEROZSTRZYGNIETA)
+    *wynik = ok ? GpuWynikKomendy::POTWIERDZONA : GpuWynikKomendy::ODRZUCONA;
     if (late) {
         const uint64_t now = gpu_monotonic_ns();
         const uint64_t late_ns = now > start_ns ? now - start_ns : 0;
@@ -749,8 +748,11 @@ bool virtio_gpu_cmd_resource_create_2d(
 
     /* Zabezpieczenie przed overflow */
     if (width > 4096 || height > 4096) return false;
-    // This command creates the requested ID, even when another resource has
-    // the same dimensions. Framebuffer reuse belongs to the setup caller.
+    // GPU-MODESET-R: rowne wymiary nie dowodza tozsamosci zasobu. CREATE pomijany wylacznie dla zasobu o TEJ SAMEJ
+    // tozsamosci, ktory juz istnieje jako aktywny; inny identyfikator wymaga rzeczywistego, udanego CREATE.
+    if(drv->resource_id==resource_id&&drv->resource_created&&drv->fb_vaddr&&drv->fb_width==width&&drv->fb_height==height)
+        return true;
+
     const uint64_t stride = static_cast<uint64_t>(width) * 4ULL;
     const uint64_t total = stride * static_cast<uint64_t>(height);
     if (total == 0 || total > 64ULL * 1024 * 1024) return false;
@@ -769,12 +771,28 @@ bool virtio_gpu_cmd_resource_create_2d(
         drv, &req, sizeof(req), &resp, sizeof(resp), VIRTIO_GPU_RESP_OK_NODATA);
 }
 
-bool virtio_gpu_cmd_resource_attach_backing(
+/* GPU-SAFE: polecenie backingu z VIRTIO_GPU_FLAG_FENCE. Zakonczenie (OK albo blad) dowodzi przetworzenia polecenia
+ * tylko z echem flagi FENCE i tego samego fence_id (spec. 5.7; urzadzenie MOZE zwracac polecenia bez fence przed
+ * zakonczeniem przetwarzania). Brak echa = NIEROZSTRZYGNIETA. Lancuch/glowe sprawdza juz try_pop (jedyny w locie). */
+static GpuWynikKomendy virtio_gpu_backing_wynik_fence(GpuWynikKomendy w, const VirtioGpuCtrlHdr& resp, uint64_t fence_id) {
+    if (w != GpuWynikKomendy::POTWIERDZONA && w != GpuWynikKomendy::ODRZUCONA) return w;
+    if ((resp.flags & VIRTIO_GPU_FLAG_FENCE) == 0 || resp.fence_id != fence_id) {
+        gpu_klog("[VIRTIO-GPU] GPU-SAFE: odpowiedz bez dowodu zakonczenia (brak echa FENCE/fence_id): nierozstrzygnieta.");
+        return GpuWynikKomendy::NIEROZSTRZYGNIETA;
+    }
+    return w;
+}
+
+static bool virtio_gpu_cmd_resource_attach_backing_wynik(
     VirtioGpuDriver* drv,
     uint32_t resource_id,
     const VirtioGpuMemEntry* entries,
-    uint32_t nr_entries
+    uint32_t nr_entries,
+    GpuWynikKomendy* wynik
 ) {
+    GpuWynikKomendy wynik_lokalny = GpuWynikKomendy::NIE_WYSLANA;
+    if (!wynik) wynik = &wynik_lokalny;
+    *wynik = GpuWynikKomendy::NIE_WYSLANA;
     if (!drv || resource_id == 0 || !entries || nr_entries == 0 || virtio_gpu_is_quiescing()) {
         return false;
     }
@@ -797,6 +815,9 @@ bool virtio_gpu_cmd_resource_attach_backing(
     VirtioGpuResourceAttachBacking* req = static_cast<VirtioGpuResourceAttachBacking*>(drv->cmd_vaddr);
     gpu_secure_zero(req, sizeof(*req));
     req->hdr.type = VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING;
+    req->hdr.flags = VIRTIO_GPU_FLAG_FENCE;
+    req->hdr.fence_id = ++drv->backing_fence_id;
+    const uint64_t fence_id = req->hdr.fence_id;
     req->resource_id = resource_id;
     req->nr_entries = nr_entries;
 
@@ -806,8 +827,19 @@ bool virtio_gpu_cmd_resource_attach_backing(
 
     // Response must be exactly one header (previous behaviour kept).
     VirtioGpuCtrlHdr resp{};
-    return virtio_gpu_execute_locked(drv, total_cmd_len, sizeof(VirtioGpuCtrlHdr), true,
-                                     &resp, VIRTIO_GPU_RESP_OK_NODATA);
+    (void)virtio_gpu_execute_locked(drv, total_cmd_len, sizeof(VirtioGpuCtrlHdr), true,
+                                    &resp, VIRTIO_GPU_RESP_OK_NODATA, wynik);
+    *wynik = virtio_gpu_backing_wynik_fence(*wynik, resp, fence_id);
+    return *wynik == GpuWynikKomendy::POTWIERDZONA;
+}
+
+bool virtio_gpu_cmd_resource_attach_backing(
+    VirtioGpuDriver* drv,
+    uint32_t resource_id,
+    const VirtioGpuMemEntry* entries,
+    uint32_t nr_entries
+) {
+    return virtio_gpu_cmd_resource_attach_backing_wynik(drv, resource_id, entries, nr_entries, nullptr);
 }
 
 
@@ -996,6 +1028,102 @@ bool virtio_gpu_cmd_resource_unref(VirtioGpuDriver* drv, uint32_t resource_id) {
     return virtio_gpu_cmd_resource_unref_locked(drv, resource_id);
 }
 
+/* =========================================================================
+ * 6-S.5a-GPU-SAFE: WLASNOSC BACKINGU I WYCISZENIE DOSTEPU URZADZENIA
+ * ========================================================================= */
+
+/* DETACH_BACKING z FENCE. Jedyne polecenie, ktorego POTWIERDZONA odpowiedz konczy dostep urzadzenia do backingu
+ * zasobu poza potwierdzonym resetem. NIE_WYSLANA (has_error, kolejka zajeta) nie dowodzi niczego. */
+static GpuWynikKomendy virtio_gpu_backing_detach_fence_locked(VirtioGpuDriver* drv, uint32_t resource_id) {
+    if (!drv || resource_id == 0 || !virtio_gpu_controlq_ready_locked(drv)) return GpuWynikKomendy::NIE_WYSLANA;
+    VirtioGpuResourceDetachBacking req{};
+    req.hdr.type = VIRTIO_GPU_CMD_RESOURCE_DETACH_BACKING;
+    req.hdr.flags = VIRTIO_GPU_FLAG_FENCE;
+    req.hdr.fence_id = ++drv->backing_fence_id;
+    req.resource_id = resource_id;
+    req.padding = 0;
+    VirtioGpuCtrlHdr resp{};
+    GpuWynikKomendy w = GpuWynikKomendy::NIE_WYSLANA;
+    gpu_memcpy(drv->cmd_vaddr, &req, sizeof(req));
+    (void)virtio_gpu_execute_locked(drv, sizeof(req), sizeof(resp), false, &resp, VIRTIO_GPU_RESP_OK_NODATA, &w);
+    return virtio_gpu_backing_wynik_fence(w, resp, req.hdr.fence_id);
+}
+
+static bool virtio_gpu_backing_jest_miejsce_locked(const VirtioGpuDriver* drv) {
+    return drv->backing_zatrzymanych < VIRTIO_GPU_BACKING_ZATRZYMANE_MAKS;
+}
+
+static void virtio_gpu_backing_zapisz_locked(VirtioGpuDriver* drv, GpuBackingStan stan, uint32_t resource_id, void* vaddr,
+                                             void** frames, size_t pages, VirtioGpuMemEntry* entries, uint32_t nr_entries) {
+    // Wolajacy sprawdzil miejsce (virtio_gpu_backing_jest_miejsce_locked) PRZED rozpoczeciem operacji.
+    VirtioGpuBacking& b = drv->backing_zatrzymane[drv->backing_zatrzymanych++];
+    b.stan = stan;
+    b.resource_id = resource_id;
+    b.vaddr = vaddr;
+    b.frames = frames;
+    b.pages = pages;
+    b.mem_entries = entries;
+    b.nr_entries = nr_entries;
+}
+
+/* Wspolna polityka losu backingu. dostep_zakonczony = backing nigdy nie wyslany, potwierdzony DETACH z fence albo
+ * potwierdzony reset. true = brak backingu albo fizyczne zwolnienie udane. false = backing zatrzymany (dostep
+ * niewykluczony) albo odmowa zwolnienia (rekord terminalny) - tozsamosc zachowana w rekordzie. */
+static bool virtio_gpu_backing_rozstrzygnij_locked(VirtioGpuDriver* drv, bool dostep_zakonczony, uint32_t resource_id,
+                                                   void* vaddr, void** frames, size_t pages,
+                                                   VirtioGpuMemEntry* entries, uint32_t nr_entries, const char* co) {
+    if (!vaddr) {
+        if (entries) gpu_heap_free(entries);
+        if (frames) gpu_heap_free(frames);
+        return true;
+    }
+    if (!dostep_zakonczony) {
+        virtio_gpu_backing_zapisz_locked(drv, GpuBackingStan::DOSTEP_MOZLIWY, resource_id, vaddr, frames, pages, entries, nr_entries);
+        drv->backing_licznik_zatrzymane++;
+        virtio_gpu_log_u64("[VIRTIO-GPU] GPU-SAFE: backing zatrzymany (dostep urzadzenia niewykluczony) zasob=", resource_id,
+                           " stron=", pages, " ", co);
+        return false;
+    }
+    if (gpu_fb_free(vaddr, frames, pages)) {
+        if (entries) gpu_heap_free(entries);
+        if (frames) gpu_heap_free(frames);
+        drv->backing_licznik_zwolnione++;
+        return true;
+    }
+    virtio_gpu_backing_zapisz_locked(drv, GpuBackingStan::ODMOWA_PMM, resource_id, vaddr, frames, pages, entries, nr_entries);
+    drv->backing_licznik_odmowy++;
+    virtio_gpu_log_u64("[VIRTIO-GPU] GPU-SAFE: odmowa zwolnienia backingu (rekord terminalny) zasob=", resource_id,
+                       " stron=", pages, " ", co);
+    return false;
+}
+
+/* Po POTWIERDZONYM resecie: dokladnie jedna proba fizycznego zwolnienia kazdego backingu zatrzymanego z powodu
+ * nierozstrzygnietego dostepu; rekordy ODMOWA_PMM nigdy nie sa ponawiane. */
+static bool virtio_gpu_backing_po_resecie_locked(VirtioGpuDriver* drv) {
+    bool ok = true;
+    uint32_t zachowane = 0;
+    for (uint32_t i = 0; i < drv->backing_zatrzymanych; ++i) {
+        VirtioGpuBacking b = drv->backing_zatrzymane[i];
+        if (b.stan == GpuBackingStan::DOSTEP_MOZLIWY) {
+            if (gpu_fb_free(b.vaddr, b.frames, b.pages)) {
+                if (b.mem_entries) gpu_heap_free(b.mem_entries);
+                if (b.frames) gpu_heap_free(b.frames);
+                drv->backing_licznik_zwolnione++;
+                continue;
+            }
+            b.stan = GpuBackingStan::ODMOWA_PMM;
+            drv->backing_licznik_odmowy++;
+            virtio_gpu_log_u64("[VIRTIO-GPU] GPU-SAFE: odmowa zwolnienia po resecie (rekord terminalny) zasob=", b.resource_id,
+                               " stron=", b.pages);
+        }
+        ok = false;   // ODMOWA_PMM: zachowany, bez ponowienia
+        drv->backing_zatrzymane[zachowane++] = b;
+    }
+    for (uint32_t i = zachowane; i < drv->backing_zatrzymanych; ++i) drv->backing_zatrzymane[i] = VirtioGpuBacking{};
+    drv->backing_zatrzymanych = zachowane;
+    return ok;
+}
+
 static bool virtio_gpu_cursor_submit_locked(VirtioGpuDriver* drv,
                                              const void* command,
                                              uint32_t command_size) {
@@ -1054,25 +1182,19 @@ static bool virtio_gpu_cursor_submit_locked(VirtioGpuDriver* drv,
 static void virtio_gpu_cursor_release_locked(VirtioGpuDriver* drv,
                                                bool device_reset) {
     if (!drv) return;
+    // GPU-SAFE: backing kursora wedlug wspolnej polityki (reset potwierdzony albo potwierdzony DETACH z fence).
+    bool dostep_zakonczony = device_reset;
     if (!device_reset && !drv->has_error && drv->cursor_resource_id != 0) {
-        virtio_gpu_cmd_resource_detach_backing_locked(
-            drv, drv->cursor_resource_id);
-        virtio_gpu_cmd_resource_unref_locked(drv, drv->cursor_resource_id);
+        dostep_zakonczony = virtio_gpu_backing_detach_fence_locked(drv, drv->cursor_resource_id) == GpuWynikKomendy::POTWIERDZONA;
+        (void)virtio_gpu_cmd_resource_unref_locked(drv, drv->cursor_resource_id);
     }
-    if (drv->cursor_vaddr) {
-        gpu_fb_free(drv->cursor_vaddr, drv->cursor_frames,
-                    drv->cursor_pages);
-    }
-    if (drv->cursor_mem_entries) {
-        gpu_heap_free(drv->cursor_mem_entries);
-    }
-    if (drv->cursor_frames) {
-        gpu_heap_free(drv->cursor_frames);
-    }
+    if (!virtio_gpu_backing_jest_miejsce_locked(drv)) return;   // nieosiagalne (pojemnosc); nic nie gubimy
+    (void)virtio_gpu_backing_rozstrzygnij_locked(drv, dostep_zakonczony, drv->cursor_resource_id, drv->cursor_vaddr,
+                                                 drv->cursor_frames, drv->cursor_pages, drv->cursor_mem_entries,
+                                                 drv->cursor_nr_entries, "kursor");
     drv->cursor_resource_id = 0;
     if (drv->cursor_cmd_vaddr) {
-        gpu_dma_free(drv->cursor_cmd_vaddr, drv->cursor_cmd_paddr,
-                     drv->cursor_cmd_pages);
+        gpu_dma_free(drv->dev, &drv->cursor_cmd_dma);
     }
     drv->cursor_cmd_vaddr = nullptr;
     drv->cursor_cmd_paddr = 0;
@@ -1091,6 +1213,7 @@ static void virtio_gpu_cursor_release_locked(VirtioGpuDriver* drv,
 [[maybe_unused]] static bool virtio_gpu_cursor_init(VirtioGpuDriver* drv) {
     if (!drv || !drv->dev || !drv->controlq) return false;
     if (!drv->cursorq) return false;
+    if (drv->backing_zatrzymanych > 0) return false;   // GPU-SAFE: brak nowych backingow do potwierdzonego resetu
 
     constexpr uint32_t CURSOR_RESOURCE = 3;
     constexpr uint32_t CURSOR_W = 64;
@@ -1098,7 +1221,7 @@ static void virtio_gpu_cursor_release_locked(VirtioGpuDriver* drv,
     constexpr size_t CURSOR_BYTES = CURSOR_W * CURSOR_H * sizeof(uint32_t);
     constexpr size_t CURSOR_PAGES = (CURSOR_BYTES + 4095U) / 4096U;
 
-    if (!gpu_dma_alloc(4096, 4096, &drv->cursor_cmd_vaddr,
+    if (!gpu_dma_alloc(drv->dev, &drv->cursor_cmd_dma, 4096, 4096, &drv->cursor_cmd_vaddr,
                        &drv->cursor_cmd_paddr, &drv->cursor_cmd_pages)) {
         virtqueue_destroy(drv->cursorq);
         drv->cursorq = nullptr;
@@ -1117,8 +1240,7 @@ static void virtio_gpu_cursor_release_locked(VirtioGpuDriver* drv,
         if (pixels) gpu_fb_free(pixels, frames, actual_pages);
         if (entries) gpu_heap_free(entries);
         if (frames) gpu_heap_free(frames);
-        gpu_dma_free(drv->cursor_cmd_vaddr, drv->cursor_cmd_paddr,
-                     drv->cursor_cmd_pages);
+        gpu_dma_free(drv->dev, &drv->cursor_cmd_dma);
         drv->cursor_cmd_vaddr = nullptr;
         drv->cursor_cmd_paddr = 0;
         drv->cursor_cmd_pages = 0;
@@ -1142,20 +1264,24 @@ static void virtio_gpu_cursor_release_locked(VirtioGpuDriver* drv,
         }
     }
 
+    GpuWynikKomendy w_attach = GpuWynikKomendy::NIE_WYSLANA;
     if (!virtio_gpu_cmd_resource_create_2d(
             drv, CURSOR_RESOURCE, VIRTIO_GPU_FORMAT_B8G8R8A8_UNORM,
             CURSOR_W, CURSOR_H) ||
-        !virtio_gpu_cmd_resource_attach_backing(
-            drv, CURSOR_RESOURCE, entries, nr_entries)) {
-        if (!drv->has_error) {
-            virtio_gpu_cmd_resource_detach_backing(drv, CURSOR_RESOURCE);
-            virtio_gpu_cmd_resource_unref(drv, CURSOR_RESOURCE);
+        !virtio_gpu_cmd_resource_attach_backing_wynik(
+            drv, CURSOR_RESOURCE, entries, nr_entries, &w_attach)) {
+        // GPU-SAFE: ATTACH niewyslany -> backing nigdy nie widziany przez urzadzenie. Odrzucony (z fence) -> DETACH
+        // z fence. Nierozstrzygniety -> zatrzymanie do potwierdzonego resetu.
+        bool dostep_zakonczony = w_attach == GpuWynikKomendy::NIE_WYSLANA;
+        {
+            GpuSpinLockGuard guard(drv->lock);
+            if (w_attach == GpuWynikKomendy::ODRZUCONA)
+                dostep_zakonczony = virtio_gpu_backing_detach_fence_locked(drv, CURSOR_RESOURCE) == GpuWynikKomendy::POTWIERDZONA;
+            if (!drv->has_error) (void)virtio_gpu_cmd_resource_unref_locked(drv, CURSOR_RESOURCE);
+            (void)virtio_gpu_backing_rozstrzygnij_locked(drv, dostep_zakonczony, CURSOR_RESOURCE, pixels, frames,
+                                                         actual_pages, entries, nr_entries, "kursor (inicjalizacja)");
         }
-        gpu_fb_free(pixels, frames, actual_pages);
-        gpu_heap_free(entries);
-        gpu_heap_free(frames);
-        gpu_dma_free(drv->cursor_cmd_vaddr, drv->cursor_cmd_paddr,
-                     drv->cursor_cmd_pages);
+        gpu_dma_free(drv->dev, &drv->cursor_cmd_dma);
         drv->cursor_cmd_vaddr = nullptr;
         drv->cursor_cmd_paddr = 0;
         drv->cursor_cmd_pages = 0;
@@ -1248,22 +1374,24 @@ bool virtio_gpu_cursor_hide(VirtioGpuDriver* drv) {
  * 3. ZARZADZANIE BUFOREM RAMKI I INICJALIZACJA 2D
  * ========================================================================= */
 
-static void virtio_gpu_free_stale_resource_locked(VirtioGpuDriver* drv,bool sprzet_zresetowany=false) {
-    if (!drv || drv->old_resource_id == 0) return;
+/* GPU-SAFE: stary backing wraca do PMM tylko po potwierdzonym DETACH z fence albo po potwierdzonym resecie.
+ * has_error, odrzucony/nierozstrzygniety DETACH -> zatrzymanie z tozsamoscia (pola old_* przeniesione do rekordu).
+ * Bez miejsca w strukturze zatrzyman pola old_* pozostaja nietkniete (nic nie jest zwalniane ani nadpisywane). */
+static bool virtio_gpu_free_stale_resource_locked(VirtioGpuDriver* drv,bool sprzet_zresetowany=false) {
+    if (!drv || drv->old_resource_id == 0) return true;
+    if (!virtio_gpu_backing_jest_miejsce_locked(drv)) {
+        gpu_klog("[VIRTIO-GPU] GPU-SAFE: brak miejsca na zatrzymanie - stary zasob pozostaje nietkniety.");
+        return false;
+    }
 
+    bool dostep_zakonczony = sprzet_zresetowany;
     if (!drv->has_error&&!sprzet_zresetowany) {
-        virtio_gpu_cmd_resource_detach_backing_locked(drv, drv->old_resource_id);
-        virtio_gpu_cmd_resource_unref_locked(drv, drv->old_resource_id);
+        dostep_zakonczony = virtio_gpu_backing_detach_fence_locked(drv, drv->old_resource_id) == GpuWynikKomendy::POTWIERDZONA;
+        (void)virtio_gpu_cmd_resource_unref_locked(drv, drv->old_resource_id);
     }
-    if (drv->old_fb_vaddr) {
-        gpu_fb_free(drv->old_fb_vaddr, drv->old_allocated_frames, drv->old_fb_pages);
-    }
-    if (drv->old_mem_entries) {
-        gpu_heap_free(drv->old_mem_entries);
-    }
-    if (drv->old_allocated_frames) {
-        gpu_heap_free(drv->old_allocated_frames);
-    }
+    const bool ok = virtio_gpu_backing_rozstrzygnij_locked(drv, dostep_zakonczony, drv->old_resource_id, drv->old_fb_vaddr,
+                                                           drv->old_allocated_frames, drv->old_fb_pages,
+                                                           drv->old_mem_entries, drv->old_nr_entries, "stary zasob");
 
     drv->old_resource_id = 0;
     drv->old_fb_vaddr = nullptr;
@@ -1273,6 +1401,7 @@ static void virtio_gpu_free_stale_resource_locked(VirtioGpuDriver* drv,bool sprz
     drv->old_nr_entries = 0;
     drv->old_display_width = 0;
     drv->old_display_height = 0;
+    return ok;
 }
 
 void virtio_gpu_free_stale_resource(VirtioGpuDriver* drv) {
@@ -1281,34 +1410,37 @@ void virtio_gpu_free_stale_resource(VirtioGpuDriver* drv) {
     // still off-screen. Unref would otherwise blank the currently visible image.
     if(drv->initial_scanout_pending&&!drv->old_scanout_pending)return;
     GpuSpinLockGuard guard(drv->lock);
-    virtio_gpu_free_stale_resource_locked(drv);
+    (void)virtio_gpu_free_stale_resource_locked(drv);
 }
 
+/* GPU-SAFE: wycofanie jest udane tylko, gdy scanout wrocil na stary zasob (albo nie byl ustawiony) i nowy backing
+ * zostal bezpiecznie zwolniony. Nowy backing z nierozstrzygnietym dostepem -> zatrzymanie; stary zasob i tak wraca
+ * jako aktywny (jego backing nigdy nie byl odlaczany), lecz wynik = false. */
 static bool virtio_gpu_rollback_modeset_locked(VirtioGpuDriver* drv) {
     if (!drv || drv->old_resource_id == 0) return false;
+    if (!virtio_gpu_backing_jest_miejsce_locked(drv)) {
+        gpu_klog("[VIRTIO-GPU] GPU-SAFE: brak miejsca na zatrzymanie - wycofanie odmowione bez zmian.");
+        return false;
+    }
 
     // 1. Przywroc scanout na stary zasob
+    bool scanout_ok = !drv->scanout_set;
     if (drv->scanout_set && !drv->has_error) {
-        virtio_gpu_cmd_set_scanout_locked(drv, drv->scanout_id, drv->old_resource_id, 0, 0,
-                                           drv->old_display_width, drv->old_display_height);
+        scanout_ok = virtio_gpu_cmd_set_scanout_locked(drv, drv->scanout_id, drv->old_resource_id, 0, 0,
+                                                       drv->old_display_width, drv->old_display_height);
     }
 
-    // 2. Zwolnij nowy nieudany zasob
+    // 2. Zwolnij nowy nieudany zasob (backing tylko po potwierdzonym DETACH z fence)
+    bool dostep_zakonczony = !drv->backing_attached;
     if (drv->backing_attached && !drv->has_error) {
-        virtio_gpu_cmd_resource_detach_backing_locked(drv, drv->resource_id);
+        dostep_zakonczony = virtio_gpu_backing_detach_fence_locked(drv, drv->resource_id) == GpuWynikKomendy::POTWIERDZONA;
     }
     if (drv->resource_created && !drv->has_error) {
-        virtio_gpu_cmd_resource_unref_locked(drv, drv->resource_id);
+        (void)virtio_gpu_cmd_resource_unref_locked(drv, drv->resource_id);
     }
-    if (drv->fb_vaddr) {
-        gpu_fb_free(drv->fb_vaddr, drv->allocated_frames, drv->fb_pages);
-    }
-    if (drv->mem_entries) {
-        gpu_heap_free(drv->mem_entries);
-    }
-    if (drv->allocated_frames) {
-        gpu_heap_free(drv->allocated_frames);
-    }
+    const bool nowy_ok = virtio_gpu_backing_rozstrzygnij_locked(drv, dostep_zakonczony, drv->resource_id, drv->fb_vaddr,
+                                                                drv->allocated_frames, drv->fb_pages,
+                                                                drv->mem_entries, drv->nr_entries, "nowy zasob (wycofanie)");
 
     // 3. Przywroc stary zasob jako aktywny
     drv->resource_id = drv->old_resource_id;
@@ -1337,7 +1469,7 @@ static bool virtio_gpu_rollback_modeset_locked(VirtioGpuDriver* drv) {
     drv->old_display_width = 0;
     drv->old_display_height = 0;
 
-    return true;
+    return scanout_ok && nowy_ok;
 }
 
 bool virtio_gpu_rollback_modeset(VirtioGpuDriver* drv) {
@@ -1397,10 +1529,25 @@ bool virtio_gpu_setup_framebuffer(VirtioGpuDriver* drv, uint32_t width, uint32_t
     /*
      * 0. Jesli istnial poprzedni niezwolniony zasob oczekujacy, posprzataj go
      */
+    const uint32_t przywracany=drv->old_resource_id;   // GPU-MODESET-R: tozsamosc zasobu przywracanego przez krok 0
     if(drv->old_resource_id&&drv->initial_scanout_pending&&!drv->old_scanout_pending) {
         if(!virtio_gpu_rollback_modeset(drv))return false;
+        // GPU-MODESET-R: wycofanie zmienilo aktywny zasob - ponowna ocena stanu transakcji przed kontynuacja.
+        // Zadanie spelnia przywrocony zasob tylko, gdy to dokladnie on (tozsamosc), istnieje z backingiem,
+        // ma potwierdzony scanout i zadane wymiary; wtedy bez CREATE/ATTACH (jak wczesny powrot powyzej).
+        if(drv->resource_id==przywracany&&drv->resource_created&&drv->backing_attached&&drv->fb_vaddr&&
+           drv->scanout_set&&!drv->initial_scanout_pending&&drv->fb_width==width&&drv->fb_height==height){
+            gpu_klog("[VIRTIO-GPU] Modeset: zadanie spelnia przywrocony zasob po wycofaniu (bez nowego zasobu).");
+            return true;
+        }
     }
     virtio_gpu_free_stale_resource(drv);
+    // GPU-SAFE: nie nadpisujemy pol old_* z nierozwiazanym zasobem i nie przydzielamy nowego backingu, dopoki
+    // istnieje backing zatrzymany (zwolnienie dopiero po potwierdzonym resecie).
+    if (drv->old_resource_id != 0 || drv->backing_zatrzymanych > 0) {
+        gpu_klog("[VIRTIO-GPU] GPU-SAFE: nowy bufor ramki zablokowany (zasob nierozwiazany/zatrzymany).");
+        return false;
+    }
 
     /*
      * 1. Alokacja struktur metadanych
@@ -1471,12 +1618,18 @@ bool virtio_gpu_setup_framebuffer(VirtioGpuDriver* drv, uint32_t width, uint32_t
     /*
      * 6. Podpiecie bufora backing
      */
-    if (!virtio_gpu_cmd_resource_attach_backing(drv, new_res_id, entries, nr_entries)) {
+    GpuWynikKomendy w_attach = GpuWynikKomendy::NIE_WYSLANA;
+    if (!virtio_gpu_cmd_resource_attach_backing_wynik(drv, new_res_id, entries, nr_entries, &w_attach)) {
         gpu_klog("[VIRTIO-GPU] BLAD: resource_attach_backing failed!");
-        gpu_fb_free(fb_vaddr, frames, actual_pages);
-        virtio_gpu_cmd_resource_unref(drv, new_res_id);
-        gpu_heap_free(entries);
-        gpu_heap_free(frames);
+        // GPU-SAFE: ATTACH TIMEOUT IS NOT ATTACH REJECTION. Zwolnienie od razu tylko dla ATTACH niewyslanego; odpowiedz
+        // bledu (z fence) nie wyklucza czesciowego przylaczenia -> DETACH z fence; reszta -> zatrzymanie.
+        GpuSpinLockGuard guard(drv->lock);
+        bool dostep_zakonczony = w_attach == GpuWynikKomendy::NIE_WYSLANA;
+        if (w_attach == GpuWynikKomendy::ODRZUCONA)
+            dostep_zakonczony = virtio_gpu_backing_detach_fence_locked(drv, new_res_id) == GpuWynikKomendy::POTWIERDZONA;
+        (void)virtio_gpu_cmd_resource_unref_locked(drv, new_res_id);
+        (void)virtio_gpu_backing_rozstrzygnij_locked(drv, dostep_zakonczony, new_res_id, fb_vaddr, frames, actual_pages,
+                                                     entries, nr_entries, "nowy bufor ramki (ATTACH)");
         return false;
     }
 
@@ -1486,11 +1639,13 @@ bool virtio_gpu_setup_framebuffer(VirtioGpuDriver* drv, uint32_t width, uint32_t
     SplashFirstDiag::event("gpu_scanout_prepared",gpu_monotonic_ns()/1000,new_res_id);
     if (!defer_scanout && !virtio_gpu_cmd_set_scanout(drv, drv->scanout_id, new_res_id, 0, 0, width, height)) {
         gpu_klog("[VIRTIO-GPU] BLAD: set_scanout failed!");
-        virtio_gpu_cmd_resource_detach_backing(drv, new_res_id);
-        gpu_fb_free(fb_vaddr, frames, actual_pages);
-        virtio_gpu_cmd_resource_unref(drv, new_res_id);
-        gpu_heap_free(entries);
-        gpu_heap_free(frames);
+        // GPU-SAFE: DETACH REQUEST IS NOT DETACH CONFIRMATION - zwolnienie tylko po potwierdzonym DETACH z fence.
+        GpuSpinLockGuard guard(drv->lock);
+        const bool dostep_zakonczony =
+            virtio_gpu_backing_detach_fence_locked(drv, new_res_id) == GpuWynikKomendy::POTWIERDZONA;
+        (void)virtio_gpu_cmd_resource_unref_locked(drv, new_res_id);
+        (void)virtio_gpu_backing_rozstrzygnij_locked(drv, dostep_zakonczony, new_res_id, fb_vaddr, frames, actual_pages,
+                                                     entries, nr_entries, "nowy bufor ramki (SET_SCANOUT)");
         return false;
     }
 
@@ -1734,6 +1889,12 @@ bool virtio_gpu_init(VirtioPciDevice* dev) {
         drv = &g_gpu_drivers[slot_idx];
     }
 
+    // GPU-SAFE: brak restartu urzadzenia z nierozwiazanym backingiem (rekordy zatrzymane/terminalne albo backing
+    // pozostawiony po niepotwierdzonym resecie) i brak zerowania tych metadanych.
+    if (drv->backing_zatrzymanych > 0 || drv->fb_vaddr || drv->old_fb_vaddr || drv->cursor_vaddr) {
+        gpu_klog("[VIRTIO-GPU] GPU-SAFE: odmowa inicjalizacji - slot zawiera nierozwiazany backing.");
+        return false;
+    }
     gpu_secure_zero(drv, sizeof(*drv));
     drv->dev = dev;
     drv->irq_vector = -1;
@@ -1773,7 +1934,7 @@ bool virtio_gpu_init(VirtioPciDevice* dev) {
     }
 
     /* Alokacja bufora DMA dla polecen i odpowiedzi (64 KiB) */
-    if (!gpu_dma_alloc(VIRTIO_GPU_CMD_BUFFER_SIZE, 4096, &drv->cmd_vaddr, &drv->cmd_paddr, &drv->cmd_pages)) {
+    if (!gpu_dma_alloc(dev, &drv->cmd_dma, VIRTIO_GPU_CMD_BUFFER_SIZE, 4096, &drv->cmd_vaddr, &drv->cmd_paddr, &drv->cmd_pages)) {
         gpu_klog("[VIRTIO-GPU] BLAD: Nie mozna zaalokowac pamieci DMA dla polecen!");
         virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
         return false;
@@ -1783,7 +1944,7 @@ bool virtio_gpu_init(VirtioPciDevice* dev) {
     drv->controlq = virtqueue_create(dev, 0);
     if (!drv->controlq) {
         gpu_klog("[VIRTIO-GPU] BLAD: virtqueue_create failed dla controlq (queue 0)!");
-        gpu_dma_free(drv->cmd_vaddr, drv->cmd_paddr, drv->cmd_pages);
+        gpu_dma_free(dev, &drv->cmd_dma);
         drv->cmd_vaddr = nullptr;
         virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
         return false;
@@ -1848,13 +2009,15 @@ bool virtio_gpu_init(VirtioPciDevice* dev) {
             }
             drv->use_msix = false;
         }
+        // VIRTIO-R: zapis DRIVER_OK mogl uaktywnic DMA; zwolnienie dopiero po potwierdzonym resecie.
+        (void)virtio_pci_reset(dev);
         virtqueue_destroy(drv->controlq);
         drv->controlq = nullptr;
         if (drv->cursorq) {
             virtqueue_destroy(drv->cursorq);
             drv->cursorq = nullptr;
         }
-        gpu_dma_free(drv->cmd_vaddr, drv->cmd_paddr, drv->cmd_pages);
+        gpu_dma_free(dev, &drv->cmd_dma);
         drv->cmd_vaddr = nullptr;
         virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
         return false;
@@ -2241,30 +2404,50 @@ bool virtio_gpu_reset(VirtioGpuDriver* drv) {
         return false;
     }
 
-    /* Sprzet potwierdzil reset: mozemy bezpiecznie zwolnic kolejki i DMA */
-    virtio_gpu_free_stale_resource_locked(drv,true);
-    virtio_gpu_cursor_release_locked(drv,true);
+    /* Sprzet potwierdzil reset. GPU-SAFE: kolejnosc - (1) backing: zatrzymane (jedna proba), stary, kursor, biezacy;
+       (2) bufory polecen i kolejki; (3) publikacja stanu. Odmowa zwolnienia = rekord terminalny (bez ponowien). */
+    bool backing_ok = virtio_gpu_backing_po_resecie_locked(drv);
+    {
+        const uint32_t potrzeba = (drv->old_fb_vaddr ? 1U : 0U) + (drv->cursor_vaddr ? 1U : 0U) + (drv->fb_vaddr ? 1U : 0U);
+        if (potrzeba > VIRTIO_GPU_BACKING_ZATRZYMANE_MAKS - drv->backing_zatrzymanych) {
+            // Nieosiagalne z osiagalnych stanow (VIRTIO_GPU_BACKING_ZATRZYMANE_MAKS); bez miejsca nic nie zwalniamy.
+            gpu_klog("[VIRTIO-GPU] GPU-SAFE: brak miejsca na rekordy po resecie - backing pozostaje bez zmian.");
+            return false;
+        }
+    }
+    backing_ok = virtio_gpu_free_stale_resource_locked(drv,true) && backing_ok;
+    if (drv->cursor_vaddr) {
+        const uint64_t odmowy = drv->backing_licznik_odmowy;
+        virtio_gpu_cursor_release_locked(drv,true);
+        backing_ok = backing_ok && drv->backing_licznik_odmowy == odmowy;
+    } else {
+        virtio_gpu_cursor_release_locked(drv,true);
+    }
+    if (drv->fb_vaddr) {
+        backing_ok = virtio_gpu_backing_rozstrzygnij_locked(drv, true, drv->resource_id, drv->fb_vaddr, drv->allocated_frames,
+                                                            drv->fb_pages, drv->mem_entries, drv->nr_entries,
+                                                            "biezacy bufor ramki") && backing_ok;
+        drv->fb_vaddr = nullptr;
+        drv->fb_size = 0;
+        drv->fb_pages = 0;
+        drv->allocated_frames = nullptr;
+        drv->mem_entries = nullptr;
+    }
+    bool dma_ok = backing_ok;   // VIRTIO-R: wynik zwolnienia DMA/bufora ramki propagowany do wolajacego
     if (drv->controlq) {
-        virtqueue_destroy(drv->controlq);
+        dma_ok = virtqueue_destroy(drv->controlq) && dma_ok;
         drv->controlq = nullptr;
     }
     if (drv->cursorq) {
-        virtqueue_destroy(drv->cursorq);
+        dma_ok = virtqueue_destroy(drv->cursorq) && dma_ok;
         drv->cursorq = nullptr;
     }
 
     if (drv->cmd_vaddr) {
-        gpu_dma_free(drv->cmd_vaddr, drv->cmd_paddr, drv->cmd_pages);
+        dma_ok = gpu_dma_free(drv->dev, &drv->cmd_dma) && dma_ok;
         drv->cmd_vaddr = nullptr;
         drv->cmd_paddr = 0;
         drv->cmd_pages = 0;
-    }
-
-    if (drv->fb_vaddr) {
-        gpu_fb_free(drv->fb_vaddr, drv->allocated_frames, drv->fb_pages);
-        drv->fb_vaddr = nullptr;
-        drv->fb_size = 0;
-        drv->fb_pages = 0;
     }
 
     if (drv->allocated_frames) {
@@ -2301,18 +2484,25 @@ bool virtio_gpu_reset(VirtioGpuDriver* drv) {
     drv->pending_head = -1;
     drv->recovery_full_refresh = false;
     drv->permanent_failure_reason = nullptr;
-    drv->dev = nullptr;
+    dma_ok = dma_ok && !(drv->dev && drv->dev->dma_terminalny);   // m.in. bufor kursora zaparkowany w urzadzeniu
+    // GPU-SAFE: slot z rekordami backingu zachowuje powiazanie z urzadzeniem - virtio_gpu_init(dev) odmowi restartu
+    // i nie wyzeruje metadanych; reset_all nie zwolni slotu.
+    if (drv->backing_zatrzymanych == 0) drv->dev = nullptr;
 
-    return true;
+    return dma_ok;
 }
 
 void virtio_gpu_reset_all(void) {
+    uint32_t zachowane = 0;
     for (uint32_t i = 0; i < g_gpu_driver_count; ++i) {
         if (g_gpu_drivers[i].initialized || g_gpu_drivers[i].dev != nullptr) {
-            virtio_gpu_reset(&g_gpu_drivers[i]);
+            // GPU-SAFE: slot z rekordem terminalnym/zatrzymanym nie jest resetowany ponownie (bez ponowien zwolnien).
+            if (g_gpu_drivers[i].backing_zatrzymanych == 0 || g_gpu_drivers[i].initialized)
+                virtio_gpu_reset(&g_gpu_drivers[i]);
         }
+        if (g_gpu_drivers[i].backing_zatrzymanych > 0) zachowane = i + 1;
     }
-    g_gpu_driver_count = 0;
+    g_gpu_driver_count = zachowane;   // GPU-SAFE: sloty z rekordami backingu nie sa zwalniane ani zerowane
 }
 
 uint32_t virtio_gpu_probe_and_init(void) {
@@ -2683,3 +2873,23 @@ bool virtio_gpu_test_runtime_modeset(VirtioGpuDriver* drv) {
     // Przywrocenie deterministycznego wzorca po testach
     return virtio_gpu_render_test_pattern(drv);
 }
+
+#ifdef BURSZTYN_VIRTIO_HOST_TEST
+/* 6-S.5a-GPU-SAFE: zakladki wylacznie dla fikstur hosta (brak w obrazie jadra). */
+bool virtio_gpu_host_test_cursor_init(VirtioGpuDriver* drv) { return virtio_gpu_cursor_init(drv); }
+
+/* Sprzatanie fikstury po przypadku: zrzuca rekordy backingu (pamiec procesu testu zwalnia sama fikstura) i odpina
+ * urzadzenie od slotu. Nie modeluje zadnej sciezki jadra - w jadrze rekord terminalny nie jest nigdy usuwany. */
+void virtio_gpu_host_test_wyczysc_terminalne() {
+    for (uint32_t s = 0; s < VIRTIO_GPU_MAX_DEVICES; ++s) {
+        VirtioGpuDriver* drv = &g_gpu_drivers[s];
+        for (uint32_t i = 0; i < drv->backing_zatrzymanych; ++i) {
+            if (drv->backing_zatrzymane[i].mem_entries) gpu_heap_free(drv->backing_zatrzymane[i].mem_entries);
+            if (drv->backing_zatrzymane[i].frames) gpu_heap_free(drv->backing_zatrzymane[i].frames);
+            drv->backing_zatrzymane[i] = VirtioGpuBacking{};
+        }
+        drv->backing_zatrzymanych = 0;
+        if (!drv->initialized) drv->dev = nullptr;
+    }
+}
+#endif

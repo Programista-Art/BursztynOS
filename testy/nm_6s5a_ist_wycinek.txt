@@ -1,0 +1,4 @@
+0000000000a48000 B globalny_tss
+0000000000a63000 b tablica_idt
+0000000000c858a0 b (anonymous namespace)::g_stosy_awaryjne
+0000000000a59000 b (anonymous namespace)::stos_ist_double_fault

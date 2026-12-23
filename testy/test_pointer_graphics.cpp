@@ -8,6 +8,8 @@ extern "C" bool zaktualizuj_klawisz_fizyczny_gui(uint32_t,bool,uint32_t);
 extern "C" bool zaktualizuj_klawiature_gui(char);
 extern "C" bool zaktualizuj_tekst_gui(uint32_t,uint32_t);
 void ZwolnijCiagleRamki(void*,size_t){assert(false);}
+// dma.cpp zwalnia przez API z wynikiem: ten sam zakaz zwalniania w tej fiksturze.
+WynikZwolnieniaRamki PmmZwolnijCiagleRamki(uint64_t,uint64_t){assert(false);return WynikZwolnieniaRamki::ADRES_NIEPOPRAWNY;}
 void kfree(void* p){free(p);} // Host allocator for compositor title-mask cleanup.
 extern "C" void WybudzProcesyOczekujaceNaMysz(){}
 int main(){

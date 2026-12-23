@@ -264,6 +264,27 @@ BURSZTYN_DIAG_FORCE_TAPETY_PIE_BASE ?=
 ifneq ($(strip $(BURSZTYN_DIAG_FORCE_TAPETY_PIE_BASE)),)
 KERNEL_CXXFLAGS += -DBURSZTYN_DIAG_FORCE_TAPETY_PIE_BASE=$(BURSZTYN_DIAG_FORCE_TAPETY_PIE_BASE)ULL
 endif
+# Faza 4C-S: WYLACZNIE wariant testowy - sondy sprzetowego egzekwowania W^X (vmm.cpp, hak w idt.cpp). Domyslnie 0.
+BURSZTYN_TEST_WX ?= 0
+ifneq ($(filter 1 yes true,$(BURSZTYN_TEST_WX)),)
+KERNEL_CXXFLAGS += -DBURSZTYN_TEST_WX=1
+endif
+# Faza 4C-D: WYLACZNIE diagnostyka - sondy Ring 3 dostepu do stron nadzorcy (testy/ring3_sonda/). Domyslnie 0.
+BURSZTYN_TEST_RING3_SONDY ?= 0
+ifneq ($(filter 1 yes true,$(BURSZTYN_TEST_RING3_SONDY)),)
+KERNEL_CXXFLAGS += -DBURSZTYN_TEST_RING3_SONDY=1
+endif
+# Faza 4C-S2: WYLACZNIE wariant testowy (wymaga BURSZTYN_TEST_WX=1) - natywne sondy ramek kodu aplikacji na ramkach
+# ofiarnych, kontrole negatywne audytu globalnego i stres cyklu zycia procesow (vmm.cpp, kernel.cpp). Domyslnie 0.
+BURSZTYN_TEST_4CS2 ?= 0
+ifneq ($(filter 1 yes true,$(BURSZTYN_TEST_4CS2)),)
+KERNEL_CXXFLAGS += -DBURSZTYN_TEST_4CS2=1
+endif
+# Faza 4C-D: WYLACZNIE diagnostyka - stan naglowka /menedzer_okien.bur w PSF na etapach startu. Domyslnie 0.
+BURSZTYN_DIAG_BUR_NAGLOWEK ?= 0
+ifneq ($(filter 1 yes true,$(BURSZTYN_DIAG_BUR_NAGLOWEK)),)
+KERNEL_CXXFLAGS += -DBURSZTYN_DIAG_BUR_NAGLOWEK=1
+endif
 BURSZTYN_DIAG_LATE_KMAP ?= 0
 ifneq ($(filter 1 yes true,$(BURSZTYN_DIAG_LATE_KMAP)),)
 KERNEL_CXXFLAGS += -DBURSZTYN_DIAG_LATE_KMAP=1
@@ -436,8 +457,14 @@ ASM_FLAGS := \
 	-fno-pic \
 	-fno-pie
 
+# Faza 6-S.5a-BOOT-SAFE (H2): kontrakt granicy obrazu dla linkera generowany z jadro/mm/pamiec.h (jedyne zrodlo).
+GRANICA_DIR := .granica-obrazu
+GRANICA_LD := $(GRANICA_DIR)/granica_obrazu.ld
+GRANICA_JSON := $(GRANICA_DIR)/granica-obrazu.json
+
 KERNEL_LDFLAGS := \
 	-T jadro/arch/linker.ld \
+	-Wl,-L,$(GRANICA_DIR) \
 	-nostdlib \
 	-no-pie \
 	-static \
@@ -497,6 +524,8 @@ MBEDTLS_OBJS := pzb_domeny.o pzb_delegacja.o $(MBEDTLS_SRCS:.c=.o)
 
 OBJS := entropia.o instalator.o instalator_blob.o storage_format.o blokowy.o ekran_blob.o ekran.o ekran_format.o bufory_grafiki.o bochs_vbe.o tapety_blob.o tapety.o btp.o \
 	boot.o \
+	wejscie64.o \
+	start_natywny.o \
 	gdt.o \
 	tss.o \
 	acpi.o \
@@ -685,6 +714,15 @@ ifeq ($(BURSZTYNDIAGPSFBOOTSTRAP),1)
 KERNEL_CXXFLAGS += -DBURSZTYNDIAGPSFBOOTSTRAP=1
 endif
 
+# Faza R1B: WYLACZNIE wariant testowy - uprzaz przenoszaca obraz fizycznie i wchodzaca przez wejscie_jadra64
+# (jadro/rdzen/start_natywny.cpp). Nigdy w produkcji; obiekty kernel.o, start_natywny.o, wejscie64.o trzeba
+# przebudowac (make -B) przy zmianie wariantu, bo make nie sledzi flag.
+BURSZTYN_TEST_WEJSCIE64 ?= 0
+ifeq ($(BURSZTYN_TEST_WEJSCIE64),1)
+KERNEL_CXXFLAGS += -DBURSZTYN_TEST_WEJSCIE64=1
+ASM_FLAGS += -DBURSZTYN_TEST_WEJSCIE64=1
+endif
+
 # ============================================================================
 # 9. REGULY OGOLNE
 # ============================================================================
@@ -710,6 +748,11 @@ bezpieczenstwo.o: jadro/bws/bezpieczenstwo.cpp
 	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
 boot.o: jadro/arch/boot.S
 	$(CC) $(ASM_FLAGS) -c $< -o $@
+# Faza R1B: natywne wejscie 64-bit (metadane w .boot, wejscie_jadra64) i jego czesc C++.
+wejscie64.o: jadro/arch/wejscie64.S jadro/arch/metadane_jadra_asm.h
+	$(CC) $(ASM_FLAGS) -c $< -o $@
+start_natywny.o: jadro/rdzen/start_natywny.cpp
+	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
 bufory_grafiki.o: jadro/gui/bufory_grafiki.cpp
 	$(CXX) $(KERNEL_CXXFLAGS) -c $< -o $@
 czcionka_systemowa.o: jadro/gui/czcionka_systemowa.cpp bsf/unicode_layout_data.inc bsf/unicode_layout_index.h
@@ -1159,9 +1202,11 @@ $(LOGO_MASKA_H): obrazy/logo.png narzedzia/generuj_maske_logo.py
 # budowania rasteryzatorem BSF (stb_truetype); naglowek jest wersjonowany.
 NAPISY_POWITANIA_H := jadro/gui/napisy_powitania_dane.h
 NAPISY_POWITANIA_CZCIONKA := czcionki/otf/NotoSans-Regular.otf
+# Kompilator hosta generatora (Faza 6-S.4-R): domyslnie HOST_CXX; np. make NAPISY_POWITANIA_HOSTCXX=g++-13.
+NAPISY_POWITANIA_HOSTCXX ?= $(HOST_CXX)
 $(NAPISY_POWITANIA_H): $(NAPISY_POWITANIA_CZCIONKA) narzedzia/generuj_napisy_powitania.cpp bsf/vendor/stb_truetype.h
 	@mkdir -p .wm-test
-	$(HOST_CXX) -std=c++17 -O2 -I. -Wno-unused-function narzedzia/generuj_napisy_powitania.cpp -o .wm-test/generuj-napisy-powitania
+	$(NAPISY_POWITANIA_HOSTCXX) -std=c++17 -O2 -I. -Wno-unused-function narzedzia/generuj_napisy_powitania.cpp -o .wm-test/generuj-napisy-powitania
 	.wm-test/generuj-napisy-powitania --czcionka $(NAPISY_POWITANIA_CZCIONKA) --wyjscie $@
 
 
@@ -1293,8 +1338,18 @@ kernel.o aktualizacja.o: jadro/rdzen/wersja_systemu.h
 # 18. LINKOWANIE JADRA
 # ============================================================================
 
-$(KERNEL): $(OBJS) jadro/arch/linker.ld $(TOOLCHAIN_CONFIG)
-	$(CXX) $(KERNEL_LDFLAGS) -o $@ $(OBJS) -lgcc
+$(GRANICA_LD): jadro/mm/pamiec.h narzedzia/granica_obrazu_ld.py narzedzia/brb/granica_obrazu_kvm3v4.py
+	$(PYTHON) narzedzia/granica_obrazu_ld.py jadro/mm/pamiec.h $@
+
+# BOOT-SAFE (H2): obraz po linkowaniu przechodzi bramke granicy (PT_LOAD z BSS, zaokraglenie do strony, symbole
+# __kernel_start/__kernel_end, limit z pamiec.h) ZANIM stanie sie celem $(KERNEL) - zaden konsument (ISO, CI,
+# instalator) nie dostanie obrazu przekraczajacego kontrakt. Porazka usuwa obraz tymczasowy.
+$(KERNEL): $(OBJS) jadro/arch/linker.ld $(GRANICA_LD) jadro/mm/pamiec.h narzedzia/brb/granica_obrazu_kvm3v4.py $(TOOLCHAIN_CONFIG)
+	$(CXX) $(KERNEL_LDFLAGS) -o $@.tmp $(OBJS) -lgcc
+	@$(PYTHON) narzedzia/brb/granica_obrazu_kvm3v4.py $@.tmp --pamiec-h jadro/mm/pamiec.h --wyjscie $(GRANICA_JSON) >/dev/null \
+		|| { echo "[GRANICA] BLAD: obraz jadra narusza kontrakt granicy (szczegoly: $(GRANICA_JSON))"; rm -f $@.tmp; exit 1; }
+	@mv -f $@.tmp $@
+	@echo "[GRANICA] PASS: $(KERNEL) miesci sie w KERNEL_MAX_END_ALLOWED ($(GRANICA_JSON))"
 
 # ============================================================================
 # 19. KONTROLA MULTIBOOT2
@@ -1420,7 +1475,7 @@ test-virtio-input-events:
 test-virtio-pci:
 	$(PYTHON) testy/test_input_boot_order.py
 	@mkdir -p .virtiotest
-	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_PMM_HOST_TEST $(if $(filter 1 yes true,$(BURSZTYNDIAGVIRTIOINPUTINIT)),-DBURSZTYNDIAGVIRTIOINPUTINIT=1) $(if $(filter 1,$(BURSZTYNDIAGVIRTIOINPUTQEMU)),-DBURSZTYNDIAGVIRTIOINPUTQEMU=1) -fsanitize=address,undefined -pthread sterowniki/pci/pci.cpp jadro/mm/pmm.cpp sterowniki/virtio/virtio_pci.cpp sterowniki/virtio/virtqueue.cpp sterowniki/virtio/virtio_rng.cpp sterowniki/virtio/virtio_blk.cpp sterowniki/siec/network_device.cpp sterowniki/virtio/virtio_net.cpp sterowniki/virtio/virtio_gpu.cpp sterowniki/wejscie/input_device.cpp sterowniki/virtio/virtio_input.cpp sterowniki/usb/usb_hid.cpp sterowniki/wejscie/klawiatura.cpp testy/test_virtio_pci.cpp -o .virtiotest/test-virtio-pci
+	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_PMM_HOST_TEST -DBURSZTYN_DMA_HOST_TEST $(if $(filter 1 yes true,$(BURSZTYNDIAGVIRTIOINPUTINIT)),-DBURSZTYNDIAGVIRTIOINPUTINIT=1) $(if $(filter 1,$(BURSZTYNDIAGVIRTIOINPUTQEMU)),-DBURSZTYNDIAGVIRTIOINPUTQEMU=1) -fsanitize=address,undefined -pthread sterowniki/pci/pci.cpp jadro/mm/pmm.cpp sterowniki/dma.cpp sterowniki/virtio/virtio_pci.cpp sterowniki/virtio/virtqueue.cpp sterowniki/virtio/virtio_rng.cpp sterowniki/virtio/virtio_blk.cpp sterowniki/siec/network_device.cpp sterowniki/virtio/virtio_net.cpp sterowniki/virtio/virtio_gpu.cpp sterowniki/wejscie/input_device.cpp sterowniki/virtio/virtio_input.cpp sterowniki/usb/usb_hid.cpp sterowniki/wejscie/klawiatura.cpp testy/test_virtio_pci.cpp -o .virtiotest/test-virtio-pci
 	$(PYTHON) narzedzia/skan_instrukcji_uprzywilejowanych.py .virtiotest/test-virtio-pci
 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) UBSAN_OPTIONS=halt_on_error=1 .virtiotest/test-virtio-pci
 
@@ -1506,14 +1561,14 @@ test-guard-page: iso
 # wymaga czystej diagnostycznej przebudowy wszystkich obiektow jadra.
 # Sprawdza pelne pokrycie .su (w tym biblioteki/mbedtls), najwieksze ramki
 # oraz funkcje o dynamicznym/nieznanym zuzyciu (nigdy liczone jako zero).
+# Faza 4C-D: audyt ramek stosu BEZ niszczacego "rm -f *.o *.su" w korzeniu repozytorium. Swiezosc gwarantuje
+# --sprawdz-swiezosc (.su nie moze byc starszy od swojego .o); brakujacy lub nieaktualny .su = blad z nazwa
+# obiektu do przebudowania. Kontrola negatywna analizatora dziala wylacznie w izolowanym .stos-test/.
 audit-stos-jadra:
-	rm -f *.su
-	rm -f biblioteki/mbedtls/library/*.su
-	rm -f *.o
-	rm -f biblioteki/mbedtls/library/*.o
 	$(MAKE) $(KERNEL)
-	$(PYTHON) narzedzia/analiza_stosu.py --dir . --makefile Makefile --fail-on-missing --max-frame 6144 --warn-frame 3072
+	$(PYTHON) narzedzia/analiza_stosu.py --dir . --makefile Makefile --fail-on-missing --sprawdz-swiezosc --max-frame 6144 --warn-frame 3072
 test-stos-jadra: audit-stos-jadra
+	$(PYTHON) testy/test_analiza_stosu.py .stos-test
 test-wspolbieznosc:
 	$(PYTHON) testy/test_wspolbieznosc.py
 installer-unit-test:
@@ -2063,6 +2118,10 @@ help:
 	@echo "  make all       - zbuduj kernel"
 	@echo "  make iso       - zbuduj produkcyjne hybrydowe ISO GRUB (BursztynOS.iso, scisly audyt)"
 	@echo "  make iso-dev   - zbuduj deweloperskie hybrydowe ISO GRUB (BursztynOS-dev.iso)"
+	@echo "  make iso-brb-live - lokalne ISO Live BRB z bieżącego drzewa źródeł"
+	@echo "  make runuefi-brb - lokalny start BRB (KVM, OVMF, standard VGA)"
+	@echo "  make runuefi-grub - dotychczasowy start UEFI przez GRUB"
+	@echo "  make runuefi-brb-argv - pokaż polecenie QEMU bez uruchamiania"
 	@echo "  make iso8k     - zbuduj developerskie ISO z modulem 8K BMP (~97 MiB)"
 	@echo "  make bios      - zbuduj ISO do startu BIOS"
 	@echo "  make uefi      - zbuduj ISO do startu UEFI"
@@ -2442,8 +2501,8 @@ test-splash-snapshots:
 STARTUP_ASAN_OPTIONS ?= detect_leaks=1
 
 .PHONY: test-splash-production-path
-STARTUP_HOST_FLAGS := -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_GRAPHICS_HOST_TEST -DBURSZTYN_COMPOSITOR_HOST_TEST -DBURSZTYNDIAGSPLASHRUNTIMEFRAMES=1 -fsanitize=address,undefined -pthread
-STARTUP_HOST_SOURCES := testy/test_splash_production_path.cpp sterowniki/grafika/grafika.cpp jadro/gui/ekran_powitalny.cpp jadro/gui/skladacz_obrazu.cpp sterowniki/grafika/uefi_gop.cpp sterowniki/pci/pci.cpp sterowniki/virtio/virtio_pci.cpp sterowniki/virtio/virtqueue.cpp sterowniki/virtio/virtio_rng.cpp sterowniki/virtio/virtio_blk.cpp sterowniki/siec/network_device.cpp sterowniki/virtio/virtio_net.cpp sterowniki/virtio/virtio_gpu.cpp sterowniki/wejscie/input_device.cpp sterowniki/virtio/virtio_input.cpp sterowniki/usb/usb_hid.cpp sterowniki/wejscie/klawiatura.cpp
+STARTUP_HOST_FLAGS := -std=c++17 -O1 -g $(HOST_INCLUDES) -ffunction-sections -fdata-sections -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_DMA_HOST_TEST -DBURSZTYN_GRAPHICS_HOST_TEST -DBURSZTYN_COMPOSITOR_HOST_TEST -DBURSZTYNDIAGSPLASHRUNTIMEFRAMES=1 -fsanitize=address,undefined -pthread
+STARTUP_HOST_SOURCES := testy/test_splash_production_path.cpp sterowniki/grafika/grafika.cpp jadro/gui/ekran_powitalny.cpp jadro/gui/skladacz_obrazu.cpp sterowniki/grafika/uefi_gop.cpp sterowniki/pci/pci.cpp sterowniki/dma.cpp sterowniki/virtio/virtio_pci.cpp sterowniki/virtio/virtqueue.cpp sterowniki/virtio/virtio_rng.cpp sterowniki/virtio/virtio_blk.cpp sterowniki/siec/network_device.cpp sterowniki/virtio/virtio_net.cpp sterowniki/virtio/virtio_gpu.cpp sterowniki/wejscie/input_device.cpp sterowniki/virtio/virtio_input.cpp sterowniki/usb/usb_hid.cpp sterowniki/wejscie/klawiatura.cpp
 .wm-test/runtime-host/testy/test_splash_production_path.o .wm-test/runtime-host/pmm.o: STARTUP_HOST_FLAGS += -DBURSZTYN_PMM_HOST_TEST
 STARTUP_HOST_OBJECTS := $(addprefix .wm-test/runtime-host/,$(STARTUP_HOST_SOURCES:.cpp=.o))
 .wm-test/runtime-host/%.o: %.cpp
@@ -2478,6 +2537,12 @@ test-recursive-delete-host:
 	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_recursive_delete_host.cpp jadro/fs/storage_format.cpp jadro/bws/pzb_domeny.cpp jadro/bws/pzb_delegacja.cpp testy/pzb_kontekst_fixture.cpp -o .installertest/test-recursive-delete
 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-recursive-delete
 .PHONY: test-psf-bootstrap-host
+# Faza 4C-D: przenoszenie tworow PSF (migawki wezlow na stercie, wycofanie, fail-closed bez pamieci).
+.PHONY: test-psf-przenoszenie-host
+test-psf-przenoszenie-host:
+	@mkdir -p .installertest
+	g++ $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_psf_przenoszenie_host.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-przenoszenie
+	ASAN_OPTIONS=detect_leaks=1 .installertest/test-psf-przenoszenie
 test-psf-bootstrap-host:
 	@mkdir -p .installertest
 	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) -DBURSZTYNDIAGPSFBOOTSTRAP=0 testy/test_psf_bootstrap_host.cpp jadro/aktualizacja/aktualizacja.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-bootstrap-normal
@@ -2611,7 +2676,7 @@ test-virtio-input-qemu-parity-host:
 .PHONY: test-virtio-input-forensic-host
 test-virtio-input-forensic-host:
 	@mkdir -p .virtiotest/forensic-validation
-	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_PMM_HOST_TEST -DBURSZTYNDIAGVIRTIOINPUTFORENSIC=$(BURSZTYNDIAGVIRTIOINPUTFORENSIC) -fsanitize=address,undefined -pthread sterowniki/pci/pci.cpp jadro/mm/pmm.cpp sterowniki/virtio/virtio_pci.cpp sterowniki/virtio/virtqueue.cpp sterowniki/virtio/virtio_rng.cpp sterowniki/virtio/virtio_blk.cpp sterowniki/siec/network_device.cpp sterowniki/virtio/virtio_net.cpp sterowniki/virtio/virtio_gpu.cpp sterowniki/wejscie/input_device.cpp sterowniki/virtio/virtio_input.cpp sterowniki/usb/usb_hid.cpp sterowniki/wejscie/klawiatura.cpp testy/test_virtio_input_forensic.cpp -o .virtiotest/forensic-validation/queue-$(BURSZTYNDIAGVIRTIOINPUTFORENSIC)
+	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -DBURSZTYN_VIRTIO_HOST_TEST -DBURSZTYN_PMM_HOST_TEST -DBURSZTYN_DMA_HOST_TEST -DBURSZTYNDIAGVIRTIOINPUTFORENSIC=$(BURSZTYNDIAGVIRTIOINPUTFORENSIC) -fsanitize=address,undefined -pthread sterowniki/pci/pci.cpp jadro/mm/pmm.cpp sterowniki/dma.cpp sterowniki/virtio/virtio_pci.cpp sterowniki/virtio/virtqueue.cpp sterowniki/virtio/virtio_rng.cpp sterowniki/virtio/virtio_blk.cpp sterowniki/siec/network_device.cpp sterowniki/virtio/virtio_net.cpp sterowniki/virtio/virtio_gpu.cpp sterowniki/wejscie/input_device.cpp sterowniki/virtio/virtio_input.cpp sterowniki/usb/usb_hid.cpp sterowniki/wejscie/klawiatura.cpp testy/test_virtio_input_forensic.cpp -o .virtiotest/forensic-validation/queue-$(BURSZTYNDIAGVIRTIOINPUTFORENSIC)
 	ASAN_OPTIONS=$(STARTUP_ASAN_OPTIONS) UBSAN_OPTIONS=halt_on_error=1 .virtiotest/forensic-validation/queue-$(BURSZTYNDIAGVIRTIOINPUTFORENSIC)
 
 .PHONY: test-usb-composite-host
@@ -2698,7 +2763,14 @@ grajek_zasoby_blob.o: $(GRAJEK_ZASOBY_DIR)/.gotowe ikonki/plyta_winylowa.jpg
 # Testy hosta Grajka (ASan/UBSan): logika (WAV, ID3, MP3 z syntetycznych ramek, konwersje, korektor, analiza, silnik na
 # mikserze jadra z symulacja BWS 110, biblioteka, kolejka/M3U8, konfiguracja, okladka) oraz okno BursztynUI.
 GRAJEK_TEST_ZRODLA := programy/grajek/dekoder_mp3.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp
-.PHONY: test-grajek-host test-grajek-ui-host test-grajek-ui-ttf-host test-grajek
+.PHONY: test-grajek-host test-grajek-ui-host test-grajek-ui-ttf-host test-grajek test-grajek-ciaglosc-host
+# Ciaglosc odtwarzania: gleboka kolejka jadra i PCM_PAUSE (prawdziwy mikser), przestoje producenta, pauza, przewijanie
+# bez starych probek, scalanie zadan przewijania, przewijanie MP3 (indeks przyrostowy, TOC Xing, uszkodzone pliki).
+test-grajek-ciaglosc-host: $(GRAJEK_ZASOBY_DIR)/.gotowe
+	@mkdir -p .bsf-test
+	g++ -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_grajek_ciaglosc_host.cpp $(GRAJEK_TEST_ZRODLA) -lz -o .bsf-test/grajek-ciaglosc
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/grajek-ciaglosc
+
 test-grajek-host: $(GRAJEK_ZASOBY_DIR)/.gotowe
 	@mkdir -p .bsf-test
 	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined -fno-omit-frame-pointer testy/test_grajek_host.cpp $(GRAJEK_TEST_ZRODLA) -lz -o .bsf-test/grajek
@@ -2752,6 +2824,14 @@ test-instalacja-host:
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .installertest/test-instalacja .installertest/manifest/manifest.tsv $(ISO_DIR)/boot/zdjecia.pak .installertest
 	rm -rf .installertest/manifest
 
+# Faza 6-R-P: wiersze '[INSTALL] progress=' instalatora niemalejace (zrodlo + pomocniki postepu; bez ISO i QEMU).
+.PHONY: test-instalator-postep-host
+test-instalator-postep-host:
+	@mkdir -p .installertest
+	$(PYTHON) testy/test_instalator_postep_logu.py
+	g++ -std=c++17 -O1 -g -Wall -Wextra -I. -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_instalator_postep_host.cpp -o .installertest/test-instalator-postep
+	UBSAN_OPTIONS=halt_on_error=1 .installertest/test-instalator-postep
+
 .PHONY: test-ikony-alfa-host
 # Ikony PNG z alfa (ASan/UBSan): wspolne skalowanie IkonaPNG/ObrazIkony bez obwodek z koloru spod A=0, kompozycja
 # na ciemnym/jasnym/kolorowym tle; syntetyczne i prawdziwe ikony (grajek_zasoby = oryginaly uzytkownika, ikonki).
@@ -2787,7 +2867,7 @@ test-punkt-audio-host:
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 .bsf-test/punkt-audio-ahci
 	$(PYTHON) testy/test_punkt_kontrolny_audio.py
 
-test-grajek: test-grajek-host test-grajek-ui-host test-grajek-ui-ttf-host test-muzyka-pak-host test-zasoby-grajka test-magazyn-host test-punkt-audio-host
+test-grajek: test-grajek-host test-grajek-ciaglosc-host test-grajek-ui-host test-grajek-ui-ttf-host test-muzyka-pak-host test-zasoby-grajka test-magazyn-host test-punkt-audio-host
 
 # Kalendarz: komponent BursztynUI::Kalendarz (wzgledem niezaleznej referencji dat), ABI BWS 9 (czas lokalny V1),
 # aplikacja Kalendarz i polozenie panelu paska zadan (ASan/UBSan).
@@ -3557,6 +3637,66 @@ test-vmm-zakres-host:
 	$(HOST_CXX) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_vmm_zakres_host.cpp -o .bsf-test/vmm_zakres_host
 	UBSAN_OPTIONS=halt_on_error=1 .bsf-test/vmm_zakres_host
 
+# Faza R1A: rozdzielenie PA/VA jadra - typy adresow, uklad obrazu, plan dolnych 4 GiB, kontrakt pamieci rozruchu,
+# adapter MB2 i produkcyjny PMM (BURSZTYN_PMM_HOST_TEST) na symulowanej pamieci fizycznej. Opcjonalnie rzeczywiste
+# MBI z GRUB 2.12/OVMF zarejestrowane w Fazie 4A-R (tylko odczyt; brak plikow = NIE URUCHOMIONO).
+R1A_DIAG := .brb-build/qemu-diag
+R1A_MBI_ARGS := $(foreach s,grub-q35-256 grub-pc-2g grub-pc-2g-prod grub-q35-256-tapety,$(if $(wildcard $(R1A_DIAG)/$(s)/mbi.bin),--mbi $(R1A_DIAG)/$(s)/mbi.bin:2000:NVS)) \
+	$(if $(wildcard $(R1A_DIAG)/grub-q35-256-bez-s3/mbi.bin),--mbi $(R1A_DIAG)/grub-q35-256-bez-s3/mbi.bin:2000:OK) \
+	$(if $(wildcard $(R1A_DIAG)/r1a-mod-bios-pc-2g-prod/mbi.bin),--mbi $(R1A_DIAG)/r1a-mod-bios-pc-2g-prod/mbi.bin:100080:OK)
+.PHONY: test-r1a-pamiec-host
+test-r1a-pamiec-host:
+	@mkdir -p .brb-build/r1a
+	g++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -Wshadow $(HOST_INCLUDES) -DBURSZTYN_PMM_HOST_TEST \
+		-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer \
+		testy/test_r1a_pamiec_host.cpp jadro/mm/pmm.cpp -o .brb-build/r1a/test-r1a-pamiec-host
+	$(PYTHON) narzedzia/skan_instrukcji_uprzywilejowanych.py .brb-build/r1a/test-r1a-pamiec-host
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/r1a/test-r1a-pamiec-host $(R1A_MBI_ARGS)
+
+# Faza 6-S.5a-BOOT-SAFE: kontrakt inicjalizacji pamieci (H1), granica obrazu (H2), pula PT (H3), sanityzacja
+# zwalnianych ramek (H4) - naglowki produkcyjne (ASan/UBSan), GNU ld + linker.ld + bramka, niezmienniki integracji.
+# Produkcyjny PMM (sekcja J) w test-r1a-pamiec-host. Bez QEMU.
+.PHONY: test-6s5a-boot-safe-host
+test-6s5a-boot-safe-host:
+	@mkdir -p .brb-build/6s5a-boot-safe/host
+	g++ $(BRB_HOST_CXXFLAGS) -I. -Ijadro/mm testy/test_6s5a_boot_safe_host.cpp -o .brb-build/6s5a-boot-safe/host/test-bs
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/6s5a-boot-safe/host/test-bs
+	$(PYTHON) -I testy/test_6s5a_boot_safe_granica.py .brb-build/6s5a-boot-safe/host/granica
+	$(PYTHON) -I testy/test_6s5a_boot_safe_struktura.py
+
+# Faza R1B: natywne wejscie 64-bit - kontrakt stanu CPU, metadane wejscia (na planie ELF BRB, plik okrojony i nie),
+# tablice przejscia z W^X, analiza aliasow, przyjecie kontraktu natywnego, PMM (BURSZTYN_PMM_HOST_TEST).
+R1B_JADRO ?= .brb-build/r1b/produkcyjne/system_operacyjny.bin
+R1B_JADRO_OKROJONE ?= .brb-build/r1b/produkcyjne/system_operacyjny.stripped
+# Faza 4C-S: polityka uprawnien stron jadra (W^X, aliasy HHDM/tozsamosci, mapowania dynamiczne) na kodzie
+# produkcyjnym obraz_jadra.h + niezalezny analizator PP::analizuj. Opcjonalnie ELF jadra (4C-S: utwardzony).
+R4CS_JADRO_ELF ?= .brb-build/4c-s/jadro/system_operacyjny.bin
+.PHONY: test-4cs-wx-host
+test-4cs-wx-host:
+	@mkdir -p .brb-build/4c-s
+	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) testy/test_4cs_wx_host.cpp -o .brb-build/4c-s/test-4cs-wx-host
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/4c-s/test-4cs-wx-host $(wildcard $(R4CS_JADRO_ELF))
+
+# Faza 4C-S2: cykl zycia ramek kodu aplikacji (ramki_kodu.h), rozbicie 2 MiB (vmm_zakres.h), polityka 4C-S bez zmian.
+.PHONY: test-4cs2-ramki-kodu-host
+test-4cs2-ramki-kodu-host:
+	@mkdir -p .brb-build/4c-s2
+	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) testy/test_4cs2_ramki_kodu_host.cpp -o .brb-build/4c-s2/test-4cs2-ramki-kodu-host
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/4c-s2/test-4cs2-ramki-kodu-host
+	$(PYTHON) testy/test_audyt_tablic_4cs2.py
+
+.PHONY: test-r1b-wejscie-host
+test-r1b-wejscie-host:
+	@mkdir -p .brb-build/r1b
+	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) -DBURSZTYN_PMM_HOST_TEST -DBRB_TEST_HOSTA \
+		testy/test_r1b_wejscie_host.cpp jadro/mm/pmm.cpp rozruch/brb/wspolne/metadane_jadra.cpp \
+		$(BRB_TESTY_ELF_ZRODLA) -o .brb-build/r1b/test-r1b-wejscie-host
+	$(PYTHON) narzedzia/skan_instrukcji_uprzywilejowanych.py .brb-build/r1b/test-r1b-wejscie-host
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .brb-build/r1b/test-r1b-wejscie-host \
+		$(if $(wildcard $(R1B_JADRO)),$(R1B_JADRO) $(R1B_JADRO_OKROJONE) \
+		$$($(NM) $(R1B_JADRO) | awk '$$3=="wejscie_jadra64"{print $$1}') \
+		$$($(NM) $(R1B_JADRO) | awk '$$3=="_start"{print $$1}'))
+
 .PHONY: test-rozszerzenie-powierzchni-host
 test-rozszerzenie-powierzchni-host:
 	@mkdir -p .bsf-test
@@ -3802,6 +3942,13 @@ test-settings-stage2-host:
 	g++-13 $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_settings_stage2.cpp -Wl,--gc-sections -o .bsf-test/settings-stage2
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/settings-stage2
 
+# Cykl zycia okna Ustawien (_start): okno na stercie, odmowa alokacji, zniszczenie z otwartym dialogiem.
+.PHONY: test-ustawienia-start-host
+test-ustawienia-start-host:
+	@mkdir -p .bsf-test
+	$(HOST_CXX) $(HOST_INCLUDES) -Iprogramy/ustawienia -std=c++17 -fcoroutines -fcheck-new -fno-access-control -O0 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_ustawienia_start.cpp bursztyn_ui/ikona_png.cpp obrazy/dekoder_obrazu.cpp narzedzia/tapety-btp/tapetybtp.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -Wl,--gc-sections -o .bsf-test/ustawienia-start
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/ustawienia-start
+
 .PHONY: test-settings-stage2b-host
 test-settings-stage2b-host:
 	@mkdir -p .bsf-test
@@ -3812,3 +3959,432 @@ test-settings-stage2b-host:
 	@mkdir -p .bsf-test
 	g++-13 $(HOST_INCLUDES) -std=c++17 -fcoroutines -O0 -ffunction-sections -fdata-sections $< -Wl,--gc-sections -o .bsf-test/settings-stage2-layout
 	.bsf-test/settings-stage2-layout > $@
+
+# ============================================================================
+# BRB - Bursztynowy Program Rozruchowy (Faza 2, WYLACZNIE rozwojowo)
+# ============================================================================
+# Odizolowane od produkcji: zaden istniejacy cel (all, kernel, iso, instalator) nie zalezy od celow BRB,
+# a cele BRB nie zaleza od jadra ani ISO. Wyniki trafiaja wylacznie do .brb-build/.
+#   make brb-uefi          -> .brb-build/uefi/brb-x64.efi (PE32+, IMAGE_SUBSYSTEM_EFI_APPLICATION)
+#   make test-brb-host     -> testy hosta (ASan/UBSan) + walidator PE (T-PE) + mutacje obrazu
+#   make brb-uefi-wolumin  -> .brb-build/wolumin-testowy/EFI/BOOT/BOOTX64.EFI (katalog testowy BRB)
+# Metoda budowy (docs/brb/architektura-uefi.md, sekcja 12): GCC (obiekty ELF64, SysV + ms_abi na granicy
+# firmware) -> GNU ld -m i386pep z wlasnym skryptem. BEZ --gc-sections i BEZ konwersji objcopy ELF->COFF
+# (oba warianty daja bledne obrazy - opis w dokumentacji).
+BRB_BUILD      := .brb-build
+BRB_UEFI_DIR   := $(BRB_BUILD)/uefi
+BRB_UEFI_OBJ   := $(BRB_UEFI_DIR)/obj
+BRB_HOST_DIR   := $(BRB_BUILD)/host
+BRB_WOLUMIN    := $(BRB_BUILD)/wolumin-testowy
+BRB_EFI        := $(BRB_UEFI_DIR)/brb-x64.efi
+BRB_EFI_DEBUG  := $(BRB_UEFI_DIR)/brb-x64.debug.efi
+BRB_OBJDUMP    := $(CROSS)objdump
+BRB_LDS        := rozruch/brb/uefi/brb_uefi.ld
+# Faza 4B: normalizacja mapy, MBI (format zgodny z MB2), GOP, ACPI, moduly, kontrakt natywny, finalizacja mapy.
+BRB_ZRODLA_4B  := rozruch/brb/uefi/faza_4b.cpp rozruch/brb/wspolne/mapa_normalizowana.cpp \
+                  rozruch/brb/wspolne/informacje_mb2.cpp rozruch/brb/wspolne/weryfikacja_informacji.cpp \
+                  rozruch/brb/wspolne/acpi_rsdp.cpp rozruch/brb/wspolne/grafika_tryb.cpp \
+                  rozruch/brb/wspolne/moduly_rozruchu.cpp rozruch/brb/wspolne/kontrakt_natywny.cpp \
+                  rozruch/brb/wspolne/finalizacja_mapy.cpp rozruch/brb/wspolne/wyjscie_uslug.cpp \
+                  rozruch/brb/wspolne/srodowisko_przejscia.cpp rozruch/brb/wspolne/konfiguracja.cpp \
+                  rozruch/brb/wspolne/iso9660.cpp rozruch/brb/uefi/blok_iso.cpp
+# Faza R2: metadane natywnego wejscia, elastyczne umieszczenie, rejestr zasobow, weryfikacja tablic przejscia.
+BRB_ZRODLA_R2  := rozruch/brb/uefi/ladowanie_natywne.cpp rozruch/brb/wspolne/metadane_jadra.cpp \
+                  rozruch/brb/wspolne/umiejscowienie.cpp rozruch/brb/wspolne/rejestr_zasobow.cpp \
+                  rozruch/brb/wspolne/weryfikacja_tablic.cpp $(BRB_ZRODLA_4B)
+# Faza 4C: blok przejscia (asembler: lgdt/ltr/lidt/CR3, procedury wyjatkow z in/out) - TYLKO obraz UEFI.
+BRB_ZRODLA     := rozruch/brb/uefi/efi_main.cpp rozruch/brb/uefi/przejscie_4c.cpp \
+                  rozruch/brb/uefi/program.cpp rozruch/brb/uefi/plik_jadra.cpp \
+                  rozruch/brb/uefi/mapa_uefi.cpp rozruch/brb/uefi/ladowanie_jadra.cpp \
+                  rozruch/brb/wspolne/pamiec_podstawowa.cpp rozruch/brb/wspolne/utf8.cpp \
+                  rozruch/brb/wspolne/log_szeregowy.cpp rozruch/brb/wspolne/elf64.cpp \
+                  rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp \
+                  $(BRB_ZRODLA_R2)
+BRB_ZRODLA_HOSTA := rozruch/brb/uefi/program.cpp rozruch/brb/uefi/plik_jadra.cpp rozruch/brb/uefi/mapa_uefi.cpp \
+                  rozruch/brb/uefi/ladowanie_jadra.cpp rozruch/brb/wspolne/utf8.cpp \
+                  rozruch/brb/wspolne/log_szeregowy.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp \
+                  rozruch/brb/wspolne/elf64.cpp rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp \
+                  $(BRB_ZRODLA_R2)
+BRB_NAGLOWKI   := $(wildcard rozruch/brb/uefi/*.h rozruch/brb/wspolne/*.h)
+BRB_OBIEKTY    := $(patsubst rozruch/brb/%.cpp,$(BRB_UEFI_OBJ)/%.o,$(BRB_ZRODLA))
+BRB_GCC_INC    := $(shell $(CC) -print-file-name=include)
+BRB_OBRAZ_BAZA := 0x10000000
+
+# -nostdinc + tylko katalog naglowkow GCC: zadnych naglowkow glibc. -fpie: adresowanie wzgledem RIP
+# (bez relokacji 32-bitowych). -mgeneral-regs-only: brak SSE/x87, wiec XMM6-15 (nieulotne w ms_abi)
+# nigdy nie sa modyfikowane przez kod BRB.
+BRB_CXXFLAGS := -std=c++17 -O2 -g0 -nostdinc -isystem $(BRB_GCC_INC) \
+	-ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-strict-aliasing \
+	-fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit \
+	-fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident \
+	-fno-stack-protector -fno-stack-clash-protection -fcf-protection=none \
+	-mno-red-zone -mgeneral-regs-only -mcmodel=small -fpie \
+	-Wall -Wextra -Wpedantic -Werror -Wvla -Wshadow
+
+BRB_LDFLAGS := -m i386pep --oformat pei-x86-64 -T $(BRB_LDS) -nostdlib \
+	--subsystem 10 -e efi_main --image-base $(BRB_OBRAZ_BAZA) \
+	--file-alignment 0x200 --section-alignment 0x1000 \
+	--dynamicbase --nxcompat --enable-reloc-section --no-insert-timestamp
+
+BRB_HOST_CXXFLAGS := -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -Wshadow \
+	-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+
+# Faza 3: kopia jadra produkcyjnego do testow (T-ELF-PROD, wolumin OVMF). Zrodlo podaje sie jawnie, np.
+#   make brb-jadro-testowe BRB_JADRO_ZRODLO=.release-private/<sha256>/kernel.elf
+# Kopia jest okrajana tak samo jak w narzedzia/package_release_kernel.py (objcopy --strip-all) i trafia
+# wylacznie do .brb-build/jadro/ - zrodlo nie jest modyfikowane.
+BRB_JADRO_ZRODLO ?= system_operacyjny.bin
+BRB_JADRO        ?= $(BRB_BUILD)/jadro/system_operacyjny.bin
+BRB_FUZZ_ITERACJE ?= 200000
+BRB_TESTY_ELF_ZRODLA := rozruch/brb/wspolne/elf64.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp
+BRB_TESTY_LAD_ZRODLA := $(BRB_TESTY_ELF_ZRODLA) rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp
+
+# Faza 4A: wariant TESTOWY (osobny katalog, osobny plik) z prawowitym zajeciem strony z zakresu jadra przed
+# ladowaniem - sprawdza wykrycie konfliktu, wycofanie i nienaruszenie cudzej strony. Nie jest brb-x64.efi.
+BRB_KONFLIKT_STRONA ?= 0x200000
+BRB_KONFLIKT_DIR    := $(BRB_BUILD)/uefi-konflikt
+BRB_KONFLIKT_EFI    := $(BRB_KONFLIKT_DIR)/brb-x64-test-konflikt.efi
+BRB_KONFLIKT_OBIEKTY := $(patsubst rozruch/brb/%.cpp,$(BRB_KONFLIKT_DIR)/obj/%.o,$(BRB_ZRODLA) rozruch/brb/uefi/test_konflikt.cpp)
+
+.PHONY: brb-uefi test-brb-host brb-uefi-wolumin brb-jadro-testowe test-brb-jadro brb-uefi-test-konflikt
+
+$(BRB_UEFI_OBJ)/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -c $< -o $@
+
+$(BRB_EFI): $(BRB_OBIEKTY) $(BRB_LDS) narzedzia/brb/sprawdz_obiekty_brb.py Makefile
+	$(PYTHON) narzedzia/brb/sprawdz_obiekty_brb.py --readelf $(READELF) --objdump $(BRB_OBJDUMP) \
+		--wynik $(BRB_UEFI_DIR)/relokacje_elf.txt $(BRB_OBIEKTY)
+	$(LD) $(BRB_LDFLAGS) -o $(BRB_EFI_DEBUG) $(BRB_OBIEKTY)
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_OBIEKTY)
+	@$(NM) $(BRB_EFI_DEBUG) | awk '$$3 == "efi_main" { print $$1 }' > $(BRB_UEFI_DIR)/efi_main.va
+	@test -s $(BRB_UEFI_DIR)/efi_main.va || { echo "[BRB] BLAD: brak symbolu efi_main"; exit 1; }
+	$(BRB_OBJDUMP) -h -p $@ > $(BRB_UEFI_DIR)/brb-x64.objdump.txt
+	@echo "[BRB] Zbudowano $@ ($$(stat -c %s $@) B); naglowki: $(BRB_UEFI_DIR)/brb-x64.objdump.txt"
+
+brb-uefi: $(BRB_EFI)
+
+$(BRB_KONFLIKT_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_DIAG_STARY_4A -DBRB_TEST_KONFLIKT_STRONA=$(BRB_KONFLIKT_STRONA)ull -c $< -o $@
+
+$(BRB_KONFLIKT_EFI): $(BRB_KONFLIKT_OBIEKTY) $(BRB_LDS) Makefile
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_KONFLIKT_OBIEKTY)
+	@echo "[BRB] Wariant testowy konfliktu (strona $(BRB_KONFLIKT_STRONA)): $@"
+
+brb-uefi-test-konflikt: $(BRB_KONFLIKT_EFI)
+
+# Faza 5: eksperymentalne ISO UEFI z oryginalnym BRB (BEZ GRUB w lancuchu rozruchu). Odizolowane: zaden cel
+# produkcyjny nie zalezy od iso-brb, a iso-brb nie dotyka $(ISO) ani obrazow produkcyjnych. Wynik wylacznie w
+# .brb-build/5/. Jadro: zaakceptowane jadro 4C-S2 (stripped, SHA-256 75668e08...). Opis: docs/brb/faza-5-eksperymentalne-iso.md
+#   make iso-brb                 -> .brb-build/5/BursztynOS-BRB-eksperymentalny.iso (+ walidacja niezalezna)
+#   make test-brb-konfiguracja   -> testy hosta parsera BRB.CFG (ASan/UBSan) + plik z generatora
+BRB5_DIR    := $(BRB_BUILD)/5
+BRB5_ISO    := $(BRB5_DIR)/BursztynOS-BRB-eksperymentalny.iso
+BRB5_CFG    := $(BRB5_DIR)/BRB.CFG
+BRB5_JADRO  ?= $(BRB_BUILD)/4c-s2/jadro-v1/system_operacyjny.stripped
+BRB5_EPOKA  ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
+BRB5_WIDEO  ?= $(BURSZTYN_VIDEO_MODE)
+BRB5_ODSW   ?= $(BURSZTYN_REFRESH_HZ)
+
+.PHONY: iso-brb test-brb-konfiguracja
+
+BRB_KONF_ZRODLA := rozruch/brb/wspolne/konfiguracja.cpp rozruch/brb/wspolne/iso9660.cpp \
+		rozruch/brb/wspolne/moduly_rozruchu.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp
+$(BRB_HOST_DIR)/test-brb-konfiguracja: testy/test_brb_konfiguracja.cpp $(BRB_KONF_ZRODLA) $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_konfiguracja.cpp $(BRB_KONF_ZRODLA) -o $@
+
+$(BRB5_CFG): narzedzia/brb/generuj_brb_cfg.py Makefile
+	@mkdir -p $(dir $@)
+	$(PYTHON) narzedzia/brb/generuj_brb_cfg.py --wyjscie $@ --wideo $(BRB5_WIDEO) --odswiezanie $(BRB5_ODSW) \
+		--modul '\boot\tapety.pak:tapety.pak:wymagany'
+
+test-brb-konfiguracja: $(BRB_HOST_DIR)/test-brb-konfiguracja $(BRB5_CFG)
+	BRB_FUZZ_CFG=$(BRB_FUZZ_CFG) ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-konfiguracja $(BRB5_CFG)
+
+iso-brb: $(BRB_EFI) $(TAPETY_PAK) $(BRB5_CFG) test-brb-konfiguracja
+	@test -f $(BRB5_JADRO) || { echo "[ISO-BRB] BLAD: brak jadra $(BRB5_JADRO)"; exit 1; }
+	$(PYTHON) narzedzia/brb/zbuduj_iso_brb.py --brb $(BRB_EFI) --jadro $(BRB5_JADRO) --tapety $(TAPETY_PAK) \
+		--cfg $(BRB5_CFG) --katalog $(BRB5_DIR) --iso $(BRB5_ISO) --epoka $(BRB5_EPOKA)
+	$(PYTHON) narzedzia/brb/waliduj_iso_brb.py $(BRB5_ISO) --raport $(BRB5_DIR)/walidacja-iso.json \
+		--oczekiwany '/EFI/BOOT/BOOTX64.EFI=$(BRB_EFI)' --oczekiwany '/EFI/BURSZTYN/BRB.CFG=$(BRB5_CFG)' \
+		--oczekiwany '/boot/system_operacyjny.bin=$(BRB5_JADRO)' --oczekiwany '/boot/tapety.pak=$(TAPETY_PAK)'
+	$(PYTHON) testy/test_waliduj_iso_brb.py $(BRB5_ISO) $(BRB_EFI) $(BRB5_CFG) $(BRB5_JADRO) $(TAPETY_PAK)
+	@echo "[ISO-BRB] Gotowe: $(BRB5_ISO) (BursztynOS.iso nie jest modyfikowany)"
+
+# Faza 6: pelne srodowisko Live z BRB - maly efi.img (BRB + BRB.CFG), jadro i WSZYSTKIE moduly Live w ISO 9660 czytane
+# przez czytnik BRB z urzadzenia nadrzednego. Opis: docs/brb/faza-6-pelne-srodowisko-live.md. Wynik wylacznie w .brb-build/6/.
+#   make iso-brb6           -> .brb-build/6/BursztynOS-BRB-eksperymentalny.iso (+ walidacja niezalezna Fazy 6)
+#   make test-brb-iso9660   -> T-ISO: fikstury xorriso + mutacje + fuzzing (BRB_FUZZ_ISO wykonan, ziarno BRB_FUZZ_ZIARNO)
+BRB6_DIR    := $(BRB_BUILD)/6
+BRB6_ISO    := $(BRB6_DIR)/BursztynOS-BRB-eksperymentalny.iso
+BRB6_JADRO  ?= $(BRB_BUILD)/4c-s2/jadro-v1/system_operacyjny.stripped
+BRB6_INSTALATOR_EFI ?= .installer-build/BOOTX64.EFI
+BRB_FUZZ_ISO ?= 1000000
+BRB_FUZZ_CFG ?= 1000000
+BRB_FUZZ_ZIARNO ?= 0x42524236
+
+.PHONY: iso-brb6 test-brb-iso9660
+
+$(BRB_HOST_DIR)/test-brb-iso9660: testy/test_brb_iso9660.cpp rozruch/brb/wspolne/iso9660.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_iso9660.cpp rozruch/brb/wspolne/iso9660.cpp -o $@
+
+$(BRB6_DIR)/fikstury/manifest.txt: narzedzia/brb/fikstury_iso_brb.py
+	$(PYTHON) narzedzia/brb/fikstury_iso_brb.py $(BRB6_DIR)/fikstury
+
+test-brb-iso9660: $(BRB_HOST_DIR)/test-brb-iso9660 $(BRB6_DIR)/fikstury/manifest.txt
+	sha256sum $(BRB6_DIR)/fikstury/*.iso $(BRB6_DIR)/fikstury/manifest.txt
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-iso9660 $(BRB6_DIR)/fikstury \
+		$(BRB_FUZZ_ISO) $(BRB_FUZZ_ZIARNO)
+
+$(BRB_HOST_DIR)/test-brb-blok-iso: testy/test_brb_blok_iso.cpp rozruch/brb/uefi/blok_iso.cpp rozruch/brb/wspolne/iso9660.cpp \
+		rozruch/brb/wspolne/pamiec_podstawowa.cpp rozruch/brb/wspolne/log_szeregowy.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_blok_iso.cpp rozruch/brb/uefi/blok_iso.cpp \
+		rozruch/brb/wspolne/iso9660.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp rozruch/brb/wspolne/log_szeregowy.cpp -o $@
+
+.PHONY: test-brb-blok-iso
+test-brb-blok-iso: $(BRB_HOST_DIR)/test-brb-blok-iso $(BRB6_DIR)/fikstury/manifest.txt
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-blok-iso $(BRB6_DIR)/fikstury
+
+iso-brb6: $(BRB_EFI) $(TAPETY_PAK)
+	@test -f $(BRB6_JADRO) || { echo "[ISO-BRB6] BLAD: brak jadra $(BRB6_JADRO)"; exit 1; }
+	@test -f $(BRB6_INSTALATOR_EFI) || { echo "[ISO-BRB6] BLAD: brak ladunku instalatora $(BRB6_INSTALATOR_EFI) (make .installer-build/BOOTX64.EFI)"; exit 1; }
+	$(PYTHON) narzedzia/brb/zbuduj_iso_brb6.py --brb $(BRB_EFI) --jadro $(BRB6_JADRO) --tapety $(TAPETY_PAK) \
+		--instalator-efi $(BRB6_INSTALATOR_EFI) --katalog $(BRB6_DIR) --iso $(BRB6_ISO) --epoka $(BRB5_EPOKA) \
+		--wideo $(BRB5_WIDEO) --odswiezanie $(BRB5_ODSW)
+	$(PYTHON) narzedzia/brb/waliduj_iso_brb.py $(BRB6_ISO) --faza6 $(BRB6_DIR)/iso-brb6-manifest.json \
+		--raport $(BRB6_DIR)/walidacja-iso6.json
+	@echo "[ISO-BRB6] Gotowe: $(BRB6_ISO) (BursztynOS.iso i ISO Fazy 5 nie sa modyfikowane)"
+
+# Lokalne środowisko deweloperskie BRB (osobne drzewo budowy i ISO).
+BRB_DEV_CC = $(if $(filter command line,$(origin CC)),$(CC),x86_64-linux-gnu-gcc-13)
+BRB_DEV_CXX = $(if $(filter command line,$(origin CXX)),$(CXX),x86_64-linux-gnu-g++-13)
+BRB_DEV_ARGS = --cc "$(BRB_DEV_CC)" --cxx "$(BRB_DEV_CXX)" --qemu "$(QEMU)" \
+	--code "$(OVMF_CODE)" --vars "$(OVMF_VARS)" --wideo "$(BURSZTYN_VIDEO_MODE)" \
+	--odswiezanie "$(BURSZTYN_REFRESH_HZ)" --muzyka "$(MUZYKA_W_ISO)"
+
+.PHONY: iso-brb-live runuefi-brb runuefi-grub runuefi-brb-argv
+iso-brb-live:
+	$(PYTHON) narzedzia/brb/dev_workflow.py buduj $(BRB_DEV_ARGS)
+
+runuefi-brb:
+	$(PYTHON) narzedzia/brb/dev_workflow.py uruchom $(BRB_DEV_ARGS)
+
+runuefi-brb-argv:
+	$(PYTHON) narzedzia/brb/dev_workflow.py polecenie $(BRB_DEV_ARGS)
+
+runuefi-grub: runuefi
+
+# Faza R2: WARIANT DIAGNOSTYCZNY historycznej sciezki adresu stalego (Faza 4A) dla jader BEZ metadanych natywnych
+# (fixture'y syntetyczne, dowody 4A-R). Zwykly brb-x64.efi nigdy nie probuje adresu stalego.
+BRB_DIAG4A_DIR      := $(BRB_BUILD)/uefi-diag-4a
+BRB_DIAG4A_EFI      := $(BRB_DIAG4A_DIR)/brb-x64-diag-4a.efi
+BRB_DIAG4A_OBIEKTY  := $(patsubst rozruch/brb/%.cpp,$(BRB_DIAG4A_DIR)/obj/%.o,$(BRB_ZRODLA))
+$(BRB_DIAG4A_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_DIAG_STARY_4A -c $< -o $@
+$(BRB_DIAG4A_EFI): $(BRB_DIAG4A_OBIEKTY) $(BRB_LDS) Makefile
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_DIAG4A_OBIEKTY)
+	@echo "[BRB] Wariant diagnostyczny 4A (adres staly, jadra bez metadanych): $@"
+.PHONY: brb-uefi-diag-4a brb-uefi-test-r2
+brb-uefi-diag-4a: $(BRB_DIAG4A_EFI)
+
+# Faza R2: WARIANTY TESTOWE ze wstrzykiwaniem bledow (nigdy w brb-x64.efi). BRB_R2_TEST:
+#   1 = zadanie podkladu przekraczajace pamiec (prawdziwa odmowa firmware), 2 = wstrzyknieta odmowa podkladu,
+#   3 = wstrzyknieta odmowa puli tablic, 4 = prawowity straznik zajety przed przydzialem, 5 = uszkodzony bajt obrazu.
+BRB_R2_TEST         ?= 4
+BRB_R2T_DIR         := $(BRB_BUILD)/r2/uefi-test-$(BRB_R2_TEST)
+BRB_R2T_EFI         := $(BRB_R2T_DIR)/brb-x64-test-r2-$(BRB_R2_TEST).efi
+BRB_R2T_OBIEKTY     := $(patsubst rozruch/brb/%.cpp,$(BRB_R2T_DIR)/obj/%.o,$(BRB_ZRODLA))
+$(BRB_R2T_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_TEST_R2=$(BRB_R2_TEST) -c $< -o $@
+$(BRB_R2T_EFI): $(BRB_R2T_OBIEKTY) $(BRB_LDS) Makefile
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_R2T_OBIEKTY)
+	@echo "[BRB] Wariant testowy R2 nr $(BRB_R2_TEST): $@"
+brb-uefi-test-r2: $(BRB_R2T_EFI)
+
+# Faza 4B: WARIANTY TESTOWE ze wstrzykiwaniem bledow (nigdy w brb-x64.efi). BRB_4B_TEST (faza_4b.cpp):
+#  1 brak wymaganego modulu, 3 odmowa przydzialu modulu (prawdziwa odmowa firmware), 4 GOP tylko XBGR8888,
+#  5 bufor ramki za maly, 6 RSDP z bledna suma (lokalna kopia), 7 brak wpisow ACPI, 8 wyczerpanie pojemnosci mapy,
+#  9 odmowa przydzialu strony kontraktu, 10 kontrakt uszkodzony po zapisie, 11 kolizja tozsamosci z oknem VA,
+#  13 blad pozny po pelnej weryfikacji (wycofanie), 14 TABLICE w kontrakcie tylko korzen CR3 (PDPT/PD/PT bez
+#  wlasnosci), 15 FreePages w sprzataniu zglasza blad (raport porzucenia, brak deklaracji pelnego sprzatania).
+BRB_4B_TEST         ?= 1
+BRB_4BT_DIR         := $(BRB_BUILD)/4b/uefi-test-$(BRB_4B_TEST)
+BRB_4BT_EFI         := $(BRB_4BT_DIR)/brb-x64-test-4b-$(BRB_4B_TEST).efi
+BRB_4BT_OBIEKTY     := $(patsubst rozruch/brb/%.cpp,$(BRB_4BT_DIR)/obj/%.o,$(BRB_ZRODLA))
+$(BRB_4BT_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_TEST_4B=$(BRB_4B_TEST) -c $< -o $@
+$(BRB_4BT_EFI): $(BRB_4BT_OBIEKTY) $(BRB_LDS) Makefile
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_4BT_OBIEKTY)
+	@echo "[BRB] Wariant testowy 4B nr $(BRB_4B_TEST): $@"
+.PHONY: brb-uefi-test-4b
+brb-uefi-test-4b: $(BRB_4BT_EFI)
+
+# Faza 4B: wariant diagnostyczny PROFIL MINIMALNY (tapety.pak opcjonalny; jadro startuje bez niego).
+BRB_4BMIN_DIR       := $(BRB_BUILD)/4b/uefi-profil-minimalny
+BRB_4BMIN_EFI       := $(BRB_4BMIN_DIR)/brb-x64-profil-minimalny.efi
+BRB_4BMIN_OBIEKTY   := $(patsubst rozruch/brb/%.cpp,$(BRB_4BMIN_DIR)/obj/%.o,$(BRB_ZRODLA))
+$(BRB_4BMIN_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_PROFIL_MINIMALNY -c $< -o $@
+$(BRB_4BMIN_EFI): $(BRB_4BMIN_OBIEKTY) $(BRB_LDS) Makefile
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_4BMIN_OBIEKTY)
+	@echo "[BRB] Wariant diagnostyczny 4B - profil minimalny: $@"
+.PHONY: brb-uefi-profil-minimalny
+brb-uefi-profil-minimalny: $(BRB_4BMIN_EFI)
+
+# Faza 4C: WARIANT DIAGNOSTYCZNY 4B (rownowaznik zaakceptowanego brb-x64.efi Fazy 4B): pakiet budowany i
+# weryfikowany, tryb GOP przywracany, powrot do firmware - bez ExitBootServices i bez skoku do jadra.
+BRB_DIAG4B_DIR      := $(BRB_BUILD)/4c/uefi-diag-4b
+BRB_DIAG4B_EFI      := $(BRB_DIAG4B_DIR)/brb-x64-diag-4b.efi
+BRB_DIAG4B_OBIEKTY  := $(patsubst rozruch/brb/%.cpp,$(BRB_DIAG4B_DIR)/obj/%.o,$(BRB_ZRODLA))
+$(BRB_DIAG4B_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_TRYB_DIAG_4B -c $< -o $@
+$(BRB_DIAG4B_EFI): $(BRB_DIAG4B_OBIEKTY) $(BRB_LDS) Makefile
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_DIAG4B_OBIEKTY)
+	@echo "[BRB] Wariant diagnostyczny 4B (bez EBS): $@"
+.PHONY: brb-uefi-diag-4b
+brb-uefi-diag-4b: $(BRB_DIAG4B_EFI)
+
+# EKSPERYMENTALNA Faza 8-R0: wariant BRB rozruchu ZAINSTALOWANEGO systemu z osobnego nosnika (wpis
+# rodzaj = zainstalowany, BRB_ZAINSTALOWANY_8R0). Osobny katalog i plik - nigdy brb-x64.efi, nigdy BOOTX64.EFI
+# instalacji. Opis: docs/brb/faza-8-r0-rozruch-zainstalowanego.md.
+#   make brb-uefi-8r0      -> .brb-build/8r0/uefi/brb-x64-8r0.efi
+#   make test-brb-8r0-host -> testy hosta 8-R0 (ASan/UBSan): konfiguracja, GPT, stan, sciezki, SHA-256, cel UEFI (atrapa)
+BRB_8R0_DIR      := $(BRB_BUILD)/8r0/uefi
+BRB_8R0_EFI      := $(BRB_8R0_DIR)/brb-x64-8r0.efi
+BRB_8R0_ZRODLA   := $(BRB_ZRODLA) rozruch/brb/uefi/cel_zainstalowany.cpp rozruch/brb/wspolne/zainstalowany.cpp \
+                    rozruch/brb/wspolne/sha256.cpp
+BRB_8R0_OBIEKTY  := $(patsubst rozruch/brb/%.cpp,$(BRB_8R0_DIR)/obj/%.o,$(BRB_8R0_ZRODLA))
+$(BRB_8R0_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) jadro/aktualizacja/aktualizacja_rozruch.h Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_ZAINSTALOWANY_8R0 -c $< -o $@
+$(BRB_8R0_EFI): $(BRB_8R0_OBIEKTY) $(BRB_LDS) narzedzia/brb/sprawdz_obiekty_brb.py Makefile
+	$(PYTHON) narzedzia/brb/sprawdz_obiekty_brb.py --readelf $(READELF) --objdump $(BRB_OBJDUMP) \
+		--wynik $(BRB_8R0_DIR)/relokacje_elf.txt $(BRB_8R0_OBIEKTY)
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_8R0_OBIEKTY)
+	$(BRB_OBJDUMP) -h -p $@ > $(BRB_8R0_DIR)/brb-x64-8r0.objdump.txt
+	@echo "[BRB] Wariant eksperymentalny 8-R0 (system zainstalowany): $@"
+.PHONY: brb-uefi-8r0 test-brb-8r0-host
+brb-uefi-8r0: $(BRB_8R0_EFI)
+BRB_8R0_HOST_ZRODLA := rozruch/brb/wspolne/konfiguracja.cpp rozruch/brb/wspolne/iso9660.cpp \
+                    rozruch/brb/wspolne/moduly_rozruchu.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp \
+                    rozruch/brb/wspolne/zainstalowany.cpp rozruch/brb/wspolne/sha256.cpp \
+                    rozruch/brb/uefi/cel_zainstalowany.cpp rozruch/brb/wspolne/log_szeregowy.cpp
+BRB_FUZZ_8R0 ?= 200000
+BRB_8R0_PLIK_SKROTU ?=
+BRB_8R0_CFG ?=
+$(BRB_HOST_DIR)/test-brb-8r0: testy/test_brb_8r0_host.cpp $(BRB_8R0_HOST_ZRODLA) $(BRB_NAGLOWKI) \
+		jadro/aktualizacja/aktualizacja_rozruch.h Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -DBRB_ZAINSTALOWANY_8R0 -I. testy/test_brb_8r0_host.cpp \
+		$(BRB_8R0_HOST_ZRODLA) -o $@
+test-brb-8r0-host: $(BRB_HOST_DIR)/test-brb-8r0
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-8r0 $(BRB_FUZZ_8R0) "$(BRB_8R0_PLIK_SKROTU)" "$(BRB_8R0_CFG)"
+
+# Faza 4C: WARIANTY TESTOWE (nigdy w brb-x64.efi). BRB_4C_TEST (faza_4b.cpp, przejscie_4c.cpp):
+#  1 zatrzymanie po udanym EBS (bez przejscia), 2 prawdziwie nieaktualny MapKey przed 1. EBS + zatrzymanie po EBS,
+#  3 znacznik po przelaczeniu CR3, 4 #UD, 5 #PF strona straznika IST, 6 #GP adres niekanoniczny, 7 zapis do strony
+#  tylko do odczytu (IDT), 8 pobranie instrukcji ze strony NX (stos), 9 #DF (#GP przy nieobecnej bramce #GP),
+#  10 oczekiwanie na NMI (QMP inject-nmi), 11 udawane LA57 - odmowa przed EBS, 12 wyczerpanie limitu prob EBS.
+BRB_4C_TEST         ?= 1
+BRB_4CT_DIR         := $(BRB_BUILD)/4c/uefi-test-$(BRB_4C_TEST)
+BRB_4CT_EFI         := $(BRB_4CT_DIR)/brb-x64-test-4c-$(BRB_4C_TEST).efi
+BRB_4CT_OBIEKTY     := $(patsubst rozruch/brb/%.cpp,$(BRB_4CT_DIR)/obj/%.o,$(BRB_ZRODLA))
+$(BRB_4CT_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_TEST_4C=$(BRB_4C_TEST) -c $< -o $@
+$(BRB_4CT_EFI): $(BRB_4CT_OBIEKTY) $(BRB_LDS) Makefile
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_4CT_OBIEKTY)
+	@echo "[BRB] Wariant testowy 4C nr $(BRB_4C_TEST): $@"
+.PHONY: brb-uefi-test-4c
+brb-uefi-test-4c: $(BRB_4CT_EFI)
+
+$(BRB_HOST_DIR)/test-brb-host: testy/test_brb_host.cpp $(BRB_ZRODLA_HOSTA) $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -DBRB_DIAG_STARY_4A -I. testy/test_brb_host.cpp $(BRB_ZRODLA_HOSTA) -o $@
+
+$(BRB_HOST_DIR)/brb_pe_walidator: testy/brb_pe_walidator.cpp Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) testy/brb_pe_walidator.cpp -o $@
+
+$(BRB_HOST_DIR)/test-brb-elf: testy/test_brb_elf.cpp testy/brb_elf_fixture.h $(BRB_TESTY_ELF_ZRODLA) $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_elf.cpp $(BRB_TESTY_ELF_ZRODLA) -o $@
+
+$(BRB_HOST_DIR)/brb_fuzz_elf: testy/brb_fuzz_elf.cpp testy/brb_elf_fixture.h $(BRB_TESTY_ELF_ZRODLA) $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/brb_fuzz_elf.cpp $(BRB_TESTY_ELF_ZRODLA) -o $@
+
+$(BRB_HOST_DIR)/test-brb-ladowanie: testy/test_brb_ladowanie.cpp testy/brb_elf_fixture.h $(BRB_TESTY_LAD_ZRODLA) $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_ladowanie.cpp $(BRB_TESTY_LAD_ZRODLA) -o $@
+
+# Binarium testow hosta nie moze zawierac instrukcji portow we/wy (in/out) - dostep do UART idzie przez model.
+# Jadro produkcyjne ($(BRB_JADRO)) jest uzywane, jesli istnieje; w przeciwnym razie testy go pomijaja (NIE URUCHOMIONO).
+test-brb-host: $(BRB_HOST_DIR)/test-brb-host $(BRB_HOST_DIR)/test-brb-elf $(BRB_HOST_DIR)/brb_fuzz_elf \
+		$(BRB_HOST_DIR)/test-brb-ladowanie $(BRB_HOST_DIR)/brb_pe_walidator $(BRB_EFI)
+	@if $(BRB_OBJDUMP) -d --no-show-raw-insn $(BRB_HOST_DIR)/test-brb-host | \
+		grep -qE '^ +[0-9a-f]+:[[:space:]]+(in|out|ins|outs)[bwl]?[[:space:]]'; then \
+		echo "[BRB] BLAD: binarium testow hosta zawiera instrukcje portow we/wy"; exit 1; fi
+	$(BRB_HOST_DIR)/test-brb-host $(wildcard $(BRB_JADRO))
+	$(BRB_HOST_DIR)/test-brb-elf
+	$(BRB_HOST_DIR)/test-brb-ladowanie $(wildcard $(BRB_JADRO))
+	$(BRB_HOST_DIR)/brb_fuzz_elf $(BRB_FUZZ_ITERACJE) 0x42524233 $(wildcard $(BRB_JADRO))
+	$(BRB_HOST_DIR)/brb_pe_walidator $(BRB_EFI) \
+		--wejscie-rva $$(printf '0x%X' $$(( 0x$$(cat $(BRB_UEFI_DIR)/efi_main.va) - $(BRB_OBRAZ_BAZA) ))) \
+		--relokacje-elf $$(cat $(BRB_UEFI_DIR)/relokacje_elf.txt)
+	$(BRB_HOST_DIR)/brb_pe_walidator --mutacje $(BRB_EFI)
+	@echo "[BRB] test-brb-host: OK"
+
+# Faza R2: elastyczne umieszczenie, rejestr zasobow, tablice przejscia + niezalezna weryfikacja, transakcja R2 na
+# symulowanym UEFI (prawdziwe jadro R1B, gdy dostepne). ASan/UBSan, -Werror.
+R2_JADRO ?= .brb-build/r1b/produkcyjne/system_operacyjny.stripped
+$(BRB_HOST_DIR)/test-brb-r2: testy/test_brb_r2.cpp testy/brb_elf_fixture.h $(BRB_ZRODLA_HOSTA) $(BRB_NAGLOWKI) \
+		jadro/mm/plan_przejscia.h jadro/mm/obraz_jadra.h jadro/mm/kontrakt_pamieci.h jadro/arch/metadane_jadra.h Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_r2.cpp $(BRB_ZRODLA_HOSTA) -o $@
+.PHONY: test-brb-r2
+test-brb-r2: $(BRB_HOST_DIR)/test-brb-r2
+	$(BRB_HOST_DIR)/test-brb-r2 $(wildcard $(R2_JADRO))
+
+# Faza 4B: normalizacja mapy, GOP, ACPI, moduly, MBI + niezalezny weryfikator, kontrakt kodem jadra, produkcyjny PMM
+# (BURSZTYN_PMM_HOST_TEST), finalizacja mapy, transakcja R2+4B na symulowanym UEFI. ASan/UBSan, -Werror.
+R4B_JADRO ?= .brb-build/r1b/produkcyjne/system_operacyjny.stripped
+R4B_JADRO_ELF ?= .brb-build/r1b/produkcyjne/system_operacyjny.bin
+R4B_SYMBOLE := __kernel_start __boot_end __text_start __text_end __rodata_start __rodata_end __data_start \
+	__kernel_dynamic_end __kernel_end
+$(BRB_HOST_DIR)/test-brb-4b: testy/test_brb_4b.cpp testy/test_brb_4b_e2e.inc testy/test_brb_4c.inc testy/test_brb_4c_e2e.inc \
+		testy/brb_elf_fixture.h $(BRB_ZRODLA_HOSTA) $(BRB_NAGLOWKI) jadro/arch/stan_wejscia64.h jadro/mm/pmm.cpp jadro/mm/plan_przejscia.h jadro/mm/obraz_jadra.h jadro/mm/kontrakt_pamieci.h Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) $(HOST_INCLUDES) -DBRB_TEST_HOSTA -DBURSZTYN_PMM_HOST_TEST testy/test_brb_4b.cpp \
+		$(BRB_ZRODLA_HOSTA) jadro/mm/pmm.cpp -o $@
+.PHONY: test-brb-4b
+test-brb-4b: $(BRB_HOST_DIR)/test-brb-4b
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-4b \
+		$(if $(wildcard $(R4B_JADRO_ELF)),$(R4B_JADRO) $(foreach s,$(R4B_SYMBOLE),$$($(NM) $(R4B_JADRO_ELF) | awk '$$3=="$(s)"{print $$1}')))
+
+brb-jadro-testowe:
+	@test -f "$(BRB_JADRO_ZRODLO)" || { echo "[BRB] BLAD: brak jadra zrodlowego $(BRB_JADRO_ZRODLO) (podaj BRB_JADRO_ZRODLO=...)"; exit 1; }
+	@mkdir -p $(dir $(BRB_JADRO))
+	$(OBJCOPY) --strip-all "$(BRB_JADRO_ZRODLO)" $(BRB_JADRO)
+	@echo "[BRB] Kopia jadra do testow: $(BRB_JADRO) SHA-256 $$(sha256sum $(BRB_JADRO) | cut -c1-64)"
+
+# T-ELF-PROD: parser BRB vs readelf/objdump na prawdziwym jadrze + mutacje jego naglowkow.
+test-brb-jadro: $(BRB_HOST_DIR)/test-brb-elf
+	@test -f "$(BRB_JADRO)" || { echo "[BRB] BLAD: brak $(BRB_JADRO) (make brb-jadro-testowe BRB_JADRO_ZRODLO=...)"; exit 1; }
+	$(PYTHON) narzedzia/brb/porownaj_plan_readelf.py $(BRB_HOST_DIR)/test-brb-elf $(BRB_JADRO) \
+		--readelf $(READELF) --objdump $(BRB_OBJDUMP)
+	@echo "[BRB] test-brb-jadro: OK"
+
+brb-uefi-wolumin: $(BRB_EFI)
+	@mkdir -p $(BRB_WOLUMIN)/EFI/BOOT
+	cp $(BRB_EFI) $(BRB_WOLUMIN)/EFI/BOOT/BOOTX64.EFI
+	@echo "[BRB] Wolumin testowy: $(BRB_WOLUMIN) (wylacznie EFI/BOOT/BOOTX64.EFI = BRB)"

@@ -24,6 +24,7 @@
 #pragma once
 
 #include "jadro/mm/zarezerwowane_va.h"
+#include "jadro/mm/wlasnosc_ramek.h"
 #include <stdint.h>
 #include <stddef.h>
 
@@ -53,6 +54,13 @@ constexpr size_t ROZMIAR_SLOTU_PROCESU_BAJTY = 128ULL * 1024ULL; // 128 KiB
 
 constexpr uint64_t KERNEL_STACK_CANARY = 0xB0057E11CADA0001ULL;
 constexpr uint8_t STACK_WATERMARK_BYTE = 0xCC;
+
+/*
+ * 6-S.5a-IST: chronione stosy awaryjne IST1..3 (stosy_awaryjne.h) w tym samym regionie (PML4[296]), w drugim
+ * wpisie PD (2 MiB za poczatkiem regionu) - za slotami PID, ktore zajmuja PZB_MAKS_PROCESOW * 128 KiB.
+ */
+constexpr uint64_t BAZA_STOSOW_AWARYJNYCH = BAZA_STOSOW_JADRA + 0x200000ULL;
+constexpr uint64_t KONIEC_REGIONU_STOSOW_JADRA = BAZA_STOSOW_JADRA + (1ULL << 39);   // jeden slot PML4
 
 struct StosMetryki {
     uint64_t stack_base;
@@ -102,6 +110,15 @@ bool stos_jadra_inicjalizuj();
 bool stos_jadra_przydziel(int pid, uint64_t* out_baza, uint64_t* out_szczyt);
 
 // Weryfikuje kanarka, odmapowuje strony stosu i zwraca ramki fizyczne do PMM.
+// BOOT-SAFE-R (R-A1) / R2: false = nie wszystko zwolniono - tozsamosc ramki nieprzyjetej przez PMM w rekordzie
+// terminalnym slotu (bez ponownego mapowania), strony za nia nietkniete, slot nigdy nie jest ponownie przydzielany.
+// Wariant void tylko dla sciezek bledow loadera (slot i tak terminalny); scheduler uzywa wariantu z wynikiem.
+bool stos_jadra_zwolnij_sprawdzone(int pid);
+/* BOOT-SAFE-R2: kopia rekordu terminalnego slotu stosu (diagnostyka/testy; nie uprawnia do mapowania ani zwalniania). */
+bool stos_jadra_rekord(int pid, WlasnoscRamek::RekordZasobu* out);
+/* VIRTIO-R: true = slot stosu terminalny (nigdy nie przydzielany); loader nie wybiera takiego PID dla nowego procesu.
+ * Odczyt bez skutkow ubocznych; rekordu nie kasuje. PID poza zakresem: false. */
+bool stos_jadra_slot_terminalny(int pid);
 void stos_jadra_zwolnij(int pid);
 
 // Sprawdza, czy podany adres wirtualny (np. CR2) wpada w guard page stosu danego procesu.

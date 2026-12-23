@@ -2526,6 +2526,7 @@ void _start() {
         "Wpisz 'pomoc', aby zobaczyć polecenia.\n"
     );
 
+    /* Faza 4C-D: bufor wiersza na stercie procesu (jak g_linie), nie w ramce _start (6896 B > 6144 B). */
     // Jeden bufor nalezacy do tej instancji powloki, przez cala petle polecen.
     // _start nie wraca; zakonczenie procesu odzyskuje jego sterte.
     char* const linia = new char[SHELL_INPUT_CAPACITY]{};

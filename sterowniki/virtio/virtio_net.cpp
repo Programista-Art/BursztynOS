@@ -17,20 +17,11 @@
 #include <cstdlib>
 #include <cstring>
 
-extern bool host_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages);
-extern void host_dma_free(void* vaddr, uint64_t paddr, size_t pages);
 extern void host_klog(const char* msg);
 extern uint64_t host_czas_monotoniczny_ns(void);
 
 #define net_klog host_klog
 
-static bool net_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    return host_dma_alloc(size, alignment, vaddr, paddr, pages);
-}
-
-static void net_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    host_dma_free(vaddr, paddr, pages);
-}
 
 static inline uint64_t net_monotonic_ns(void) {
     return host_czas_monotoniczny_ns();
@@ -44,24 +35,6 @@ static inline uint64_t net_monotonic_ns(void) {
 
 #define net_klog klog_serial
 
-static bool net_dma_alloc(size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
-    DmaBuffer dma{};
-    if (!dma_allocate(size, alignment, &dma)) {
-        return false;
-    }
-    *vaddr = dma.virtual_address;
-    *paddr = dma.physical_address;
-    *pages = dma.page_count;
-    return true;
-}
-
-static void net_dma_free(void* vaddr, uint64_t paddr, size_t pages) {
-    DmaBuffer dma{};
-    dma.virtual_address = vaddr;
-    dma.physical_address = paddr;
-    dma.page_count = pages;
-    dma_release(&dma);
-}
 
 static inline uint64_t net_monotonic_ns(void) {
     if (hpet_dostepny()) {
@@ -70,6 +43,20 @@ static inline uint64_t net_monotonic_ns(void) {
     return 0;
 }
 #endif
+
+/* VIRTIO-R: deskryptor DmaBuffer wlasciciela = jedyne prawo zwolnienia; vaddr/paddr/pages to widoki. */
+static bool net_dma_alloc(VirtioPciDevice* dev, DmaBuffer* d, size_t size, size_t alignment, void** vaddr, uint64_t* paddr, size_t* pages) {
+    if (!virtio_dma_przydziel(dev, size, alignment, d)) return false;
+    *vaddr = d->virtual_address;
+    *paddr = d->physical_address;
+    *pages = d->page_count;
+    return true;
+}
+
+/* true = zwolnienie potwierdzone; false = deskryptor zaparkowany w urzadzeniu (terminalnym). Widoki zeruje wolajacy. */
+static bool net_dma_free(VirtioPciDevice* dev, DmaBuffer* d) {
+    return virtio_dma_zwolnij(dev, d);
+}
 
 /*
  * Prawdziwe, nieoptymalizowalne przez kompilator zerowanie pamieci z danymi wrazliwymi.
@@ -319,18 +306,19 @@ static bool virtio_net_reset_locked(VirtioNetDriver* drv) {
     }
 
     // Krok 4: Zwolnienie lub kwarantanna pamieci DMA
+    bool dma_ok = true;   // VIRTIO-R
     if (reset_confirmed) {
         if (drv->rx_vq) {
-            virtqueue_destroy(drv->rx_vq);
+            dma_ok = virtqueue_destroy(drv->rx_vq) && dma_ok;
             drv->rx_vq = nullptr;
         }
         if (drv->tx_vq) {
-            virtqueue_destroy(drv->tx_vq);
+            dma_ok = virtqueue_destroy(drv->tx_vq) && dma_ok;
             drv->tx_vq = nullptr;
         }
         if (drv->rx_dma_vaddr) {
             net_secure_zero(drv->rx_dma_vaddr, drv->rx_dma_size);
-            net_dma_free(drv->rx_dma_vaddr, drv->rx_dma_paddr, drv->rx_dma_pages);
+            dma_ok = net_dma_free(drv->dev, &drv->rx_dma) && dma_ok;
             drv->rx_dma_vaddr = nullptr;
             drv->rx_dma_paddr = 0;
             drv->rx_dma_pages = 0;
@@ -339,7 +327,7 @@ static bool virtio_net_reset_locked(VirtioNetDriver* drv) {
         }
         if (drv->tx_dma_vaddr) {
             net_secure_zero(drv->tx_dma_vaddr, drv->tx_dma_size);
-            net_dma_free(drv->tx_dma_vaddr, drv->tx_dma_paddr, drv->tx_dma_pages);
+            dma_ok = net_dma_free(drv->dev, &drv->tx_dma) && dma_ok;
             drv->tx_dma_vaddr = nullptr;
             drv->tx_dma_paddr = 0;
             drv->tx_dma_pages = 0;
@@ -354,7 +342,7 @@ static bool virtio_net_reset_locked(VirtioNetDriver* drv) {
         drv->has_error = false;
         drv->link_up = false;
         drv->net_dev = NetworkDevice{};
-        return true;
+        return dma_ok;
     } else {
         // KWARANTANNA DMA: Brak potwierdzenia zatrzymania silnika urzadzenia.
         // Pamiec DMA nie moze wrocic do ogolnej puli.
@@ -788,7 +776,7 @@ bool virtio_net_init(VirtioPciDevice* dev) {
     // Krok 4: Alokacja pamieci DMA dla RX i TX
     const size_t rx_dma_size = rx_count * VIRTIO_NET_BUFFER_SIZE;
     if (!drv->rx_dma_vaddr) {
-        if (!net_dma_alloc(rx_dma_size, 4096, &drv->rx_dma_vaddr, &drv->rx_dma_paddr, &drv->rx_dma_pages)) {
+        if (!net_dma_alloc(dev, &drv->rx_dma, rx_dma_size, 4096, &drv->rx_dma_vaddr, &drv->rx_dma_paddr, &drv->rx_dma_pages)) {
             net_klog("[VIRTIO-NET] DMA alloc failed for RX buffers");
             virtqueue_destroy(drv->tx_vq);
             virtqueue_destroy(drv->rx_vq);
@@ -804,9 +792,9 @@ bool virtio_net_init(VirtioPciDevice* dev) {
 
     const size_t tx_dma_size = tx_count * VIRTIO_NET_BUFFER_SIZE;
     if (!drv->tx_dma_vaddr) {
-        if (!net_dma_alloc(tx_dma_size, 4096, &drv->tx_dma_vaddr, &drv->tx_dma_paddr, &drv->tx_dma_pages)) {
+        if (!net_dma_alloc(dev, &drv->tx_dma, tx_dma_size, 4096, &drv->tx_dma_vaddr, &drv->tx_dma_paddr, &drv->tx_dma_pages)) {
             net_klog("[VIRTIO-NET] DMA alloc failed for TX buffers");
-            net_dma_free(drv->rx_dma_vaddr, drv->rx_dma_paddr, drv->rx_dma_pages);
+            net_dma_free(dev, &drv->rx_dma);
             drv->rx_dma_vaddr = nullptr;
             virtqueue_destroy(drv->tx_vq);
             virtqueue_destroy(drv->rx_vq);
@@ -895,6 +883,7 @@ bool virtio_net_init(VirtioPciDevice* dev) {
 
         if (virtqueue_submit(drv->rx_vq, &buf, 1, reinterpret_cast<void*>(uintptr_t(i))) < 0) {
             net_klog("[VIRTIO-NET] Failed to pre-post RX buffer");
+            drv->dev = dev;   // VIRTIO-R: reset urzadzenia (i MSI-X) PRZED zwolnieniem DMA; bez tego brak wyciszenia
             virtio_net_reset_locked(drv);
             virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
             return false;
@@ -916,6 +905,7 @@ bool virtio_net_init(VirtioPciDevice* dev) {
     virtio_pci_set_status(dev, virtio_pci_get_status(dev) | VIRTIO_STATUS_DRIVER_OK);
     if ((virtio_pci_get_status(dev) & VIRTIO_STATUS_DRIVER_OK) == 0) {
         net_klog("[VIRTIO-NET] Device rejected DRIVER_OK");
+        drv->dev = dev;   // VIRTIO-R: zapis DRIVER_OK mogl uaktywnic DMA - potwierdzony reset przed zwolnieniem
         virtio_net_reset_locked(drv);
         virtio_pci_set_status(dev, VIRTIO_STATUS_FAILED);
         return false;

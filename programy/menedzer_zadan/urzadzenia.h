@@ -102,13 +102,13 @@ public:
         const bool zegar = (n.flagi & BWS_URZ_ZEGAR) && n.czas_ns;
         const uint64_t dt = zegar && ma_poprzednia_ && n.czas_ns > poprz_ns_ ? n.czas_ns - poprz_ns_ : 0;
 
-        // Etapy nie wywoluja BWS ani callbackow. Zatwierdzenie dyskow przed
-        // siecia konczy czas zycia nd; tablice nie wspolistnieja na stosie.
-        {
-        Dysk nd[BWS_URZ_MAKS_DYSKOW];
+        /* Faza 4C-D: tablice robocze sa polami instancji (sterta procesu), nie lokalnymi tablicami na stosie
+         * (ramka 11824 B > 6144 B). Stare dane pozostaja w dyski_/sieci_ do chwili zatwierdzenia ponizej. */
+        Dysk* const nd = nowe_dyski_;
         for (uint32_t i = 0; i < n.liczba_dyskow; ++i) {
             const BwsDyskInfoV1& w = o.dyski[i];
             Dysk& d = nd[i];
+            d = Dysk{};
             const Dysk* s = znajdz_dysk(w.id);
             if (s) { d.h_odczyt = s->h_odczyt; d.h_zapis = s->h_zapis; }
             d.info = w;
@@ -136,14 +136,11 @@ public:
             }
             d.h_odczyt.dodaj(kib_na_s(d.odczyt_bps)); d.h_zapis.dodaj(kib_na_s(d.zapis_bps));
         }
-        for (uint32_t i = 0; i < n.liczba_dyskow; ++i) dyski_[i] = nd[i];
-        liczba_dyskow_ = n.liczba_dyskow;
-        }
-        {
-        Siec ns_[BWS_URZ_MAKS_SIECI];
+        Siec* const ns_ = nowe_sieci_;
         for (uint32_t i = 0; i < n.liczba_sieci; ++i) {
             const BwsSiecInfoV1& w = o.sieci[i];
             Siec& d = ns_[i];
+            d = Siec{};
             const Siec* s = znajdz_siec(w.id);
             if (s) { d.h_rx = s->h_rx; d.h_tx = s->h_tx; }
             d.info = w;
@@ -154,9 +151,6 @@ public:
                       na_sekunde(w.rx_pakiety, p.rx_pakiety, dt, &d.rx_pps) && na_sekunde(w.tx_pakiety, p.tx_pakiety, dt, &d.tx_pps);
             if (!d.tempo) { d.rx_bps = d.tx_bps = d.rx_pps = d.tx_pps = 0; continue; }
             d.h_rx.dodaj(kib_na_s(d.rx_bps)); d.h_tx.dodaj(kib_na_s(d.tx_bps));
-        }
-        for (uint32_t i = 0; i < n.liczba_sieci; ++i) sieci_[i] = ns_[i];
-        liczba_sieci_ = n.liczba_sieci;
         }
         Grafika ng{};
         const bool jest_grafika = n.liczba_grafiki > 0 && o.grafika[0].backend != 0;
@@ -183,6 +177,10 @@ public:
             }
         }
 
+        for (uint32_t i = 0; i < n.liczba_dyskow; ++i) dyski_[i] = nd[i];
+        liczba_dyskow_ = n.liczba_dyskow;
+        for (uint32_t i = 0; i < n.liczba_sieci; ++i) sieci_[i] = ns_[i];
+        liczba_sieci_ = n.liczba_sieci;
         grafika_ = ng;
         ma_grafike_ = jest_grafika;
         naglowek_ = n;
@@ -211,6 +209,8 @@ private:
     Dysk dyski_[BWS_URZ_MAKS_DYSKOW];
     Siec sieci_[BWS_URZ_MAKS_SIECI];
     Grafika grafika_{};
+    Dysk nowe_dyski_[BWS_URZ_MAKS_DYSKOW];   // robocze (zastosuj), tylko w obrebie jednego wywolania
+    Siec nowe_sieci_[BWS_URZ_MAKS_SIECI];
     uint32_t liczba_dyskow_ = 0, liczba_sieci_ = 0;
     bool ma_grafike_ = false, ma_poprzednia_ = false;
     BwsUrzadzeniaNaglowek naglowek_{};

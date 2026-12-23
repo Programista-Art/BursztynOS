@@ -35,6 +35,9 @@
 #include "scheduler.h"
 #include "fpu.h"
 #include "stos_jadra.h"
+#include "jadro/fs/wybor_slotu_procesu.h"
+#include "sprzatanie_procesu.h"
+namespace RezerwacjaTerminalna = SprzatanieProcesu::RezerwacjaTerminalna;
 #include "stack_protector.h"
 #include "bur_v2.h"
 #include "entropia.h"
@@ -66,14 +69,15 @@ extern bool skopiuj_string_z_uzytkownika(
 );
 
 /*
- * Opcjonalny hook VMM. Jezeli zostanie zaimplementowany, loader moze
- * calkowicie usunac niedokonczona przestrzen adresowa po bledzie.
- *
- * Bez tej funkcji loader porzuca niedokonczone PML4 zamiast ryzykowac
- * zwolnienie ramek nadal wskazywanych przez tablice stron.
+ * Faza 6-S.5a-LOADER-OWN-FIX (D-1): sprzatanie przestrzeni po bledzie uzywa SPRAWDZONEGO interfejsu VMM (wynik 0..4,
+ * pamiec.h; slaby symbol jak w scheduler.cpp). Brak symbolu NIE jest zniszczeniem (WYNIK_BRAK_HOOKA). Wrapper void
+ * ZniszczPrzestrzenAdresowaProcesu (vmm.cpp) pozostaje dla innych uzytkownikow; loader go nie uzywa.
  */
-extern "C" void ZniszczPrzestrzenAdresowaProcesu(void* pml4)
+extern "C" int VmmZniszczPrzestrzenProcesuSprawdzona(void* pml4)
     __attribute__((weak));
+/* scheduler.cpp: przejecie rezerwacji loadera jako rekordu terminalnego (istniejacy mechanizm BladTerminalny). */
+extern "C" bool scheduler_rezerwacja_loadera_terminalna(int pid, void* przestrzen, void* baza_stosu_jadra,
+                                                        int wynik_vmm, uint8_t etap_loadera);
 
 proces_t aktywny_proces;
 #endif // !BURSZTYN_LOADER_HOST_TEST
@@ -572,14 +576,11 @@ static int zarezerwuj_slot_procesu(
         return -2;
     }
 
-    int pid = -1;
-
-    for (int i = 1; i < MAKS_PROCESOW; ++i) {
-        if (tablica_procesow[i].stan == PROCES_PUSTY) {
-            pid = i;
-            break;
-        }
-    }
+    /* VIRTIO-R: slot PUSTY z terminalnym stosem Ring 0 nie jest wybierany (wybor_slotu_procesu.h). */
+    const int pid = WyborSlotuProcesu::wybierz(
+        MAKS_PROCESOW,
+        [](int i) { return tablica_procesow[i].stan == PROCES_PUSTY; },
+        [](int i) { return stos_jadra_slot_terminalny(i); });
 
     if (pid >= 0) {
         proces_t& proces = tablica_procesow[pid];
@@ -935,8 +936,29 @@ extern "C" void bur_formatuj_blad(char* out, size_t cap, const char* path,
     };
     const auto& n = obraz.naglowek;
     const bool header = obraz.bajty_naglowka == sizeof(n);
-    const bool magic = obraz.bajty_naglowka >= 4 && n.magia[0] == 'B' &&
-        n.magia[1] == 'U' && n.magia[2] == 'R' && n.magia[3] == 0;
+    const bool bur = obraz.bajty_naglowka >= 4 && n.magia[0] == 'B' && n.magia[1] == 'U' && n.magia[2] == 'R';
+    const bool magic = bur && n.magia[3] == 0;
+    // Faza 4C-D: obraz BUR v2 ("BUR\x02") ma inny uklad naglowka - pola v1 bylyby blednie zinterpretowane.
+    const bool magic_v2 = bur && n.magia[3] == 0x02;
+    if (magic_v2) {
+        const uint8_t* b = reinterpret_cast<const uint8_t*>(&n);
+        auto le = [&](size_t off, size_t len) { uint64_t v = 0; for (size_t i = 0; i < len && off + i < sizeof(n); ++i) v |= uint64_t(b[off + i]) << (8 * i); return v; };
+        str("[BUR FAIL] path='");
+        for (size_t i = 0; path && path[i] && pos + 1 < cap; ++i) {
+            const unsigned char c = path[i];
+            out[pos++] = c < 32 || c == '\'' ? '?' : c;
+        }
+        out[pos] = 0;
+        str("' file="); num(obraz.rozmiar);
+        str(" max="); num(BUR_MAKS_ROZMIAR_PLIKU);
+        str(" magic=ok version=v2 header="); str(obraz.bajty_naglowka == sizeof(n) ? "complete" : "truncated");
+        str(" v2_wersja="); num(le(4, 2));
+        str(" v2_flagi=0x"); num(le(12, 4), 16);
+        str(" text_off=0x"); num(le(32, 8), 16);
+        str(" text_size="); num(le(40, 8));
+        str(" reason="); str(obraz.blad ? obraz.blad : "unspecified-launch-failure");
+        return;
+    }
     uint64_t data = 0, mapped = 0;
     if (header && n.dane_przesuniecie <= obraz.rozmiar) {
         data = obraz.rozmiar - n.dane_przesuniecie;
@@ -992,10 +1014,20 @@ static bool mapuj_segment_z_pliku(
      */
     const bool wykonuj = (flagi & FLAGA_ZAPIS) == 0;
 
+    /*
+     * Faza 4C-S2: ramka kodu pochodzi ze strefy kodu (stan INICJALIZACJA - zapis wylacznie przez alias nadzorcy
+     * RW+NX), jest pieczetowana (zadnego zapisywalnego aliasu) PRZED mapowaniem U+X; bez pieczeci VMM odrzuca
+     * mapowanie wykonywalne. Bledy: VmmZwolnijRamkeKodu (nigdy ZwolnijRamke dla ramki kodu).
+     */
+    auto zwolnij = [wykonuj](void* r) {
+        if (wykonuj) (void)VmmZwolnijRamkeKodu(r);
+        else ZwolnijRamke(r);
+    };
+
     uint64_t przesuniecie = 0;
 
     while (przesuniecie < rozmiar_w_pamieci) {
-        void* ramka = ZaalokujRamke();
+        void* ramka = wykonuj ? VmmZaalokujRamkeKodu() : ZaalokujRamke();
         if (!ramka) return false;
 
         const uint64_t pa = reinterpret_cast<uint64_t>(ramka);
@@ -1007,7 +1039,7 @@ static bool mapuj_segment_z_pliku(
         );
 
         if (!cel) {
-            ZwolnijRamke(ramka);
+            zwolnij(ramka);
             return false;
         }
 
@@ -1034,7 +1066,12 @@ static bool mapuj_segment_z_pliku(
         /*
          * Dane zapisujemy do fizycznej ramki PRZED mapowaniem.
          * Dzieki temu segment kodu mozna od razu zmapowac bez FLAGA_ZAPIS.
+         * Faza 4C-S2: po ostatnim zapisie - pieczec (W=0 aliasom HHDM/tozsamosci), dopiero potem U+X.
          */
+        if (wykonuj && !VmmZapieczetujRamkeKodu(ramka)) {
+            zwolnij(ramka);
+            return false;
+        }
         if (!VmmMapujNowaStroneWPrzestrzeniProcesu(
             pml4,
             reinterpret_cast<void*>(
@@ -1042,7 +1079,7 @@ static bool mapuj_segment_z_pliku(
             ramka,
             (flagi & FLAGA_ZAPIS) != 0,
             wykonuj)) {
-            ZwolnijRamke(ramka);
+            zwolnij(ramka);
             return false;
         }
 
@@ -1112,20 +1149,73 @@ static void wyzeruj_rame_rejestrow(
     }
 }
 
-static void posprzataj_przestrzen_po_bledzie(
+/*
+ * LOADER-OWN-FIX (D-1): zniszczenie przestrzeni z JAWNYM wynikiem VmmZniszczPrzestrzenProcesuSprawdzona
+ * (0 zniszczona, 1 aktywna, 2 niepoprawna, 3 VMM niegotowy, 4 zatrzymana). Brak slabego symbolu -> WYNIK_BRAK_HOOKA
+ * (nierozstrzygniete, nigdy sukces). Wywolujacy zawsze przekazuje przestrzen utworzona w tym wywolaniu loadera.
+ */
+static int posprzataj_przestrzen_po_bledzie(
     void* pml4_procesu
 ) {
-    if (!pml4_procesu) return;
+    if (!pml4_procesu) return RezerwacjaTerminalna::WYNIK_BRAK_PRZESTRZENI;
+    if (!VmmZniszczPrzestrzenProcesuSprawdzona) return RezerwacjaTerminalna::WYNIK_BRAK_HOOKA;
+    return VmmZniszczPrzestrzenProcesuSprawdzona(pml4_procesu);
+}
 
-    /*
-     * Slaby symbol pozwala wdrozyc poprawne zwalnianie drzewa stron
-     * bez uzalezniania obecnej wersji loadera od nowego API VMM.
-     */
-    if (ZniszczPrzestrzenAdresowaProcesu) {
-        ZniszczPrzestrzenAdresowaProcesu(
-            pml4_procesu
-        );
+/*
+ * LOADER-OWN-FIX (D-1): wycofanie niepublikowanego procesu po bledzie, gdy przestrzen adresowa juz istnieje.
+ *   wynik 0  - dotychczasowe sprzatanie bez zmian: stos Ring 0 (rekord terminalny stosu przy odmowie PMM, slot stosu
+ *              pomijany przez WyborSlotuProcesu) i zwolnienie rezerwacji.
+ *   wynik != 0 - NIEUDANE SPRZATANIE NIE WYMAZUJE WLASNOSCI: rezerwacja NIE wraca do puli. Stos Ring 0 zwalniany
+ *              (sprawdzonym wariantem) tylko przy potwierdzonym stanie przestrzeni (4: zatrzymana, zarejestrowana,
+ *              nieaktywna); przy wyniku nierozstrzygnietym stos zostaje w rekordzie. Slot przechodzi w istniejacy stan
+ *              terminalny schedulera (KONCZACY + zasoby_do_zwolnienia.blad_terminalny) z PID, generacja, przestrzenia,
+ *              klasyfikacja i etapem bledu. Bez ponowien.
+ */
+static void zatrzymaj_rezerwacje_terminalnie(
+    int pid,
+    void* pml4_procesu,
+    void* baza_stosu_jadra,
+    int wynik,
+    uint8_t etap
+) {
+    if (pid <= 0 || pid >= MAKS_PROCESOW) return;
+
+    const StanPrzerwan stan = wylacz_przerwania();
+    zablokuj_loader();
+    argument_startowy_procesu[pid][0] = '\0';
+    /* Retencja dotyczy WYLACZNIE pamieci. Proces nigdy nie ruszy, a slot nie wroci do puli, wiec czlonkostwo w domenie
+     * PZB, delegacje i tozsamosc obrazu sa zwalniane tutaj - jak w zwolnij_rezerwacje_procesu i przy zwyklym
+     * zakonczeniu. Inaczej domena rodzica mialaby na stale martwego czlonka. Przed przejeciem: generacja bez zmian. */
+    PzbDomeny::usun(pid);
+    g_tarcza_zweryfikowana[pid] = 0;
+    TozsamoscObrazu::tabela.usun(uint32_t(pid));
+    const bool przejeta = scheduler_rezerwacja_loadera_terminalna(pid, pml4_procesu, baza_stosu_jadra, wynik, etap);
+    odblokuj_loader();
+    przywroc_przerwania(stan);
+
+    /* Fail-closed: bez przejecia slot pozostaje ZABLOKOWANY (niepublikowany, nieuruchamialny, nie PUSTY); scheduler
+     * zapisal wtedy tozsamosc nowego zasobu w polach tej rezerwacji (PID, generacja) - sciezka niedostepna przy
+     * poprawnym dzialaniu (raport LOADER-OWN-FIX). */
+    if (!przejeta) wypisz_log("[LOADER] BLAD: rezerwacja nieprzejeta terminalnie - slot pozostaje ZABLOKOWANY");
+}
+
+static void wycofaj_proces_po_bledzie(
+    int pid,
+    void* pml4_procesu,
+    uint64_t baza_stosu_jadra,
+    uint8_t etap
+) {
+    const int wynik = posprzataj_przestrzen_po_bledzie(pml4_procesu);
+    if (wynik == RezerwacjaTerminalna::WYNIK_ZNISZCZONA) {
+        stos_jadra_zwolnij(pid);
+        zwolnij_rezerwacje_procesu(pid);
+        return;
     }
+    bool stos_zwolniony = false;
+    if (RezerwacjaTerminalna::stos_mozna_zwolnic(wynik)) stos_zwolniony = stos_jadra_zwolnij_sprawdzone(pid);
+    zatrzymaj_rezerwacje_terminalnie(pid, pml4_procesu,
+        stos_zwolniony ? nullptr : reinterpret_cast<void*>(baza_stosu_jadra), wynik, etap);
 }
 
 } // namespace
@@ -1157,33 +1247,39 @@ struct ProbaUruchomienia {
 static bool mapuj_segment_v2(void* pml4, uint64_t va, uint64_t mem, const uint8_t* src,
     uint64_t bytes, uint64_t flags, const NaglowekBurV2& n,
     const BurV2Relokacja* reloc, uint64_t base, bool data_segment = false) {
+    // Faza 4C-S2: segment bez NX (tekst) - ramki strefy kodu, pieczec przed mapowaniem U+X (jak w BUR v1).
+    const bool kod = (flags & VMM_FLAGA_NX) == 0;
+    auto zwolnij = [kod](void* r) {
+        if (kod) (void)VmmZwolnijRamkeKodu(r);
+        else ZwolnijRamke(r);
+    };
     uint32_t next = 0;
     for (uint64_t off = 0; off < mem; off += 4096) {
-        void* frame = ZaalokujRamke();
+        void* frame = kod ? VmmZaalokujRamkeKodu() : ZaalokujRamke();
         if (!frame) return false;
         auto* dst = static_cast<uint8_t*>(FizycznyZakresDoWirtualnego(
             reinterpret_cast<uint64_t>(frame), 4096));
-        if (!dst) { ZwolnijRamke(frame); return false; }
+        if (!dst) { zwolnij(frame); return false; }
         for (uint64_t j = 0; j < 4096; ++j)
             dst[j] = off + j < bytes ? src[off+j] : 0;
         if (data_segment) while (next < n.reloc_liczba &&
             reloc[next].offset_w_obrazie < n.dane_rva + off + 4096) {
             uint64_t value = 0; size_t width = 0;
             if (bur_v2_oblicz_wartosc_relokacji(n, reloc[next], base, &value, &width) != BUR_V2_OK) {
-                ZwolnijRamke(frame); return false;
+                zwolnij(frame); return false;
             }
             const uint64_t in_page = reloc[next].offset_w_obrazie - n.dane_rva - off;
-            if (in_page > 4096 - width) { ZwolnijRamke(frame); return false; }
+            if (in_page > 4096 - width) { zwolnij(frame); return false; }
             for (size_t j = 0; j < width; ++j) dst[in_page+j] = value >> (8*j);
             ++next;
         }
+        if (kod && !VmmZapieczetujRamkeKodu(frame)) { zwolnij(frame); return false; }
         if (!VmmMapujStroneBurV2WPrzestrzeni(pml4, reinterpret_cast<void*>(va+off), frame, flags)) {
-            ZwolnijRamke(frame); return false;
+            zwolnij(frame); return false;
         }
     }
     return true;
 }
-
 
 static bool uruchom_program_z_pliku_impl(
     const char* sciezka_pliku,
@@ -1655,12 +1751,8 @@ static bool uruchom_program_z_pliku_impl(
     }
 
     if (!mapowanie_ok) {
-        posprzataj_przestrzen_po_bledzie(
-            pml4_procesu
-        );
-
-        stos_jadra_zwolnij(pid);
-        zwolnij_rezerwacje_procesu(pid);
+        wycofaj_proces_po_bledzie(pid, pml4_procesu, baza_stosu_jadra,
+                                  RezerwacjaTerminalna::ETAP_MAPOWANIE);
         return false;
     }
 #if BURSZTYNDIAGTESTDZWIEKU
@@ -1698,11 +1790,8 @@ static bool uruchom_program_z_pliku_impl(
             pml4_procesu,
             &pml4_procesu_fiz)) {
         proba.obraz.blad = "process-cr3-translation-failed";
-        posprzataj_przestrzen_po_bledzie(
-            pml4_procesu
-        );
-        stos_jadra_zwolnij(pid);
-        zwolnij_rezerwacje_procesu(pid);
+        wycofaj_proces_po_bledzie(pid, pml4_procesu, baza_stosu_jadra,
+                                  RezerwacjaTerminalna::ETAP_CR3);
         return false;
     }
 
@@ -1744,6 +1833,10 @@ static bool uruchom_program_z_pliku_impl(
 
     if (!kopiuj_argument_startowy(
             argument_startowy_procesu[pid], bezpieczny_argument)) {
+        /* Faza 4C-S2: porazka po zmapowaniu obrazu nie moze zostawic przestrzeni z zapieczetowanymi ramkami kodu. */
+        proba.obraz.blad = "start-argument-copy-failed";
+        wycofaj_proces_po_bledzie(pid, pml4_procesu, baza_stosu_jadra,
+                                  RezerwacjaTerminalna::ETAP_ARGUMENT);
         return false;
     }
 

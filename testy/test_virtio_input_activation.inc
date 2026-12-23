@@ -2,13 +2,15 @@
 bool CzyRamkaWolna(uint64_t);
 struct InitMultiboot {
     std::vector<uint64_t> words{0};
+    bool publikuj_hhdm = true;   // VIRTIO-R: false = stan wczesnego rozruchu (przed publikacja HHDM przez VMM)
     void append(const void* bytes, size_t size) {
         const auto old=words.size(); words.resize(old+(size+7)/8,0);
         std::memcpy(words.data()+old,bytes,size);
     }
+    // R1A: drugi wpis opisuje RAM pod obrazem jadra (host: 1..2 MiB); bez niego PMM odrzuca kontrakt (obraz poza RAM).
     void ram(uint64_t start,uint64_t size,uint32_t type=1) {
-        struct __attribute__((packed)) {uint32_t type,size,entry_size,version; WpisMapyPamieciMB2 entry;}
-            tag{6,40,24,0,{start,size,type,0}};
+        struct __attribute__((packed)) {uint32_t type,size,entry_size,version; WpisMapyPamieciMB2 entry,kernel;}
+            tag{6,64,24,0,{start,size,type,0},{0x100000,0x100000,1,0}};
         append(&tag,sizeof(tag));
     }
     void module(uint32_t start,uint32_t end) {
@@ -23,6 +25,9 @@ struct InitMultiboot {
         const uint32_t end[]={0,8};append(end,sizeof(end));
         words[0]=words.size()*8;
         InicjalizujPMM(reinterpret_cast<uintptr_t>(words.data()));
+        // VIRTIO-R: sterowniki dzialaja po publikacji HHDM przez VMM (BOOT-SAFE R-B1: przed publikacja PMM zatrzymuje
+        // zwalniane ramki). Bez publikacji fikstura testowala stan nieosiagalny dla sterownikow.
+        if (publikuj_hhdm) PmmUstawDirectMapAktywny();
     }
 };
 

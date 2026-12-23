@@ -6,12 +6,16 @@
 #include "stos_jadra.h"
 #include "podpis_paczki.h"
 #include "tozsamosc_runtime.h"
+#include "tozsamosc_produktu.h"
 #include "pzb_domeny.h"
 #include "mbedtls/sha256.h"
 #include "bur_v2.h"
 #include "uklad_procesu.h"
 #include "vmm_zakres.h"
+#include "ramki_kodu.h"
 #include "blob_skompresowany.h"
+#include "sprzatanie_procesu.h"
+#include "zakonczenie_procesu.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -61,7 +65,43 @@ void* ZaalokujRamke() {
     void* p = std::aligned_alloc(4096, 4096);
     if (p) { std::memset(p, 0xa5, 4096); frames.insert(p); } return p;
 }
-void ZwolnijRamke(void* p) { CHECK(frames.erase(p) == 1); std::free(p); }
+static void straznik_pmm(void* p);
+static std::set<void*>* freed_log = nullptr;   // LOADER-OWN-FIX: ramki zwrocone do "PMM" w obserwowanym oknie
+void ZwolnijRamke(void* p) { straznik_pmm(p); CHECK(frames.erase(p) == 1); if (freed_log) freed_log->insert(p); std::free(p); }
+/*
+ * Faza 4C-S2: atrapa strefy kodu. Stan ramki kodu jest sledzony w tescie, a decyzje o mapowaniu podejmuje
+ * PRODUKCYJNA polityka RamkiKodu::mapowanie_dozwolone (mapuj_strone_wewnetrznie ponizej). Sprawdza kolejnosc w
+ * loaderze: alokacja ze strefy -> wypelnienie -> pieczec -> U+X; sciezki bledow nie zwalniaja zmapowanej ramki kodu.
+ */
+static std::map<void*, RamkiKodu::Stan> code_frames;
+static std::map<void*, int> code_refs;
+/* Model straznika PMM (pmm_ustaw_straznika_zwalniania): zwykle ZwolnijRamke ramki kodu jest bledem. */
+static void straznik_pmm(void* p) { CHECK(!code_frames.count(p)); }
+extern "C" void* VmmZaalokujRamkeKodu() {
+    void* p = ZaalokujRamke();
+    if (p) code_frames[p] = RamkiKodu::Stan::INICJALIZACJA;
+    return p;
+}
+extern "C" bool VmmZapieczetujRamkeKodu(void* p) {
+    auto it = code_frames.find(p);
+    CHECK(it != code_frames.end() && it->second == RamkiKodu::Stan::INICJALIZACJA);
+    if (it == code_frames.end() || it->second != RamkiKodu::Stan::INICJALIZACJA) return false;
+    it->second = RamkiKodu::Stan::ZAPIECZETOWANA;
+    return true;
+}
+extern "C" bool VmmZwolnijRamkeKodu(void* p) {
+    auto it = code_frames.find(p);
+    CHECK(it != code_frames.end());
+    if (it == code_frames.end() || code_refs[p] != 0) return false;
+    code_frames.erase(it);
+    code_refs.erase(p);
+    ZwolnijRamke(p);
+    return true;
+}
+static RamkiKodu::Stan code_state(uint64_t pa) {
+    auto it = code_frames.find(reinterpret_cast<void*>(pa));
+    return it == code_frames.end() ? RamkiKodu::Stan::ZWYKLA : it->second;
+}
 void* FizycznyZakresDoWirtualnego(uint64_t p, size_t n) {
     CHECK(n <= 4096); CHECK(frames.count(reinterpret_cast<void*>(p)) == 1);
     return reinterpret_cast<void*>(p);
@@ -79,9 +119,11 @@ struct BlokadaVMM { ~BlokadaVMM() {} };
 static uint64_t* pml4_z_cr3() { return static_cast<uint64_t*>(current_root); }
 /* The loader resets per-process FPU state; the host has no hardware to reset. */
 void fpu_reset_process(int) {}
+/* LOADER-OWN-FIX: generacja procesu jak w scheduler.cpp (monotoniczna, nadawana przy kazdej rezerwacji slotu). */
+static uint64_t (&generacja)[MAKS_PROCESOW] = generations; static uint64_t nastepna_generacja = 1;
 extern "C" void scheduler_nowy_proces_w_slocie(int pid) {
     CHECK(pid > 0 && pid < MAKS_PROCESOW);
-    ++generations[pid];
+    generations[pid] = nastepna_generacja++;
 }
 extern "C" bool tozsamosc_systemowa_zweryfikuj(const char*, const uint8_t*, uint64_t) {
     return false;
@@ -135,6 +177,13 @@ PodpisPaczkiWynik podpis_paczki_weryfikuj_kontekst(const char* path,WeryfikacjaO
 bool tozsamosc_systemowa_weryfikuj_kontekst(const char* path,WeryfikacjaObrazu& k){
     return tozsamosc_systemowa_zweryfikuj(path,k.dane,k.rozmiar);
 }
+/* Zastepnik weryfikatora tozsamosci produktu (5B3), hermetyczny jak podpisy powyzej: zawsze odmowa (fail-closed),
+ * wiec loader idzie sciezka "brak potwierdzonej tozsamosci produktu". Prawdziwa kryptografie i odczyt dokumentu
+ * sprawdza testy/test_tozsamosc_5b3.py. */
+namespace TozsamoscProduktu {
+Stan waliduj(const Konfiguracja&, Zaufanie&) { return Stan::CryptoNiedostepne; }
+Wynik rozstrzygnij(const Bufor*, size_t, const Zaufanie&, const Obraz&) { return {}; }
+}
 extern "C" const char* podpis_paczki_blad(PodpisPaczkiWynik) {
     return "ok";
 }
@@ -158,7 +207,11 @@ static bool mapuj_strone_wewnetrznie(uint64_t* root, uint64_t address, uint64_t 
     CHECK(!(address & 4095)); CHECK(frames.count(reinterpret_cast<void*>(pa)));
     if (!map_budget) return false;
     if (map_budget > 0) --map_budget;
+    const bool user = (flags & FLAGA_USER) != 0;
+    const bool exec = user && !(flags & PTE_NX);
+    if (!RamkiKodu::mapowanie_dozwolone(code_state(pa), user, (flags & FLAGA_ZAPIS) != 0, exec)) return false;
     CHECK(spaces[root].emplace(address, Page{reinterpret_cast<uint8_t*>(pa), flags}).second);
+    if (code_state(pa) == RamkiKodu::Stan::ZAPIECZETOWANA) ++code_refs[reinterpret_cast<void*>(pa)];
     return true;
 }
 #include "../.hda-test/repair/vmm_actual.inc"
@@ -167,19 +220,70 @@ void* UtworzPrzestrzenAdresowaProcesu() {
 }
 void UstawPrzestrzenAdresowa(void* root) { current_root = root; }
 extern "C" void* PobierzAktualnePML4() { return current_root; }
+static bool fail_translation = false;   // LOADER-OWN-FIX: wymuszony blad translacji CR3 (loader.cpp, druga sciezka)
 bool WirtualnyDoFizycznego(const void* root, uint64_t* out) {
+    if (fail_translation) return false;
     *out = reinterpret_cast<uint64_t>(root); return true;
 }
-extern "C" void ZniszczPrzestrzenAdresowaProcesu(void* root) {
-    CHECK(root != current_root);
-    for (auto& item : spaces.at(root)) ZwolnijRamke(item.second.bytes);
+/*
+ * LOADER-OWN-FIX: atrapa SPRAWDZONEGO interfejsu VMM (VmmZniszczPrzestrzenProcesuSprawdzona, vmm.cpp) z wymuszanym
+ * wynikiem. Wynik 0 = rzeczywiste zniszczenie atrapy (ramki do "PMM"). Wynik 4 = jak VMM przy odmowie PMM: hierarchia
+ * NIE jest niszczona, ramki pozostaja zajete, przestrzen pozostaje zarejestrowana (retained_spaces). Wyniki 1/2/3 i
+ * inne: nic nie zniszczono. Wynik 4 nigdy nie zwalnia ramek (brak symulacji sukcesu przy raportowaniu 4).
+ */
+static int destroy_result = 0;
+static unsigned destroy_calls = 0;
+static std::set<void*> retained_spaces;
+static void destroy_space_now(void* root) {
+    for (auto& item : spaces.at(root)) {
+        void* f = item.second.bytes;
+        if (code_frames.count(f)) {   // 4C-S2: ostatnie odwolanie -> odpieczetowanie -> PMM
+            CHECK(code_frames[f] == RamkiKodu::Stan::ZAPIECZETOWANA && code_refs[f] > 0);
+            if (--code_refs[f] == 0) { code_frames.erase(f); code_refs.erase(f); ZwolnijRamke(f); }
+            continue;
+        }
+        ZwolnijRamke(f);
+    }
     CHECK(spaces.erase(root) == 1); std::free(root);
 }
+#ifndef TEST_BRAK_HOOKA_ZNISZCZENIA
+extern "C" int VmmZniszczPrzestrzenProcesuSprawdzona(void* root) {
+    ++destroy_calls;
+    if (!root || !spaces.count(root) || retained_spaces.count(root)) return 2;   // niezarejestrowana / juz zatrzymana
+    if (root == current_root) return 1;
+    if (destroy_result == 0) { destroy_space_now(root); return 0; }
+    if (destroy_result == 4) { retained_spaces.insert(root); return 4; }
+    return destroy_result;
+}
+/* Ten sam sklad co produkcyjny wrapper vmm.cpp: (void)VmmZniszczPrzestrzenProcesuSprawdzona(pml4). */
+extern "C" void ZniszczPrzestrzenAdresowaProcesu(void* root) {
+    CHECK(root != current_root);
+    (void)VmmZniszczPrzestrzenProcesuSprawdzona(root);
+}
+#else
+extern "C" void ZniszczPrzestrzenAdresowaProcesu(void* root) { CHECK(root != current_root); destroy_space_now(root); }
+#endif
+/*
+ * Atrapa stosu Ring 0 z kontraktem stos_jadra.cpp: zwolnienie sprawdzone (false = rekord terminalny slotu, pamiec
+ * zachowana, bez ponowien), slot terminalny nigdy nie jest ponownie przydzielany, rekord terminalny nie jest kasowany.
+ */
+static std::map<int, void*> terminal_stacks;
+static bool stack_release_fail = false;
+static unsigned stack_release_calls = 0;
 bool stos_jadra_przydziel(int pid, uint64_t* base, uint64_t* top) {
+    if (terminal_stacks.count(pid)) return false;
     void* p = std::calloc(1, 65536); CHECK(stacks.emplace(pid, p).second);
     *base = reinterpret_cast<uint64_t>(p); *top = *base + 65536; return true;
 }
-void stos_jadra_zwolnij(int pid) { std::free(stacks.at(pid)); stacks.erase(pid); }
+bool stos_jadra_zwolnij_sprawdzone(int pid) {
+    ++stack_release_calls;
+    if (terminal_stacks.count(pid)) return false;
+    if (!stacks.count(pid)) return true;
+    if (stack_release_fail) { terminal_stacks[pid] = stacks.at(pid); stacks.erase(pid); return false; }
+    std::free(stacks.at(pid)); stacks.erase(pid); return true;
+}
+void stos_jadra_zwolnij(int pid) { (void)stos_jadra_zwolnij_sprawdzone(pid); }
+bool stos_jadra_slot_terminalny(int pid) { return terminal_stacks.count(pid) != 0; }
 
 static BlobZ::Strumien blob_strumien;
 void powitanie_punkt_startu() {}
@@ -333,7 +437,8 @@ static void mutate(void (*edit)(NaglowekBur&), const char* reason) {
 static void mapping() {
     ++scenarios; logs.clear(); largest_allocation = 0; const size_t before = allocation_calls;
     CHECK(bws_uruchom_program_z_pliku(path, 3, rights, false));
-    CHECK(allocation_calls == before + 1); CHECK(largest_allocation == executable.size());
+    // Dokladnie dwie alokacje: obraz .bur i (Etap 5B3) bufor odlaczonego dokumentu tozsamosci produktu.
+    CHECK(allocation_calls == before + 2); CHECK(largest_allocation == executable.size());
     auto& p = tablica_procesow[1]; CHECK(p.stan == PROCES_GOTOWY);
     CHECK(p.uprawnienia == rights); CHECK(p.poziom_zaufania == 3);
     CHECK(p.cr3 != reinterpret_cast<uint64_t>(&original_root));
@@ -399,6 +504,273 @@ static void mapping() {
     release_process(2);
     release_process(1); clean();
 }
+/*
+ * LOADER-OWN-FIX (D-1): wlasnosc przestrzeni zatrzymanej przez VMM (wynik != 0) na sciezce bledu loadera.
+ * Rekord terminalny: kopia ukladu ZasobyDoZwolnienia (scheduler.cpp) wypelniana PRODUKCYJNYM
+ * SprzatanieProcesu::RezerwacjaTerminalna::przejmij; atrapa schedulera publikuje PRODUKCYJNA stala STAN_TERMINALNY.
+ */
+namespace RT = SprzatanieProcesu::RezerwacjaTerminalna;
+struct ZasobyDoZwolnieniaTestu {
+    void* przestrzen_adresowa = nullptr;
+    void* baza_stosu_jadra = nullptr;
+    bool oczekuje = false;
+    SprzatanieProcesu::Stan etap{};
+    bool blad_terminalny = false;
+    uint8_t klasa_loadera = 0;
+    uint8_t etap_loadera = 0;
+    int wynik_vmm = 0;
+};
+static ZasobyDoZwolnieniaTestu rekordy_terminalne[MAKS_PROCESOW];
+static unsigned terminal_logs = 0, terminal_calls = 0;
+extern "C" bool scheduler_rezerwacja_loadera_terminalna(int pid, void* przestrzen, void* baza_stosu, int wynik, uint8_t etap) {
+    ++terminal_calls;
+    CHECK(pid > 0 && pid < MAKS_PROCESOW);
+    auto& proces = tablica_procesow[pid];
+    auto& z = rekordy_terminalne[pid];
+    const int stan = int(proces.stan);
+    const bool ok = RT::przejmij(stan, z, przestrzen, baza_stosu, wynik, etap);
+    if (!ok && stan == RT::STAN_REZERWACJI && wynik != RT::WYNIK_ZNISZCZONA) {   // jak scheduler.cpp: tozsamosc w slocie
+        proces.przestrzen_adresowa = przestrzen; proces.baza_stosu_jadra = reinterpret_cast<uint64_t>(baza_stosu);
+        proces.szczyt_stosu_jadra = 0; proces.cr3 = 0; proces.kernel_rsp = 0;
+        proces.poziom_zaufania = PZB_PIASKOWNICA; proces.uprawnienia = PRAWA_BRAK;
+    }
+    if (ok) {   // jak scheduler.cpp: rekord -> pola wykonania -> publikacja
+        proces.przestrzen_adresowa = nullptr; proces.cr3 = 0; proces.kernel_rsp = 0;
+        proces.baza_stosu_jadra = 0; proces.szczyt_stosu_jadra = 0;
+        proces.poziom_zaufania = PZB_PIASKOWNICA; proces.uprawnienia = PRAWA_BRAK;
+        __atomic_store_n(&proces.stan, RT::STAN_TERMINALNY, __ATOMIC_RELEASE);
+        ++terminal_logs;
+    }
+    return ok;
+}
+static int wlasciciel_przestrzeni(void* root) {
+    for (int i = 1; i < MAKS_PROCESOW; ++i) {
+        if (tablica_procesow[i].stan == PROCES_PUSTY) continue;
+        if ((rekordy_terminalne[i].blad_terminalny && rekordy_terminalne[i].przestrzen_adresowa == root) ||
+            tablica_procesow[i].przestrzen_adresowa == root) return i;
+    }
+    return -1;
+}
+/* Fizyczne zasoby zatrzymanej przestrzeni: kazda ramka wciaz zajeta (zadna nie wrocila do "PMM"). */
+static bool ramki_zatrzymane(void* root) {
+    for (const auto& item : spaces.at(root)) if (!frames.count(item.second.bytes)) return false;
+    return !spaces.at(root).empty();
+}
+static bool zaden_gotowy() {
+    for (int i = 1; i < MAKS_PROCESOW; ++i) if (tablica_procesow[i].stan == PROCES_GOTOWY) return false;
+    return true;
+}
+struct WynikBledu { int pid = -1; void* root = nullptr; std::set<void*> zwolnione; unsigned zniszczen = 0, stosow = 0; };
+/* Jeden nieudany start: miejsce 1 (mapowanie stosu Ring 3) albo 2 (translacja CR3), wymuszony wynik VMM. */
+static WynikBledu blad_startu(int wynik, int miejsce, const char* sciezka = path) {
+    ++scenarios; logs.clear();
+    WynikBledu w; std::set<void*> przed_spaces; for (auto& e : spaces) przed_spaces.insert(e.first);
+    const unsigned d0 = destroy_calls, s0 = stack_release_calls;
+    const int image_pages = (header.tekst_rozmiar + header.dane_rozmiar) / 4096;
+    destroy_result = wynik; freed_log = &w.zwolnione;
+    if (miejsce == 1) map_budget = image_pages; else fail_translation = true;
+    CHECK(!bws_uruchom_program_z_pliku(sciezka, 3, rights, false));
+    map_budget = -1; fail_translation = false; destroy_result = 0; freed_log = nullptr;
+    w.zniszczen = destroy_calls - d0; w.stosow = stack_release_calls - s0;
+    for (auto& e : spaces) if (!przed_spaces.count(e.first)) w.root = e.first;
+    if (w.root) w.pid = wlasciciel_przestrzeni(w.root);
+    unsigned reports = 0; for (const auto& line : logs) if (line.find("[BUR FAIL]") == 0) ++reports;
+    CHECK(reports == 1);                                  // semantyka bledu dla aplikacji bez zmian
+    CHECK(zaden_gotowy());                                // brak publikacji czesciowego procesu
+    return w;
+}
+/* Wylacznie porzadki fixture (nie produkcja): zwalnia zasoby zatrzymane w atrapach i zeruje sloty terminalne. */
+static void sprzataj_retencje_testu() {
+    for (int i = 1; i < MAKS_PROCESOW; ++i) {
+        auto& z = rekordy_terminalne[i];
+        if (!z.blad_terminalny) continue;
+        void* root = z.przestrzen_adresowa;
+        if (root && spaces.count(root)) { retained_spaces.erase(root); destroy_space_now(root); }
+        if (stacks.count(i)) { std::free(stacks.at(i)); stacks.erase(i); }
+        tablica_procesow[i] = {}; z = {};
+    }
+    for (auto& t : terminal_stacks) std::free(t.second);
+    terminal_stacks.clear(); CHECK(retained_spaces.empty());
+}
+static void sprawdz_rekord_zatrzymany(const WynikBledu& w, uint8_t etap, bool stos_zwolniony) {
+    CHECK(w.zniszczen == 1);                               // brak drugiej proby zniszczenia
+    CHECK(w.root && retained_spaces.count(w.root) && ramki_zatrzymane(w.root));
+    for (const auto& item : spaces.at(w.root)) CHECK(!w.zwolnione.count(item.second.bytes));   // zakazane zwolnienia
+    CHECK(w.pid > 0);
+    const auto& p = tablica_procesow[w.pid]; const auto& z = rekordy_terminalne[w.pid];
+    CHECK(p.stan == PROCES_KONCZACY && p.pid == uint64_t(w.pid));
+    CHECK(p.kernel_rsp == 0 && p.cr3 == 0 && p.przestrzen_adresowa == nullptr);   // nieuruchamialny
+    CHECK(z.blad_terminalny && !z.oczekuje && z.przestrzen_adresowa == w.root);
+    CHECK(z.klasa_loadera == uint8_t(RT::Klasa::Zatrzymana) && z.wynik_vmm == 4 && z.etap_loadera == etap);
+    CHECK(z.etap.etap == SprzatanieProcesu::Etap::BladTerminalny);
+    CHECK(w.stosow == 1);
+    CHECK(stos_zwolniony ? (z.baza_stosu_jadra == nullptr && !stacks.count(w.pid))
+                         : (z.baza_stosu_jadra != nullptr && stos_jadra_slot_terminalny(w.pid)));
+    CHECK(generacja[w.pid] != 0);
+}
+static void d1_reprodukcja() {
+    // Odtworzenie D-1 (wynik 4 w miejscu 1): po korekcie przestrzen ma wlasciciela i rekord terminalny.
+    const unsigned logs0 = terminal_logs;
+    auto w = blad_startu(4, 1);
+    const int wl = w.pid;
+    std::printf("D-1 stan po wyniku 4: stron=%zu wlasciciel=%d stan=%d\n",
+        spaces.count(w.root) ? spaces.at(w.root).size() : 0, wl, wl > 0 ? int(tablica_procesow[wl].stan) : -1);
+    if (wl < 0) {
+        std::printf("D-1 ODTWORZONY: wynik 4 - przestrzen zatrzymana bez wlasciciela, slot procesu zwolniony (PUSTY)\n");
+        std::fflush(stdout);
+    }
+    CHECK(wl > 0);
+    sprawdz_rekord_zatrzymany(w, RT::ETAP_MAPOWANIE, true);
+    CHECK(terminal_logs == logs0 + 1);
+    const uint64_t gen = generacja[wl];
+    // Slot terminalny nie jest wybierany ponownie (produkcyjny WyborSlotuProcesu w loaderze); PID/generacja stale.
+    ++scenarios; CHECK(bws_uruchom_program_z_pliku(path, 3, rights, false));
+    int nowy = -1; for (int i = 1; i < MAKS_PROCESOW; ++i) if (tablica_procesow[i].stan == PROCES_GOTOWY) nowy = i;
+    CHECK(nowy > 0 && nowy != wl && generacja[nowy] > gen && generacja[wl] == gen);
+    CHECK(tablica_procesow[wl].stan == PROCES_KONCZACY && rekordy_terminalne[wl].przestrzen_adresowa == w.root);
+    release_process(nowy);
+    // Nieuruchamialny i niebudzony: KONCZACY != GOTOWY i poza stanami budzenia (3/4/5); zadanie zakonczenia idempotentne.
+    const int st = int(tablica_procesow[wl].stan);
+    CHECK(st != PROCES_GOTOWY && st != PROCES_ZABLOKOWANY_MYSZ && st != PROCES_ZABLOKOWANY_ZDARZENIE &&
+          st != PROCES_ZABLOKOWANY_KLAWIATURA && st != PROCES_PUSTY && st != PROCES_ZABLOKOWANY);
+    CHECK(ZakonczenieProcesu::ocen_zadanie(wl, -1, st, MAKS_PROCESOW) == ZakonczenieProcesu::Decyzja::JuzWTrakcie);
+    // Reaper: produkcyjna maszyna stanow dla rekordu BladTerminalny nie wykonuje zadnej operacji (brak 2. zniszczenia).
+    struct OpsLicznik {
+        unsigned n = 0;
+        bool posprzataj_bws() { ++n; return true; } bool odmapuj_shm() { ++n; return true; }
+        SprzatanieProcesu::WynikPrzestrzeni zniszcz_przestrzen() { ++n; return SprzatanieProcesu::WynikPrzestrzeni::Zniszczona; }
+        bool zakoncz() { ++n; return true; } void blad_terminalny(SprzatanieProcesu::Etap) { ++n; }
+    } ops;
+    auto etap = rekordy_terminalne[wl].etap;
+    CHECK(SprzatanieProcesu::wykonaj(ops, etap) == SprzatanieProcesu::Krok::Blad && ops.n == 0);
+    // Rekord nie jest nadpisywany: ponowne przejecie tego samego slotu odrzucone, bez logu.
+    const auto kopia = rekordy_terminalne[wl]; const unsigned l1 = terminal_logs;
+    CHECK(!scheduler_rezerwacja_loadera_terminalna(wl, nullptr, nullptr, 2, RT::ETAP_CR3));
+    CHECK(terminal_logs == l1 && rekordy_terminalne[wl].przestrzen_adresowa == kopia.przestrzen_adresowa &&
+          rekordy_terminalne[wl].wynik_vmm == 4 && rekordy_terminalne[wl].etap_loadera == RT::ETAP_MAPOWANIE);
+    std::printf("D-1 korekta: wynik 4 -> slot %d KONCZACY, rekord terminalny, przestrzen zatrzymana (%zu stron), gen=%llu\n",
+        wl, spaces.at(w.root).size(), (unsigned long long)gen);
+    sprzataj_retencje_testu(); clean();
+}
+static void own_fix_scenariusze() {
+    // Wynik 0 w obu osiagalnych miejscach: dotychczasowe wycofanie i bilans zasobow.
+    for (int miejsce : {1, 2}) {
+        auto w = blad_startu(0, miejsce);
+        CHECK(w.zniszczen == 1 && w.root == nullptr); clean();
+    }
+    std::printf("own-fix PASS wynik 0: wycofanie bez zmian (mapowanie, CR3)\n");
+    // Wynik 4 w miejscu 2 (CR3).
+    { auto w = blad_startu(4, 2); sprawdz_rekord_zatrzymany(w, RT::ETAP_CR3, true); sprzataj_retencje_testu(); clean(); }
+    // Wynik 4 + nieudane zwolnienie stosu Ring 0: oba rekordy zachowane dokladnie.
+    {
+        stack_release_fail = true; auto w = blad_startu(4, 1); stack_release_fail = false;
+        sprawdz_rekord_zatrzymany(w, RT::ETAP_MAPOWANIE, false);
+        CHECK(terminal_stacks.count(w.pid) && rekordy_terminalne[w.pid].baza_stosu_jadra == terminal_stacks.at(w.pid));
+        sprzataj_retencje_testu(); clean();
+    }
+    std::printf("own-fix PASS wynik 4: CR3, stos Ring 0 niezwolniony (rekord terminalny stosu)\n");
+    // Powtarzane niezalezne bledy: kazdy we wlasnym slocie, wczesniejsze rekordy nienaruszone; wyczerpanie slotow fail-closed.
+    {
+        std::vector<WynikBledu> wyniki;
+        for (int i = 1; i < MAKS_PROCESOW; ++i) {
+            auto w = blad_startu(4, 1); sprawdz_rekord_zatrzymany(w, RT::ETAP_MAPOWANIE, true);
+            for (const auto& v : wyniki) {
+                CHECK(v.pid != w.pid && v.root != w.root);
+                CHECK(rekordy_terminalne[v.pid].przestrzen_adresowa == v.root && tablica_procesow[v.pid].stan == PROCES_KONCZACY);
+            }
+            wyniki.push_back(w);
+        }
+        ++scenarios; logs.clear(); const size_t sp = spaces.size(); const unsigned d0 = destroy_calls;
+        CHECK(!bws_uruchom_program_z_pliku(path, 3, rights, false));
+        CHECK(spaces.size() == sp && destroy_calls == d0 && stacks.empty());
+        CHECK(logs.size() == 1 && logs[0].find("no-process-slot") != std::string::npos);
+        sprzataj_retencje_testu(); clean();
+    }
+    std::printf("own-fix PASS powtorzenia: %d rekordow terminalnych bez nadpisania; wyczerpanie slotow fail-closed\n",
+        MAKS_PROCESOW - 1);
+    // Wyniki inne niz 0/4: nic nie zniszczono, stos zostaje (stan nierozstrzygniety), klasyfikacja, brak 2. proby.
+    const std::pair<int, RT::Klasa> inne[] = {{1, RT::Klasa::Aktywna}, {2, RT::Klasa::Niepoprawna},
+        {3, RT::Klasa::VmmNiegotowy}, {5, RT::Klasa::Nieznany}, {-7, RT::Klasa::Nieznany}};
+    for (const auto& [wynik, klasa] : inne) {
+        auto w = blad_startu(wynik, 1);
+        CHECK(w.zniszczen == 1 && w.stosow == 0 && w.root && !retained_spaces.count(w.root));
+        for (const auto& item : spaces.at(w.root)) CHECK(frames.count(item.second.bytes) && !w.zwolnione.count(item.second.bytes));
+        CHECK(w.pid > 0);
+        const auto& z = rekordy_terminalne[w.pid];
+        CHECK(tablica_procesow[w.pid].stan == PROCES_KONCZACY && z.klasa_loadera == uint8_t(klasa) && z.wynik_vmm == wynik);
+        CHECK(z.baza_stosu_jadra != nullptr && stacks.count(w.pid) && z.baza_stosu_jadra == stacks.at(w.pid));
+        CHECK(!RT::tozsamosc_potwierdzona(klasa));
+        sprzataj_retencje_testu(); clean();
+    }
+    std::printf("own-fix PASS wyniki 1/2/3/nieznane: retencja nierozstrzygnieta, stos zachowany, bez sukcesu\n");
+    // Istniejacy (obcy/nieaktualny) rekord terminalny slotu nie jest nadpisywany; fail-closed: slot zostaje ZABLOKOWANY.
+    {
+        static int wartownik; auto& z1 = rekordy_terminalne[1];
+        z1.blad_terminalny = true; z1.przestrzen_adresowa = &wartownik; z1.wynik_vmm = 77;
+        const unsigned l0 = terminal_logs;
+        auto w = blad_startu(4, 1);
+        CHECK(w.zniszczen == 1 && w.root && retained_spaces.count(w.root) && ramki_zatrzymane(w.root));
+        CHECK(tablica_procesow[1].stan == PROCES_ZABLOKOWANY && terminal_logs == l0);
+        // Tozsamosc NOWEJ przestrzeni trwale w slocie rezerwacji (PID, generacja); stos zwolniony nie jest w nim zywy.
+        CHECK(w.pid == 1 && tablica_procesow[1].przestrzen_adresowa == w.root && tablica_procesow[1].baza_stosu_jadra == 0);
+        CHECK(tablica_procesow[1].cr3 == 0 && tablica_procesow[1].kernel_rsp == 0 && !stacks.count(1));
+        CHECK(z1.przestrzen_adresowa == &wartownik && z1.wynik_vmm == 77);
+        bool zgloszone = false; for (const auto& line : logs) if (line.find("nieprzejeta terminalnie") != std::string::npos) zgloszone = true;
+        CHECK(zgloszone);
+        retained_spaces.erase(w.root); destroy_space_now(w.root);
+        sprzataj_retencje_testu(); clean();
+    }
+    std::printf("own-fix PASS rekord istniejacy nienadpisany; brak przejecia -> slot ZABLOKOWANY (fail-closed)\n");
+}
+/*
+ * Integracja Tarcza + BRB: retencja zatrzymuje PAMIEC, nie polityke. Proces zarejestrowany w domenie rodzica, ktorego
+ * start konczy sie retencja terminalna, nie moze pozostac czlonkiem domeny ani odbiorca delegacji (slot nie wroci do
+ * puli, wiec nikt pozniej by go nie wyrejestrowal), a rekord wlasnosci pamieci ma pozostac nienaruszony.
+ */
+[[maybe_unused]] static void retencja_zwalnia_domene() {
+    static const PzbDomeny::Tozsamosc rodzic{MAKS_PROCESOW - 1, 1ULL << 40}, obcy{MAKS_PROCESOW - 2, 1ULL << 41};
+    static bool dodany;
+    static auto& domeny = PzbDomeny::tabela;
+    const uint32_t wolne = domeny.wolne_domeny();
+    for (int wynik : {4, 1}) {
+        dodany = false;
+        CHECK(domeny.dodaj(rodzic, {}, rights, true, true) && domeny.dodaj(obcy, {}, rights, true, true));
+        const uint64_t id = domeny.proces(rodzic)->domena, id_obcy = domeny.proces(obcy)->domena;
+        during_mapping = [] {   // rejestracja potomka jak w PzbDomeny::inicjalizuj (rodzic nie jest procesem hosta)
+            for (int i = 1; i < MAKS_PROCESOW; ++i) if (tablica_procesow[i].stan == PROCES_ZABLOKOWANY) {
+                const PzbDomeny::Tozsamosc t{uint32_t(i), generations[i]};
+                domeny.usun(t);
+                dodany = domeny.dodaj(t, rodzic, rights, false, true) &&
+                         domeny.zarejestruj_delegacje(obcy, t, PzbDomeny::DOZWOLONE);
+            }
+        };
+        const auto w = blad_startu(wynik, 1);
+        CHECK(dodany && w.pid > 0 && tablica_procesow[w.pid].stan == PROCES_KONCZACY);
+        CHECK(!domeny.proces({uint32_t(w.pid), generations[w.pid]}));
+        CHECK(domeny.domena(id)->czlonkowie == 1);
+        CHECK(rekordy_terminalne[w.pid].blad_terminalny && rekordy_terminalne[w.pid].przestrzen_adresowa == w.root);
+        TozsamoscObrazu::Obraz o{}; CHECK(!TozsamoscObrazu::tabela.pobierz(uint32_t(w.pid), generations[w.pid], o));
+        domeny.usun(rodzic);    // ostatni zywy czlonek: domena i delegacja znikaja mimo trwajacej retencji
+        CHECK(!domeny.domena(id) && !domeny.ma_delegacje(id_obcy) && !domeny.liczba_rezerwacji());
+        domeny.usun(obcy); CHECK(domeny.wolne_domeny() == wolne);
+        sprzataj_retencje_testu(); clean();
+    }
+    std::printf("integracja PASS retencja terminalna: pamiec zachowana, domena PZB, delegacja i tozsamosc zwolnione\n");
+}
+#ifdef TEST_BRAK_HOOKA_ZNISZCZENIA
+static_assert(true, "wariant: slaby VmmZniszczPrzestrzenProcesuSprawdzona nierozwiazany");
+static void brak_hooka_scenariusz() {
+    auto w = blad_startu(0, 1);
+    CHECK(w.zniszczen == 0 && w.stosow == 0 && w.root && spaces.count(w.root));
+    for (const auto& item : spaces.at(w.root)) CHECK(frames.count(item.second.bytes) && !w.zwolnione.count(item.second.bytes));
+    CHECK(w.pid > 0);
+    const auto& z = rekordy_terminalne[w.pid];
+    CHECK(tablica_procesow[w.pid].stan == PROCES_KONCZACY && z.klasa_loadera == uint8_t(RT::Klasa::BrakHooka));
+    CHECK(z.wynik_vmm == RT::WYNIK_BRAK_HOOKA && z.baza_stosu_jadra != nullptr && stacks.count(w.pid));
+    sprzataj_retencje_testu(); clean();
+    std::printf("own-fix PASS brak sprawdzonego hooka: nie traktowany jako zniszczenie (retencja, stos zachowany)\n");
+}
+#endif
 // Production loader + production SHA primitive; no reread of executable path.
 static void identity_scenarios(const std::vector<uint8_t>& bytes,uint32_t format) {
     using namespace TozsamoscObrazu;
@@ -491,10 +863,26 @@ int main(int argc, char** argv) {
     const auto verified_before = signature_calls;
     mapping();
     CHECK(signature_calls == verified_before + 2);
+#ifdef TEST_BRAK_HOOKA_ZNISZCZENIA
+    loader_ustaw_podpis_wymagany(false);
+    brak_hooka_scenariusz();
+    std::printf("Test loader (wariant brak hooka): %u scenarios, %u checks PASS; ASan+UBSan\n", scenarios, checks);
+    return 0;
+#endif
+    d1_reprodukcja();
+    own_fix_scenariusze();
+    retencja_zwalnia_domene();
     loader_ustaw_podpis_wymagany(false);
     ++scenarios;
     void* root = UtworzPrzestrzenAdresowaProcesu(); UstawPrzestrzenAdresowa(root);
-    void* physical = ZaalokujRamke(); const auto va = reinterpret_cast<void*>(RING3_DEFAULT_TEXT_VA);
+    const auto va = reinterpret_cast<void*>(RING3_DEFAULT_TEXT_VA);
+    // Faza 4C-S2: U+X wylacznie dla zapieczetowanej ramki strefy kodu (zwykla ramka i ramka w INICJALIZACJA odrzucone).
+    void* zwykla = ZaalokujRamke();
+    CHECK(!VmmMapujNowaStroneProcesu(va, zwykla, false, true));
+    ZwolnijRamke(zwykla);
+    void* physical = VmmZaalokujRamkeKodu();
+    CHECK(!VmmMapujNowaStroneProcesu(va, physical, false, true));
+    CHECK(VmmZapieczetujRamkeKodu(physical));
     vmm_zainicjalizowany = false; CHECK(!VmmMapujNowaStroneProcesu(va, physical, false, true));
     vmm_zainicjalizowany = true;
     CHECK(!VmmMapujNowaStroneProcesu(va, nullptr, false, true));
@@ -583,6 +971,26 @@ int main(int argc, char** argv) {
     char small[32]; bur_formatuj_blad(small, sizeof(small), "x\n'y", corrupt); CHECK(small[31] == 0);
     char full[640]; bur_formatuj_blad(full, sizeof(full), "x\n'y", corrupt);
     CHECK(std::strstr(full, "mapped=overflow")); CHECK(!std::strchr(full, '\n')); clean();
+    // Faza 4C-D: rekord bledu obrazu BUR v2 ("BUR\x02") nie moze klamac "magic=bad" ani pokazywac pol v1
+    // (regresja dla mylacego rekordu z odmowy ASLR przy braku entropii: text_off=0x70000001f).
+    {
+        ++scenarios; BurObrazPliku v2img{};
+        static_assert(sizeof(v2img.naglowek) >= 48, "naglowek v1 obejmuje pola v2 0x00..0x2F");
+        uint8_t raw[sizeof(v2img.naglowek)]{};
+        const uint8_t pocz[16] = {'B','U','R',2, 2,0, 0xA0,0, 0x3E,0, 1,0, 0x1F,0,0,0};
+        std::memcpy(raw, pocz, sizeof(pocz));
+        raw[0x20] = 0x00; raw[0x21] = 0x10;              // tekst_przesuniecie = 0x1000
+        raw[0x28] = 0x00; raw[0x29] = 0x20;              // tekst_rozmiar = 0x2000
+        std::memcpy(&v2img.naglowek, raw, sizeof(raw));
+        v2img.bajty_naglowka = sizeof(v2img.naglowek); v2img.rozmiar = 604624;
+        v2img.blad = "bur-v2-secure-entropy-or-layout-unavailable";
+        char rec[640]; bur_formatuj_blad(rec, sizeof(rec), "/menedzer_okien.bur", v2img);
+        CHECK(std::strstr(rec, "magic=ok version=v2")); CHECK(!std::strstr(rec, "magic=bad"));
+        CHECK(std::strstr(rec, "v2_flagi=0x1f")); CHECK(std::strstr(rec, "text_off=0x1000"));
+        CHECK(std::strstr(rec, "text_size=8192"));
+        CHECK(std::strstr(rec, "reason=bur-v2-secure-entropy-or-layout-unavailable"));
+        char maly[24]; bur_formatuj_blad(maly, sizeof(maly), "/menedzer_okien.bur", v2img); CHECK(maly[23] == 0);
+    }
     identity_scenarios(executable,1);
     if(argc==3) {
         std::ifstream v2file(argv[2],std::ios::binary);
@@ -601,6 +1009,9 @@ int main(int argc, char** argv) {
             CHECK(!pages.count(layout.stos_dol-4096));
             release_process(1);clean();
         }
+        { auto w=blad_startu(4,2,bad_path);   // LOADER-OWN-FIX: BUR v2, wynik 4
+          sprawdz_rekord_zatrzymany(w,RT::ETAP_CR3,true);sprzataj_retencje_testu();clean();
+          std::printf("own-fix PASS BUR v2: wynik 4 -> rekord terminalny\n"); }
         secure_entropy=false;CHECK(!bws_uruchom_program_z_pliku(bad_path,3,rights,false));secure_entropy=true;clean();
         nx_aktywny=false;CHECK(!bws_uruchom_program_z_pliku(bad_path,3,rights,false));nx_aktywny=true;clean();
         const unsigned count=(n.tekst_rozmiar+n.rodata_rozmiar+n.dane_rozmiar_pamieci)/4096+1+n.domyślne_strony_stosu;

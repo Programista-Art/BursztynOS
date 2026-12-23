@@ -11,11 +11,24 @@ def run(cmd,**kwargs):
 ref=ROOT/'docs/bursztynowa-tarcza/referencja-etap5b1/kontrakt.py'
 run([sys.executable,ref,'--out',OUT/'history'],stdout=(EVID/'referencja44.txt').open('w'))
 old=ROOT/'docs/bursztynowa-tarcza/dowody/etap5b1/wektory'
-for p in old.glob('*.bin'):assert (OUT/'history'/p.name).read_bytes()==p.read_bytes(),p.name
+# Wektory niezalezne od buildu: bajt w bajt. husarz-current-build.bin opisuje obrazy biezacego buildu (README 5B.1) - nizej.
+CURRENT='husarz-current-build.bin'
+for p in old.glob('*.bin'):
+ if p.name!=CURRENT:assert (OUT/'history'/p.name).read_bytes()==p.read_bytes(),p.name
 spec=importlib.util.spec_from_file_location('reference5b1',ref);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 key=serialization.load_pem_private_key((ROOT/'narzedzia/aktualizacje/klucz-testowy-prywatny.pem').read_bytes(),None)
+# Dokument biezacego buildu: historyczny wektor pozostaje przypiety (SHA-256 i release z wynik.json, podpis), a swiezy musi
+# byc rowny bajt w bajt dokumentowi historycznemu, w ktorym zmieniono WYLACZNIE size/SHA obrazow, policzone tu z plikow.
+pinned=json.loads((old/'wynik.json').read_text())['fixtures']['husarz-current-build'];hist=(old/CURRENT).read_bytes();hd=m.decode(hist)
+assert (len(hist),hashlib.sha256(hist).hexdigest(),hd['release'].hex())==(pinned['bytes'],pinned['sha256'],pinned['release_id']),CURRENT
+key.public_key().verify(hd['signature'],m.DS+hd['body'],padding.PKCS1v15(),hashes.SHA256())
+images=[(ROOT/n).read_bytes() for n in ('przegladarka.bin','husarz_worker.bin')];assert len(hd['entries'])==len(images)
+current=[dict(e,size=len(i),sha=hashlib.sha256(i).digest()) for e,i in zip(hd['entries'],images)]
+want=m.build(key,hd['publisher'],hd['product'],current,sequence=hd['sequence'],epoch=hd['epoch'],channel=hd['channel'])
+assert (OUT/'history'/CURRENT).read_bytes()==want,CURRENT
+for n,e,c in zip(('przegladarka.bin','husarz_worker.bin'),hd['entries'],current):print(n,'identyczny z obrazem 5B.1' if e['sha']==c['sha'] else 'inny niz obraz 5B.1',c['size'],c['sha'].hex())
 base=m.decode((old/'husarz-synthetic.bin').read_bytes());pub=base['publisher'];prod=base['product'];kid=base['key'];entries=base['entries']
 for e in entries:e['role']=0
 fixtures={'valid':(old/'husarz-synthetic.bin').read_bytes(),'maximum':(old/'maximum.bin').read_bytes(),'real':(old/'husarz-current-build.bin').read_bytes(),

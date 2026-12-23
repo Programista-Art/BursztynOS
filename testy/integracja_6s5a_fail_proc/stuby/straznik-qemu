@@ -1,0 +1,3 @@
+#!/bin/bash
+# Uprzaz 6-S.5a-FAIL-PROC: STRAZNIK - prawdziwy QEMU nie moze byc uruchomiony w uprzezy (podpiety na kazdy /usr/bin/qemu-system-*)
+echo "QEMU WYWOLANE: $0 $*" >> "$UPRZAZ_KAT/QEMU-WYWOLANE"; exit 99

@@ -118,6 +118,7 @@ struct VirtioInputDriver {
     void*              dma_virt;
     uint64_t           dma_phys;
     size_t             dma_pages;
+    DmaBuffer          dma;      /* VIRTIO-R: jedyny deskryptor; dma_virt/phys/pages to widoki */
     VirtioInputEvent*  dma_events;
     size_t             num_event_bufs;
 

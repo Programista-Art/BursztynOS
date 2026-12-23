@@ -259,7 +259,11 @@ def test_diagnostyka_owner():
 
 
 def test_hostowy():
-    build = ["g++", "-std=c++17", "-O1", "-g", "-Wall", "-Wextra",
+    # Uklad katalogow jadra i sterownikow: te same sciezki naglowkow co HOST_INCLUDES w Makefile.
+    naglowki = [f"-I{k}" for k in (".", "jadro/fs", "jadro/mm", "jadro/arch", "jadro/bws", "jadro/gui", "jadro/siec",
+                                    "jadro/aktualizacja", "jadro/diag", "jadro/rdzen", "sterowniki", "sterowniki/czas",
+                                    "sterowniki/magazyn", "sterowniki/platforma")]
+    build = [os.environ.get("HOST_CXX", "g++"), "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", *naglowki,
              "-DBURSZTYN_PSF_HOST_TEST", "-fsanitize=address,undefined",
              "narzedzia/instalator/test_wspolbieznosc.cpp",
              "jadro/fs/storage_format.cpp", "jadro/fs/psf.cpp",

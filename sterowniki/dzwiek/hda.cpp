@@ -1698,15 +1698,12 @@ void loguj_konfiguracje_trasy(
  * 14. DMA
  * ========================================================================= */
 
-void zwolnij_dma() {
-    if (hda_bdl_phys) {
-        ZwolnijRamke(
-            hda_bdl_phys
-        );
-    }
-
-    hda_bdl_phys =
-        nullptr;
+/* BOOT-SAFE-R (R-A1): ramka nieprzyjeta przez PMM (Skutek ZACHOWANA albo - R2 - NIEROZSTRZYGNIETA) zostaje we wskazniku - jedyne
+ * metadane wlasnosci; ZWOLNIONA/ANOMALIA zeruja wskaznik. false = cos zostalo zatrzymane (bez automatycznego
+ * ponowienia; kolejna alokacja odmawia zamiast nadpisac wskaznik). */
+bool zwolnij_dma() {
+    WlasnoscRamek::Bilans b{};
+    WlasnoscRamek::zwolnij_wskaznik(hda_bdl_phys, PmmZwolnijRamke, &b);
 
     hda_bdl =
         nullptr;
@@ -1715,20 +1712,14 @@ void zwolnij_dma() {
          i <
             HDA_MAKS_BUFOROW_DMA;
          ++i) {
-
-        if (hda_bufory_phys[i]) {
-            ZwolnijRamke(
-                hda_bufory_phys[i]
-            );
-
-            hda_bufory_phys[i] =
-                nullptr;
-        }
+        WlasnoscRamek::zwolnij_wskaznik(hda_bufory_phys[i], PmmZwolnijRamke, &b);
     }
+
+    return b.utrzymane() == 0;   // R2: zachowane + nierozstrzygniete
 }
 
 bool zaalokuj_dma() {
-    zwolnij_dma();
+    if (!zwolnij_dma()) return false;   // R-A1: nie nadpisuj wskaznikow ramek zatrzymanych
 
     hda_bdl_phys =
         ZaalokujRamke();
@@ -3336,14 +3327,14 @@ static int64_t result(Pcm::Result rc) {
     }
 }
 int64_t open(Pcm::Owner owner, const BwsPcmFormat& fmt) {
-    if (fmt.version != BWS_PCM_V1 || fmt.size != sizeof(fmt) || fmt.reserved)
+    if (fmt.version != BWS_PCM_V1 || fmt.size != sizeof(fmt) || !bws_pcm_pojemnosc_poprawna(fmt.reserved))
         return PCM_INVALID;
     GuardHDA guard(HDA_TIMEOUT_LOCK);
     if (!guard.aktywny()) return PCM_BUSY;
     if (!pcm_device_ready()) return PCM_DEVICE;
     uint64_t handle = 0;
     const auto rc = pcm_mixer.open(owner, {fmt.rate, fmt.channels, fmt.encoding},
-                                   &handle, 2 * HdaPcm::PERIOD_FRAMES);
+                                   &handle, 2 * HdaPcm::PERIOD_FRAMES, fmt.reserved);
     if (rc != Pcm::OK) return result(rc);
     ++pcm_clients;
     ++pcm_app_clients;
@@ -3415,6 +3406,18 @@ int64_t finish(Pcm::Owner owner, uint64_t handle) {
     GuardHDA guard(HDA_TIMEOUT_LOCK);
     if (!guard.aktywny()) return PCM_BUSY;
     const auto rc = pcm_mixer.finish(owner, handle);
+    if (rc == Pcm::OK) pcm_notify_ready(czas_monotoniczny_ns());
+    return result(rc);
+}
+int64_t pause(Pcm::Owner owner, uint64_t handle) {
+    GuardHDA guard(HDA_TIMEOUT_LOCK);
+    if (!guard.aktywny()) return PCM_BUSY;
+    return result(pcm_mixer.pause(owner, handle));
+}
+int64_t resume(Pcm::Owner owner, uint64_t handle) {
+    GuardHDA guard(HDA_TIMEOUT_LOCK);
+    if (!guard.aktywny()) return PCM_BUSY;
+    const auto rc = pcm_mixer.resume(owner, handle);
     if (rc == Pcm::OK) pcm_notify_ready(czas_monotoniczny_ns());
     return result(rc);
 }

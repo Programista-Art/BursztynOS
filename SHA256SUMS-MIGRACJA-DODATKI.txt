@@ -1,0 +1,7 @@
+1fbca086e4e3000783f0b4873bb44e0b0b60624e4f8c94ce10c84cfa5e481d7e  .brb-build/migracja-2026-12-02/manifest-wlaczone.tsv
+47d6e9da74bff61bbea1362163481737b940db243af205def9b48f6b50b51c8b  .brb-build/migracja-2026-12-02/manifest-wykluczone.tsv
+369d9361cf1f225bbcd3cc9cb8eef804a1cc2b35ee2691e49f7cb92e5f1e4ab8  .brb-build/migracja-2026-12-02/lista-rsync.txt
+adf5ea5bb1b3f037f26944847aaa23aa79db7623a263287cf7e92d97cbc22e5b  .brb-build/migracja-2026-12-02/SHA256SUMS
+74381c2ad5d7dd7739f781b23273eef278cc79939411c7948dbcc9d1c883d132  .brb-build/migracja-2026-12-02/podsumowanie.txt
+ea719ea02b977de1fe2b7e1f89870acc3cda54b0b45ec19e3fbe14d1a0d9905d  docs/brb/migracja-ubuntu.md
+7f2eb28f2a833d1ad62d52cb96f56a5e4c475087c1ccb1f386051163d046ec95  narzedzia/brb/manifest_migracji.py

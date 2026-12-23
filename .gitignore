@@ -30,6 +30,7 @@
 .fuzz-corpus/
 .aslr-test/
 .bws-test/
+.stos-test/
 .ssp-test/
 *.qcow2
 *.vdi
@@ -49,6 +50,7 @@ logi_qemu/
 .testrun/
 .test_run_*/
 .installer-build/
+.brb-build/
 .installertest/
 .installer-run/
 
@@ -154,3 +156,6 @@ jadro/siec/tls_test_ca.generated.h
 /.tarcza-test/
 /docs/integracja/dowody-*/
 /docs/integracja/dowody-*.zip
+
+/BursztynOS-BRB-migracja-Ubuntu.zip
+.granica-obrazu/

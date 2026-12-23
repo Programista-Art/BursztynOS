@@ -43,6 +43,7 @@ struct VirtioRngDriver {
     void*            dma_virtual;
     uint64_t         dma_physical;
     size_t           dma_pages;
+    DmaBuffer        dma;          /* VIRTIO-R: jedyny deskryptor; dma_virtual/physical/pages to widoki */
     size_t           buffer_size;
     bool             initialized;
     bool             has_error;

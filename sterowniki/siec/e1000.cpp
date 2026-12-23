@@ -1594,28 +1594,16 @@ bool pobierz_i_zaprogramuj_mac() {
  * 15. DMA - CLEANUP
  * ========================================================================= */
 
-void zwolnij_zasoby_dma() {
-    if (rx_ring_phys) {
-        ZwolnijRamke(
-            rx_ring_phys
-        );
-    }
-
-    if (tx_ring_phys) {
-        ZwolnijRamke(
-            tx_ring_phys
-        );
-    }
-
-    rx_ring_phys =
-        nullptr;
-
-    tx_ring_phys =
-        nullptr;
+/* BOOT-SAFE-R (R-A1): ramka nieprzyjeta przez PMM (Skutek ZACHOWANA albo - R2 - NIEROZSTRZYGNIETA) zostaje we wskazniku - jedyne
+ * metadane wlasnosci; ZWOLNIONA/ANOMALIA zeruja wskaznik. false = cos zostalo zatrzymane (bez automatycznego
+ * ponowienia; kolejna alokacja odmawia zamiast nadpisac wskaznik). */
+bool zwolnij_zasoby_dma() {
+    WlasnoscRamek::Bilans b{};
+    WlasnoscRamek::zwolnij_wskaznik(rx_ring_phys, PmmZwolnijRamke, &b);
+    WlasnoscRamek::zwolnij_wskaznik(tx_ring_phys, PmmZwolnijRamke, &b);
 
     rx_descs =
         nullptr;
-
     tx_descs =
         nullptr;
 
@@ -1623,37 +1611,22 @@ void zwolnij_zasoby_dma() {
          i <
             E1000_NUM_RX_DESC;
          ++i) {
-
-        if (rx_bufory_phys[i]) {
-            ZwolnijRamke(
-                rx_bufory_phys[i]
-            );
-
-            rx_bufory_phys[i] =
-                nullptr;
-        }
+        WlasnoscRamek::zwolnij_wskaznik(rx_bufory_phys[i], PmmZwolnijRamke, &b);
     }
 
     for (uint32_t i = 0;
          i <
             E1000_NUM_TX_DESC;
          ++i) {
-
-        if (tx_bufory_phys[i]) {
-            ZwolnijRamke(
-                tx_bufory_phys[i]
-            );
-
-            tx_bufory_phys[i] =
-                nullptr;
-        }
+        WlasnoscRamek::zwolnij_wskaznik(tx_bufory_phys[i], PmmZwolnijRamke, &b);
     }
 
     rx_aktualny =
         0;
-
     tx_aktualny =
         0;
+
+    return b.utrzymane() == 0;   // R2: zachowane + nierozstrzygniete
 }
 
 /* =========================================================================
@@ -1804,7 +1777,7 @@ bool zaalokuj_tx() {
 }
 
 bool zaalokuj_zasoby_dma() {
-    zwolnij_zasoby_dma();
+    if (!zwolnij_zasoby_dma()) return false;   // R-A1: nie nadpisuj wskaznikow ramek zatrzymanych
 
     if (!zaalokuj_rx() ||
         !zaalokuj_tx()) {

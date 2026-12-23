@@ -299,14 +299,19 @@ private:
         przerysuj_ = true;
     }
     void pobierz_liste() {
-        // Bufor nalezy do tej instancji kontrolera. BWS nie pompuje zdarzen GUI;
-        // panel odczytuje liste dopiero po powrocie i walidacji calej odpowiedzi.
-        auto& l = dane.lista;
-        l = {};
-        dane.lista_ok = false;
+        /* Bufor nalezy do tej instancji kontrolera. BWS nie pompuje zdarzen GUI; panel odczytuje liste dopiero po
+         * powrocie i walidacji calej odpowiedzi. Faza 4C-D: odczyt i zerowanie w miejscu, bez tymczasowego obiektu
+         * ~9 KiB na stosie (ramka 9312 B > 6144 B). Bufor jest zerowany przed zadaniem i po odpowiedzi niepoprawnej. */
+        BwsPowiadomieniaListaV1& l = dane.lista;
+        const auto wyzeruj = [&l] {
+            auto* b = reinterpret_cast<volatile uint8_t*>(&l);
+            for (size_t i = 0; i < sizeof(l); ++i) b[i] = 0;
+        };
+        wyzeruj();
+        dane.lista_ok = false;   // panel nie widzi starej listy jako waznej
         const uint64_t w = bws(BWS_POWIADOMIENIA, BWS_POW_POL_POBIERZ, reinterpret_cast<uint64_t>(&l), sizeof(l), 0);
         dane.lista_ok = w == BWS_ZAS_OK && l.wersja == uint32_t(BWS_ZASOBNIK_V1) && l.rozmiar == sizeof(l) && l.liczba <= BWS_POW_MAKS;
-        if (!dane.lista_ok) l = {};
+        if (!dane.lista_ok) wyzeruj();
         for (uint32_t i = 0; i < dane.lista.liczba; ++i) {               // obrona: zawsze NUL w polach tekstowych
             BwsPowiadomienieV1& p = dane.lista.wpisy[i];
             p.nadawca[sizeof(p.nadawca) - 1] = p.tytul[sizeof(p.tytul) - 1] = p.tresc[sizeof(p.tresc) - 1] = '\0';

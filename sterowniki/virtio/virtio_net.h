@@ -113,6 +113,7 @@ struct VirtioNetDriver {
     void*            rx_dma_vaddr;
     uint64_t         rx_dma_paddr;
     size_t           rx_dma_pages;
+    DmaBuffer        rx_dma;       /* VIRTIO-R: jedyny deskryptor; rx_dma_* to widoki */
     size_t           rx_dma_size;
     uint32_t         rx_count;
 
@@ -120,6 +121,7 @@ struct VirtioNetDriver {
     void*            tx_dma_vaddr;
     uint64_t         tx_dma_paddr;
     size_t           tx_dma_pages;
+    DmaBuffer        tx_dma;       /* VIRTIO-R */
     size_t           tx_dma_size;
     uint32_t         tx_count;
     bool             tx_slot_busy[VIRTIO_NET_MAX_TX_BUFFERS];

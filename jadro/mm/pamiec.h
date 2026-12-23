@@ -22,6 +22,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "wlasnosc_ramek.h"
 
 /* =========================================================================
  * 1. ARCHITEKTURA I PODSTAWOWE STALE PAMIECI
@@ -420,11 +421,43 @@ void* ZaalokujRamke();
 void* ZaalokujCiagleRamki(size_t liczba_ramek);
 
 /*
- * Zwraca ramke do PMM.
- * Wskaznik powinien byc adresem otrzymanym z ZaalokujRamke().
+ * Zwraca ramke do PMM (Faza 6-S.5a-BOOT-SAFE, H4 - kontrakt w jadro/mm/hhdm_kontrakt.h i pmm.cpp "ZWALNIANIE").
+ * Ramka wraca do puli WYLACZNIE po wyzerowaniu przez HHDM, a to jest dozwolone tylko po publikacji HHDM przez VMM
+ * i gdy kazda strona ma w rejestrze HHDM zapisywalny alias. Inaczej ramki POZOSTAJA zajete (zatrzymane) - wynik
+ * ZATRZYMANA_BEZ_SANITYZACJI i liczniki PmmStatystykiZwalniania. Ciagly zakres: calosc albo nic.
+ * Wskaznik powinien byc adresem otrzymanym z ZaalokujRamke() / ZaalokujCiagleRamki().
+ */
+/* Definicja WynikZwolnieniaRamki i klasyfikacja skutkow dla wlasciciela (R-A1): jadro/mm/wlasnosc_ramek.h. */
+WynikZwolnieniaRamki PmmZwolnijRamke(uint64_t adres_fizyczny);
+WynikZwolnieniaRamki PmmZwolnijCiagleRamki(uint64_t adres_fizyczny, uint64_t liczba_ramek);
+/*
+ * Interfejs zgodnosci: ten sam kontrakt, wynik tylko w statystykach PMM. R-A1 (BOOT-SAFE-R): dozwolony WYLACZNIE
+ * tam, gdzie wynik nie zmienia rozliczenia ani publikacji wlasciciela - wycofanie swiezo przydzielonej, nigdy
+ * nieopublikowanej ramki (jedyne metadane to zmienna lokalna) i samotesty. Kazdy pozostaly wywolujacy jest
+ * sklasyfikowany w docs/brb/faza-6-s-5a-boot-safe-r.md; wlasciciele zasobow uzywaja PmmZwolnij* i WlasnoscRamek.
  */
 void ZwolnijRamke(void* adres_fizyczny);
 void ZwolnijCiagleRamki(void* adres_fizyczny, size_t liczba_ramek);
+struct PmmStatystykiZwalniania {
+    uint64_t zatrzymane_ramki;        // ramki pozostawione zajete (sanityzacja niemozliwa) od inicjalizacji PMM
+    uint64_t zatrzymane_przed_hhdm;   // w tym przed publikacja HHDM
+    uint64_t odmowy_sanityzacji;      // liczba odmow (wywolan)
+    uint32_t ostatnia_decyzja;        // HhdmKontrakt::Decyzja
+    uint64_t ostatnia_bledna_pa;      // pierwsza strona, ktora zablokowala ostatnia zgode
+};
+void PmmPobierzStatystykiZwalniania(PmmStatystykiZwalniania* wynik);
+/*
+ * Faza 4C-S2 (strefa kodu, ramki_kodu.h): wolna ramka z [pa_od, pa_do) wedlug tych samych regul co ZaalokujRamke
+ * (dostepnosc, limit DMA, ramka 0). nullptr = brak wolnej ramki w zakresie.
+ */
+void* ZaalokujRamkeWZakresie(uint64_t pa_od, uint64_t pa_do);
+/*
+ * Faza 4C-S2: straznik zwalniania ustawiany przez VMM. ZwolnijRamke/ZwolnijCiagleRamki odmawiaja (ramka pozostaje
+ * zajeta - kwarantanna), gdy straznik zwroci false: ramka kodu w stanie innym niz ZWYKLA nie moze wrocic do puli.
+ * Straznik jest wywolywany pod BlokadaPMM i NIE moze brac BlokadyVMM (kolejnosc blokad VMM -> PMM).
+ */
+extern "C" void pmm_ustaw_straznika_zwalniania(bool (*straznik)(uint64_t pa));
+extern "C" uint64_t pmm_odmowy_straznika_zwalniania();
 extern "C" uint64_t pmm_pobierz_wolne_ramki();
 /* Ramki RAM zarzadzane przez PMM (MEMORY_AVAILABLE w pierwszych 4 GiB, bez obrazu jadra i rezerwacji stalych). */
 extern "C" uint64_t pmm_pobierz_dostepne_ramki();
@@ -434,6 +467,41 @@ extern "C" uint64_t pmm_pobierz_dostepne_ramki();
  * pamiec zajeta przez jadro oraz struktury startowe.
  */
 void InicjalizujPMM(uint64_t adres_info_multiboot);
+
+/*
+ * Faza R1A: inicjalizacja PMM z wewnetrznego kontraktu pamieci rozruchu (jadro/mm/kontrakt_pamieci.h).
+ * InicjalizujPMM(mbi) jest tymczasowym adapterem zgodnosci Multiboot2, ktory buduje ten kontrakt.
+ * Wynik i przyczyna bledu sa dostepne przez PmmStatusRozruchu(); kod 0 = OK, pozostale kody to
+ * KontraktPamieci::Blad (m.in. obraz jadra na ACPI NVS - krytyczny blad wlasnosci pamieci).
+ */
+bool InicjalizujPMMZKontraktem(const void* kontrakt, size_t rozmiar);
+
+struct StatusPamieciRozruchu {
+    uint32_t kod;          // KontraktPamieci::Blad
+    uint32_t typ_mapy;     // typ wpisu mapy pamieci przy kolizji (np. 4 = ACPI NVS), 0 = brak/dziura
+    uint64_t adres;        // najnizszy adres kolizji albo adres struktury, ktorej dotyczy blad
+    uint32_t szczegol;     // rodzaj zakresu albo ObrazJadra::BladUkladu
+    const char* opis;      // staly tekst diagnostyczny (ASCII)
+};
+StatusPamieciRozruchu PmmStatusRozruchu();
+
+/*
+ * Faza R1B (docs/brb/r1b-wejscie-64bit.md):
+ *  - PrzyjmijKontraktNatywny: kontrakt z natywnego wejscia 64-bit (RSI) -> zwalidowana kopia w .bss jadra,
+ *  - PmmUstawDirectMapAktywny: VMM zglasza, ze HHDM jest zbudowany i aktywny (CR3 jadra),
+ *  - PamiecFizycznaDoOdczytu: ograniczony odczyt PA (HHDM albo tozsamosc potwierdzona planem); nullptr = brak mapowania,
+ *  - PmmZasobyRozruchuTozsamosciowe: bramka dla konsumentow MBI/modulow czytajacych PA jako wskaznik.
+ */
+namespace KontraktPamieci { struct KontraktV1; }
+const KontraktPamieci::KontraktV1* PrzyjmijKontraktNatywny(uint64_t pa_kontraktu, uint64_t cr3_aktywny);
+void PmmUstawDirectMapAktywny();
+/* BOOT-SAFE (H1): gotowosc PMM wymagana przez VMM, widok niezmiennego rejestru HHDM, stan publikacji HHDM. */
+namespace HhdmKontrakt { struct Rejestr; }
+bool PmmGotowyDlaVmm();
+HhdmKontrakt::Rejestr PmmRejestrHhdm();
+bool PmmDirectMapAktywny();
+const void* PamiecFizycznaDoOdczytu(uint64_t pa, uint64_t n);
+bool PmmZasobyRozruchuTozsamosciowe(uint64_t* adres_bledu);
 
 /* =========================================================================
  * 9. API VIRTUAL MEMORY MANAGERA
@@ -510,9 +578,21 @@ extern "C" bool VmmMapujStroneWspoldzielona(
     bool zapis
 );
 
+/* Faza 6-S.5a: lisc jest usuwany tylko, gdy wskazuje `oczekiwana_ramka` (ramka obiektu SHM); niezgodnosc = false. */
 extern "C" bool VmmOdmapujStroneWspoldzielona(
-    void* adres_wirtualny
+    void* adres_wirtualny,
+    uint64_t oczekiwana_ramka
 );
+
+/* Faza 6-S.4 (F6): lisc SHM w WSKAZANEJ zarejestrowanej przestrzeni procesu (nullptr = biezace CR3), takze
+ * nieaktywnej. 1 = usuniety, 0 = brak liscia, -1 = blad, w tym lisc innej ramki niz `oczekiwana_ramka` (Faza 6-S.5a)
+ * - referencji SHM nie wolno wtedy zwolnic. */
+extern "C" int VmmOdmapujStroneWspoldzielonaWPrzestrzeni(void* pml4, void* adres_wirtualny, uint64_t oczekiwana_ramka);
+
+/* Faza 6-S.4: zniszczenie przestrzeni procesu z jawnym wynikiem: 0 zniszczona, 1 aktywna w CR3 (ponow), 2 niepoprawna
+ * (niezarejestrowana/baza/korzen niedostepny - bez zmian), 3 VMM niegotowy, 4 ZATRZYMANA (BOOT-SAFE-R, R-A1: czesc ramek
+ * nieprzyjeta przez PMM - hierarchia z metadanymi zachowana i ponownie zarejestrowana; przestrzen NIE jest zniszczona). */
+extern "C" int VmmZniszczPrzestrzenProcesuSprawdzona(void* pml4);
 
 /* Czy sprzet obsluguje bit NX i czy EFER.NXE jest wlaczony.
  *
@@ -521,9 +601,12 @@ extern "C" bool VmmOdmapujStroneWspoldzielona(
  * bez NX, gdzie ochrona jest niedostepna sprzetowo. */
 extern "C" bool vmm_nx_aktywny();
 /*
- * Inicjalizuje docelowe tablice stron jadra.
+ * Inicjalizuje docelowe tablice stron jadra (Faza 6-S.5a-BOOT-SAFE, H1 - kontrakt etapow w jadro/mm/vmm_inicjalizacja.h).
+ * Wynik.etap != OK: gotowosc VMM NIE zostala opublikowana, HHDM nie jest aktywny dla PMM; wywolujacy MUSI zatrzymac
+ * start (kernel.cpp: zatrzymaj_start_pamieci) - zaden podsystem zalezny od pamieci nie moze kontynuowac.
  */
-void InicjalizujVMM();
+namespace VmmInicjalizacja { struct Wynik; }
+[[nodiscard]] VmmInicjalizacja::Wynik InicjalizujVMM();
 
 /*
  * Zwraca adres aktualnej tablicy PML4 / wartosc bazowa przestrzeni adresowej
@@ -708,7 +791,31 @@ extern "C" uint64_t VmmDiagWpisLiscia(void* pml4, uint64_t va);
 extern "C" void* VmmDiagBazowePml4();
 extern "C" uint64_t VmmDiagWpisPml4(void* pml4, unsigned idx);
 extern "C" uint64_t VmmDiagLiczbaPrzestrzeni();
+// 6-S.5a-IST: efektywne mapowanie (surowe wpisy wszystkich poziomow; U/W = AND, NX = OR) - wylacznie odczyt.
+struct VmmEfektywneMapowanie {
+    uint64_t wpisy[4];
+    uint32_t poziomy;
+    bool obecna;
+    bool user;
+    bool zapis;
+    bool nx;
+    bool duza;
+    uint64_t pa;
+};
+extern "C" bool VmmDiagEfektywneMapowanie(void* pml4, uint64_t va, VmmEfektywneMapowanie* out);
+extern "C" size_t VmmDiagKorzenie(void** out, size_t pojemnosc);
 extern "C" void VmmSamotestSynchronizacji();   // tylko BURSZTYN_DIAG_VMM_SELFTEST=1
+/*
+ * Faza 4C-S2 (jadro/mm/ramki_kodu.h): ramki kodu aplikacji BUR. Kolejnosc w loaderze dla KAZDEJ strony kodu:
+ * VmmZaalokujRamkeKodu -> wypelnienie przez alias nadzorcy (RW+NX) -> VmmZapieczetujRamkeKodu (brak zapisywalnych
+ * aliasow) -> mapowanie U+X. Mapowanie U+X niezapieczetowanej ramki jest odrzucane przez VMM. Sciezki bledow:
+ * VmmZwolnijRamkeKodu (odmawia, gdy istnieje mapowanie wykonywalne). Zwykle zakonczenie procesu: niszczenie przestrzeni.
+ */
+extern "C" void* VmmZaalokujRamkeKodu();
+extern "C" bool VmmZapieczetujRamkeKodu(void* ramka);
+extern "C" bool VmmZwolnijRamkeKodu(void* ramka);
+extern "C" uint8_t VmmDiagStanRamkiKodu(void* ramka);
+extern "C" void VmmDiagStatystykiRamekKodu(uint64_t wynik[10]);
 // Odmapowanie strony jadra; zwraca PA do zwolnienia przez PMM.
 extern "C" void* VmmOdmapujStroneJadra(void* va);
 // Tylko strony dedykowanej, wspoldzielonej puli grafiki; zwraca PA do PMM.

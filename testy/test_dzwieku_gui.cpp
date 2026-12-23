@@ -14,6 +14,7 @@
 #include "ustawienia_aplikacji.h"
 #include "pzb_delegacja.h"
 #include "tarcza.h"
+#include "bezczynnosc.h"   // bws_zapisz_plik (wycinany z syscalls.cpp) potwierdza zapis polityki wygaszania
 proces_t tablica_procesow[PZB_MAKS_PROCESOW]{};
 namespace PzbDomeny {Tabela tabela;}
 namespace Tarcza {Dziennik dziennik;void rejestruj(const proces_t& p,uint32_t k){dziennik.dodaj(uint32_t(p.pid),1,p.poziom_zaufania,0,k);}}

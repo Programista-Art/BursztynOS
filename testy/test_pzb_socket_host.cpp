@@ -18,6 +18,8 @@ volatile bool ekran_zajety=false;
 void* kmalloc(size_t n){return std::malloc(n);}
 void kfree(void* p){std::free(p);}
 void ZwolnijRamke(void*){assert(false&&"fixture nie tworzy SHM");}
+// Integracja BRB: SHM zwalnia ramki przez PMM z jawnym wynikiem; fixture nadal nie tworzy SHM.
+WynikZwolnieniaRamki PmmZwolnijRamke(uint64_t){assert(false&&"fixture nie tworzy SHM");return WynikZwolnieniaRamki::ZWOLNIONA;}
 bool skopiuj_z_przestrzeni_uzytkownika(void* d,const void* p,size_t n){if(!p)return false;std::memcpy(d,p,n);return true;}
 bool hpet_dostepny(){return false;}
 uint64_t czas_monotoniczny_ns(){return 1;}

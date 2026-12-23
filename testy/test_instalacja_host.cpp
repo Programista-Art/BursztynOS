@@ -660,16 +660,22 @@ int main(int argc, char** argv) {
         while (n55.size() < 55) n55.insert(0, "a");
         CHECK(n55.size() == 55);
         std::vector<uint8_t> d(5000, 0x33);
+        // Plan systemowy moze zajmowac caly limit 128 plikow: dodatkowy plik zastepuje jedna ikone, zeby wynik
+        // zalezal od dlugosci nazwy, a nie od limitu planu.
+        std::vector<Wpis> m10 = m;
+        const auto ikona = std::find_if(m10.begin(), m10.end(), [](const Wpis& e) { return e.sciezka == "/ikonki/przyciskzasilania.png"; });
+        CHECK(ikona != m10.end());
+        m10.erase(ikona);
         {
             Stan st; Scenariusz sc; sc.galeria = false;
             sc.dodatkowe = {{"/dane/sponsorze/" + n55, d}};
-            CHECK(instaluj(img, m, zdjecia, sc, st) == Wynik::OK);
+            CHECK(instaluj(img, m10, zdjecia, sc, st) == Wynik::OK);
             zamknij(st);
         }
         {
             Stan st; Scenariusz sc; sc.galeria = false;
             sc.dodatkowe = {{"/dane/sponsorze/x" + n55, d}};
-            CHECK(instaluj(img, m, zdjecia, sc, st) == Wynik::Pliki);
+            CHECK(instaluj(img, m10, zdjecia, sc, st) == Wynik::Pliki);
             CHECK(st.diag.przyczyna == IP::Przyczyna::Utworzenie);
             opis(st, "10. nazwa 56 B:");
             zamknij(st);

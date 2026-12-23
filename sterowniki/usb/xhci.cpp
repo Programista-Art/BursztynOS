@@ -109,6 +109,9 @@ struct XhciDevice : XhciHid {
     XhciProducerRing ep0{}; uint16_t ep0_mps{}; bool enabled{}, addressed{};
     bool control_failed{},retiring{};unsigned diagnostic_controls{};
     XhciHid* extra_hid{};DmaBuffer interface_storage{};
+    // VIRTIO-R: zasob DMA urzadzenia terminalny (zwolnienie niepotwierdzone albo bufor enumeracji zatrzymany bez
+    // wyciszenia) - deskryptory zostaja w strukturze, ktora nie jest zerowana.
+    DmaBuffer enum_zatrzymane{}; bool dma_terminalny{};
     uint8_t hid_count{},hid_service_interface{},diag_interfaces{},active_configuration{};
 };
 XhciHid& hid_at(XhciDevice& d,size_t i) {
@@ -162,6 +165,8 @@ struct Controller {
     DmaBuffer dcbaa{}, scratchpad_array{}, scratchpad_buffers[MAX_SCRATCHPADS]{};
     XhciProducerRing command{};
     DmaBuffer event_segment{}, erst{};
+    // VIRTIO-R: struktury kontrolera albo bufor enumeracji bez slotu zatrzymane terminalnie -> brak nowych enumeracji.
+    DmaBuffer enum_zatrzymane{}; bool dma_terminalny{};
     uint16_t event_index{};
     bool event_cycle{true};
     Protocol protocols[MAX_PROTOCOLS]{}; uint8_t protocol_count{};
@@ -523,16 +528,21 @@ bool ext_capabilities(Controller& c,uint32_t hcc) {
     wypisz_log(legacy?"[xHCI] Firmware handoff: OK":"[xHCI] Firmware handoff: not required"); return true;
 }
 
-void release_structures(Controller& c) {
-    dma_release(&c.erst);
-    dma_release(&c.event_segment);
-    xhci_command_ring_destroy(&c.command);
-    for (uint32_t i=0;i<c.scratchpads;++i) dma_release(&c.scratchpad_buffers[i]);
-    dma_release(&c.scratchpad_array);
-    dma_release(&c.dcbaa);
+// VIRTIO-R: wolane tylko przed configure() (adresy struktur nieprzekazane kontrolerowi - brak DMA kontrolera do nich).
+// Kazdy deskryptor rozliczany osobno; niepotwierdzone zostaja w strukturze, kontroler terminalny.
+bool release_structures(Controller& c) {
+    bool ok=dma_zwolnij_potwierdzone(&c.erst);
+    ok=dma_zwolnij_potwierdzone(&c.event_segment)&&ok;
+    ok=xhci_command_ring_destroy(&c.command)&&ok;
+    for (uint32_t i=0;i<c.scratchpads;++i) ok=dma_zwolnij_potwierdzone(&c.scratchpad_buffers[i])&&ok;
+    ok=dma_zwolnij_potwierdzone(&c.scratchpad_array)&&ok;
+    ok=dma_zwolnij_potwierdzone(&c.dcbaa)&&ok;
+    if(!ok){c.dma_terminalny=true;wypisz_log("[xHCI-ERR] DMA struktur kontrolera zatrzymane terminalnie.");}
+    return ok;
 }
 
 bool allocate_structures(Controller& c) {
+    if(c.dma_terminalny)return false;   // VIRTIO-R: brak restartu kontrolera z zasobami terminalnymi
     {BootTiming::Scope timing(BootTiming::Dcbaa);
     if(!allocate_dma(c,(static_cast<size_t>(c.enabled_slots)+1U)*sizeof(uint64_t),64U,&c.dcbaa))return false;}
     uint64_t* dcbaa=static_cast<uint64_t*>(c.dcbaa.virtual_address);
@@ -745,16 +755,28 @@ void fail_controller(Controller& xhc) {
     // Without a successful halt/Disable Slot, retain every DMA allocation.
     pointing_snapshot("xhci-controller-error-dma-quarantined");
 }
-void free_device(Controller& xhc,XhciDevice& d){
-    if(d.enabled)return; // DMA may be released only after Disable Slot.
+// VIRTIO-R: true = wszystkie bufory urzadzenia zwolnione (struktura wyzerowana). false = zasob terminalny: deskryptory
+// niepotwierdzone zostaja w d (bez zerowania), d.dma_terminalny. interface_storage (pamiec extra_hid) zwalniany WYLACZNIE
+// gdy wszystkie deskryptory HID w niej przechowywane zostaly zwolnione.
+bool free_device(Controller& xhc,XhciDevice& d){
+    if(d.enabled)return false; // DMA may be released only after Disable Slot.
     if(d.diag_id&&d.root_port<=xhc.max_ports&&xhc.ports[d.root_port].state!=PortState::Failed)diag_withdraw_tree(d.diag_id);
     release_mouse_buttons(d);
     if(xhc.dcbaa.virtual_address && d.slot_id && d.slot_id<=xhc.enabled_slots) {
         static_cast<uint64_t*>(xhc.dcbaa.virtual_address)[d.slot_id]=0;
         __atomic_thread_fence(__ATOMIC_RELEASE);
     }
-    for(size_t i=0;i<(d.hid_count?d.hid_count:1U);++i){auto& hi=hid_at(d,i);xhci_command_ring_destroy(&hi.hid_ring);dma_release(&hi.hid_raport);}
-    dma_release(&d.interface_storage);xhci_command_ring_destroy(&d.ep0);dma_release(&d.input_context);dma_release(&d.output_context);d=XhciDevice{};
+    bool ok=!d.dma_terminalny;
+    for(size_t i=0;i<(d.hid_count?d.hid_count:1U);++i){auto& hi=hid_at(d,i);ok=xhci_command_ring_destroy(&hi.hid_ring)&&ok;ok=dma_zwolnij_potwierdzone(&hi.hid_raport)&&ok;}
+    if(ok)ok=dma_zwolnij_potwierdzone(&d.interface_storage);
+    ok=xhci_command_ring_destroy(&d.ep0)&&ok;ok=dma_zwolnij_potwierdzone(&d.input_context)&&ok;ok=dma_zwolnij_potwierdzone(&d.output_context)&&ok;
+    if(!ok){d.dma_terminalny=true;wypisz_log("[xHCI-ERR] DMA urzadzenia zatrzymane terminalnie; slot nie jest zerowany.");return false;}
+    d=XhciDevice{};return true;
+}
+// VIRTIO-R: bufory HID przygotowane, ale NIEprzekazane kontrolerowi (przed Configure Endpoint) - wycofanie z wynikiem.
+void wycofaj_hid_przed_konfiguracja(XhciDevice& d,XhciHid& hi){
+    bool ok=xhci_command_ring_destroy(&hi.hid_ring);ok=dma_zwolnij_potwierdzone(&hi.hid_raport)&&ok;
+    if(!ok){d.dma_terminalny=true;wypisz_log("[xHCI-ERR] DMA HID zatrzymane terminalnie.");}
 }
 
 
@@ -826,7 +848,7 @@ bool prepare_hid_endpoint(Controller& xhc,XhciDevice& d,const hid_wynik_konfigur
     // This bounded HID path needs no scatter/gather or streams.
     if(!create_ring(xhc,&hi.hid_ring,HID_TRBS)||!allocate_dma(xhc,dma_length,64,&hi.hid_raport))return false;
     if((hi.hid_raport.physical_address&65535U)+dma_length>65536U) {
-        xhci_command_ring_destroy(&hi.hid_ring);dma_release(&hi.hid_raport);
+        wycofaj_hid_przed_konfiguracja(d,hi);
         physical_completion("HID DMA crosses 64KiB boundary",0);return false;
     }
     hi.hid_dma_length=dma_length;hi.type=h.type;hi.report_roles=h.subclass==1&&h.protocol==1?HID_ROLE_KEYBOARD:h.subclass==1&&h.protocol==2?HID_ROLE_POINTER:HID_ROLE_UNKNOWN;
@@ -835,7 +857,7 @@ bool prepare_hid_endpoint(Controller& xhc,XhciDevice& d,const hid_wynik_konfigur
     xhci_physical_diag("[XHCI-PHYSICAL HID endpoint] slot/config/interface/subclass/protocol/address/MPS/bInterval/DCI/interval/avgTRB/MaxESIT/burst",values,13);
     hi.hid_dci=h.dci;hi.hid_endpoint=h.endpoint;hi.hid_mps=h.maksymalny_rozmiar;hi.hid_interwal=xhci_oblicz_interwal(d.logical_speed,h.interwal);hi.hid_interfejs=h.interfejs;
     if(!h.interwal || d.logical_speed==USB_SPEED_UNKNOWN ||
-       ((d.logical_speed==USB_HIGH_SPEED||d.logical_speed==USB_SUPER_SPEED||d.logical_speed==USB_SUPER_SPEED_PLUS)&&h.interwal>16)){xhci_command_ring_destroy(&hi.hid_ring);dma_release(&hi.hid_raport);return false;}
+       ((d.logical_speed==USB_HIGH_SPEED||d.logical_speed==USB_SUPER_SPEED||d.logical_speed==USB_SUPER_SPEED_PLUS)&&h.interwal>16)){wycofaj_hid_przed_konfiguracja(d,hi);return false;}
     zero_dma(d.input_context);uint32_t* icc=context(xhc,d.input_context,0);icc[0]=0;icc[1]=(1U<<0)|(1U<<hi.hid_dci);uint32_t* sc=context(xhc,d.input_context,1);const uint32_t* obecny_slot=context(xhc,d.output_context,0);for(uint8_t i=0;i<xhc.context_size/4U;++i)sc[i]=obecny_slot[i];sc[0]=(sc[0]&~(31U<<27))|(static_cast<uint32_t>(hi.hid_dci> ((sc[0]>>27)&31U)?hi.hid_dci:((sc[0]>>27)&31U))<<27);
     uint32_t* ep=xhci_context_ptr(xhc,d.input_context,hi.hid_dci);ep[0]=static_cast<uint32_t>(hi.hid_interwal)<<16;ep[1]=(static_cast<uint32_t>(hi.hid_mps)<<16)|(uint32_t(burst)<<8)|(3U<<1)|(7U<<3);ep[2]=static_cast<uint32_t>(hi.hid_ring.dma.physical_address)|1U;ep[3]=static_cast<uint32_t>(hi.hid_ring.dma.physical_address>>32);ep[4]=uint32_t(esit)|(uint32_t(esit)<<16);
     xhci_log_cfg("slot",d.slot_id);xhci_log_cfg("speed",d.speed_id);xhci_log_cfg("ep_address",h.endpoint);xhci_log_cfg("dci",hi.hid_dci);xhci_log_cfg("drop_flags",icc[0]);xhci_log_cfg("add_flags",icc[1]);xhci_log_cfg("context_entries",(sc[0]>>27)&31U);
@@ -845,7 +867,7 @@ bool prepare_hid_endpoint(Controller& xhc,XhciDevice& d,const hid_wynik_konfigur
     for(uint8_t i=0;i<8;++i){char n[40],*p=n,*e=n+sizeof(n);append(p,e,"input_control_dword");append_dec(p,e,i);*p=0;xhci_log_cfg(n,context(xhc,d.input_context,0)[i]);}
     for(uint8_t i=0;i<8;++i){char n[40],*p=n,*e=n+sizeof(n);append(p,e,"input_slot_dword");append_dec(p,e,i);*p=0;xhci_log_cfg(n,sc[i]);}
     for(uint8_t i=0;i<8;++i){char n[40],*p=n,*e=n+sizeof(n);append(p,e,"interrupt_in_dword");append_dec(p,e,i);*p=0;xhci_log_cfg(n,ep[i]);}
-    if(!xhci_waliduj_configure_endpoint(xhc,d,h,icc,sc,ep,&hi)){xhci_command_ring_destroy(&hi.hid_ring);dma_release(&hi.hid_raport);return false;}
+    if(!xhci_waliduj_configure_endpoint(xhc,d,h,icc,sc,ep,&hi)){wycofaj_hid_przed_konfiguracja(d,hi);return false;}
     __atomic_thread_fence(__ATOMIC_RELEASE);XhciTrb t{};t.dword0=static_cast<uint32_t>(d.input_context.physical_address);t.dword1=static_cast<uint32_t>(d.input_context.physical_address>>32);t.dword3=xhci_trb::type_field(xhci_trb::TYPE_CONFIGURE_ENDPOINT)|(static_cast<uint32_t>(d.slot_id)<<24);
     xhci_log_cfg("configure_trb_dword0",t.dword0);xhci_log_cfg("configure_trb_dword1",t.dword1);xhci_log_cfg("configure_trb_dword2",t.dword2);xhci_log_cfg("configure_trb_dword3",t.dword3);
     command=t;return true;
@@ -1306,7 +1328,7 @@ namespace {
 [[maybe_unused]] void enumeration_step(){return enumeration_step(xhc);}
 [[maybe_unused]] CommandResult execute_command(XhciTrb trb){return execute_command(xhc,trb);}
 [[maybe_unused]] void fail_controller(){return fail_controller(xhc);}
-[[maybe_unused]] void free_device(XhciDevice& d){return free_device(xhc,d);}
+[[maybe_unused]] bool free_device(XhciDevice& d){return free_device(xhc,d);}
 [[maybe_unused]] void inspect_one_port(){return inspect_one_port(xhc);}
 [[maybe_unused]] void port_clear_changes(uint8_t port,uint32_t changes){return port_clear_changes(xhc,port,changes);}
 [[maybe_unused]] void port_set(uint8_t port,uint32_t bits){return port_set(xhc,port,bits);}

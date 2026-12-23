@@ -820,6 +820,9 @@ void UstawWpisIDT(uint8_t wektor,
  * ========================================================================= */
 
 #include "virtio_input_activation_diag.h"
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
+extern "C" bool vmm_sonda_obsluz(uint64_t, uint64_t, uint64_t*, uint64_t);
+#endif
 extern "C" uint64_t WspolnaObslugaPrzerwan(
     uint64_t rsp) {
 
@@ -837,6 +840,14 @@ extern "C" uint64_t WspolnaObslugaPrzerwan(
         wektor64 == 14 || wektor64 == 8 ? odczytaj_cr2() : 0);
 #endif
 
+#if defined(BURSZTYN_TEST_WX) && BURSZTYN_TEST_WX
+    {   // Faza 4C-S, wylacznie wariant testowy: sonda W^X (vmm.cpp) - rejestracja i wznowienie od etykiety.
+        if (wektor64 < 32 && vmm_sonda_obsluz(wektor64, stan->kod_bledu, &stan->adres_powrotu,
+                                              wektor64 == 14 ? odczytaj_cr2() : 0)) {
+            return rsp;
+        }
+    }
+#endif
     if (wektor64 < 32) {
         const bool active_user=wielozadaniowosc_aktywna&&scheduler_pid_uzytkownika(aktualny_pid)&&
             __atomic_load_n(&tablica_procesow[aktualny_pid].stan,__ATOMIC_ACQUIRE)==PROCES_GOTOWY;
@@ -857,6 +868,11 @@ extern "C" uint64_t WspolnaObslugaPrzerwan(
             serial_wypisz(" base=0x");uint_do_hex_str(uklad.baza_obrazu,value);serial_wypisz(value);
             serial_wypisz(" rva=0x");uint_do_hex_str(rva,value);serial_wypisz(value);
             serial_wypisz(" bur=v");uint_do_dec_str(uint64_t(uklad.wersja ? uklad.wersja : 1U),value,sizeof(value));serial_wypisz(value);
+#endif
+#if defined(BURSZTYN_TEST_RING3_SONDY) && BURSZTYN_TEST_RING3_SONDY
+            // Faza 4C-D, wylacznie wariant diagnostyczny: kod bledu i CR2 dla sond Ring 3.
+            serial_wypisz(" err=0x");uint_do_hex_str(stan->kod_bledu,value);serial_wypisz(value);
+            if(wektor64==14){serial_wypisz(" cr2=0x");uint_do_hex_str(odczytaj_cr2(),value);serial_wypisz(value);}
 #endif
             serial_wypisz(" program=");serial_wypisz(tablica_procesow[aktualny_pid].sciezka_pliku);serial_wypisz("\n");
             syscalls_zakoncz_proces_po_wyjatku();

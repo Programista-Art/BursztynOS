@@ -18,4 +18,5 @@ bool xhci_command_ring_enqueue(XhciProducerRing* ring, const XhciTrb& trb,
                                uint64_t* physical_trb, bool publish=true);
 void xhci_command_ring_complete(XhciProducerRing* ring);
 void xhci_ring_complete(XhciProducerRing* ring, uint16_t count);
-void xhci_command_ring_destroy(XhciProducerRing* ring);
+/* VIRTIO-R: false = bufor pierscienia nie zostal zwolniony (deskryptor terminalny); pierscien NIE jest zerowany. */
+bool xhci_command_ring_destroy(XhciProducerRing* ring);

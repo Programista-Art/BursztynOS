@@ -27,6 +27,7 @@ class Settings : public Okno {
     SettingsUI::przygotuj_informacje(self->informacja_zapisu,ui_skala(),sukces,tekst);
     self->informacja_zapisu.pokaz(self->zarzadca_popupow(),self->kontrolka_glowna());
   }
+  SettingsUI::Viewport* widok{};   // korzen drzewa kontrolek: Okno::dodaj nie przejmuje wlasnosci, zwalnia ~Settings
   SettingsUI::ThemesPage* themes{};
   SettingsUI::ThemesViewport* themes_view{};
   SettingsUI::FontViewport *font_page{};
@@ -259,7 +260,12 @@ public:
   }
   void zamknij()override{if(themes)themes->cancel_preview();Okno::zamknij();}
   Settings() : Okno("Ustawienia", 950, 540) {}
-  ~Settings() override { SettingsUI::informacja_awaryjna=nullptr; SettingsUI::kontekst_informacji=nullptr; }
+  ~Settings() override {
+    // informacja_zapisu jest polem tej klasy, a menedzer popupow - bazy Okno (niszczonej pozniej): odlacz ja najpierw.
+    zarzadca_popupow().zamknij(PowodZamknieciaPopup::WlascicielZamkniety);
+    SettingsUI::informacja_awaryjna=nullptr; SettingsUI::kontekst_informacji=nullptr;
+    delete widok;
+  }
   void init() {
     SettingsUI::informacja_awaryjna=pokaz_wynik; SettingsUI::kontekst_informacji=this;
     auto c = BSF::configuration();
@@ -288,6 +294,7 @@ public:
       }
     }
     auto &viewport = dodaj<SettingsUI::Viewport>();
+    widok = &viewport;
     auto &root = *viewport.body;
     body=&root;
     themes=root.themes;themes_view=root.themes_view;themes->load();
@@ -420,8 +427,15 @@ public:
 } // namespace
 extern "C" __attribute__((noreturn)) void _start() {
   AplikacjaGUI app;
-  Settings window;
-  window.init();
-  (void)app.uruchom(window);
+  // Okno (ok. 8 KiB, z dialogiem i listami czcionek) zyje na stercie jak w Tarczy i Menedzerze zadan: na stosie zostawalo
+  // pod kazda sciezka zdarzen i rysowania. Ring 3 jest budowany z -fcheck-new, wiec nieudana alokacja daje nullptr.
+  auto* okno = new Settings;
+  if (!okno) {
+    wypisz("[USTAWIENIA] Brak pamieci na okno aplikacji.\n");
+    bws_zakoncz_proces();
+  }
+  okno->init();
+  (void)app.uruchom(*okno);
+  delete okno;
   bws_zakoncz_proces();
 }

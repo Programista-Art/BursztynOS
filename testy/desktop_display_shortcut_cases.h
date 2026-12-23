@@ -10,12 +10,14 @@
 
 static void desktop_display_shortcut_cases() {
     using namespace DesktopSettings;
-    // Skrot wyszukiwany po id: za nim dopisano "menedzer-zadan" (tez na koncu listy).
+    // Skrot wyszukiwany po id: za nim dopisano kolejno "menedzer-zadan" i "tarcza" (tez na koncu listy).
     int NOWY=-1;
     for(int i=0;i<DesktopEntries::Count;++i)if(!strcmp(DesktopEntries::Launchers[i].id,"ustawienia-ekranu"))NOWY=i;
     CHECK(NOWY>=0);
     CHECK(!strcmp(DesktopEntries::Launchers[NOWY].id,"ustawienia-ekranu"));
-    for(int i=NOWY+1;i<DesktopEntries::Count;++i)CHECK(!strcmp(DesktopEntries::Launchers[i].id,"menedzer-zadan"));
+    const char* const PO_NOWYM[]={"menedzer-zadan","tarcza"};
+    CHECK(DesktopEntries::Count-NOWY-1==int(sizeof(PO_NOWYM)/sizeof(PO_NOWYM[0])));
+    for(int i=NOWY+1;i<DesktopEntries::Count;++i)CHECK(!strcmp(DesktopEntries::Launchers[i].id,PO_NOWYM[i-NOWY-1]));
     CHECK(!strcmp(DesktopEntries::Launchers[NOWY].path,AppIdentity::DisplaySettings));
     int ustawienia_id=-1;
     for(int i=0;i<DesktopEntries::Count;++i)if(!strcmp(DesktopEntries::Launchers[i].id,"ustawienia"))ustawienia_id=i;
