@@ -12,6 +12,7 @@ from waliduj_iso_brb import Blad, deskryptory
 ROOT = Path(__file__).resolve().parents[2]
 DEV = ROOT / '.brb-build/local-brb-dev/workflow'
 ISO_NAME = 'BursztynOS-BRB-Live-DEV.iso'
+PUBLIKACJA = ROOT / ISO_NAME
 LABEL = 'BURSZTYN_BRB_DEV'
 MARKER = 'TYLKO-ROZWOJ.txt'
 MARKER_TEXT = 'Lokalny obraz deweloperski BRB. Wydanie publiczne: niezatwierdzone.\n'
@@ -50,7 +51,7 @@ def file_digest(path):
 def local_paths(iso):
     pack = DEV / 'budowa/lokalne'
     # Dopuszczamy jedynie rzeczywisty plik kandydata lub opublikowane lokalne ISO.
-    if iso.absolute() not in (pack / ISO_NAME, DEV / ISO_NAME) or iso.resolve() != iso.absolute():
+    if iso.absolute() not in (pack / ISO_NAME, PUBLIKACJA) or iso.resolve() != iso.absolute():
         raise RuntimeError('Polityka deweloperska jest ograniczona do lokalnego ISO BRB')
     if not iso.is_file() or pack.resolve() != pack:
         raise RuntimeError('Brak lokalnego ISO lub niepoprawny katalog dowodów')

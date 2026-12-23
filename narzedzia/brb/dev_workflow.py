@@ -14,7 +14,7 @@ import tempfile
 import uuid
 
 import blokada_qemu
-from dev_metadata import audit_dev
+from dev_metadata import PUBLIKACJA, audit_dev
 import straznik_zasobow_6r as zasoby
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -23,7 +23,7 @@ from package_release_kernel import loads
 ROOT = Path(__file__).resolve().parents[2]
 DEV = ROOT / '.brb-build/local-brb-dev/workflow'
 WORK = DEV / 'budowa'
-ISO = DEV / 'BursztynOS-BRB-Live-DEV.iso'
+ISO = PUBLIKACJA   # jedyna ścieżka publikacji i startu: katalog główny repozytorium
 KERNEL = WORK / 'system_operacyjny.bin'
 EFI = WORK / '.brb-build/uefi/brb-x64.efi'
 PUBLIC = WORK / 'lokalne/system_operacyjny.bin'
@@ -36,6 +36,24 @@ ROOT_FILES = {'Makefile', 'LICENSE.md', 'NOTICE', 'TRADEMARKS.md', 'cytaty.txt',
               'shell_font.h', 'uklad_procesu.h'}
 GENERATED_HEADERS = {'jadro/gui/logo_maska_dane.h', 'jadro/gui/napisy_powitania_dane.h',
                      'jadro/aktualizacja/aktualizacja_klucz.h'}
+
+# Pamięć gościa [MiB]. 2048 działało w przyjętej sesji KVM int-walid-1; pozostałe czekają na próbę natywną.
+RAM_DOZWOLONY = (1024, 2048, 4096)
+RAM_ZWERYFIKOWANY = (2048,)
+NARZUT_QEMU_MIB = 512     # zmierzony szczyt całej scope (QEMU i używana pamięć gościa 2 GiB): 446 MiB
+REZERWA_HOSTA_MIB = 1280  # próg P1 strażnika (1,25 GiB)
+PULPIT = ('[SYSTEM] Pulpit gotowy.', 'System operacyjny gotowy!', '[WM] Initial Desktop ready')
+AWARIE = ('KERNEL-PANIC', '[PANIC]', 'BSOD', 'KRYTYCZNY BLAD', '#PF Page Fault', '#DF Double Fault')
+
+
+def profil_ram(tekst):
+    """Limity scope i wymagana pamięć hosta dla RAM gościa. Dla 2048 MiB limity scope są takie jak dotąd."""
+    if tekst not in map(str, RAM_DOZWOLONY):
+        raise RuntimeError(f'Nieobsługiwana wartość RAM={tekst!r}; dozwolone [MiB]: '
+                           + ', '.join(map(str, RAM_DOZWOLONY)))
+    ram = int(tekst)
+    return {'ram': ram, 'high': ram + 768, 'max': ram + 1024,
+            'host': ram + NARZUT_QEMU_MIB + REZERWA_HOSTA_MIB}
 
 
 def run(cmd, cwd=ROOT, env=None):
@@ -142,6 +160,7 @@ def build(o):
         print('[BRB-DEV] Wejścia i pliki budowy bez zmian.', flush=True)
     PACK.mkdir(exist_ok=True)
     if packed != inputs or not ISO.is_file() or not MANIFEST.is_file() or not PUBLIC.is_file():
+        publication.unlink(missing_ok=True)   # przerwane pakowanie nie może później uchodzić za aktualne
         print('[BRB-DEV] Pakowanie lokalnego ISO Live.', flush=True)
         run([sys.executable, 'narzedzia/package_release_kernel.py', KERNEL, PUBLIC,
              'x86_64-linux-gnu-objcopy'], WORK, env)
@@ -159,13 +178,15 @@ def build(o):
         zapis(publication, inputs)
     else:
         validate(ISO, env)
-    print(f'[BRB-DEV] Gotowe lokalne ISO: {ISO}', flush=True)
+    digest = json.loads(MANIFEST.read_text())['sha256_iso']
+    print(f'[BRB-DEV] Gotowe lokalne ISO: {ISO}\n[BRB-DEV] SHA-256: {digest}', flush=True)
+    return digest
 
 
 def validate(iso, env):
     manifest = json.loads(MANIFEST.read_text())
     if sha(iso) != manifest['sha256_iso']:
-        raise RuntimeError('SHA-256 ISO niezgodny z manifestem')
+        raise RuntimeError(f'SHA-256 ISO niezgodny z manifestem: {iso}. Usuń ten plik i ponów make iso-brb-live')
     modules = manifest['pliki_iso_modulow']
     if (loads(KERNEL.read_bytes()) != loads(PUBLIC.read_bytes())
             or modules['/BOOT/SYSTEM_OPERACYJNY.BIN']['sha256'] != sha(PUBLIC)
@@ -180,7 +201,10 @@ def validate(iso, env):
 
 
 def qemu_args(o, vars_path):
-    return [o.qemu, '-accel', 'kvm', '-m', '2048', '-smp', '1',
+    # Maszyna i CPU jak w przyjętej sesji int-walid-1. Domyślny model CPU QEMU nie ma RDRAND, a bez RDRAND
+    # i VirtIO-RNG jądro celowo zatrzymuje start przed pulpitem (brak entropii dla ASLR).
+    return [o.qemu, '-machine', 'pc,hpet=on', '-cpu', 'max', '-accel', 'kvm',
+            '-m', str(profil_ram(o.ram)['ram']), '-smp', '1',
             '-drive', f'if=pflash,format=raw,readonly=on,file={o.code}',
             '-drive', f'if=pflash,format=raw,file={vars_path}',
             '-vga', 'std', '-global', 'VGA.vgamem_mb=64', '-display', 'sdl',
@@ -189,20 +213,35 @@ def qemu_args(o, vars_path):
             '-drive', f'media=cdrom,format=raw,readonly=on,file={ISO}', '-boot', 'order=d']
 
 
-def wymagaj_pamieci():
-    if zasoby.meminfo().get('MemAvailable', 0) < 4096 * zasoby.MIB:
-        raise RuntimeError('MemAvailable poniżej 4096 MiB — odmowa uruchomienia QEMU')
+def wymagaj_pamieci(p):
+    wolne = zasoby.meminfo().get('MemAvailable', 0) // zasoby.MIB
+    if wolne < p['host']:
+        raise RuntimeError(f"MemAvailable {wolne} MiB, wymagane {p['host']} MiB dla RAM={p['ram']} — odmowa "
+                           'uruchomienia QEMU. Zamknij programy albo wybierz mniejszy RAM')
+
+
+def wynik_startu(log):
+    """Kod wyjścia QEMU nie dowodzi startu systemu; rozstrzyga konsola szeregowa."""
+    tekst = log.read_text(errors='replace') if log.is_file() else ''
+    awaria = next((w.strip() for w in tekst.splitlines() if any(z in w for z in AWARIE)), None)
+    if awaria:
+        return False, awaria
+    brak = [z for z in PULPIT if z not in tekst]
+    return not brak, 'brak w konsoli szeregowej: ' + ', '.join(brak) if brak else 'pulpit gotowy'
 
 
 def launch(o):
+    p = profil_ram(o.ram)
     with blokada_qemu.WylacznoscQemu(0):
-        wymagaj_pamieci()
+        wymagaj_pamieci(p)
         if not ISO.is_file() or not Path(o.code).is_file() or not Path(o.vars).is_file():
             raise RuntimeError('Brak ISO lub kompletu OVMF CODE/VARS')
+        if not o.sha_iso or sha(ISO) != o.sha_iso:
+            raise RuntimeError('ISO nie jest obrazem sprawdzonym w tej budowie — odmowa uruchomienia QEMU')
         with tempfile.TemporaryDirectory(prefix='ovmf-', dir=DEV) as tmp:
             private = Path(tmp) / 'VARS.fd'
             shutil.copyfile(o.vars, private)
-            wymagaj_pamieci()
+            wymagaj_pamieci(p)
             run(qemu_args(o, private))
 
 
@@ -214,10 +253,13 @@ def main():
     a.add_argument('--qemu', default='qemu-system-x86_64')
     a.add_argument('--code', default='/usr/share/OVMF/OVMF_CODE_4M.fd')
     a.add_argument('--vars', default='/usr/share/OVMF/OVMF_VARS_4M.fd')
+    a.add_argument('--ram', default='2048', help='pamięć gościa [MiB]: 1024, 2048 albo 4096')
+    a.add_argument('--sha-iso', help=argparse.SUPPRESS)
     a.add_argument('--wideo', default='1280x720')
     a.add_argument('--odswiezanie', default='60')
     a.add_argument('--muzyka', default='0')
     o = a.parse_args()
+    p = profil_ram(o.ram)
     if o.mode == 'polecenie':
         print(shlex.join(qemu_args(o, DEV / 'ovmf-PRYWATNE/VARS.fd')))
         return
@@ -230,16 +272,33 @@ def main():
     DEV.mkdir(parents=True, exist_ok=True)
     with (DEV / '.blokada').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        build(o)
         if o.mode == 'uruchom':
-            wymagaj_pamieci()
+            wymagaj_pamieci(p)   # odmowa przed budową, nie po niej
+        try:
+            digest = build(o)
+        except (RuntimeError, OSError, ValueError, KeyError, subprocess.CalledProcessError) as e:
+            stare = f' Plik {ISO.name} pochodzi z wcześniejszej budowy.' if ISO.is_file() else ''
+            raise RuntimeError(f'{e}\n[BRB-DEV] Nowego ISO nie opublikowano, QEMU nie uruchomiono.{stare}') from e
+        if o.mode == 'uruchom':
+            wymagaj_pamieci(p)
+            if p['ram'] not in RAM_ZWERYFIKOWANY:
+                print(f"[BRB-DEV] UWAGA: RAM={p['ram']} nie ma jeszcze potwierdzonego startu do pulpitu.", flush=True)
             ident = 'brb-dev-' + uuid.uuid4().hex[:12]
-            print(f'[BRB-DEV] Konsola szeregowa: {DEV / "uruchomienia" / (ident + ".obciazenie.log")}', flush=True)
+            log = DEV / 'uruchomienia' / (ident + '.obciazenie.log')
+            print(f'[BRB-DEV] Konsola szeregowa: {log}', flush=True)
+            # Bez --qemu: ten przełącznik uruchamiacza ustawia tylko stały próg 4096 MiB sesji formalnych.
+            # Strażnik, jego progi, bramka wejścia, wyłączność i osobna scope działają jak dotąd.
             run([sys.executable, ROOT / 'narzedzia/brb/uruchom_obciazenie.py',
                  '--id', ident, '--katalog', DEV / 'uruchomienia',
-                 '--qemu', '--memory-high', '2816M', '--memory-max', '3G', '--swap-max', '256M',
+                 '--min-avail-mib', p['host'], '--memory-high', f"{p['high']}M", '--memory-max', f"{p['max']}M",
+                 '--swap-max', '256M',
                  '--cpu-quota', '300%', '--limit', '86400', '--', sys.executable, __file__,
-                 'wewnatrz', '--qemu', o.qemu, '--code', o.code, '--vars', o.vars])
+                 'wewnatrz', '--qemu', o.qemu, '--code', o.code, '--vars', o.vars,
+                 '--ram', o.ram, '--sha-iso', digest])
+            ok, opis = wynik_startu(log)
+            if not ok:
+                raise RuntimeError(f'System nie potwierdził pulpitu: {opis}')
+            print('[BRB-DEV] Start do pulpitu potwierdzony w konsoli szeregowej.', flush=True)
 
 
 if __name__ == '__main__':

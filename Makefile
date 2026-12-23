@@ -2118,8 +2118,8 @@ help:
 	@echo "  make all       - zbuduj kernel"
 	@echo "  make iso       - zbuduj produkcyjne hybrydowe ISO GRUB (BursztynOS.iso, scisly audyt)"
 	@echo "  make iso-dev   - zbuduj deweloperskie hybrydowe ISO GRUB (BursztynOS-dev.iso)"
-	@echo "  make iso-brb-live - lokalne ISO Live BRB z bieżącego drzewa źródeł"
-	@echo "  make runuefi-brb - lokalny start BRB (KVM, OVMF, standard VGA)"
+	@echo "  make iso-brb-live - lokalne ISO Live BRB: BursztynOS-BRB-Live-DEV.iso w katalogu głównym"
+	@echo "  make runuefi-brb [RAM=1024|2048|4096] - lokalny start BRB (KVM, OVMF, standard VGA; domyślnie 2048 MiB)"
 	@echo "  make runuefi-grub - dotychczasowy start UEFI przez GRUB"
 	@echo "  make runuefi-brb-argv - pokaż polecenie QEMU bez uruchamiania"
 	@echo "  make iso8k     - zbuduj developerskie ISO z modulem 8K BMP (~97 MiB)"
@@ -4170,11 +4170,13 @@ BRB_DEV_ARGS = --cc "$(BRB_DEV_CC)" --cxx "$(BRB_DEV_CXX)" --qemu "$(QEMU)" \
 iso-brb-live:
 	$(PYTHON) narzedzia/brb/dev_workflow.py buduj $(BRB_DEV_ARGS)
 
+# Pamięć gościa [MiB]; wartości i limity sprawdza dev_workflow.py.
+RAM ?= 2048
 runuefi-brb:
-	$(PYTHON) narzedzia/brb/dev_workflow.py uruchom $(BRB_DEV_ARGS)
+	$(PYTHON) narzedzia/brb/dev_workflow.py uruchom --ram '$(RAM)' $(BRB_DEV_ARGS)
 
 runuefi-brb-argv:
-	$(PYTHON) narzedzia/brb/dev_workflow.py polecenie $(BRB_DEV_ARGS)
+	$(PYTHON) narzedzia/brb/dev_workflow.py polecenie --ram '$(RAM)' $(BRB_DEV_ARGS)
 
 runuefi-grub: runuefi
 
