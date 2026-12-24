@@ -58,7 +58,7 @@ check(m is not None and int(m.group(1), 16) == fnv1a(czcionka.read_bytes()),
       'suma kontrolna odpowiada bajtom czcionki')
 check('"Bursztyn OS"' in tekst, 'tytul w zapisie mieszanym, bez rozstrzelenia')
 check('"Polski system operacyjny"' in tekst, 'pierwszy podtytul')
-check('"Niezależny system"' in tekst, 'drugi podtytul z polskim znakiem (UTF-8)')
+check('"Niezależny system operacyjny"' in tekst, 'drugi podtytul z polskim znakiem (UTF-8)')
 
 # Wymiary i zawartosc masek.
 calkowite = 0
@@ -82,7 +82,7 @@ for nazwa in ('TYTUL', 'LINIA1', 'LINIA2'):
     check(posrednie > w, f'{nazwa}: krawedzie wygladzone ({posrednie} posrednich pikseli)')
     check(0 < wersalik <= baza <= h and 0 < x_h < wersalik < em, f'{nazwa}: metryki typograficzne')
     # Brak rozstrzelenia: szerokosc ~0.45..0.75 em na znak (Noto Sans), a nie 1+ em.
-    znaki = {'TYTUL': 11, 'LINIA1': 24, 'LINIA2': 17}[nazwa]
+    znaki = {'TYTUL': 11, 'LINIA1': 24, 'LINIA2': 28}[nazwa]
     check(w < em * znaki * 0.75, f'{nazwa}: naturalne odstepy miedzy znakami')
 b = re.search(r'BAJTY_MASEK = (\d+);', tekst)
 check(b is not None and int(b.group(1)) == calkowite, 'suma bajtow masek')

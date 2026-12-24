@@ -195,6 +195,24 @@ struct ModelFirmware {
     int mapa_blad_od = -1;                        // od tego wywolania -> EFI_DEVICE_ERROR
     int mapa_wywolania = 0;
     UINTN mapa_klucz = 0x100;
+    std::vector<UINTN> watchdog;
+    // GOP (interfejs = grafika): jeden ekran sprzetowy pod adresem FB_ADRES, piksele w pamieci hosta.
+    static constexpr UINT64 FB_ADRES = 0x80000000;
+    EFI_GRAPHICS_OUTPUT_PROTOCOL gop{};
+    EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE gop_tryb{};
+    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION gop_info{};
+    int uchwyt_gop = 0;
+    EFI_HANDLE lista_gop[1]{};
+    std::vector<uint32_t> fb;                     // pusty: firmware bez GOP
+    int wyszukania_gop = 0, zwolnienia_puli = 0;
+    // Firmware zmienia tryb obrazu po menu: 1 = przed ekranem ladowania, 2 = w trakcie ladowania, 3 = po ekranie bledu.
+    int zmiana_trybu_po_menu = 0;
+    std::vector<uint32_t> fb_przy_zmianie;
+    void zmien_tryb(int chwila) {
+        if (zmiana_trybu_po_menu != chwila || !fb_przy_zmianie.empty()) return;
+        fb_przy_zmianie = fb;
+        gop_info.HorizontalResolution -= 64;
+    }
 
     void zainicjuj();
     void ustaw_jadro(const std::vector<uint8_t>& d) { dane_pliku = d; }
@@ -272,7 +290,8 @@ bool zdarzenie_zegara(EFI_EVENT e) {
 extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_set_timer(EFI_EVENT e, EFI_TIMER_DELAY typ, UINT64 czas) {
     if (!zdarzenie_zegara(e)) M->zle_argumenty = true;
     if (typ == TimerCancel) { ++M->anulowane; return EFI_SUCCESS; }
-    if (typ != TimerRelative) M->zle_argumenty = true;
+    // Jednorazowy limit oczekiwania albo takt 1 s licznika menu.
+    if (typ != TimerRelative && !(typ == TimerPeriodic && czas == 10000000)) M->zle_argumenty = true;
     M->ostatni_trigger = czas;
     return M->status_set_timer;
 }
@@ -292,9 +311,11 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_close(EFI_EVENT e) {
 }
 const EFI_GUID GUID_SFS_T = EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID;
 const EFI_GUID GUID_INFO_T = EFI_FILE_INFO_ID;
+const EFI_GUID GUID_GOP_T = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID, GUID_DP_T = EFI_DEVICE_PATH_PROTOCOL_GUID;
 
 extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_handle_protocol(EFI_HANDLE h, const EFI_GUID* g, VOID** wynik) {
     ++M->handle_wywolania;
+    if (M->watchdog.size() == 2) M->zmien_tryb(2);
     if (!g || !wynik) { M->zle_argumenty = true; return EFI_INVALID_PARAMETER; }
     if (std::memcmp(g, &GUID_LI, sizeof(EFI_GUID)) == 0) {
         if (h != &M->uchwyt_obrazu) { M->zle_argumenty = true; return EFI_INVALID_PARAMETER; }
@@ -309,7 +330,31 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_handle_protocol(EFI_HANDLE 
         *wynik = &M->sfs;
         return EFI_SUCCESS;
     }
+    if (std::memcmp(g, &GUID_GOP_T, sizeof(EFI_GUID)) == 0 && h == &M->uchwyt_gop) { *wynik = &M->gop; return EFI_SUCCESS; }
+    if (std::memcmp(g, &GUID_DP_T, sizeof(EFI_GUID)) == 0 && h == &M->uchwyt_gop) { *wynik = &M->uchwyt_gop; return EFI_SUCCESS; }
     return EFI_UNSUPPORTED;
+}
+extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_locate(EFI_LOCATE_SEARCH_TYPE typ, const EFI_GUID* g, VOID* k, UINTN* n,
+                                                            EFI_HANDLE** b) {
+    if (typ != ByProtocol || !g || k || !n || !b) { M->zle_argumenty = true; return EFI_INVALID_PARAMETER; }
+    if (M->fb.empty() || std::memcmp(g, &GUID_GOP_T, sizeof(EFI_GUID)) != 0) return EFI_NOT_FOUND;
+    ++M->wyszukania_gop;
+    M->lista_gop[0] = &M->uchwyt_gop;
+    *n = 1;
+    *b = M->lista_gop;
+    return EFI_SUCCESS;
+}
+extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_free_pool(VOID* p) {
+    if (p != M->lista_gop) M->zle_argumenty = true;
+    ++M->zwolnienia_puli;
+    return EFI_SUCCESS;
+}
+extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_watchdog(UINTN s, UINT64 kod, UINTN n, CHAR16* d) {
+    if (kod < 0x10000 || n || d) M->zle_argumenty = true;
+    M->watchdog.push_back(s);
+    if (M->watchdog.size() == 2) M->zmien_tryb(1);
+    if (M->watchdog.size() == 3) M->zmien_tryb(3);
+    return EFI_SUCCESS;
 }
 
 extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_open_volume(EFI_SIMPLE_FILE_SYSTEM_PROTOCOL* t, EFI_FILE_PROTOCOL** korzen) {
@@ -492,6 +537,9 @@ extern "C" __attribute__((used)) VOID EFIAPI m_reset(EFI_RESET_TYPE typ, EFI_STA
 }
 
 BRB_STUB(m_reset);
+BRB_STUB(m_locate);
+BRB_STUB(m_free_pool);
+BRB_STUB(m_watchdog);
 BRB_STUB(m_output);
 BRB_STUB(m_test_string);
 BRB_STUB(m_set_attribute);
@@ -533,6 +581,9 @@ void ModelFirmware::zainicjuj() {
     bs.CloseEvent = stub_m_close;
     bs.HandleProtocol = stub_m_handle_protocol;
     bs.Stall = stub_m_stall;
+    bs.LocateHandleBuffer = stub_m_locate;
+    bs.FreePool = stub_m_free_pool;
+    bs.SetWatchdogTimer = stub_m_watchdog;
     wy.OutputString = stub_m_output;
     wy.TestString = stub_m_test_string;
     wy.SetAttribute = stub_m_set_attribute;
@@ -571,6 +622,8 @@ struct Przebieg {
     // Tlumacz Fazy 4A: tylko symulowana pamiec fizyczna modelu.
     static uint8_t* tlumacz(void* k, uint64_t adres, uint64_t dl) {
         auto* f = static_cast<ModelFirmware*>(k);
+        if (!f->fb.empty() && adres >= f->FB_ADRES && adres - f->FB_ADRES + dl <= f->fb.size() * 4)
+            return reinterpret_cast<uint8_t*>(f->fb.data()) + (adres - f->FB_ADRES);
         if (adres < f->fiz_baza || dl > f->fiz.size() || adres - f->fiz_baza > f->fiz.size() - dl) return nullptr;
         return f->fiz.data() + (adres - f->fiz_baza);
     }
@@ -587,6 +640,12 @@ struct Przebieg {
     std::string ekran() const { return na_utf8(fw.ekran); }
     bool w_logu(const char* t) const { return uart.wyslane.find(t) != std::string::npos; }
     bool na_ekranie(const char* t) const { return ekran().find(t) != std::string::npos; }
+    int ile_na_ekranie(const char* t) const {
+        const std::string e = ekran();
+        int n = 0;
+        for (size_t i = e.find(t); i != std::string::npos; i = e.find(t, i + 1)) ++n;
+        return n;
+    }
     void sprawdz_sprzatanie() {
         SPRAWDZ(fw.zamkniete == fw.utworzone);   // kazde zdarzenie zamkniete
         SPRAWDZ(!fw.zle_argumenty);
@@ -959,8 +1018,7 @@ void test_przebieg_klawisz() {
     SPRAWDZ(p.stan.klawisz == brb::WynikKlawisza::Klawisz && !p.stan.transliteracja && p.stan.relokacja_ok);
     const std::string oczekiwany =
         "BURSZTYN OS\r\n"
-        "Bursztynowy Program Rozruchowy\r\n"
-        "BRB 0.1.0  |  x86-64  |  UEFI\r\n"
+        "BPR 0.1.0 · UEFI\r\n"
         "\r\n"
         "Konfiguracja: wbudowana (brak BRB.CFG).\r\n"   // Faza 5: brak \\EFI\\BURSZTYN\\BRB.CFG -> wbudowana
         "Jądro: \\boot\\system_operacyjny.bin (12416 B)\r\n"
@@ -993,7 +1051,7 @@ void test_przebieg_klawisz() {
     SPRAWDZ(p.w_logu("[BRB] 4A: obraz zweryfikowany bajt po bajcie"));
     SPRAWDZ(p.w_logu("[BRB] plik: bufor tymczasowy zwolniony"));
     SPRAWDZ(p.fw.clear_wywolania == 1);
-    SPRAWDZ(p.fw.atrybuty.size() >= 2 && p.fw.atrybuty[0] == EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLACK));
+    SPRAWDZ(p.fw.atrybuty.size() >= 2 && p.fw.atrybuty[0] == EFI_TEXT_ATTR(EFI_WHITE, EFI_BLACK));
     SPRAWDZ(p.fw.ostatni_test_string == u"ąćęłńóśźżĄĆĘŁŃÓŚŹŻ");
     SPRAWDZ(p.fw.ostatni_trigger == 3ull * 10000000ull);
     SPRAWDZ(p.fw.utworzone == 1 && p.fw.anulowane == 1 && p.fw.wait_wywolania == 1 && p.fw.stall_wywolania == 0);
@@ -1106,14 +1164,14 @@ void test_przebieg_bledy() {
     }
     {   // OutputString zawodzi w polowie ekranu.
         Przebieg p;
-        p.fw.output_blad_od = 3;
-        SPRAWDZ(p.uruchom() == EFI_DEVICE_ERROR && p.fw.wywolania_output == 4);
+        p.fw.output_blad_od = 2;
+        SPRAWDZ(p.uruchom() == EFI_DEVICE_ERROR && p.fw.wywolania_output == 3);
     }
     {   // Ostrzezenie o glifach nie jest bledem.
         Przebieg p;
         p.fw.ostrzezenie_glifu = true;
         p.fw.wyniki_wait = {1};
-        SPRAWDZ(p.uruchom() == EFI_TIMEOUT && p.stan.ostrzezenia_glifow == 13);   // +1: linia konfiguracji (Faza 5)
+        SPRAWDZ(p.uruchom() == EFI_TIMEOUT && p.stan.ostrzezenia_glifow == 12);   // +1: linia konfiguracji (Faza 5)
     }
     {   // Brak polskich glifow (TestString -> EFI_UNSUPPORTED): transliteracja na ekranie.
         Przebieg p;
@@ -1576,6 +1634,75 @@ const char CFG_MENU[] =
     "modul = /BOOT/I.EFI installer.efi\nmodul = /BOOT/B.BIN installer.kernel\n"
     "[wpis]\nnazwa = \"Uruchom ponownie\"\nrodzaj = uruchom_ponownie\n";
 
+EFI_STATUS EFIAPI m_locate_device_path(const EFI_GUID*, EFI_DEVICE_PATH_PROTOCOL**, EFI_HANDLE*) {
+    M->zle_argumenty = true;   // model odrzuca sciezke wczesniej, wiec wywolanie = blad
+    return EFI_NOT_FOUND;
+}
+
+// interfejs = grafika przez cale brb::uruchom: wybor strzalkami, odmowa rozruchu (brak nosnika), powrot do firmware.
+void test_menu_graficzne() {
+    enum Wariant { Grafika, Tekst, AutoMaly, BezGop, ZmianaTrybu };
+    for (int w : {Grafika, Tekst, AutoMaly, BezGop, ZmianaTrybu}) {
+        Przebieg p;
+        std::string cfg = CFG_MENU;
+        const char* klucz = w == Tekst ? "interfejs = tekst\n" : w == AutoMaly ? "interfejs = auto\n" : "interfejs = grafika\n";
+        cfg.insert(cfg.find("[wpis]"), klucz);
+        p.fw.cfg.assign(cfg.begin(), cfg.end());
+        p.fw.kody = {{SCAN_DOWN, 0}, {0, u'\r'}};
+        p.fw.klawisze = {EFI_NOT_READY, EFI_SUCCESS, EFI_SUCCESS};
+        p.fw.wyniki_wait = {0, 0};
+        const uint32_t sz = w == AutoMaly ? 640 : 1280, wy = w == AutoMaly ? 480 : 800;
+        if (w != BezGop) p.fw.fb.assign(size_t(sz) * wy, 0x55555555);
+        p.fw.gop_info = {0, sz, wy, brb::GOP_FORMAT_BGRX, {}, sz};
+        p.fw.gop_tryb = {1, 0, &p.fw.gop_info, sizeof(p.fw.gop_info), p.fw.FB_ADRES, UINT64(sz) * wy * 4};
+        p.fw.gop.Mode = &p.fw.gop_tryb;
+        if (w == ZmianaTrybu) p.fw.gop_tryb.MaxMode = 0;                         // niepoprawny opis trybu
+        p.uruchom();
+        SPRAWDZ(p.w_logu("[BRB] wpis wybrany: 2 \"Instalator Bursztyn OS\" rodzaj=instalator (Enter)"));
+        // Watchdog: wylaczony na czas wyboru, uzbrojony na ladowanie, wylaczony przed powrotem do firmware.
+        SPRAWDZ((p.fw.watchdog == std::vector<UINTN>{0, 300, 0}));
+        SPRAWDZ(p.fw.wyszukania_gop == p.fw.zwolnienia_puli);
+        const bool narysowane = !p.fw.fb.empty() && p.fw.fb[0] != 0x55555555;
+        SPRAWDZ(narysowane == (w == Grafika) && p.w_logu("uklad=graficzny") == (w == Grafika));
+        if (w == Grafika) {
+            SPRAWDZ(p.w_logu("[BRB] grafika: ekran bledu\n") || p.w_logu("[BRB] grafika: ekran bledu\r\n"));
+            SPRAWDZ(!p.na_ekranie("ROZRUCH PRZERWANY"));                           // konsola tekstowa nie psuje obrazu
+        } else {
+            SPRAWDZ(p.na_ekranie("ROZRUCH PRZERWANY\r\nBłąd nośnika ISO (BRB-E10"));
+            SPRAWDZ(p.w_logu("[BRB] grafika: niedostepna - ") == (w != Tekst));
+            if (w == Tekst) SPRAWDZ(p.fw.wyszukania_gop == 0);                      // domyslnie GOP nie jest dotykany
+        }
+        p.sprawdz_sprzatanie();
+    }
+    // Utrata grafiki juz po menu: konsola tekstowa odtwarza przyczyne, kazda linia dokladnie raz, bez zapisu do bufora.
+    for (int chwila : {1, 2, 3}) {
+        Przebieg p;
+        std::string cfg = CFG_MENU;
+        cfg.insert(cfg.find("[wpis]"), "interfejs = grafika\n");
+        p.fw.cfg.assign(cfg.begin(), cfg.end());
+        p.fw.kody = {{SCAN_DOWN, 0}, {0, u'\r'}};
+        p.fw.klawisze = {EFI_NOT_READY, EFI_SUCCESS, EFI_SUCCESS};
+        p.fw.wyniki_wait = {0, 0};
+        p.fw.fb.assign(size_t(1280) * 800, 0x55555555);
+        p.fw.gop_info = {0, 1280, 800, brb::GOP_FORMAT_BGRX, {}, 1280};
+        p.fw.gop_tryb = {1, 0, &p.fw.gop_info, sizeof(p.fw.gop_info), p.fw.FB_ADRES, UINT64(1280) * 800 * 4};
+        p.fw.gop.Mode = &p.fw.gop_tryb;
+        p.fw.zmiana_trybu_po_menu = chwila;
+        // Niewolane: wystarcza, by szukanie nosnika doszlo do HandleProtocol (tam nastepuje zmiana trybu nr 2).
+        p.fw.bs.LocateDevicePath = m_locate_device_path;
+        p.uruchom();
+        SPRAWDZ(p.w_logu("uklad=graficzny") && !p.fw.fb_przy_zmianie.empty() && p.fw.fb == p.fw.fb_przy_zmianie);
+        SPRAWDZ(p.w_logu("[BRB] grafika: przerwana po wyborze - konsola tekstowa") == (chwila == 1));
+        SPRAWDZ(p.na_ekranie("Uruchamianie instalatora...\r\n") == (chwila == 1));
+        SPRAWDZ(p.w_logu("[BRB] grafika: ekran bledu niedostepny - konsola tekstowa") == (chwila == 2));
+        SPRAWDZ(p.na_ekranie("ROZRUCH PRZERWANY\r\nBłąd nośnika ISO (BRB-E10"));
+        for (const char* t : {"ROZRUCH PRZERWANY", "BRB-E10", "Nośnik startowy jest niedostępny", "Jądro nie zostało uruchomione.", "Naciśnij dowolny klawisz"})
+            SPRAWDZ(p.ile_na_ekranie(t) == 1);
+        SPRAWDZ((p.fw.watchdog == std::vector<UINTN>{0, 300, 0}));
+        p.sprawdz_sprzatanie();
+    }
+}
+
 void test_menu_z_konfiguracji() {
     std::printf("[test] uruchom: menu z BRB.CFG\n");
     constexpr EFI_INPUT_KEY DOL{SCAN_DOWN, 0}, GORA{SCAN_UP, 0}, ENTER{0, u'\r'}, ZLY{0, u'q'};
@@ -1608,6 +1735,7 @@ void test_menu_z_konfiguracji() {
         }
         p.sprawdz_sprzatanie();
     }
+    test_menu_graficzne();
     {   // Bledna konfiguracja: bez menu, kod i wiersz na ekranie, dotychczasowa konfiguracja wbudowana.
         Przebieg p;
         const std::string zla = "[globalne]\nwersja_formatu = 7\n";

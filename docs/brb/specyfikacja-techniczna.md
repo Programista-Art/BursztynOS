@@ -249,6 +249,7 @@ Lista i semantyka bez zmian (`audyt-rozruchu.md` §8). Wymagania BRB:
 | globalne | `grafika` | `SZERxWYS` (z listy obsługiwanej przez jądro: `kernel.cpp:2896`) albo `auto` | nie (`1280x720`) | nie |
 | globalne | `tekst_ascii` | `tak`/`nie` | nie (`nie`) | nie |
 | globalne | `port_szeregowy` | `tak`/`nie` | nie (`tak`) | nie |
+| globalne | `interfejs` | `tekst`/`grafika`/`auto` (`brb-uefi-graphical-menu.md`) | nie (`tekst`) | nie |
 | wpis | `nazwa` | tekst ≤ 64 znaków (UTF-8 PL) | tak | nie |
 | wpis | `rodzaj` | `system` \| `instalator` \| `awaryjny` \| `diagnostyczny` \| `uruchom_ponownie` \| `wylacz` | tak | nie |
 | wpis | `jadro` | ścieżka (ASCII, `/`, ≤ 128) | dla `system`/`instalator`/`awaryjny`/`diagnostyczny` | nie |

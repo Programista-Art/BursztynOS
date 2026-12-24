@@ -15,10 +15,10 @@ int main(){
     struct Sample {uint64_t us;const char* opis;};
     const Sample cases[]={
         {0,"start"},
-        {300000,"samo logo"},
-        {nominalny_start(ETAP_TYTUL)+KROK_US*4,"wejscie tytulu"},
+        {nominalny_start(ETAP_TYTUL)-KROK_US,"samo logo"},
+        {nominalny_start(ETAP_TYTUL)+KROK_US,"wejscie tytulu"},
         {nominalnie_pelny(ETAP_TYTUL)+KROK_US,"tytul pelny"},
-        {nominalny_start(ETAP_SEPARATOR)+KROK_US*4,"rozwijanie separatora"},
+        {nominalny_start(ETAP_SEPARATOR)+KROK_US,"rozwijanie separatora"},
         {nominalnie_pelny(ETAP_SEPARATOR),"separator pelny"},
         {nominalnie_pelny(ETAP_LINIA1),"pierwszy podtytul"},
         {SEKWENCJA_US+KROK_US,"drugi podtytul"},
@@ -138,7 +138,7 @@ int main(){
         }
         assert(nowe_etapy==4&&sekwencja.pelny[ETAP_LINIA2]);
         assert(sekwencja.pokazany_od[ETAP_TYTUL]==10000000);
-        assert(sekwencja.pokazany_od[ETAP_LINIA2]-sekwencja.pokazany_od[ETAP_LINIA1]>=ODSTEP_ETAPOW_US);
+        assert(sekwencja.pokazany_od[ETAP_LINIA2]-sekwencja.pokazany_od[ETAP_LINIA1]>=ODSTEP_KOMUNIKATOW_US);
     }
     powitanie_wycisz();assert(live==0);
     // Punkty kontrolne synchronicznego startu (bez taktow kompozytora): etapy
@@ -171,13 +171,13 @@ int main(){
     }
     powitanie_wycisz();assert(!powitanie_obsluz_start()&&live==0);
     // Pulpit gotowy wczesnie: zanikanie od MINIMUM_US, splash znika przed koncem
-    // sekwencji (pulpit nie czeka na wszystkie etapy).
+    // sekwencji (pulpit nie czeka na etapy), ale oba komunikaty byly na ekranie.
     now=0;powitanie_inicjalizuj(true);source();now=300000;powitanie_pulpit_gotowy();
     for(uint64_t t=KROK_US;t<MINIMUM_US+FADE_US;t+=KROK_US){advance(t);assert(source()!=scene.data());}
-    assert(sekwencja.etap<=ETAP_TYTUL); // separator i podtytuly pominiete
+    assert(sekwencja.pelny[ETAP_LINIA1]&&sekwencja.pelny[ETAP_LINIA2]);
     advance(MINIMUM_US+FADE_US);
     assert(zakonczenie_oczekuje);assert(source()==scene.data()&&live==0);
-    assert(MINIMUM_US+FADE_US<SEKWENCJA_US);
+    assert(MINIMUM_US<SEKWENCJA_US);
     // Jawne wylaczenie jest natychmiastowe.
     powitanie_inicjalizuj(false);advance(10000000);
     assert(source()==scene.data());

@@ -1,5 +1,6 @@
 #include "program.h"
 
+#include "ekran_graficzny.h"
 #include "menu_rozruchu.h"
 #include "../wspolne/konfiguracja.h"
 #include "../wspolne/pamiec_podstawowa.h"
@@ -28,7 +29,35 @@ struct Konsola {
     EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL* wy;
     bool transliteracja;
     UINT32 ostrzezenia;
+    // Ekran graficzny (interfejs = grafika | auto). nullptr = konsola tekstowa, zachowanie bez zmian.
+    EkranGraficzny* ekran = nullptr;
+    bool blad_na_ekranie = false;       // ekran bledu narysowany: kolejne linie sa do niego dopisywane
+    bool kursor_ukryty = false;
 };
+
+// Linie wypisane w trybie graficznym. Przy przejsciu na konsole tekstowa sa na niej odtwarzane, wiec nic nie ginie.
+struct Zapamietane {
+    char linia[EKRAN_MAKS_LINII][POJEMNOSC_LINII];
+    uint32_t liczba;
+};
+Zapamietane g_zapamietane;
+
+void zapamietaj(const char* t) {
+    Zapamietane& z = g_zapamietane;
+    if (z.liczba == EKRAN_MAKS_LINII) {                      // najstarsza wypada; pelny zapis jest w logu
+        for (uint32_t i = 1; i < EKRAN_MAKS_LINII; ++i) brb_memcpy(z.linia[i - 1], z.linia[i], POJEMNOSC_LINII);
+        --z.liczba;
+    }
+    size_t n = 0;
+    for (; t[n] && n + 1 < POJEMNOSC_LINII; ++n) z.linia[z.liczba][n] = t[n];
+    z.linia[z.liczba++][n] = '\0';
+}
+
+bool rysuj_blad(Konsola& k) {
+    const char* w[EKRAN_MAKS_LINII];
+    for (uint32_t i = 0; i < g_zapamietane.liczba; ++i) w[i] = g_zapamietane.linia[i];
+    return k.ekran->blad(w, g_zapamietane.liczba);
+}
 
 void log_status(LogSzeregowy& log, const char* prefiks, EFI_STATUS s) {
     log.tekst(prefiks);
@@ -41,7 +70,7 @@ void log_status(LogSzeregowy& log, const char* prefiks, EFI_STATUS s) {
 
 // Wypisuje jedna linie UTF-8 (+ CR LF). Zwraca blad firmware albo EFI_SUCCESS. Ostrzezenie
 // EFI_WARN_UNKNOWN_GLYPH nie jest bledem (UEFI 2.10, 12.4 OutputString) - jest liczone.
-EFI_STATUS wypisz(Konsola& k, const char* utf8) {
+EFI_STATUS wypisz_tekst(Konsola& k, const char* utf8) {
     char16_t bufor[POJEMNOSC_LINII];
     const WynikUtf8 w = utf8_na_ucs2(utf8, dlugosc_tekstu(utf8, POJEMNOSC_LINII * 4), bufor, POJEMNOSC_LINII - 2);
     size_t n = w.zapisane;
@@ -54,8 +83,29 @@ EFI_STATUS wypisz(Konsola& k, const char* utf8) {
     return s;
 }
 
+// Konczy tryb graficzny i odtwarza na konsoli tekstowej to, co mialo byc widoczne.
+EFI_STATUS przejdz_na_tekst(Konsola& k) {
+    k.ekran->zamknij();
+    k.ekran = nullptr;
+    if (k.wy->SetAttribute) (void)k.wy->SetAttribute(k.wy, EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK));
+    if (k.wy->ClearScreen) (void)k.wy->ClearScreen(k.wy);
+    if (k.kursor_ukryty && k.wy->EnableCursor) (void)k.wy->EnableCursor(k.wy, 1);
+    k.kursor_ukryty = false;
+    EFI_STATUS s = wypisz_tekst(k, k.blad_na_ekranie ? "ROZRUCH PRZERWANY" : "BURSZTYN OS");
+    for (uint32_t i = 0; i < g_zapamietane.liczba && !EFI_ERROR(s); ++i) s = wypisz_tekst(k, g_zapamietane.linia[i]);
+    return s;
+}
+
+// Podczas ladowania linie techniczne sa tylko zapamietywane (sa tez w logu); na ekranie bledu - dopisywane.
+EFI_STATUS wypisz(Konsola& k, const char* utf8) {
+    if (!k.ekran) return wypisz_tekst(k, utf8);
+    zapamietaj(utf8);
+    if (!k.blad_na_ekranie || rysuj_blad(k)) return EFI_SUCCESS;
+    return przejdz_na_tekst(k);
+}
+
 void ustaw_kolor(Konsola& k, LogSzeregowy& log, UINTN atrybut) {
-    if (!k.wy->SetAttribute) return;
+    if (k.ekran || !k.wy->SetAttribute) return;
     const EFI_STATUS s = k.wy->SetAttribute(k.wy, atrybut);
     if (EFI_ERROR(s)) log_status(log, "[BRB] konsola: SetAttribute nieudane (kontynuuje)", s);
 }
@@ -120,9 +170,8 @@ void wyczysc_ekran(Konsola& k, LogSzeregowy& log) {
 EFI_STATUS ekran_naglowek(Konsola& k, LogSzeregowy& log) {
     wyczysc_ekran(k, log);
     struct { UINTN kolor; const char* tekst; } const linie[] = {
-        {EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLACK), "BURSZTYN OS"},
-        {EFI_TEXT_ATTR(EFI_BROWN, EFI_BLACK), "Bursztynowy Program Rozruchowy"},
-        {EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK), "BRB " BRB_WERSJA_TEKST "  |  x86-64  |  UEFI"},
+        {EFI_TEXT_ATTR(EFI_WHITE, EFI_BLACK), "BURSZTYN OS"},
+        {EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK), k.transliteracja ? BPR_STOPKA(" - ") : BPR_STOPKA(" · ")},
         {EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK), ""},
     };
     for (const auto& l : linie) {
@@ -135,6 +184,15 @@ EFI_STATUS ekran_naglowek(Konsola& k, LogSzeregowy& log) {
 
 // Blad rozruchu na ekranie: naglowek, dotychczasowa linia z kodem BRB-E..., krotkie wyjasnienie. Szczegoly sa w logu.
 EFI_STATUS pokaz_blad(Konsola& k, LogSzeregowy& log, const char* linia_z_kodem, const char* wyjasnienie) {
+    if (k.ekran) {
+        g_zapamietane.liczba = 0;                            // linie ladowania ustepuja przyczynie
+        zapamietaj(linia_z_kodem);
+        zapamietaj(wyjasnienie);
+        k.blad_na_ekranie = true;
+        const bool ok = rysuj_blad(k);
+        log.linia(ok ? "[BRB] grafika: ekran bledu" : "[BRB] grafika: ekran bledu niedostepny - konsola tekstowa");
+        return ok ? EFI_SUCCESS : przejdz_na_tekst(k);
+    }
     struct { UINTN kolor; const char* tekst; } const linie[] = {
         {EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLACK), "ROZRUCH PRZERWANY"},
         {EFI_TEXT_ATTR(EFI_WHITE, EFI_BLACK), linia_z_kodem},
@@ -158,6 +216,10 @@ const char* wyjasnienie_f4b(BladF4b b) {
 }
 
 EFI_STATUS ekran_stopka(Konsola& k, const Ustawienia& u, bool blad) {
+    if (k.ekran && !k.blad_na_ekranie) {                     // komunikat koncowy bez ekranu bledu: tylko tekst
+        const EFI_STATUS s = przejdz_na_tekst(k);
+        if (EFI_ERROR(s)) return s;
+    }
     const char* const linie[] = {
         blad ? "" : "Inicjalizacja programu rozruchowego zakończona.",
         "Naciśnij dowolny klawisz, aby powrócić do oprogramowania układowego.",
@@ -321,9 +383,31 @@ NosnikIso g_nosnik;
 
 static_assert(MENU_MAKS_POZYCJI == CFG_MAKS_WPISOW, "menu miesci kazda poprawna konfiguracje");
 
+EkranGraficzny g_ekran;
+
+// Ekran graficzny dla menu albo nullptr (interfejs = tekst lub ekran sie nie nadaje; przyczyna w logu).
+EkranGraficzny* przygotuj_grafike(EFI_BOOT_SERVICES* bs, const EFI_LOADED_IMAGE_PROTOCOL* zaladowany, const DostepFizyczny& pamiec,
+                                  InterfejsMenu interfejs, LogSzeregowy& log) {
+    if (interfejs == InterfejsMenu::Tekst) return nullptr;
+    const bool automat = interfejs == InterfejsMenu::Auto;
+    const ZadanieEkranu z{bs, zaladowany, &pamiec, odczytaj_cechy_procesora().bity_fizyczne,
+                          automat ? EKRAN_AUTO_SZER : EKRAN_MIN_SZER, automat ? EKRAN_AUTO_WYS : EKRAN_MIN_WYS};
+    const BladEkranu b = g_ekran.otworz(z, log);
+    if (b == BladEkranu::Brak) return &g_ekran;
+    log.tekst("[BRB] grafika: niedostepna - ");
+    log.tekst(opis_bledu_ekranu(b));
+    if (b == BladEkranu::Bufor) {
+        log.tekst(": ");
+        log.tekst(opis_bledu_grafiki(g_ekran.blad_bufora()));
+    }
+    log.linia("; menu tekstowe");
+    return nullptr;
+}
+
 // Wybor wpisu (menu_rozruchu.cpp). Tylko format pelny, >= 2 wpisy, limit_czasu > 0. Strzalki przesuwaja podswietlenie,
 // Enter uruchamia podswietlony wpis (na poczatku domyslny), cyfra 1..9 uruchamia wpis od razu, limit_czasu = domyslny.
-void menu_wpisow(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, KonfiguracjaBrb& cfg, Konsola& k, LogSzeregowy& log) {
+void menu_wpisow(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_LOADED_IMAGE_PROTOCOL* zaladowany,
+                 const DostepFizyczny& pamiec, KonfiguracjaBrb& cfg, Konsola& k, LogSzeregowy& log, StanProgramu& stan) {
     if (cfg.format != FormatKonfiguracji::Pelny || cfg.liczba_wpisow < 2 || cfg.limit_czasu == 0) {
         log.tekst("[BRB] wpis: ");
         log.tekst(cfg.tytul);
@@ -335,7 +419,9 @@ void menu_wpisow(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, KonfiguracjaBrb& c
     opis.liczba = cfg.liczba_wpisow;
     opis.domyslna = cfg.domyslny;
     opis.limit_czasu_s = cfg.limit_czasu;
-    const WynikMenu w = menu_rozruchu(bs, k.wy, st->ConIn, opis, k.transliteracja, log);
+    EkranGraficzny* ekran = przygotuj_grafike(bs, zaladowany, pamiec, cfg.interfejs, log);
+    const WynikMenu w = menu_rozruchu(bs, k.wy, st->ConIn, opis, k.transliteracja, log, ekran);
+    stan.watchdog_uzbrojony = w.watchdog_uzbrojony;
     wybierz_wpis(&cfg, w.wybor);
     log.tekst("\n[BRB] wpis wybrany: ");
     log.dziesietnie(w.wybor + 1);
@@ -346,11 +432,23 @@ void menu_wpisow(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, KonfiguracjaBrb& c
     log.tekst(" (");
     log.tekst(opis_przyczyny(w.przyczyna));
     log.linia(")");
+    if (w.grafika) {
+        k.ekran = ekran;
+        k.blad_na_ekranie = false;
+        k.kursor_ukryty = w.kursor_ukryty;
+        g_zapamietane.liczba = 0;
+        if (ekran->uruchamianie(cfg.rodzaj, cfg.tytul)) return;
+        log.linia("[BRB] grafika: przerwana po wyborze - konsola tekstowa");
+        k.ekran = nullptr;
+        ekran->zamknij();
+        if (k.kursor_ukryty && k.wy->EnableCursor) (void)k.wy->EnableCursor(k.wy, 1);
+    }
     // Dalsze komunikaty ladowania zaczynaja sie na czystym ekranie, nie w srodku menu.
     (void)ekran_naglowek(k, log);
-    Tekst l;
-    l.dodaj("Wybrano: ").dodaj(cfg.tytul);
-    (void)wypisz(k, l.b);
+    Wiersz l;
+    zloz_uruchamianie(l, cfg.rodzaj, cfg.tytul, k.transliteracja);
+    l.ascii("...\r\n");
+    (void)k.wy->OutputString(k.wy, l.b);
 }
 
 // Fazy 3 i 4A: odczyt i walidacja jadra, plan ladowania, przydzial stron, ladowanie i weryfikacja obrazu.
@@ -362,7 +460,7 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
                          EFI_HANDLE obraz, const OperacjePrzejscia* przejscie) {
     wczytaj_konfiguracje(bs, zaladowany->DeviceHandle, k, log);
     KonfiguracjaBrb& cfg = g_konfiguracja;
-    menu_wpisow(bs, st, cfg, k, log);
+    menu_wpisow(bs, st, zaladowany, pamiec, cfg, k, log, stan);
     if (!wpis_uruchamia_jadro(cfg.rodzaj)) {
         const bool wylacz = cfg.rodzaj == RodzajWpisu::Wylacz;
         log.linia(wylacz ? "[BRB] akcja: wylaczenie (ResetSystem Shutdown)" : "[BRB] akcja: ponowne uruchomienie (ResetSystem Cold)");
@@ -908,6 +1006,7 @@ EFI_STATUS uruchom(EFI_HANDLE obraz, EFI_SYSTEM_TABLE* st, LogSzeregowy& log, co
     log.linia(k.transliteracja ? "transliteracja ASCII" : "tak");
 
     s = sprawdz_jadro(bs, st, zaladowany, pamiec, k, log, stan, obraz, u.przejscie);
+    if (stan.watchdog_uzbrojony) wylacz_watchdog_menu(bs, log);   // system nie wystartowal: BRB wraca do firmware
     if (EFI_ERROR(s)) return blad_kontrolowany(nullptr, log, "", "konsola: OutputString", s);
     s = ekran_stopka(k, u, EFI_ERROR(stan.status_jadra));
     if (EFI_ERROR(s)) return blad_kontrolowany(nullptr, log, "", "konsola: OutputString", s);

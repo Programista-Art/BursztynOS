@@ -14,7 +14,8 @@
  *   klucz = wartosc; klucze [a-z_]; wartosc bez spacji brzegowych albo w cudzyslowach "..." (bez '"' w srodku,
  *   bez sekwencji ucieczki); znak '#' w wartosci niecytowanej = blad (niejednoznacznosc z komentarzem);
  *   globalne: wersja_formatu=1 (wymagane), domyslny (nazwa albo 1..16, domyslnie 1), limit_czasu 0..30 (3),
- *             grafika SZERxWYS z listy jadra albo auto (1280x720), tekst_ascii tak|nie (nie), port_szeregowy tak|nie (tak);
+ *             grafika SZERxWYS z listy jadra albo auto (1280x720), tekst_ascii tak|nie (nie), port_szeregowy tak|nie (tak),
+ *             interfejs tekst|grafika|auto (tekst) - wyglad menu; grafika i auto wracaja do tekstu, gdy ekran sie nie nadaje;
  *   wpis: nazwa (wymagana, <= 64 znaki UTF-8), rodzaj system|instalator|diagnostyczny|uruchom_ponownie|wylacz
  *         (awaryjny - odrzucany do decyzji P-07; diagnostyczny - wylacznie w wariancie BRB_KONFIGURACJA_DIAGNOSTYCZNA),
  *         jadro (sciezka ISO 9660 '/', wymagana dla system/instalator/diagnostyczny, zakazana dla akcji),
@@ -110,6 +111,7 @@ enum class RodzajWpisu : uint8_t {
     Zainstalowany,   // 8-R0: system zainstalowany z dysku celu (GUID), jadro \\boot\\jadro_{a,b}.bin ze skrotem
 #endif
 };
+enum class InterfejsMenu : uint8_t { Tekst = 0, Grafika, Auto };   // 0 = domyslny we wszystkich formatach
 enum class FormatKonfiguracji : uint8_t { Wbudowana = 0, Faza5, Pelny };
 
 struct ModulKonfiguracji {
@@ -149,6 +151,7 @@ struct KonfiguracjaBrb {
     uint32_t grafika_szer, grafika_wys;   // 0 = auto (preferencje BRB)
     bool tekst_ascii;
     bool port_szeregowy;
+    InterfejsMenu interfejs;
     uint32_t liczba_wpisow;
     WpisKonfiguracji wpisy[CFG_MAKS_WPISOW];
     // Widok WYBRANEGO wpisu (zgodnosc z Faza 5 i faza 4B): wypelniany przez wybierz_wpis().

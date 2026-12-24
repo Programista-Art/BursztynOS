@@ -81,6 +81,7 @@ def main():
     a.add_argument('--odswiezanie', type=int, default=60)
     a.add_argument('--limit-czasu', type=int, default=3)
     a.add_argument('--domyslny', type=int, default=1)
+    a.add_argument('--interfejs', choices=('tekst', 'grafika', 'auto'), default='tekst')
     o = a.parse_args()
     if o.wideo not in WIDEO or o.odswiezanie not in ODSW or not 0 <= o.limit_czasu <= 30:
         blad('parametry spoza listy dozwolonych')
@@ -100,6 +101,8 @@ def main():
          '# Format: docs/brb/faza-6-pelne-srodowisko-live.md. Nie edytowac recznie.',
          '[globalne]', 'wersja_formatu = 1', f'domyslny = {o.domyslny}', f'limit_czasu = {o.limit_czasu}',
          f'grafika = {o.wideo}', 'port_szeregowy = tak']
+    if o.interfejs != 'tekst':   # domyslny BRB.CFG pozostaje bajt w bajt taki jak dotad
+        w.append(f'interfejs = {o.interfejs}')
     for nazwa, e, rodzaj, p in (('Uruchom Bursztyn OS', live, 'system', param),
                                 ('Instalator Bursztyn OS', inst, 'instalator', 'bursztyn.install=1 ' + param)):
         etykiety = [e2 for _, e2 in e['moduly']]

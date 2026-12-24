@@ -36,7 +36,7 @@ struct Napis { const char* nazwa; const char* tekst; int em_px; };
 const Napis NAPISY[] = {
     {"TYTUL", "Bursztyn OS", 88},
     {"LINIA1", "Polski system operacyjny", 40},
-    {"LINIA2", "Niezale\xC5\xBCny system", 31},
+    {"LINIA2", "Niezale\xC5\xBCny system operacyjny", 31},
 };
 
 uint32_t fnv1a(const std::vector<uint8_t>& d) {

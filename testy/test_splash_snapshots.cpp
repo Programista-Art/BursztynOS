@@ -7,7 +7,7 @@ using namespace Powitanie;
 
 // Probki czasu (us) obejmujace wszystkie etapy animacji i hold.
 static constexpr uint64_t samples[]={
-    0,300000,600000,1000000,1200000,1500000,2000000,2200000,2450000,
+    0,150000,300000,600000,800000,1000000,1200000,1400000,1500000,2000000,2200000,2450000,
     3000000,3250000,3500000,4000000,4250000,4500000,6000000,9000000
 };
 static uint64_t frame_hash(const uint32_t* p,int pitch=1280) {

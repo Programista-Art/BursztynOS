@@ -35,7 +35,8 @@ właściciela i ewentualnie opinia prawna. Najprościej: zachować informację w
 | Mbed TLS 2.28.8 | Apache-2.0 **albo** GPL-2.0-or-later (do wyboru) | `biblioteki/mbedtls/LICENSE`, jądro (TLS, weryfikacja aktualizacji) |
 | stb_truetype / stb_image | MIT **albo** public domain (Unlicense) — do wyboru | `bsf/vendor/LICENSE`, `obrazy/vendor/stb_image.h` |
 | dr_mp3 | public domain (Unlicense) **albo** MIT-0 — do wyboru | `programy/grajek/zewnetrzne/LICENSE` |
-| Czcionki DejaVu | licencja DejaVu (Bitstream Vera + public domain) | `czcionki/ttf/LICENSE-DejaVu.txt` |
+| Noto Sans v2.015 | SIL OFL 1.1 | `czcionki/otf/LICENSE-NotoSans.txt`; glify także w menu graficznym BRB (`rozruch/brb/wspolne/zasoby_grafiki_dane.h`) |
+| Czcionki DejaVu | licencja DejaVu (Bitstream Vera + public domain) | `czcionki/ttf/LICENSE-DejaVu.txt`; dwie strzałki także w menu graficznym BRB |
 | Dane Unicode | Unicode License | `narzedzia/unicode/LICENSE.txt` |
 | Brotli (dekoder) | MIT (`bsf/vendor/brotli/LICENSE`) | `bsf/vendor/brotli/`, aplikacje Ring 3 (Husarz) |
 | Bursztyn OS | PolyForm Noncommercial 1.0.0 | `LICENSE.md`, `NOTICE` |

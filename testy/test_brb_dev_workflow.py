@@ -93,6 +93,7 @@ class Atrapa(unittest.TestCase):
             W.PUBLIC.write_bytes(W.KERNEL.read_bytes())
         elif 'zbuduj_iso_brb6.py' in c[1]:
             self.krok('pakowanie')
+            self.pakowanie = c
             iso = Path(c[c.index('--iso') + 1])
             self.assertNotEqual(iso, self.iso)          # kandydat nigdy nie powstaje w miejscu publikacji
             self.w_iso = {n[len(W.MUZYKA):]: h for n, h in self.sync_atrapa(env['MUZYKA_W_ISO'] == '1').items()
@@ -467,12 +468,62 @@ class SiecDzwiek(Atrapa):
     def test_make_przekazuje_opcje(self):
         def make(*arg):
             env = {k: v for k, v in os.environ.items()
-                   if not k.startswith(('MAKE', 'MFLAGS')) and k not in ('SIEC', 'DZWIEK', 'AUDIO_BACKEND', 'RAM')}
+                   if not k.startswith(('MAKE', 'MFLAGS')) and k not in ('SIEC', 'DZWIEK', 'AUDIO_BACKEND', 'RAM', 'INTERFEJS')}
             return subprocess.run(['make', '-n', *arg], cwd=ROOT, capture_output=True, text=True, env=env).stdout
         for cel in ('runuefi-brb', 'runuefi-brb-argv'):
             self.assertIn("--ram '2048' --siec '1' --dzwiek 'auto' --wyjscie-dzwieku 'auto' --karta-dzwieku 'hda'", make(cel))
             self.assertIn("--ram '1024' --siec '0' --dzwiek '0'", make(cel, 'RAM=1024', 'SIEC=0', 'DZWIEK=0'))
         self.assertNotIn('--siec', make('iso-brb-live', 'SIEC=0'))
+        for cel in ('iso-brb-live', 'runuefi-brb', 'runuefi-brb-argv'):
+            self.assertIn("--interfejs 'auto'", make(cel))
+            for i in W.INTERFEJSY:
+                self.assertIn(f"--interfejs '{i}'", make(cel, f'INTERFEJS={i}'))
+        formalne = make('iso-brb6', '-o', '.brb-build/uefi/brb-x64.efi')   # profile formalne bez zmian
+        self.assertIn('zbuduj_iso_brb6.py', formalne)
+        self.assertNotIn('interfejs', formalne)
+
+
+class Interfejs(Atrapa):
+    """INTERFEJS: domyślnie auto; tekst nadal do wyboru, bez klucza w BRB.CFG; zmiana ponawia tylko pakowanie."""
+
+    def buduj(self, *arg):
+        kod, _ = self.main('buduj', *arg)
+        return kod, list(self.wywolania), [x for x in self.pakowanie if 'interfejs' in x]
+
+    def test_zmiana_tylko_pakuje(self):
+        pakuj, bez_zmian = ['pakowanie', 'walidacja', 'bsf', 'audyt'], ['walidacja', 'bsf', 'audyt']
+        self.assertEqual(self.buduj()[2], ['--cfg-dodatkowe=--interfejs=auto'])
+        self.assertEqual(self.buduj('--interfejs', 'auto')[:2], (0, bez_zmian))
+        for i, klucz in (('tekst', []), ('grafika', ['--cfg-dodatkowe=--interfejs=grafika'])):
+            self.assertEqual(self.buduj('--interfejs', i), (0, pakuj, klucz))
+            self.assertEqual(self.buduj('--interfejs', i)[:2], (0, bez_zmian))
+        self.assertEqual(self.buduj(), (0, pakuj, ['--cfg-dodatkowe=--interfejs=auto']))
+
+    def test_bledna_wartosc(self):
+        for i in ('', 'gui', 'Grafika', "auto' x"):
+            kod, _ = self.main('uruchom', '--interfejs', i)
+            self.assertIn('INTERFEJS', kod)
+            self.assertEqual(self.wywolania, [])
+
+
+class Konfiguracja(unittest.TestCase):
+    """Prawdziwy generator BRB.CFG: domyślny plik bez nowego klucza."""
+
+    def generuj(self, *arg):
+        with tempfile.TemporaryDirectory(prefix='brb-cfg-') as t:
+            inwentarz = Path(t) / 'grub.cfg'
+            inwentarz.write_text(''.join(f'menuentry "{n}" {{\n multiboot2 /boot/system_operacyjny.bin\n module2 /boot/tapety.pak tapety.pak\n}}\n'
+                                         for n in ('Bursztyn OS', 'Instalator')), encoding='utf-8')
+            r = subprocess.run([sys.executable, str(Path(W.__file__).parent / 'generuj_brb_cfg6.py'), '--inwentarz', str(inwentarz),
+                                '--wyjscie', t + '/BRB.CFG', '--mapa', t + '/mapa.tsv', *arg], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return (Path(t) / 'BRB.CFG').read_bytes()
+
+    def test_klucz_tylko_gdy_niedomyslny(self):
+        zwykly = self.generuj()
+        self.assertNotIn(b'interfejs', zwykly)
+        self.assertEqual(self.generuj('--interfejs', 'tekst'), zwykly)
+        self.assertEqual(self.generuj('--interfejs', 'auto').replace(b'interfejs = auto\n', b''), zwykly)
 
 
 class Muzyka(Atrapa):

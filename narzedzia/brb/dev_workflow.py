@@ -56,6 +56,7 @@ BLAD_DZWIEKU = re.compile(r'^(qemu[^ :]*: )?(audio|sdl|alsa|pulseaudio|pa|pipewi
 MUZYKA = 'dane/muzyka/'            # źródło w repozytorium i katalog /dane/muzyka w systemie (Grajek, Eksplorator)
 MUZYKA_PAK = '/BOOT/MUZYKA.PAK'
 MUZYKA_WARTOSCI = {**dict.fromkeys(('1', 'tak', 'yes', 'true'), '1'), **dict.fromkeys(('', '0', 'nie', 'no', 'false'), '0')}
+INTERFEJSY = ('tekst', 'grafika', 'auto')   # klucz interfejs w BRB.CFG; zmiana ponawia tylko pakowanie ISO
 AWARIE = ('KERNEL-PANIC', '[PANIC]', 'BSOD', 'KRYTYCZNY BLAD', '#PF Page Fault', '#DF Double Fault')
 
 
@@ -78,6 +79,8 @@ def sprawdz_opcje(o):
     if o.muzyka.strip().lower() not in MUZYKA_WARTOSCI:
         raise RuntimeError(f'Nieobsługiwana wartość MUZYKA_W_ISO={o.muzyka!r}; dozwolone: 0, 1')
     o.muzyka = MUZYKA_WARTOSCI[o.muzyka.strip().lower()]
+    if o.interfejs not in INTERFEJSY:
+        raise RuntimeError(f'Nieobsługiwana wartość INTERFEJS={o.interfejs!r}; dozwolone: ' + ', '.join(INTERFEJSY))
     if o.audiodev and o.audiodev not in {f'{w},id=snd' for w in WYJSCIA_DZWIEKU[1:]}:
         raise RuntimeError(f'Nieobsługiwane wyjście dźwięku: {o.audiodev!r}')
 
@@ -213,6 +216,8 @@ def build(o):
         print('[BRB-DEV] Wejścia i pliki budowy bez zmian.', flush=True)
     PACK.mkdir(exist_ok=True)
     do_iso = dict(inputs, muzyka=utwory)
+    if o.interfejs != 'tekst':
+        do_iso['interfejs'] = o.interfejs
     if packed != do_iso or not ISO.is_file() or not MANIFEST.is_file() or not PUBLIC.is_file():
         publication.unlink(missing_ok=True)   # przerwane pakowanie nie może później uchodzić za aktualne
         print('[BRB-DEV] Pakowanie lokalnego ISO Live.', flush=True)
@@ -223,7 +228,8 @@ def build(o):
         run([sys.executable, 'narzedzia/brb/zbuduj_iso_brb6.py', '--brb', EFI, '--jadro', PUBLIC,
              '--tapety', WORK / 'tapety.pak', '--instalator-efi', WORK / '.installer-build/BOOTX64.EFI',
              '--katalog', PACK, '--iso', candidate, '--epoka', epoch, '--wideo', o.wideo,
-             '--odswiezanie', o.odswiezanie, '--lokalne-dev'], WORK, env)
+             '--odswiezanie', o.odswiezanie, '--lokalne-dev',
+             *([] if o.interfejs == 'tekst' else [f'--cfg-dodatkowe=--interfejs={o.interfejs}'])], WORK, env)
         validate(candidate, env, utwory)
         candidate.replace(ISO)
         manifest = json.loads(MANIFEST.read_text())
@@ -375,6 +381,7 @@ def main():
     a.add_argument('--wideo', default='1280x720')
     a.add_argument('--odswiezanie', default='60')
     a.add_argument('--muzyka', default='0')
+    a.add_argument('--interfejs', default='auto')
     o = a.parse_args()
     p = profil_ram(o.ram)
     sprawdz_opcje(o)

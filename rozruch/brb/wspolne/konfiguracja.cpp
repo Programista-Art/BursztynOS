@@ -485,7 +485,7 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
     wy->grafika_wys = 720;
     enum class Sekcja { Brak, Globalne, Wpis } sekcja = Sekcja::Brak;
     bool jest_globalna = false, jest_wersja = false;
-    bool g_dom = false, g_lim = false, g_graf = false, g_asc = false, g_port = false;
+    bool g_dom = false, g_lim = false, g_graf = false, g_asc = false, g_port = false, g_int = false;
     char domyslny[CFG_MAKS_NAZWA_B + 1] = {0};
     uint32_t dl_domyslny = 0, wiersz_domyslny = 0;
     bool w_nazwa = false, w_rodzaj = false, w_jadro = false, w_param = false;
@@ -650,6 +650,13 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
                 if (g_port) return porazka(wy, BladKonfiguracji::PowtorzonyKlucz, nr);
                 if (!tak_nie(wart, nw, &wy->port_szeregowy)) return porazka(wy, BladKonfiguracji::WartoscPozaZakresem, nr);
                 g_port = true;
+            } else if (rowne(klucz, nk, "interfejs")) {
+                if (g_int) return porazka(wy, BladKonfiguracji::PowtorzonyKlucz, nr);
+                if (rowne(wart, nw, "tekst")) wy->interfejs = InterfejsMenu::Tekst;
+                else if (rowne(wart, nw, "grafika")) wy->interfejs = InterfejsMenu::Grafika;
+                else if (rowne(wart, nw, "auto")) wy->interfejs = InterfejsMenu::Auto;
+                else return porazka(wy, BladKonfiguracji::WartoscPozaZakresem, nr);
+                g_int = true;
             } else {
                 return porazka(wy, BladKonfiguracji::NieznanyKlucz, nr);
             }

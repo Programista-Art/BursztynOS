@@ -294,6 +294,15 @@ static void test_pelny() {
     s = zamien(s, "nazwa = \"Uruchom ponownie\"", "nazwa = \"Uruchom ponownie – zażółć gęślą jaźń\"");
     SPRAWDZ(parsuj(s).blad == BladKonfiguracji::Brak && g_k.domyslny == 1 && g_k.rodzaj == RodzajWpisu::Instalator &&
             g_k.grafika_szer == 0 && g_k.tekst_ascii && !g_k.port_szeregowy);
+    // interfejs: brak klucza = tekst; trzy wartosci; powtorzenie i inna wartosc odrzucone.
+    SPRAWDZ(parsuj(PELNY).blad == BladKonfiguracji::Brak && g_k.interfejs == InterfejsMenu::Tekst);
+    const struct { const char* t; InterfejsMenu i; } wyglad[] = {{"tekst", InterfejsMenu::Tekst}, {"grafika", InterfejsMenu::Grafika}, {"auto", InterfejsMenu::Auto}};
+    for (const auto& x : wyglad)
+        SPRAWDZ(parsuj(zamien(PELNY, "domyslny = 1", std::string("domyslny = 1\ninterfejs = ") + x.t)).blad == BladKonfiguracji::Brak &&
+                g_k.interfejs == x.i);
+    for (const char* x : {"Grafika", "tak", "1", "grafikaa"})
+        SPRAWDZ(parsuj(zamien(PELNY, "domyslny = 1", std::string("domyslny = 1\ninterfejs = ") + x)).blad == BladKonfiguracji::WartoscPozaZakresem);
+    SPRAWDZ(parsuj(zamien(PELNY, "domyslny = 1", "domyslny = 1\ninterfejs = auto\ninterfejs = auto")).blad == BladKonfiguracji::PowtorzonyKlucz);
     // Limit 0, jeden wpis, 16 wpisow, 32 moduly.
     std::string m32 = PELNY;
     for (int i = 0; i < 28; ++i)
@@ -477,6 +486,8 @@ int main(int argc, char** argv) {
     test_poprawne();
     test_bledy();
     const char* it_env = std::getenv("BRB_FUZZ_CFG");
+    // Inne ziarno pozwala rozlozyc te sama liczbe iteracji na rownolegle procesy.
+    if (const char* z = std::getenv("BRB_FUZZ_ZIARNO")) if (const uint64_t v = std::strtoull(z, nullptr, 0)) g_los = v;
     const uint64_t iteracje = it_env ? std::strtoull(it_env, nullptr, 0) : 1000000;
     test_fuzz(uint32_t(iteracje));
     test_pelny();

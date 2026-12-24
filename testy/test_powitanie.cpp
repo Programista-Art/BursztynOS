@@ -68,7 +68,7 @@ int main(){
     using namespace Powitanie;
     // Napisy: tytul w zapisie mieszanym, dwa podtytuly z polskim znakiem (UTF-8).
     assert(!strcmp(tekst(0),"Polski system operacyjny"));
-    assert(!strcmp(tekst(1),"Niezale\u017cny system"));
+    assert(!strcmp(tekst(1),"Niezale\u017cny system operacyjny"));
     assert(strstr(tekst(1),"\xC5\xBC")!=nullptr); // U+017C jako dwa bajty UTF-8
     assert(LICZBA_KOMUNIKATOW==2);
     assert(!strcmp(ZNAK_MARKI,"Bursztyn OS"));
@@ -87,12 +87,14 @@ int main(){
     }
     assert(wygladz(500)>400&&wygladz(500)<600);
 
-    // Etapy: odstepy ~1 s miedzy kolejnymi elementami, krotkie wejscia.
-    assert(ODSTEP_ETAPOW_US==1000000&&WEJSCIE_TEKSTU_US<=600000&&WEJSCIE_SEPARATORA_US<=600000);
+    // Etapy: szybki naglowek, komunikaty jeden po drugim, krotkie wejscia.
+    assert(ODSTEP_NAGLOWKA_US==250000&&ODSTEP_KOMUNIKATOW_US==600000);
+    assert(WEJSCIE_TYTULU_US==200000&&WEJSCIE_SEPARATORA_US==200000&&WEJSCIE_TEKSTU_US==300000);
     for(unsigned e=ETAP_TYTUL;e<LICZBA_ETAPOW;++e)
-        assert(nominalny_start(e)-nominalny_start(e-1)==ODSTEP_ETAPOW_US);
+        assert(nominalny_start(e)-nominalny_start(e-1)==przerwa_po(e-1));
+    assert(nominalny_start(ETAP_LINIA1)==750000&&nominalny_start(ETAP_LINIA2)==1350000&&SEKWENCJA_US==1600000);
     // Gotowy pulpit nie czeka na cala sekwencje (minimum to tylko ochrona przed mignieciem).
-    assert(MINIMUM_US<=nominalnie_pelny(ETAP_TYTUL)+KROK_US&&MINIMUM_US<SEKWENCJA_US);
+    assert(MINIMUM_US==1500000&&FADE_US==600000&&MINIMUM_US<SEKWENCJA_US);
 
     Sekwencja s;s.rozpocznij(true,0);
     assert(s.alfa_logo==LOGO_ALFA&&LOGO_ALFA==255); // logo w pelni od pierwszej klatki
@@ -104,12 +106,12 @@ int main(){
     {
         Sekwencja i=sekwencja_idealna(nominalny_start(ETAP_TYTUL)-KROK_US);
         assert(i.etap==ETAP_LOGO&&i.alfa_tytul==0&&i.faza==Faza::Logo);
-        i=sekwencja_idealna(nominalny_start(ETAP_TYTUL)+KROK_US*3);
+        i=sekwencja_idealna(nominalny_start(ETAP_TYTUL)+KROK_US*2);
         assert(i.alfa_tytul>0&&i.alfa_tytul<255&&i.faza==Faza::Tytul&&i.alfa_separator==0);
         i=sekwencja_idealna(nominalnie_pelny(ETAP_TYTUL));
         assert(i.alfa_tytul==255&&i.alfa_separator==0&&i.alfa_linia1==0&&i.alfa_linia2==0);
         i=sekwencja_idealna(nominalny_start(ETAP_SEPARATOR)-KROK_US);assert(i.alfa_separator==0&&i.rozwiniecie==0);
-        i=sekwencja_idealna(nominalny_start(ETAP_SEPARATOR)+KROK_US*3);
+        i=sekwencja_idealna(nominalny_start(ETAP_SEPARATOR)+KROK_US*2);
         assert(i.alfa_separator>0&&i.rozwiniecie>0&&i.rozwiniecie<1000&&i.faza==Faza::Separator);
         i=sekwencja_idealna(nominalnie_pelny(ETAP_SEPARATOR));
         assert(i.alfa_separator==255&&i.rozwiniecie==1000&&i.alfa_linia1==0&&i.alfa_linia2==0);
@@ -138,9 +140,9 @@ int main(){
     // Kwantyzacja: probki w jednym kroku daja te sama sygnature, w holdzie
     // sygnatura jest stala przez wiele krokow (zero klatek).
     {
-        Sekwencja k=sekwencja_idealna(nominalny_start(ETAP_TYTUL)+KROK_US*4);const uint64_t sygn=k.sygnatura();
-        k.aktualizuj(nominalny_start(ETAP_TYTUL)+KROK_US*5-1);assert(k.sygnatura()==sygn);
-        k.aktualizuj(nominalny_start(ETAP_TYTUL)+KROK_US*5);assert(k.sygnatura()!=sygn);
+        Sekwencja k=sekwencja_idealna(nominalny_start(ETAP_TYTUL)+KROK_US);const uint64_t sygn=k.sygnatura();
+        k.aktualizuj(nominalny_start(ETAP_TYTUL)+KROK_US*2-1);assert(k.sygnatura()==sygn);
+        k.aktualizuj(nominalny_start(ETAP_TYTUL)+KROK_US*2);assert(k.sygnatura()!=sygn);
         Sekwencja h=sekwencja_idealna(SEKWENCJA_US+KROK_US);const uint64_t hold=h.sygnatura();
         h.aktualizuj(SEKWENCJA_US+KROK_US*50);assert(h.sygnatura()==hold);
     }
@@ -158,14 +160,15 @@ int main(){
     s.aktualizuj(MINIMUM_US+FADE_US/2);assert(s.odsloniecie==127);
     s.aktualizuj(MINIMUM_US+FADE_US);assert(s.stan==Stan::Zakonczony);
     s.aktualizuj(0);assert(s.stan==Stan::Zakonczony); // zegar nie wskrzesza stanu
-    // Gotowy pulpit: zanikanie startuje przed koncem sekwencji i ja zamraza -
-    // separator nie zaczyna sie pojawiac w trakcie odchodzenia sceny.
+    // Gotowy pulpit: zanikanie startuje przed koncem sekwencji, a scena jest juz
+    // kompletna - brakujace etapy weszly razem, bez czekania na swoje terminy.
     s.rozpocznij(true,0);s.potwierdz(0);s.gotowy=true;s.gotowy_od=200000;
     for(uint64_t t=KROK_US;t<MINIMUM_US;t+=KROK_US){s.aktualizuj(t);s.potwierdz(t);}
     s.aktualizuj(MINIMUM_US);s.potwierdz(MINIMUM_US);assert(s.stan==Stan::Zanikanie&&s.fade==MINIMUM_US);
     for(uint64_t t=MINIMUM_US+KROK_US;t<MINIMUM_US+FADE_US;t+=KROK_US){s.aktualizuj(t);s.potwierdz(t);}
-    assert(s.stan==Stan::Zanikanie&&s.alfa_separator==0&&s.etap==ETAP_TYTUL&&s.alfa_tytul==255&&s.faza==Faza::Zanikanie);
-    assert(MINIMUM_US+FADE_US-1>nominalny_start(ETAP_SEPARATOR));
+    assert(s.stan==Stan::Zanikanie&&s.alfa_separator==255&&s.rozwiniecie==1000&&s.etap==ETAP_LINIA2&&s.alfa_tytul==255&&
+           s.alfa_linia1==255&&s.alfa_linia2==255&&s.faza==Faza::Zanikanie);
+    assert(MINIMUM_US<SEKWENCJA_US);
     s.aktualizuj(MINIMUM_US+FADE_US);assert(!s.aktywny());
     // Bez znacznika gotowosci po dlugim czasie zanikanie domyka sie od razu.
     s.rozpocznij(true,100);s.gotowy=true;s.aktualizuj(10000100);

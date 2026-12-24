@@ -28,17 +28,18 @@ constexpr uint32_t AKCENT=0xFF8A00;           // bursztyn logotypu i separatora
 constexpr uint32_t POSWIATA_KOLOR=0x8A4A00;
 constexpr uint32_t TEKST=0xF2F4F7;            // tytul
 constexpr uint32_t TEKST_PODTYTUL=0xC9CED6;   // "Polski system operacyjny"
-constexpr uint32_t TEKST_PRZYGASZONY=0x8C949F;// "Niezalezny system"
+constexpr uint32_t TEKST_PRZYGASZONY=0x8C949F;// "Niezalezny system operacyjny"
 constexpr unsigned SEPARATOR_KRYCIE=220;      // separator nieco cichszy od logotypu
 
 // ---------------------------------------------------------------------------
 // Etapy i czasy (sekwencjonowanie zalezne od prezentacji)
 // ---------------------------------------------------------------------------
 // Etapy: logo -> tytul -> separator -> "Polski system operacyjny" ->
-// "Niezalezny system". Kolejny etap moze sie zaczac dopiero, gdy poprzedni
-// zostal FAKTYCZNIE zaprezentowany na ekranie (potwierdz() po udanej publikacji
-// klatki) co najmniej ODSTEP_ETAPOW_US temu i byl widoczny w pelni przez
-// ODSTEP_ETAPOW_US-wejscie. Na jedna probke przypada najwyzej jeden nowy etap.
+// "Niezalezny system operacyjny". Kolejny etap moze sie zaczac dopiero, gdy
+// poprzedni zostal FAKTYCZNIE zaprezentowany na ekranie (potwierdz() po udanej
+// publikacji klatki) co najmniej przerwa_po(etap) temu i byl widoczny w pelni
+// przez przerwa_po(etap)-wejscie. Dopoki pulpit nie jest gotowy, na jedna probke
+// przypada najwyzej jeden nowy etap.
 //
 // Dawniej krycie kazdego elementu bylo czysta funkcja uplywu czasu. Kazda
 // przerwa w odswiezaniu dluzsza niz ~1 s (synchroniczny start jadra, przestoj
@@ -47,34 +48,51 @@ constexpr unsigned SEPARATOR_KRYCIE=220;      // separator nieco cichszy od logo
 // a nastepny dopiero na potwierdzenie poprzedniego. Wejscie (fade-in) etapu
 // liczy sie od jego pierwszej prezentacji, wiec nie "przepada" w przerwie.
 enum Etap : unsigned { ETAP_LOGO=0, ETAP_TYTUL, ETAP_SEPARATOR, ETAP_LINIA1, ETAP_LINIA2, LICZBA_ETAPOW };
-constexpr uint64_t ODSTEP_ETAPOW_US=1000000;    // od pierwszej prezentacji poprzedniego etapu
-constexpr uint64_t WEJSCIE_TEKSTU_US=500000;     // fade-in tytulu i podtytulow
-constexpr uint64_t WEJSCIE_SEPARATORA_US=400000; // fade-in + rozwiniecie separatora
+// Odstepy od pierwszej prezentacji poprzedniego etapu. Pod KVM pulpit jest gotowy
+// 4,1-4,8 s po starcie zegara jadra, a pierwsza klatka pojawia sie pozniej niz zegar.
+// W starcie synchronicznym etapy posuwaja sie tylko w punktach kontrolnych, wiec
+// trwaja dluzej niz nominalnie. Naglowek wchodzi dlatego szybko: czas nalezy do
+// komunikatow, ktore maja byc przeczytane.
+constexpr uint64_t ODSTEP_NAGLOWKA_US=250000;    // logo->tytul->separator->komunikat 1
+constexpr uint64_t ODSTEP_KOMUNIKATOW_US=600000; // komunikat 1 -> komunikat 2
+constexpr uint64_t przerwa_po(unsigned e) {
+    return e==ETAP_LINIA1?ODSTEP_KOMUNIKATOW_US:ODSTEP_NAGLOWKA_US;
+}
+constexpr uint64_t WEJSCIE_TYTULU_US=200000;     // fade-in tytulu
+constexpr uint64_t WEJSCIE_SEPARATORA_US=200000; // fade-in + rozwiniecie separatora
+constexpr uint64_t WEJSCIE_TEKSTU_US=300000;     // fade-in komunikatow
 constexpr uint64_t wejscie_etapu(unsigned e) {
-    return e==ETAP_LOGO?0:(e==ETAP_SEPARATOR?WEJSCIE_SEPARATORA_US:WEJSCIE_TEKSTU_US);
+    return e==ETAP_LOGO?0:e==ETAP_TYTUL?WEJSCIE_TYTULU_US:e==ETAP_SEPARATOR?WEJSCIE_SEPARATORA_US:WEJSCIE_TEKSTU_US;
 }
 // Kwantyzacja probki czasu (20 Hz). W holdzie obraz jest staly, wiec nie ma
-// klatek; w trakcie wejsc 20 Hz (10 poziomow na 0,5 s) daje plynne przejscie.
+// klatek; w trakcie wejsc 20 Hz (6 poziomow na 0,3 s) daje plynne przejscie.
 constexpr uint64_t KROK_US=50000;
 // Nominalna os czasu przy regularnych prezentacjach (co KROK_US): etap k
-// zaczyna sie po k*ODSTEP_ETAPOW_US i jest pelny po wejsciu minus jeden krok
-// (pierwsza prezentowana klatka pokazuje juz pierwszy krok wejscia).
-constexpr uint64_t nominalny_start(unsigned e) {return uint64_t(e)*ODSTEP_ETAPOW_US;}
+// zaczyna sie po sumie poprzednich przerw i jest pelny po wejsciu minus jeden
+// krok (pierwsza prezentowana klatka pokazuje juz pierwszy krok wejscia).
+constexpr uint64_t nominalny_start(unsigned e) {
+    return e==ETAP_LOGO?0:nominalny_start(e-1)+przerwa_po(e-1);
+}
 constexpr uint64_t nominalnie_pelny(unsigned e) {
     return e==ETAP_LOGO?0:nominalny_start(e)+wejscie_etapu(e)-KROK_US;
 }
 constexpr uint64_t SEKWENCJA_US=nominalnie_pelny(ETAP_LINIA2);
 // Najkrotszy czas widocznosci ekranu (od pierwszej opublikowanej klatki) przed
 // zanikaniem do gotowego pulpitu - tylko ochrona przed mignieciem. Gotowy pulpit
-// NIE czeka na reszte sekwencji: niedokonczone etapy sa pomijane.
+// NIE czeka na reszte sekwencji. Brakujace etapy wchodza wtedy RAZEM (uklad
+// zwarty): przed uplywem MINIMUM_US ze zwyklym wejsciem, a z chwila rozpoczecia
+// zanikania od razu w pelnym kryciu. Oba komunikaty sa wiec obecne takze przy
+// bardzo szybkim starcie, a chwila startu i dlugosc zanikania sie nie zmieniaja.
 constexpr uint64_t MINIMUM_US=1500000, FADE_US=600000;
 
 constexpr unsigned LOGO_ALFA=255;          // logo od pierwszej klatki (nigdy pusty ekran)
 constexpr unsigned POSWIATA_UDZIAL=88;     // udzial poswiaty w pokryciu rdzenia
 
-static_assert(WEJSCIE_TEKSTU_US<ODSTEP_ETAPOW_US&&WEJSCIE_SEPARATORA_US<ODSTEP_ETAPOW_US,
+static_assert(WEJSCIE_TYTULU_US<ODSTEP_NAGLOWKA_US&&WEJSCIE_SEPARATORA_US<ODSTEP_NAGLOWKA_US&&
+              WEJSCIE_TEKSTU_US<ODSTEP_KOMUNIKATOW_US,
               "kazdy etap jest w pelni widoczny, zanim zacznie sie nastepny");
-static_assert(WEJSCIE_TEKSTU_US%KROK_US==0&&WEJSCIE_SEPARATORA_US%KROK_US==0&&ODSTEP_ETAPOW_US%KROK_US==0,
+static_assert(WEJSCIE_TEKSTU_US%KROK_US==0&&WEJSCIE_TYTULU_US%KROK_US==0&&WEJSCIE_SEPARATORA_US%KROK_US==0&&
+              ODSTEP_NAGLOWKA_US%KROK_US==0&&ODSTEP_KOMUNIKATOW_US%KROK_US==0,
               "granice wejsc wypadaja na probkach");
 static_assert(MINIMUM_US<SEKWENCJA_US,"gotowy pulpit nie czeka na pelna sekwencje");
 
@@ -107,7 +125,7 @@ inline uint32_t naloz(uint32_t dst,uint32_t kolor,unsigned a) {
 }
 
 inline const char* tekst(unsigned i) {
-    static const char* const t[]={"Polski system operacyjny","Niezale\u017cny system"};
+    static const char* const t[]={"Polski system operacyjny","Niezale\u017cny system operacyjny"};
     return t[i==0?0:1];
 }
 constexpr unsigned LICZBA_KOMUNIKATOW=2;
@@ -246,6 +264,9 @@ inline Miary miary(int w,int h,uint32_t dpi) {
     const int64_t dostepne_w=int64_t(w)*86/100;
     const int64_t najszerszy=NapisyPowitania::TYTUL.w>NapisyPowitania::LINIA1.w?
         NapisyPowitania::TYTUL.w:NapisyPowitania::LINIA1.w;
+    static_assert(NapisyPowitania::LINIA2.w<=NapisyPowitania::LINIA1.w||
+                  NapisyPowitania::LINIA2.w<=NapisyPowitania::TYTUL.w,
+                  "drugi podtytul nie jest najszerszym elementem");
     const int64_t z_szerokosci=dostepne_w*NapisyPowitania::SKALA_MASEK/najszerszy;
     if(skala>z_szerokosci)skala=int(z_szerokosci<1?1:z_szerokosci);
     Miary m=miary_dla_skali(skala);
@@ -373,7 +394,7 @@ struct Sekwencja {
     unsigned krycie(unsigned e,uint64_t chwila) const {
         if(e>etap)return 0;
         const uint64_t wejscie=wejscie_etapu(e);
-        if(!wejscie)return 255;
+        if(!wejscie||pelny[e]||stan==Stan::Zanikanie)return 255;
         uint64_t postep=KROK_US;
         if(pokazany[e]&&chwila>pokazany_od[e]) {
             const uint64_t dt=chwila-pokazany_od[e];
@@ -398,7 +419,7 @@ struct Sekwencja {
                     const uint64_t dt=chwila-pokazany_od[ETAP_SEPARATOR];
                     postep=dt>=w?w:(dt/KROK_US)*KROK_US+KROK_US;
                 }
-                if(postep>w)postep=w;
+                if(postep>w||pelny[ETAP_SEPARATOR]||stan==Stan::Zanikanie)postep=w;
             }
             rozwiniecie=wygladz(liniowo(postep,0,w));
         }
@@ -414,8 +435,8 @@ struct Sekwencja {
     // Czy etap nastepny po biezacym moze sie zaczac w chwili `chwila`?
     bool nastepny_dozwolony(uint64_t chwila) const {
         if(etap+1>=LICZBA_ETAPOW||!pokazany[etap]||!pelny[etap])return false;
-        if(chwila<pokazany_od[etap]||chwila-pokazany_od[etap]<ODSTEP_ETAPOW_US)return false;
-        const uint64_t w_pelni=ODSTEP_ETAPOW_US-wejscie_etapu(etap);
+        if(chwila<pokazany_od[etap]||chwila-pokazany_od[etap]<przerwa_po(etap))return false;
+        const uint64_t w_pelni=przerwa_po(etap)-wejscie_etapu(etap);
         return chwila>=pelny_od[etap]&&chwila-pelny_od[etap]>=w_pelni;
     }
     // Potwierdzenie udanej prezentacji klatki wyrenderowanej ze stanu, ktorego
@@ -442,10 +463,11 @@ struct Sekwencja {
             fade=gotowy_od>minimum?gotowy_od:minimum;
             if(fade>teraz)fade=teraz;
         }
-        // Najwyzej jeden nowy etap na probke i tylko po potwierdzeniu poprzedniego.
-        // W trakcie zanikania nic nowego sie nie zaczyna, a krycie jest zamrozone
-        // w chwili jego poczatku.
-        if(stan==Stan::Widoczny&&nastepny_dozwolony(teraz))++etap;
+        // Gotowy pulpit: uklad zwarty, brakujace etapy wchodza razem i niczego nie
+        // opozniaja. W przeciwnym razie najwyzej jeden nowy etap na probke i tylko
+        // po potwierdzeniu poprzedniego. Zanikajaca scena jest zawsze kompletna.
+        if(gotowy)etap=ETAP_LINIA2;
+        else if(stan==Stan::Widoczny&&nastepny_dozwolony(teraz))++etap;
         oblicz(stan==Stan::Zanikanie?fade:teraz);
         if(stan==Stan::Zanikanie){
             faza=Faza::Zanikanie;

@@ -1420,7 +1420,7 @@ void importuj_galerie_z_modulu(uint64_t mbi) {
     }
     GaleriaPak::Kopiarka kop;
     kop.start(g->dane, g->wpisy, g->liczba, galeria_io(), kolejnosc);
-    while (kop.krok(PORCJA) == GaleriaPak::Krok::Dalej) {}
+    while (kop.krok(PORCJA) == GaleriaPak::Krok::Dalej) powitanie_punkt_startu(); // nieblokujacy punkt kontrolny
     nowe = kop.zainstalowane; pominiete = kop.pominiete; bledne = kop.bledne;
     if (bledne) wypisz_log("[GALERIA] czesc wpisow nie zostala zapisana (brak miejsca w RAM-dysku, CRC albo nazwa).");
     (void)psf_flush_cache();
@@ -1502,7 +1502,7 @@ void importuj_muzyke_z_modulu(uint64_t mbi) {
     GaleriaPak::Kopiarka kop;
     kop.start(g->dane, g->wpisy, g->liczba, io, kolejnosc, GaleriaPak::KATALOG_MUZYKI, GaleriaPak::NAZWA_TMP_MUZYKI);
     constexpr uint32_t PORCJA = 192U * 1024U;
-    while (kop.krok(PORCJA) == GaleriaPak::Krok::Dalej) {}
+    while (kop.krok(PORCJA) == GaleriaPak::Krok::Dalej) powitanie_punkt_startu(); // nieblokujacy punkt kontrolny
     (void)psf_flush_cache();
     galeria_log_liczba("[MUZYKA] utwory zaimportowane: ", kop.zainstalowane);
     galeria_log_liczba("[MUZYKA] utwory pominiete (istnieja): ", kop.pominiete);
@@ -2486,6 +2486,7 @@ void instaluj_wbudowane_programy() {
 
     importuj_modul_test8k(g_multiboot_info_ptr);
     importuj_galerie_z_modulu(g_multiboot_info_ptr);
+    powitanie_punkt_startu();
     importuj_muzyke_z_modulu(g_multiboot_info_ptr);
 }
 

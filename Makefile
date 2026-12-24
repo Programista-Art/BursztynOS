@@ -2118,8 +2118,8 @@ help:
 	@echo "  make all       - zbuduj kernel"
 	@echo "  make iso       - zbuduj produkcyjne hybrydowe ISO GRUB (BursztynOS.iso, scisly audyt)"
 	@echo "  make iso-dev   - zbuduj deweloperskie hybrydowe ISO GRUB (BursztynOS-dev.iso)"
-	@echo "  make iso-brb-live - lokalne ISO Live BRB: BursztynOS-BRB-Live-DEV.iso w katalogu głównym"
-	@echo "  make runuefi-brb [RAM=1024|2048|4096] [SIEC=1|0] [DZWIEK=auto|1|0] - lokalny start BRB"
+	@echo "  make iso-brb-live [INTERFEJS=auto|grafika|tekst] - lokalne ISO Live BRB: BursztynOS-BRB-Live-DEV.iso w katalogu głównym"
+	@echo "  make runuefi-brb [RAM=1024|2048|4096] [SIEC=1|0] [DZWIEK=auto|1|0] [INTERFEJS=auto|grafika|tekst] - lokalny start BRB"
 	@echo "                   (KVM, OVMF, standard VGA; domyślnie 2048 MiB, sieć włączona, dźwięk gdy host go obsługuje)"
 	@echo "  make runuefi-grub - dotychczasowy start UEFI przez GRUB"
 	@echo "  make runuefi-brb-argv - pokaż polecenie QEMU bez uruchamiania"
@@ -3993,15 +3993,17 @@ BRB_ZRODLA_4B  := rozruch/brb/uefi/faza_4b.cpp rozruch/brb/wspolne/mapa_normaliz
 BRB_ZRODLA_R2  := rozruch/brb/uefi/ladowanie_natywne.cpp rozruch/brb/wspolne/metadane_jadra.cpp \
                   rozruch/brb/wspolne/umiejscowienie.cpp rozruch/brb/wspolne/rejestr_zasobow.cpp \
                   rozruch/brb/wspolne/weryfikacja_tablic.cpp $(BRB_ZRODLA_4B)
+# Menu rozruchu: wspolny stan i klawiatura, widok tekstowy i graficzny.
+BRB_ZRODLA_MENU := rozruch/brb/uefi/menu_rozruchu.cpp rozruch/brb/uefi/ekran_graficzny.cpp rozruch/brb/wspolne/plotno.cpp
 # Faza 4C: blok przejscia (asembler: lgdt/ltr/lidt/CR3, procedury wyjatkow z in/out) - TYLKO obraz UEFI.
 BRB_ZRODLA     := rozruch/brb/uefi/efi_main.cpp rozruch/brb/uefi/przejscie_4c.cpp \
-                  rozruch/brb/uefi/program.cpp rozruch/brb/uefi/menu_rozruchu.cpp rozruch/brb/uefi/plik_jadra.cpp \
+                  rozruch/brb/uefi/program.cpp $(BRB_ZRODLA_MENU) rozruch/brb/uefi/plik_jadra.cpp \
                   rozruch/brb/uefi/mapa_uefi.cpp rozruch/brb/uefi/ladowanie_jadra.cpp \
                   rozruch/brb/wspolne/pamiec_podstawowa.cpp rozruch/brb/wspolne/utf8.cpp \
                   rozruch/brb/wspolne/log_szeregowy.cpp rozruch/brb/wspolne/elf64.cpp \
                   rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp \
                   $(BRB_ZRODLA_R2)
-BRB_ZRODLA_HOSTA := rozruch/brb/uefi/program.cpp rozruch/brb/uefi/menu_rozruchu.cpp rozruch/brb/uefi/plik_jadra.cpp rozruch/brb/uefi/mapa_uefi.cpp \
+BRB_ZRODLA_HOSTA := rozruch/brb/uefi/program.cpp $(BRB_ZRODLA_MENU) rozruch/brb/uefi/plik_jadra.cpp rozruch/brb/uefi/mapa_uefi.cpp \
                   rozruch/brb/uefi/ladowanie_jadra.cpp rozruch/brb/wspolne/utf8.cpp \
                   rozruch/brb/wspolne/log_szeregowy.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp \
                   rozruch/brb/wspolne/elf64.cpp rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp \
@@ -4013,11 +4015,12 @@ BRB_OBRAZ_BAZA := 0x10000000
 
 # -nostdinc + tylko katalog naglowkow GCC: zadnych naglowkow glibc. -fpie: adresowanie wzgledem RIP
 # (bez relokacji 32-bitowych). -mgeneral-regs-only: brak SSE/x87, wiec XMM6-15 (nieulotne w ms_abi)
-# nigdy nie sa modyfikowane przez kod BRB.
+# nigdy nie sa modyfikowane przez kod BRB. -fno-gnu-unique: ld przy wyjsciu PE nie rozwiazuje odwolan do symboli
+# STB_GNU_UNIQUE (zmienne inline z naglowkow) w drugim i kolejnych obiektach; pilnuje tego sprawdz_obiekty_brb.py.
 BRB_CXXFLAGS := -std=c++17 -O2 -g0 -nostdinc -isystem $(BRB_GCC_INC) \
 	-ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-strict-aliasing \
 	-fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit \
-	-fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident \
+	-fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident -fno-gnu-unique \
 	-fno-stack-protector -fno-stack-clash-protection -fcf-protection=none \
 	-mno-red-zone -mgeneral-regs-only -mcmodel=small -fpie \
 	-Wall -Wextra -Wpedantic -Werror -Wvla -Wshadow
@@ -4107,7 +4110,8 @@ test-brb-konfiguracja: $(BRB_HOST_DIR)/test-brb-konfiguracja $(BRB5_CFG)
 # Menu rozruchu na modelu konsoli tekstowej (rozmiary, klawiatura, awarie konsoli). Opis: docs/brb/brb-boot-menu-ui.md
 #   make test-brb-menu [BRB_MENU_CFG=plik BRB.CFG w pelnym formacie]
 BRB_MENU_CFG ?= $(wildcard $(BRB_BUILD)/6/BRB.CFG)
-BRB_MENU_ZRODLA := rozruch/brb/uefi/menu_rozruchu.cpp rozruch/brb/wspolne/utf8.cpp \
+BRB_MENU_ZRODLA := $(BRB_ZRODLA_MENU) rozruch/brb/wspolne/utf8.cpp rozruch/brb/wspolne/grafika_tryb.cpp \
+		rozruch/brb/uefi/mapa_uefi.cpp rozruch/brb/wspolne/mapa_pamieci.cpp \
 		rozruch/brb/wspolne/log_szeregowy.cpp $(BRB_KONF_ZRODLA)
 $(BRB_HOST_DIR)/test-brb-menu: testy/test_brb_menu.cpp $(BRB_MENU_ZRODLA) $(BRB_NAGLOWKI) Makefile
 	@mkdir -p $(dir $@)
@@ -4115,6 +4119,32 @@ $(BRB_HOST_DIR)/test-brb-menu: testy/test_brb_menu.cpp $(BRB_MENU_ZRODLA) $(BRB_
 .PHONY: test-brb-menu
 test-brb-menu: $(BRB_HOST_DIR)/test-brb-menu
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-menu $(BRB_MENU_CFG)
+
+# Menu graficzne: rysowanie, walidacja bufora ramki, powrot do tekstu. Opis: docs/brb/brb-uefi-graphical-menu.md
+$(BRB_HOST_DIR)/test-brb-grafika: testy/test_brb_grafika.cpp testy/brb_obraz_efi.h $(BRB_MENU_ZRODLA) $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_grafika.cpp $(BRB_MENU_ZRODLA) -o $@
+.PHONY: test-brb-grafika brb-zasoby-grafiki
+test-brb-grafika: $(BRB_HOST_DIR)/test-brb-grafika $(BRB_HOST_DIR)/generuj-zasoby-grafiki
+	$(BRB_HOST_DIR)/generuj-zasoby-grafiki $(BRB_CZCIONKI) $(BRB_HOST_DIR)/zasoby_grafiki_dane.h >/dev/null
+	cmp $(BRB_HOST_DIR)/zasoby_grafiki_dane.h rozruch/brb/wspolne/zasoby_grafiki_dane.h
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-grafika
+
+# Ten sam test na produkcyjnym obrazie EFI: jego wlasny kod rysuje na modelu firmware, a klatki musza byc takie same.
+# Wykrywa bledy laczenia i flag kompilacji, ktorych nie widac w testach zrodel.
+.PHONY: test-brb-grafika-efi
+test-brb-grafika-efi: $(BRB_HOST_DIR)/test-brb-grafika $(BRB_EFI)
+	$(NM) -C $(BRB_EFI_DEBUG) > $(BRB_HOST_DIR)/brb-x64.symbole.txt
+	$(BRB_HOST_DIR)/test-brb-grafika --efi $(BRB_EFI) $(BRB_HOST_DIR)/brb-x64.symbole.txt
+
+# Logo i glify menu graficznego: naglowek wersjonowany, odtwarzany tylko tym celem (zgodnosc sprawdza test-brb-grafika).
+BRB_CZCIONKI := czcionki/otf/NotoSans-Regular.otf czcionki/otf/NotoSans-Bold.otf czcionki/ttf/DejaVuSans.ttf
+$(BRB_HOST_DIR)/generuj-zasoby-grafiki: narzedzia/brb/generuj_zasoby_grafiki.cpp jadro/gui/logo_maska_dane.h \
+		bsf/vendor/stb_truetype.h Makefile
+	@mkdir -p $(dir $@)
+	$(HOST_CXX) -std=c++17 -O2 -I. -Wno-unused-function $< -o $@
+brb-zasoby-grafiki: $(BRB_HOST_DIR)/generuj-zasoby-grafiki
+	$< $(BRB_CZCIONKI) rozruch/brb/wspolne/zasoby_grafiki_dane.h
 
 iso-brb: $(BRB_EFI) $(TAPETY_PAK) $(BRB5_CFG) test-brb-konfiguracja
 	@test -f $(BRB5_JADRO) || { echo "[ISO-BRB] BLAD: brak jadra $(BRB5_JADRO)"; exit 1; }
@@ -4177,7 +4207,10 @@ BRB_DEV_CC = $(if $(filter command line,$(origin CC)),$(CC),x86_64-linux-gnu-gcc
 BRB_DEV_CXX = $(if $(filter command line,$(origin CXX)),$(CXX),x86_64-linux-gnu-g++-13)
 BRB_DEV_ARGS = --cc "$(BRB_DEV_CC)" --cxx "$(BRB_DEV_CXX)" --qemu "$(QEMU)" \
 	--code "$(OVMF_CODE)" --vars "$(OVMF_VARS)" --wideo "$(BURSZTYN_VIDEO_MODE)" \
-	--odswiezanie "$(BURSZTYN_REFRESH_HZ)" --muzyka "$(MUZYKA_W_ISO)"
+	--odswiezanie "$(BURSZTYN_REFRESH_HZ)" --muzyka "$(MUZYKA_W_ISO)" --interfejs '$(INTERFEJS)'
+# Wygląd menu w lokalnym ISO: auto (domyślnie: grafika, a gdy ekran jej nie obsłuży - tekst), grafika, tekst (tryb
+# awaryjny). Dotyczy tylko iso-brb-live i runuefi-brb. Opis: docs/brb/brb-uefi-graphical-menu.md
+INTERFEJS ?= auto
 
 .PHONY: iso-brb-live runuefi-brb runuefi-grub runuefi-brb-argv
 iso-brb-live:

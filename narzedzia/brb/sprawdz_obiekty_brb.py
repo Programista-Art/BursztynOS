@@ -11,7 +11,9 @@ Sprawdza zaleznosci, ktorych nie widac po samym udanym linkowaniu:
   4. funkcje pamieci nie wywoluja samych siebie ani innych funkcji mem* (ochrona przed zamiana petli
      na wywolanie memcpy przez optymalizator); wrappery memcpy/... moga przekazac sterowanie tylko do
      odpowiadajacej funkcji brb_*,
-  5. zapis liczby relokacji R_X86_64_64 (walidator PE porownuje ja z liczba wpisow DIR64).
+  5. brak symboli STB_GNU_UNIQUE: ld przy wyjsciu PE zostawia odwolania do nich z drugiego i kolejnych
+     obiektow z przesunieciem 0 (bez ostrzezenia), wiec program czytalby wlasny kod zamiast danych,
+  6. zapis liczby relokacji R_X86_64_64 (walidator PE porownuje ja z liczba wpisow DIR64).
 """
 import argparse
 import re
@@ -44,6 +46,8 @@ def main():
             if len(pola) < 8 or not pola[0].endswith(':'):
                 continue
             wiazanie, ndx, nazwa = pola[4], pola[6], pola[7]
+            if wiazanie == 'UNIQUE':
+                bledy.append(f'{obj}: symbol STB_GNU_UNIQUE {nazwa} (kompiluj z -fno-gnu-unique)')
             if wiazanie not in ('GLOBAL', 'WEAK'):
                 continue
             if ndx == 'UND':
