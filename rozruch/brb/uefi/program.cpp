@@ -1,5 +1,6 @@
 #include "program.h"
 
+#include "menu_rozruchu.h"
 #include "../wspolne/konfiguracja.h"
 #include "../wspolne/pamiec_podstawowa.h"
 #include "../wspolne/utf8.h"
@@ -15,7 +16,6 @@ namespace {
 
 constexpr EFI_GUID GUID_LOADED_IMAGE = EFI_LOADED_IMAGE_PROTOCOL_GUID;
 constexpr size_t POJEMNOSC_LINII = 160;   // jednostek CHAR16 na jedna linie ekranu (z CR LF i NUL)
-constexpr UINT32 MAKS_OPROZNIANIE_BUFORA = 32;
 constexpr UINT32 MAKS_POBUDZEN_BEZ_KLAWISZA = 16;
 
 // Kontrola relokacji: wskaznik bezwzgledny w danych. Konsolidator musi dla niego utworzyc wpis relokacji
@@ -119,21 +119,47 @@ void wyczysc_ekran(Konsola& k, LogSzeregowy& log) {
 
 EFI_STATUS ekran_naglowek(Konsola& k, LogSzeregowy& log) {
     wyczysc_ekran(k, log);
-    ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLACK));
-    EFI_STATUS s = wypisz(k, "Bursztynowy Program Rozruchowy");
-    if (EFI_ERROR(s)) return s;
-    ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK));
-    const char* const linie[] = {"BRB wersja rozwojowa " BRB_WERSJA_TEKST, "Architektura x86-64", "Tryb rozruchu UEFI", ""};
-    for (const char* linia : linie) {
-        s = wypisz(k, linia);
+    struct { UINTN kolor; const char* tekst; } const linie[] = {
+        {EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLACK), "BURSZTYN OS"},
+        {EFI_TEXT_ATTR(EFI_BROWN, EFI_BLACK), "Bursztynowy Program Rozruchowy"},
+        {EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK), "BRB " BRB_WERSJA_TEKST "  |  x86-64  |  UEFI"},
+        {EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK), ""},
+    };
+    for (const auto& l : linie) {
+        ustaw_kolor(k, log, l.kolor);
+        const EFI_STATUS s = wypisz(k, l.tekst);
         if (EFI_ERROR(s)) return s;
     }
     return EFI_SUCCESS;
 }
 
-EFI_STATUS ekran_stopka(Konsola& k, const Ustawienia& u) {
+// Blad rozruchu na ekranie: naglowek, dotychczasowa linia z kodem BRB-E..., krotkie wyjasnienie. Szczegoly sa w logu.
+EFI_STATUS pokaz_blad(Konsola& k, LogSzeregowy& log, const char* linia_z_kodem, const char* wyjasnienie) {
+    struct { UINTN kolor; const char* tekst; } const linie[] = {
+        {EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLACK), "ROZRUCH PRZERWANY"},
+        {EFI_TEXT_ATTR(EFI_WHITE, EFI_BLACK), linia_z_kodem},
+        {EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK), wyjasnienie},
+    };
+    for (const auto& l : linie) {
+        ustaw_kolor(k, log, l.kolor);
+        const EFI_STATUS s = wypisz(k, l.tekst);
+        if (EFI_ERROR(s)) return s;
+    }
+    return EFI_SUCCESS;
+}
+
+const char* wyjasnienie_f4b(BladF4b b) {
+    switch (b) {
+        case BladF4b::Modul: return "Nie udało się wczytać jednego z plików systemu z nośnika startowego.";
+        case BladF4b::Grafika: return "Karta graficzna nie udostępnia trybu obrazu potrzebnego do startu.";
+        case BladF4b::Procesor: return "Procesor pracuje w trybie nieobsługiwanym przez program rozruchowy.";
+        default: return "Nie udało się przygotować danych potrzebnych do uruchomienia systemu.";
+    }
+}
+
+EFI_STATUS ekran_stopka(Konsola& k, const Ustawienia& u, bool blad) {
     const char* const linie[] = {
-        "Inicjalizacja programu rozruchowego zakończona.",
+        blad ? "" : "Inicjalizacja programu rozruchowego zakończona.",
         "Naciśnij dowolny klawisz, aby powrócić do oprogramowania układowego.",
     };
     for (const char* linia : linie) {
@@ -241,8 +267,11 @@ void wczytaj_konfiguracje(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, Konsola&
         log.tekst(" ");
         log.tekst(opis_bledu_pliku(w.blad));
         log.linia(" - konfiguracja wbudowana");
-        linia.dodaj("Konfiguracja: błąd odczytu BRB.CFG (").dodaj(opis_bledu_pliku(w.blad)).dodaj(") - wbudowana.");
+        linia.dodaj("Błąd odczytu BRB.CFG (BRB-E2").dziesietnie(uint32_t(w.blad) / 10).dziesietnie(uint32_t(w.blad) % 10)
+            .dodaj("): ").dodaj(opis_bledu_pliku(w.blad)).dodaj(". Używana jest konfiguracja wbudowana.");
+        ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLACK));
         (void)wypisz(k, linia.b);
+        ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK));
         return;
     }
     const WynikKonfiguracji wk = parsuj_konfiguracje(b.dane(), b.rozmiar, &g_konfiguracja);
@@ -256,9 +285,12 @@ void wczytaj_konfiguracje(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, Konsola&
         log.tekst(" ");
         log.tekst(opis_bledu_konfiguracji(wk.blad));
         log.linia(" - konfiguracja wbudowana");
-        linia.dodaj("Konfiguracja: błąd BRB.CFG (BRB-E9").dziesietnie(uint32_t(wk.blad) / 10)
-            .dziesietnie(uint32_t(wk.blad) % 10).dodaj(", wiersz ").dziesietnie(wk.wiersz).dodaj(") - wbudowana.");
+        linia.dodaj("Błąd BRB.CFG (BRB-E9").dziesietnie(uint32_t(wk.blad) / 10).dziesietnie(uint32_t(wk.blad) % 10)
+            .dodaj(", wiersz ").dziesietnie(wk.wiersz).dodaj("): ").dodaj(opis_bledu_konfiguracji(wk.blad))
+            .dodaj(". Używana jest konfiguracja wbudowana.");
+        ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLACK));
         (void)wypisz(k, linia.b);
+        ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK));
         return;
     }
     log.tekst("[BRB] konfiguracja: BRB.CFG poprawny wersja=");
@@ -282,17 +314,15 @@ void wczytaj_konfiguracje(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, Konsola&
     log.tekst("[BRB] konfiguracja: linia=\"");
     log.tekst(g_konfiguracja.linia);
     log.linia("\"");
-    linia.dodaj("Konfiguracja: BRB.CFG - ").dodaj(g_konfiguracja.tytul).dodaj(".");
-    (void)wypisz(k, linia.b);
 }
-
-EFI_STATUS oproznij_klawiature(EFI_SIMPLE_TEXT_INPUT_PROTOCOL* we);   // definicja nizej
 
 // Faza 6: nosnik nadrzedny (ISO 9660 przez Block I/O) - otwierany tylko dla wpisu ze sciezkami '/'.
 NosnikIso g_nosnik;
 
-// Faza 6: minimalny tekstowy wybor wpisu (pelne menu - Faza 11). Tylko format pelny, >= 2 wpisy, limit_czasu > 0.
-// Cyfra 1..N wybiera wpis, Enter = domyslny, brak klawisza do limitu = domyslny. Ograniczona liczba pobudzen.
+static_assert(MENU_MAKS_POZYCJI == CFG_MAKS_WPISOW, "menu miesci kazda poprawna konfiguracje");
+
+// Wybor wpisu (menu_rozruchu.cpp). Tylko format pelny, >= 2 wpisy, limit_czasu > 0. Strzalki przesuwaja podswietlenie,
+// Enter uruchamia podswietlony wpis (na poczatku domyslny), cyfra 1..9 uruchamia wpis od razu, limit_czasu = domyslny.
 void menu_wpisow(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, KonfiguracjaBrb& cfg, Konsola& k, LogSzeregowy& log) {
     if (cfg.format != FormatKonfiguracji::Pelny || cfg.liczba_wpisow < 2 || cfg.limit_czasu == 0) {
         log.tekst("[BRB] wpis: ");
@@ -300,58 +330,27 @@ void menu_wpisow(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, KonfiguracjaBrb& c
         log.linia(" (bez menu)");
         return;
     }
-    (void)wypisz(k, "Wybierz wpis rozruchowy (cyfra), Enter = domyślny:");
-    for (uint32_t i = 0; i < cfg.liczba_wpisow; ++i) {
-        Tekst l;
-        l.dodaj(i == cfg.domyslny ? " *" : "  ").dziesietnie(i + 1).dodaj(". ").dodaj(cfg.wpisy[i].nazwa);
-        (void)wypisz(k, l.b);
-    }
-    log.tekst("[BRB] menu: wpisy=");
-    log.dziesietnie(cfg.liczba_wpisow);
-    log.tekst(" domyslny=");
-    log.dziesietnie(cfg.domyslny + 1);
-    log.tekst(" limit=");
-    log.dziesietnie(cfg.limit_czasu);
-    log.linia(" s - oczekiwanie na wybor");
-    EFI_SIMPLE_TEXT_INPUT_PROTOCOL* we = st->ConIn;
-    uint32_t wybor = cfg.domyslny;
-    const char* przyczyna = "limit czasu";
-    if (we && we->ReadKeyStroke && we->WaitForKey) {
-        (void)oproznij_klawiature(we);
-        EFI_EVENT zegar = nullptr;
-        if (!EFI_ERROR(bs->CreateEvent(EVT_TIMER, TPL_CALLBACK, nullptr, nullptr, &zegar)) && zegar &&
-            !EFI_ERROR(bs->SetTimer(zegar, TimerRelative, UINT64(cfg.limit_czasu) * 10000000ull))) {
-            EFI_EVENT zd[2] = {we->WaitForKey, zegar};
-            for (UINT32 proba = 0; proba < 64; ++proba) {
-                UINTN idx = ~UINTN(0);
-                if (EFI_ERROR(bs->WaitForEvent(2, zd, &idx)) || idx != 0) break;
-                EFI_INPUT_KEY kl{};
-                if (we->ReadKeyStroke(we, &kl) != EFI_SUCCESS) continue;
-                if (kl.UnicodeChar == u'\r') { przyczyna = "Enter"; break; }
-                if (kl.UnicodeChar >= u'1' && kl.UnicodeChar < char16_t(u'1' + cfg.liczba_wpisow)) {
-                    wybor = uint32_t(kl.UnicodeChar - u'1');
-                    przyczyna = "klawisz";
-                    break;
-                }
-            }
-            bs->SetTimer(zegar, TimerCancel, 0);
-        } else {
-            przyczyna = "brak zdarzen (domyslny)";
-        }
-        if (zegar) bs->CloseEvent(zegar);
-    } else {
-        przyczyna = "brak klawiatury (domyslny)";
-    }
-    wybierz_wpis(&cfg, wybor);
-    log.tekst("[BRB] wpis wybrany: ");
-    log.dziesietnie(wybor + 1);
+    OpisMenu opis{};
+    for (uint32_t i = 0; i < cfg.liczba_wpisow; ++i) opis.nazwy[i] = cfg.wpisy[i].nazwa;
+    opis.liczba = cfg.liczba_wpisow;
+    opis.domyslna = cfg.domyslny;
+    opis.limit_czasu_s = cfg.limit_czasu;
+    const WynikMenu w = menu_rozruchu(bs, k.wy, st->ConIn, opis, k.transliteracja, log);
+    wybierz_wpis(&cfg, w.wybor);
+    log.tekst("\n[BRB] wpis wybrany: ");
+    log.dziesietnie(w.wybor + 1);
     log.tekst(" \"");
     log.tekst(cfg.tytul);
     log.tekst("\" rodzaj=");
     log.tekst(nazwa_rodzaju(cfg.rodzaj));
     log.tekst(" (");
-    log.tekst(przyczyna);
+    log.tekst(opis_przyczyny(w.przyczyna));
     log.linia(")");
+    // Dalsze komunikaty ladowania zaczynaja sie na czystym ekranie, nie w srodku menu.
+    (void)ekran_naglowek(k, log);
+    Tekst l;
+    l.dodaj("Wybrano: ").dodaj(cfg.tytul);
+    (void)wypisz(k, l.b);
 }
 
 // Fazy 3 i 4A: odczyt i walidacja jadra, plan ladowania, przydzial stron, ladowanie i weryfikacja obrazu.
@@ -370,7 +369,8 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         auto* rt = static_cast<EFI_RUNTIME_SERVICES_RESET*>(st->RuntimeServices);
         if (rt && rt->ResetSystem) rt->ResetSystem(wylacz ? EfiResetShutdown : EfiResetCold, EFI_SUCCESS, 0, nullptr);
         stan.status_jadra = EFI_UNSUPPORTED;
-        return wypisz(k, "Akcja niedostępna (brak ResetSystem).");
+        return pokaz_blad(k, log, "Akcja niedostępna (brak ResetSystem).",
+                          "Oprogramowanie układowe nie wykonało polecenia. Użyj przycisku zasilania.");
     }
 #if defined(BRB_ZAINSTALOWANY_8R0)
     EFI_HANDLE urzadzenie_jadra = zaladowany->DeviceHandle;
@@ -443,8 +443,10 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
             stan.blad_pliku = BladPliku::NosnikIso;
             Tekst ln;
             ln.dodaj("Błąd nośnika ISO (BRB-E10").dziesietnie(uint32_t(bn) / 10).dziesietnie(uint32_t(bn) % 10).dodaj("): ")
-                .dodaj(opis_bledu_nosnika(bn)).dodaj(". Jądro nie zostało uruchomione.");
-            return wypisz(k, ln.b);
+                .dodaj(opis_bledu_nosnika(bn)).dodaj(".");
+            const EFI_STATUS sn = pokaz_blad(k, log, ln.b, "Nośnik startowy jest niedostępny, uszkodzony albo nieobsługiwany.");
+            if (EFI_ERROR(sn)) return sn;
+            return wypisz(k, "Jądro nie zostało uruchomione.");
         }
     }
     BuforJadra bufor{0, 0, 0};
@@ -468,7 +470,9 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         log_status(log, "", wp.status);
         linia.dodaj("Błąd pliku jądra (BRB-E2").dziesietnie(uint32_t(wp.blad) / 10).dziesietnie(uint32_t(wp.blad) % 10)
             .dodaj("): ").dodaj(opis_bledu_pliku(wp.blad)).dodaj(".");
-        return wypisz(k, linia.b);
+        const EFI_STATUS sp = pokaz_blad(k, log, linia.b, "Nie udało się odczytać pliku jądra z nośnika startowego.");
+        if (EFI_ERROR(sp)) return sp;
+        return wypisz(k, "Jądro nie zostało uruchomione.");
     }
     stan.rozmiar_jadra = bufor.rozmiar;
     log.tekst("[BRB] plik: odczytano ");
@@ -530,7 +534,9 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         log.znak('\n');
         wynik_linia.dodaj("Błąd weryfikacji ELF64 (BRB-E1").dziesietnie(uint32_t(we.blad) / 10)
             .dziesietnie(uint32_t(we.blad) % 10).dodaj("): ").dodaj(opis_bledu_elf(we.blad)).dodaj(".");
-        return wypisz(k, wynik_linia.b);
+        s = pokaz_blad(k, log, wynik_linia.b, "Plik jądra jest uszkodzony albo ma nieobsługiwany format.");
+        if (EFI_ERROR(s)) return s;
+        return wypisz(k, "Jądro nie zostało uruchomione.");
     }
     stan.segmenty = plan.liczba_segmentow;
     log.tekst("[BRB] etap 3: ELF64 poprawny (ET_EXEC, x86-64), PT_LOAD=");
@@ -613,17 +619,24 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         stan.blad_4b = r4b.blad;
         stan.etap_4b = r4b.etap;
         Tekst l2;
+        const char* wyjasnienie = nullptr;
         if (r2.blad == BladR2::Kontynuacja && r4b.blad != BladF4b::Brak) {
             l2.dodaj("Błąd fazy 4B (BRB-E8").dziesietnie(uint32_t(r4b.blad) / 10).dziesietnie(uint32_t(r4b.blad) % 10)
-                .dodaj("): ").dodaj(opis_bledu_f4b(r4b.blad)).dodaj(". Wszystkie zasoby zwolnione.");
+                .dodaj("): ").dodaj(opis_bledu_f4b(r4b.blad));
+            if (r4b.blad == BladF4b::Modul)
+                l2.dodaj(" - ").dodaj(r4b.blad_modulu == BladModulu::Odczyt ? opis_bledu_pliku(r4b.blad_pliku)
+                                                                          : opis_bledu_modulu(r4b.blad_modulu));
+            l2.dodaj(". Wszystkie zasoby zwolnione.");
+            wyjasnienie = wyjasnienie_f4b(r4b.blad);
         } else if (r2.blad != BladR2::Brak) {
             l2.dodaj("Błąd fazy R2 (BRB-E6").dziesietnie(uint32_t(r2.blad) / 10).dziesietnie(uint32_t(r2.blad) % 10)
                 .dodaj("): ").dodaj(opis_bledu_r2(r2.blad)).dodaj(".");
+            wyjasnienie = "Nie udało się przygotować pamięci dla jądra.";
         } else {
             l2.dodaj("Faza 4B: jądro pod adresem fizycznym ").hex(r2.umiejscowienie.baza)
                 .dodaj(", informacje rozruchu i kontrakt zweryfikowane (mapa = migawka); pamięć zwolniona.");
         }
-        s = wypisz(k, l2.b);
+        s = wyjasnienie ? pokaz_blad(k, log, l2.b, wyjasnienie) : wypisz(k, l2.b);
         if (EFI_ERROR(s)) return s;
         return wypisz(k, "Jądro nie zostało uruchomione.");
     }
@@ -640,7 +653,7 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         Tekst lm;
         lm.dodaj("Błąd metadanych wejścia natywnego (BRB-E7").dziesietnie(uint32_t(bm) / 10).dziesietnie(uint32_t(bm) % 10)
             .dodaj("): ").dodaj(opis_bledu_metadanych(bm)).dodaj(". Brak próby ładowania pod stały adres.");
-        s = wypisz(k, lm.b);
+        s = pokaz_blad(k, log, lm.b, "Ten plik jądra nie jest przeznaczony dla tej wersji programu rozruchowego.");
         if (EFI_ERROR(s)) return s;
         return wypisz(k, "Jądro nie zostało uruchomione.");
 #ifdef BRB_DIAG_STARY_4A
@@ -676,17 +689,6 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
     s = wypisz(k, l4.b);
     if (EFI_ERROR(s)) return s;
     return wypisz(k, "Jądro nie zostało uruchomione.");
-}
-
-// Oproznienie bufora klawiatury przed oczekiwaniem (klawisze nacisniete wczesniej, np. w menu firmware).
-EFI_STATUS oproznij_klawiature(EFI_SIMPLE_TEXT_INPUT_PROTOCOL* we) {
-    for (UINT32 i = 0; i < MAKS_OPROZNIANIE_BUFORA; ++i) {
-        EFI_INPUT_KEY klawisz{};
-        const EFI_STATUS s = we->ReadKeyStroke(we, &klawisz);
-        if (s == EFI_NOT_READY) return EFI_SUCCESS;
-        if (EFI_ERROR(s)) return s;
-    }
-    return EFI_SUCCESS;  // ciagly strumien klawiszy - nie blokujemy sie, oczekiwanie i tak ma limit
 }
 
 // Tryb awaryjny bez zdarzen: Stall (oczekiwanie firmware, nie aktywna petla na CPU) + ReadKeyStroke,
@@ -907,7 +909,7 @@ EFI_STATUS uruchom(EFI_HANDLE obraz, EFI_SYSTEM_TABLE* st, LogSzeregowy& log, co
 
     s = sprawdz_jadro(bs, st, zaladowany, pamiec, k, log, stan, obraz, u.przejscie);
     if (EFI_ERROR(s)) return blad_kontrolowany(nullptr, log, "", "konsola: OutputString", s);
-    s = ekran_stopka(k, u);
+    s = ekran_stopka(k, u, EFI_ERROR(stan.status_jadra));
     if (EFI_ERROR(s)) return blad_kontrolowany(nullptr, log, "", "konsola: OutputString", s);
     stan.ostrzezenia_glifow = k.ostrzezenia;
 

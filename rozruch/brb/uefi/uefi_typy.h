@@ -119,6 +119,10 @@ struct EFI_SIMPLE_TEXT_INPUT_PROTOCOL {
     EFI_EVENT          WaitForKey;
 };
 
+/* Kody klawiszy specjalnych (12.3, tabela 12-1); UnicodeChar == 0. */
+#define SCAN_UP   0x0001u
+#define SCAN_DOWN 0x0002u
+
 #define EFI_SIMPLE_TEXT_INPUT_PROTOCOL_GUID \
     { 0x387477C1u, 0x69C7u, 0x11D2u, { 0x8E, 0x39, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B } }
 
@@ -183,6 +187,7 @@ typedef EFI_STATUS (EFIAPI *EFI_WAIT_FOR_EVENT)(UINTN NumberOfEvents, EFI_EVENT*
 typedef EFI_STATUS (EFIAPI *EFI_CLOSE_EVENT)(EFI_EVENT Event);
 typedef EFI_STATUS (EFIAPI *EFI_HANDLE_PROTOCOL)(EFI_HANDLE Handle, const EFI_GUID* Protocol, VOID** Interface);
 typedef EFI_STATUS (EFIAPI *EFI_STALL)(UINTN Microseconds);
+typedef EFI_STATUS (EFIAPI *EFI_SET_WATCHDOG_TIMER)(UINTN Timeout, UINT64 WatchdogCode, UINTN DataSize, CHAR16* WatchdogData);
 
 /* ---- 7.2 Memory Allocation Services (Faza 3: bufor pliku jadra) ---- */
 typedef UINT64 EFI_PHYSICAL_ADDRESS;
@@ -334,7 +339,7 @@ typedef struct {
     /* Miscellaneous Services */
     EFI_NIEUZYWANE      GetNextMonotonicCount;
     EFI_STALL           Stall;
-    EFI_NIEUZYWANE      SetWatchdogTimer;
+    EFI_SET_WATCHDOG_TIMER SetWatchdogTimer;    /* menu rozruchu: wylacznie podczas wyboru strzalkami */
     /* DriverSupport Services */
     EFI_NIEUZYWANE      ConnectController;
     EFI_NIEUZYWANE      DisconnectController;

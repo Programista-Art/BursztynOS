@@ -149,6 +149,12 @@ struct ModelFirmware {
     bool plik_istnieje = true;
     bool katalog = false;
     std::vector<uint8_t> dane_pliku;
+    std::vector<uint8_t> cfg;                     // niepusty: \EFI\BURSZTYN\BRB.CFG istnieje na woluminie BRB
+    const std::vector<uint8_t>* czytany = &dane_pliku;
+    std::vector<EFI_INPUT_KEY> kody;              // kody kolejnych udanych ReadKeyStroke (po wyczerpaniu: 'x')
+    size_t indeks_kodu = 0;
+    EFI_RUNTIME_SERVICES_RESET rt{};
+    std::vector<int> resety;                      // typy wywolan ResetSystem (atrapa wraca)
     bool rozmiar_zgloszony_ustawiony = false;
     UINT64 rozmiar_zgloszony = 0;                 // FileSize w EFI_FILE_INFO (domyslnie = dane_pliku.size())
     EFI_STATUS status_info = EFI_SUCCESS;
@@ -246,7 +252,9 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_read_key(EFI_SIMPLE_TEXT_IN
     ++M->read_wywolania;
     if (M->indeks_klawisza >= M->klawisze.size()) return EFI_NOT_READY;
     const EFI_STATUS s = M->klawisze[M->indeks_klawisza++];
-    if (s == EFI_SUCCESS) { k->ScanCode = 0; k->UnicodeChar = u'x'; }
+    if (s == EFI_SUCCESS) {
+        *k = M->indeks_kodu < M->kody.size() ? M->kody[M->indeks_kodu++] : EFI_INPUT_KEY{0, u'x'};
+    }
     return s;
 }
 extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_create_event(UINT32 typ, EFI_TPL tpl, EFI_EVENT_NOTIFY f, VOID* ctx, EFI_EVENT* wynik) {
@@ -270,7 +278,9 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_set_timer(EFI_EVENT e, EFI_
 }
 extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_wait(UINTN n, EFI_EVENT* zd, UINTN* indeks) {
     ++M->wait_wywolania;
-    if (n != 2 || !zd || !indeks || zd[0] != &M->zdarzenie_klawisza || !zdarzenie_zegara(zd[1])) M->zle_argumenty = true;
+    // Menu po uzyciu strzalek czeka tylko na klawisz (n == 1).
+    if (n < 1 || n > 2 || !zd || !indeks || zd[0] != &M->zdarzenie_klawisza || (n == 2 && !zdarzenie_zegara(zd[1])))
+        M->zle_argumenty = true;
     if (M->status_wait != EFI_SUCCESS) return M->status_wait;
     *indeks = M->indeks_wait < M->wyniki_wait.size() ? M->wyniki_wait[M->indeks_wait++] : 1;
     return EFI_SUCCESS;
@@ -318,6 +328,9 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_file_open(EFI_FILE_PROTOCOL
     M->ostatnie_atrybuty = atr;
     if (tryb != EFI_FILE_MODE_READ || atr != 0) M->zle_argumenty = true;   // tylko odczyt
     if (M->status_open != EFI_SUCCESS) return M->status_open;
+    const bool cfg = !M->cfg.empty() && M->ostatnia_sciezka == u"\\EFI\\BURSZTYN\\BRB.CFG";
+    M->czytany = cfg ? &M->cfg : &M->dane_pliku;
+    if (cfg) { ++M->otwarcia_plikow; M->pozycja = 0; *nowy = &M->plik; return EFI_SUCCESS; }
     if (!M->plik_istnieje || M->ostatnia_sciezka != u"\\boot\\system_operacyjny.bin") return EFI_NOT_FOUND;
     ++M->otwarcia_plikow;
     M->pozycja = 0;
@@ -333,11 +346,11 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_file_read(EFI_FILE_PROTOCOL
     if (t != &M->plik || !rozmiar || (!bufor && *rozmiar)) { M->zle_argumenty = true; return EFI_INVALID_PARAMETER; }
     const int n = M->read_wywolania_pliku++;
     if (M->read_blad_od >= 0 && n >= M->read_blad_od) return M->status_read_blad;
-    const UINT64 dostepne = M->dane_pliku.size() - M->pozycja;
+    const UINT64 dostepne = M->czytany->size() - M->pozycja;
     UINTN ile = *rozmiar;
     if (M->maks_porcja && ile > M->maks_porcja) ile = M->maks_porcja;
     if (ile > dostepne) ile = UINTN(dostepne);
-    if (ile) std::memcpy(bufor, M->dane_pliku.data() + M->pozycja, ile);   // ASan: zapis w granicach bufora BRB
+    if (ile) std::memcpy(bufor, M->czytany->data() + M->pozycja, ile);   // ASan: zapis w granicach bufora BRB
     M->pozycja += ile;
     *rozmiar = M->read_zawyza ? *rozmiar + 16 : ile;
     return EFI_SUCCESS;
@@ -355,7 +368,7 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_file_get_info(EFI_FILE_PROT
     auto* b = static_cast<uint8_t*>(bufor);
     std::memset(b, 0, potrzebne);
     const UINT64 size = M->info_pole_size ? M->info_pole_size : potrzebne;
-    const UINT64 fsize = M->rozmiar_zgloszony_ustawiony ? M->rozmiar_zgloszony : M->dane_pliku.size();
+    const UINT64 fsize = M->rozmiar_zgloszony_ustawiony ? M->rozmiar_zgloszony : M->czytany->size();
     const UINT64 atr = M->katalog ? EFI_FILE_DIRECTORY : 0x20 /* EFI_FILE_ARCHIVE */;
     std::memcpy(b + offsetof(EFI_FILE_INFO, Size), &size, 8);
     std::memcpy(b + offsetof(EFI_FILE_INFO, FileSize), &fsize, 8);
@@ -473,6 +486,12 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_stall(UINTN us) {
     return EFI_SUCCESS;
 }
 
+extern "C" __attribute__((used)) VOID EFIAPI m_reset(EFI_RESET_TYPE typ, EFI_STATUS s, UINTN n, VOID* d) {
+    if (s != EFI_SUCCESS || n != 0 || d) M->zle_argumenty = true;
+    M->resety.push_back(int(typ));
+}
+
+BRB_STUB(m_reset);
 BRB_STUB(m_output);
 BRB_STUB(m_test_string);
 BRB_STUB(m_set_attribute);
@@ -503,6 +522,8 @@ void ModelFirmware::zainicjuj() {
     st.ConsoleOutHandle = &uchwyt_konsoli;
     st.ConIn = &we;
     st.BootServices = &bs;
+    rt.ResetSystem = stub_m_reset;
+    st.RuntimeServices = &rt;
     bs.Hdr.Signature = EFI_BOOT_SERVICES_SIGNATURE;
     bs.Hdr.Revision = EFI_REWIZJA(2, 70);
     bs.Hdr.HeaderSize = sizeof(EFI_BOOT_SERVICES);
@@ -937,10 +958,9 @@ void test_przebieg_klawisz() {
     SPRAWDZ(p.uruchom() == EFI_SUCCESS);
     SPRAWDZ(p.stan.klawisz == brb::WynikKlawisza::Klawisz && !p.stan.transliteracja && p.stan.relokacja_ok);
     const std::string oczekiwany =
+        "BURSZTYN OS\r\n"
         "Bursztynowy Program Rozruchowy\r\n"
-        "BRB wersja rozwojowa 0.1.0\r\n"
-        "Architektura x86-64\r\n"
-        "Tryb rozruchu UEFI\r\n"
+        "BRB 0.1.0  |  x86-64  |  UEFI\r\n"
         "\r\n"
         "Konfiguracja: wbudowana (brak BRB.CFG).\r\n"   // Faza 5: brak \\EFI\\BURSZTYN\\BRB.CFG -> wbudowana
         "Jądro: \\boot\\system_operacyjny.bin (12416 B)\r\n"
@@ -1086,14 +1106,14 @@ void test_przebieg_bledy() {
     }
     {   // OutputString zawodzi w polowie ekranu.
         Przebieg p;
-        p.fw.output_blad_od = 4;
-        SPRAWDZ(p.uruchom() == EFI_DEVICE_ERROR && p.fw.wywolania_output == 5);
+        p.fw.output_blad_od = 3;
+        SPRAWDZ(p.uruchom() == EFI_DEVICE_ERROR && p.fw.wywolania_output == 4);
     }
     {   // Ostrzezenie o glifach nie jest bledem.
         Przebieg p;
         p.fw.ostrzezenie_glifu = true;
         p.fw.wyniki_wait = {1};
-        SPRAWDZ(p.uruchom() == EFI_TIMEOUT && p.stan.ostrzezenia_glifow == 14);   // +1: linia konfiguracji (Faza 5)
+        SPRAWDZ(p.uruchom() == EFI_TIMEOUT && p.stan.ostrzezenia_glifow == 13);   // +1: linia konfiguracji (Faza 5)
     }
     {   // Brak polskich glifow (TestString -> EFI_UNSUPPORTED): transliteracja na ekranie.
         Przebieg p;
@@ -1546,6 +1566,59 @@ void test_faza4a_konflikty() {
         SPRAWDZ(std::strcmp(brb::opis_bledu_przydzialu(brb::BladPrzydzialu(k)), "nieznany blad fazy 4A") != 0);
 }
 
+// Menu z BRB.CFG w pelnym przebiegu: uruchamiany jest dokladnie wpis podswietlony/wybrany.
+const char CFG_MENU[] =
+    "[globalne]\nwersja_formatu = 1\ndomyslny = 1\nlimit_czasu = 3\n"
+    "[wpis]\nnazwa = \"Uruchom Bursztyn OS\"\nrodzaj = system\njadro = /BOOT/A.BIN\n"
+    "modul = /BOOT/T.PAK tapety.pak\nmodul = /BOOT/U.BUR bsf-settings\nmodul = /C/F.TTF bsf/F.ttf\n"
+    "[wpis]\nnazwa = \"Instalator Bursztyn OS\"\nrodzaj = instalator\njadro = /BOOT/B.BIN\nparametry = \"bursztyn.install=1\"\n"
+    "modul = /BOOT/T.PAK tapety.pak\nmodul = /BOOT/U.BUR bsf-settings\nmodul = /C/F.TTF bsf/F.ttf\n"
+    "modul = /BOOT/I.EFI installer.efi\nmodul = /BOOT/B.BIN installer.kernel\n"
+    "[wpis]\nnazwa = \"Uruchom ponownie\"\nrodzaj = uruchom_ponownie\n";
+
+void test_menu_z_konfiguracji() {
+    std::printf("[test] uruchom: menu z BRB.CFG\n");
+    constexpr EFI_INPUT_KEY DOL{SCAN_DOWN, 0}, GORA{SCAN_UP, 0}, ENTER{0, u'\r'}, ZLY{0, u'q'};
+    struct Przypadek { std::vector<EFI_INPUT_KEY> kody; const char* log; bool reset; };
+    const Przypadek przypadki[] = {
+        {{}, "[BRB] wpis wybrany: 1 \"Uruchom Bursztyn OS\" rodzaj=system (limit czasu)", false},
+        {{ENTER}, "[BRB] wpis wybrany: 1 \"Uruchom Bursztyn OS\" rodzaj=system (Enter)", false},
+        {{ZLY, DOL, ENTER}, "[BRB] wpis wybrany: 2 \"Instalator Bursztyn OS\" rodzaj=instalator (Enter)", false},
+        {{GORA, ENTER}, "[BRB] wpis wybrany: 3 \"Uruchom ponownie\" rodzaj=uruchom_ponownie (Enter)", true},
+        {{EFI_INPUT_KEY{0, u'2'}}, "[BRB] wpis wybrany: 2 \"Instalator Bursztyn OS\" rodzaj=instalator (klawisz)", false},
+        {{EFI_INPUT_KEY{0, u'3'}}, "[BRB] wpis wybrany: 3 \"Uruchom ponownie\" rodzaj=uruchom_ponownie (klawisz)", true},
+    };
+    for (const auto& x : przypadki) {
+        Przebieg p;
+        p.fw.cfg.assign(CFG_MENU, CFG_MENU + sizeof(CFG_MENU) - 1);
+        p.fw.kody = x.kody;
+        p.fw.klawisze.assign(1, EFI_NOT_READY);                                   // oproznianie bufora
+        p.fw.klawisze.insert(p.fw.klawisze.end(), x.kody.size(), EFI_SUCCESS);
+        p.fw.wyniki_wait.assign(x.kody.size(), 0);
+        p.uruchom();
+        SPRAWDZ(p.w_logu("[BRB] konfiguracja: BRB.CFG poprawny"));
+        SPRAWDZ(p.w_logu("[BRB] menu: wpisy=3 domyslny=1 limit=3 s - oczekiwanie na wybor"));
+        SPRAWDZ(p.w_logu(x.log));
+        SPRAWDZ(p.fw.resety == (x.reset ? std::vector<int>{EfiResetCold} : std::vector<int>{}));
+        if (!x.reset) {   // brak nosnika ISO w modelu: odmowa z kodem i wyjasnieniem, bez jadra zastepczego
+            SPRAWDZ(p.na_ekranie("ROZRUCH PRZERWANY\r\nBłąd nośnika ISO (BRB-E10"));
+            SPRAWDZ(p.na_ekranie("Nośnik startowy jest niedostępny, uszkodzony albo nieobsługiwany.\r\n"
+                                 "Jądro nie zostało uruchomione.\r\n"));
+            SPRAWDZ(!p.na_ekranie("Inicjalizacja programu"));
+        }
+        p.sprawdz_sprzatanie();
+    }
+    {   // Bledna konfiguracja: bez menu, kod i wiersz na ekranie, dotychczasowa konfiguracja wbudowana.
+        Przebieg p;
+        const std::string zla = "[globalne]\nwersja_formatu = 7\n";
+        p.fw.cfg.assign(zla.begin(), zla.end());
+        p.uruchom();
+        SPRAWDZ(p.na_ekranie("Błąd BRB.CFG (BRB-E9") && p.na_ekranie(", wiersz 2): ") && p.na_ekranie("wbudowana."));
+        SPRAWDZ(!p.w_logu("[BRB] menu:") && p.fw.ostatnia_sciezka == u"\\boot\\system_operacyjny.bin");
+        p.sprawdz_sprzatanie();
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1562,6 +1635,7 @@ int main(int argc, char** argv) {
     test_przebieg_limit_czasu();
     test_przebieg_awaryjny();
     test_przebieg_bledy();
+    test_menu_z_konfiguracji();
     test_jadro_plik();
     test_faza4a();
     test_faza4a_konflikty();

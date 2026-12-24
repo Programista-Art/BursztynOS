@@ -3995,13 +3995,13 @@ BRB_ZRODLA_R2  := rozruch/brb/uefi/ladowanie_natywne.cpp rozruch/brb/wspolne/met
                   rozruch/brb/wspolne/weryfikacja_tablic.cpp $(BRB_ZRODLA_4B)
 # Faza 4C: blok przejscia (asembler: lgdt/ltr/lidt/CR3, procedury wyjatkow z in/out) - TYLKO obraz UEFI.
 BRB_ZRODLA     := rozruch/brb/uefi/efi_main.cpp rozruch/brb/uefi/przejscie_4c.cpp \
-                  rozruch/brb/uefi/program.cpp rozruch/brb/uefi/plik_jadra.cpp \
+                  rozruch/brb/uefi/program.cpp rozruch/brb/uefi/menu_rozruchu.cpp rozruch/brb/uefi/plik_jadra.cpp \
                   rozruch/brb/uefi/mapa_uefi.cpp rozruch/brb/uefi/ladowanie_jadra.cpp \
                   rozruch/brb/wspolne/pamiec_podstawowa.cpp rozruch/brb/wspolne/utf8.cpp \
                   rozruch/brb/wspolne/log_szeregowy.cpp rozruch/brb/wspolne/elf64.cpp \
                   rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp \
                   $(BRB_ZRODLA_R2)
-BRB_ZRODLA_HOSTA := rozruch/brb/uefi/program.cpp rozruch/brb/uefi/plik_jadra.cpp rozruch/brb/uefi/mapa_uefi.cpp \
+BRB_ZRODLA_HOSTA := rozruch/brb/uefi/program.cpp rozruch/brb/uefi/menu_rozruchu.cpp rozruch/brb/uefi/plik_jadra.cpp rozruch/brb/uefi/mapa_uefi.cpp \
                   rozruch/brb/uefi/ladowanie_jadra.cpp rozruch/brb/wspolne/utf8.cpp \
                   rozruch/brb/wspolne/log_szeregowy.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp \
                   rozruch/brb/wspolne/elf64.cpp rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp \
@@ -4103,6 +4103,18 @@ $(BRB5_CFG): narzedzia/brb/generuj_brb_cfg.py Makefile
 
 test-brb-konfiguracja: $(BRB_HOST_DIR)/test-brb-konfiguracja $(BRB5_CFG)
 	BRB_FUZZ_CFG=$(BRB_FUZZ_CFG) ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-konfiguracja $(BRB5_CFG)
+
+# Menu rozruchu na modelu konsoli tekstowej (rozmiary, klawiatura, awarie konsoli). Opis: docs/brb/brb-boot-menu-ui.md
+#   make test-brb-menu [BRB_MENU_CFG=plik BRB.CFG w pelnym formacie]
+BRB_MENU_CFG ?= $(wildcard $(BRB_BUILD)/6/BRB.CFG)
+BRB_MENU_ZRODLA := rozruch/brb/uefi/menu_rozruchu.cpp rozruch/brb/wspolne/utf8.cpp \
+		rozruch/brb/wspolne/log_szeregowy.cpp $(BRB_KONF_ZRODLA)
+$(BRB_HOST_DIR)/test-brb-menu: testy/test_brb_menu.cpp $(BRB_MENU_ZRODLA) $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_menu.cpp $(BRB_MENU_ZRODLA) -o $@
+.PHONY: test-brb-menu
+test-brb-menu: $(BRB_HOST_DIR)/test-brb-menu
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-menu $(BRB_MENU_CFG)
 
 iso-brb: $(BRB_EFI) $(TAPETY_PAK) $(BRB5_CFG) test-brb-konfiguracja
 	@test -f $(BRB5_JADRO) || { echo "[ISO-BRB] BLAD: brak jadra $(BRB5_JADRO)"; exit 1; }
