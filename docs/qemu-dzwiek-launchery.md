@@ -5,6 +5,11 @@ Gość Bursztyn OS ma **zawsze** to samo urządzenie: Intel HDA
 Launcher wybiera wyłącznie **wyjście dźwięku hosta** – jeden `-audiodev <backend>,id=snd`. Topologia PCI,
 dyski, sieć, ekran i wejście nie zależą od wyboru dźwięku.
 
+> **BPR.** Ten dokument opisuje wyjścia dźwięku, wspólne dla BPR i trybów GRUB. Uruchamianie BPR opisuje
+> `docs/brb/bpr-cross-platform-launchers.md`. W trybie BPR bez jawnego `--audio` / `-AudioMode` wyjście jest wybierane
+> automatycznie: Linux – PipeWire, PulseAudio, ALSA; macOS – CoreAudio; Windows – SDL, potem DirectSound. Podane niżej
+> wartości domyślne (ALSA, DirectSound) dotyczą trybów GRUB (`--mode`, `-Mode`).
+
 ## Tryby
 
 | Tryb | Windows (`-AudioMode`) | Linux (`--audio`) | Efekt |
@@ -170,4 +175,5 @@ Ustawień VirtualBox (kontroler audio, sterownik hosta) i PipeWire nie należy z
 WAV ze spacjami/UTF-8/przecinkiem, brak nadpisywania, dowiązania, klasyfikacja błędów, linia gościa ≠ błąd,
 brak QEMU, menu A, diagnostyka, wszystkie profile uruchomieniowe, jedna para `-audiodev`/HDA, topologia PCI);
 Windows – statycznie, a przy dostępnym `pwsh` także parser składni i `-PrintArgv` dla `dsound`/`sdl`/`none`.
-Ponadto `test-unix-launcher`, `test-windows-launcher`, `test-launcher-parity`.
+Ponadto `test-unix-launcher`, `test-windows-launcher`, `test-launcher-parity`; dźwięk w trybie BPR sprawdza
+`testy/test_bpr_launchers.py`.

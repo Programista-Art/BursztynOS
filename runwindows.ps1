@@ -1,10 +1,19 @@
 ﻿# Bursztyn OS - Windows PowerShell Launcher
 # Plik w UTF-8 z BOM: Windows PowerShell 5.1 czyta skrypt bez BOM jako ANSI i psulby polskie komunikaty.
+#
+# SCIEZKA PODSTAWOWA: Bursztynowy Program Rozruchowy (BPR), GOTOWY obraz BursztynOS-BRB-Live-DEV.iso
+#   .\runwindows.ps1 -Bpr                 nie wymaga zrodel, kompilatora, Make, Pythona ani uprawnien administratora
+#   .\runwindows.ps1 -Bpr -Akceleracja tcg -Ram 1024 -Siec 0 -Dzwiek 0
+#   .\runwindows.ps1 -Bpr -PrintArgv      tylko raport JSON z argv
+# Brak ISO BPR to blad; launcher nigdy nie przechodzi po cichu na obraz GRUB. ISO buduje sie na Linuksie.
+# Opis: docs/brb/bpr-cross-platform-launchers.md
+#
+# DOTYCHCZASOWE TRYBY GRUB (-Mode 1-18, BursztynOS.iso):
 # Profil VirtIO zgodny sprzetowo z dzialajacym launcherem Linux/macOS.
 # Windows zachowuje GTK jako domyslny frontend i lokalny sposob obslugi UEFI.
 #
 # Uzycie (Windows PowerShell 5.1 lub PowerShell 7):
-#   .\runwindows.ps1                      menu interaktywne
+#   .\runwindows.ps1                      menu interaktywne (Enter = BPR)
 #   .\runwindows.ps1 -Mode 2              bez menu: tryb 2 (UEFI + VirtIO Full); kod wyjscia = kod QEMU
 #   .\runwindows.ps1 -PrintArgv -Mode 16  tylko raport JSON z argv QEMU (nic nie tworzy, nic nie uruchamia)
 #   .\runwindows.ps1 -Mode 2 -AudioMode sdl                       dzwiek przez SDL zamiast DirectSound
@@ -71,12 +80,24 @@ param(
     [ValidatePattern('^$|^[0-9a-fA-F]{64}$')]
     [string]$IsoSha256 = "",
     # Zapis pelnego logu COM1 do logi_qemu\ rowniez w trybach, ktore domyslnie go nie zapisuja (np. 14).
-    [switch]$SerialLog
+    [switch]$SerialLog,
+    # ---- BPR (opis: docs/brb/bpr-cross-platform-launchers.md)
+    # Uruchom gotowe ISO BPR (-Iso, -IsoSha256, -AudioMode, -DisplayBackend i -GuestAudio dzialaja tak jak dotad).
+    [switch]$Bpr,
+    # Tryb deweloperski istnieje tylko na Linuksie; na Windows przelacznik wyjasnia, co zrobic.
+    [switch]$BprDev,
+    [string]$Ram = "2048",              # 1024, 2048 albo 4096 MiB
+    [string]$Siec = "1",                # 1 = siec uzytkownika QEMU, 0 = brak karty
+    [string]$Dzwiek = "auto",           # auto, 1 = wymagany, 0 = brak kontrolera
+    [string]$Akceleracja = "auto",      # auto, whpx, whpx-irqchip-off, tcg
+    # Opcje BUDOWY: rozpoznawane tylko po to, aby wyjasnic, ze nie zmieniaja gotowego ISO.
+    [string]$Interfejs = "",
+    [string]$MuzykaWIso = ""
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-$LauncherVersion = "2026-11-23-DZWIEK"
+$LauncherVersion = "2026-12-25-BPR"
 # ValidateSet nie rozroznia wielkosci liter ("GTK" przechodzi), a QEMU wymaga nazwy backendu malymi literami.
 $DisplayBackend = $DisplayBackend.ToLowerInvariant()
 
@@ -109,7 +130,19 @@ if (-not [string]::IsNullOrWhiteSpace($AudioWavPath) -and $script:AudioSelection
     exit 2
 }
 $script:AudioWavSelection = $AudioWavPath
-$script:Interactive = [string]::IsNullOrWhiteSpace($Mode) -and -not ($PrintArgv -or $Audit)
+$script:AudioExplicit = -not ([string]::IsNullOrWhiteSpace($AudioMode) -and [string]::IsNullOrWhiteSpace($AudioWavPath))
+$bprOnly = @(@("Ram", "Siec", "Dzwiek", "Akceleracja", "Interfejs", "MuzykaWIso") | Where-Object { $PSBoundParameters.ContainsKey($_) })
+if (-not [string]::IsNullOrWhiteSpace($Mode) -and ($Bpr -or $BprDev -or $bprOnly.Count -gt 0)) {
+    Write-Host "BLAD: -Bpr, -BprDev, -Ram, -Siec, -Dzwiek i -Akceleracja dotyczą BPR, a -Mode uruchamia dotychczasowe tryby GRUB. Wybierz jedno." -ForegroundColor Red
+    exit 2
+}
+if ($BprDev) {
+    Write-Host "BLAD: tryb deweloperski i budowa ISO wymagają Linuksa (GCC/G++ 13, KVM, systemd): ./rununix_virtio_latest.sh --bpr-dev" -ForegroundColor Red
+    Write-Host "Na Windows uruchom gotowy obraz: .\runwindows.ps1 -Bpr"
+    exit 1
+}
+$script:RunBpr = $Bpr -or $bprOnly.Count -gt 0
+$script:Interactive = [string]::IsNullOrWhiteSpace($Mode) -and -not $script:RunBpr -and -not ($PrintArgv -or $Audit)
 $script:LastAudioFailure = ""
 $Disk = Join-Path $ScriptDir "wirtualny_dysk.img"
 $LogDir = Join-Path $ScriptDir "logi_qemu"
@@ -242,15 +275,11 @@ function Get-UefiFirmware {
     # albo lokalny VARS+CODE podawany przez -bios. Nie modyfikujemy Program Files.
     # To jest jedyna celowa roznica firmware wzgledem launchera Linux/macOS.
 
-    $shareDirs = @(
-        "C:\Program Files\qemu\share",
-        "C:\qemu\share",
-        $ScriptDir
-    )
+    $shareDirs = Get-FirmwareDirs
 
     foreach ($dir in $shareDirs) {
         foreach ($name in @("OVMF.fd", "edk2-x86_64.fd")) {
-            $candidate = Join-Path $dir $name
+            $candidate = [System.IO.Path]::Combine($dir, $name)
             if (Test-Path -LiteralPath $candidate -PathType Leaf) {
                 $fi = Get-Item -LiteralPath $candidate
                 if ($fi.Length -gt 0 -and ($fi.Length % 65536) -eq 0) {
@@ -266,7 +295,7 @@ function Get-UefiFirmware {
     foreach ($dir in $shareDirs) {
         if (-not $code) {
             foreach ($name in @("edk2-x86_64-code.fd", "OVMF_CODE.fd", "OVMF_CODE_4M.fd")) {
-                $candidate = Join-Path $dir $name
+                $candidate = [System.IO.Path]::Combine($dir, $name)
                 if (Test-Path -LiteralPath $candidate -PathType Leaf) {
                     $fi = Get-Item -LiteralPath $candidate
                     if ($fi.Length -gt 0) {
@@ -279,7 +308,7 @@ function Get-UefiFirmware {
 
         if (-not $vars) {
             foreach ($name in @("edk2-i386-vars.fd", "edk2-x86_64-vars.fd", "OVMF_VARS.fd", "OVMF_VARS_4M.fd")) {
-                $candidate = Join-Path $dir $name
+                $candidate = [System.IO.Path]::Combine($dir, $name)
                 if (Test-Path -LiteralPath $candidate -PathType Leaf) {
                     $fi = Get-Item -LiteralPath $candidate
                     if ($fi.Length -gt 0) {
@@ -777,6 +806,7 @@ function Show-AudioMenu {
         $script:AudioWavSelection = Read-Host "Ścieżka nagrania (Enter = logi_qemu\nagrania_audio\...)"
     }
     $script:AudioSelection = $m
+    $script:AudioExplicit = $true
     Write-Host "Wyjście dźwięku: $(Get-AudioModeLabel -Name $m)" -ForegroundColor Green
 }
 
@@ -847,6 +877,7 @@ function Start-BursztynQemu {
     )
 
     $qemu = if ($PrintArgv -and -not $Audit -and $QemuPath) { $QemuPath } else { Find-Qemu }
+    $script:QemuExe = $qemu
     $effectiveDisplay = if ([string]::IsNullOrWhiteSpace($DisplayBackend)) { "gtk" } else { $DisplayBackend }
     # Keep the guest framebuffer at the requested mode while allowing GTK to
     # fit it inside the bounded native QEMU window on HiDPI/smaller displays.
@@ -1150,6 +1181,398 @@ function Start-BursztynQemu {
     }
 }
 
+# ============================================================ BPR (Bursztynowy Program Rozruchowy)
+# Maszyna jak w `make runuefi-brb` (narzedzia/brb/dev_workflow.py). Roznice wymuszone przez Windows:
+#  - akcelerator: WHPX albo jawnie zgloszona emulacja TCG,
+#  - WHPX nie mapuje pamieci pflash (kod QEMU: tylko regiony RAM), dlatego firmware idzie przez -bios,
+#  - WHPX z `-cpu max` oglasza funkcje, ktorych procesor nie ma (QEMU issue 1043), dlatego model qemu64,
+#  - VirtIO-RNG (rng-builtin = generator kryptograficzny Windows) jest ostatnim urzadzeniem i zawsze obecny:
+#    qemu64 nie ma RDRAND, a jadro bez bezpiecznej entropii celowo zatrzymuje start. Polityka jadra bez zmian.
+$script:QemuExe = ""
+$script:BprPanicExitCode = 6
+
+# Katalogi z firmware: najpierw obok uzytego QEMU (takze spoza Program Files), potem miejsca domyslne.
+function Get-FirmwareDirs {
+    $dirs = @()
+    if ($script:QemuExe) {
+        $bin = [System.IO.Path]::GetDirectoryName($script:QemuExe)
+        if ($bin) {
+            $dirs += [System.IO.Path]::Combine($bin, "share")
+            $dirs += [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($bin, "..", "share", "qemu"))
+        }
+    }
+    return @($dirs + @("C:\Program Files\qemu\share", "C:\qemu\share", $ScriptDir))
+}
+
+function Assert-BprOptions {
+    foreach ($o in @(
+        @("Ram", $Ram, @("1024", "2048", "4096")),
+        @("Siec", $Siec, @("1", "0")),
+        @("Dzwiek", $Dzwiek, @("auto", "1", "0")),
+        @("Akceleracja", $Akceleracja, @("auto", "whpx", "whpx-irqchip-off", "tcg"))
+    )) {
+        if ($o[2] -cnotcontains $o[1]) {
+            throw (New-Object System.ArgumentException("Nieobsługiwana wartość -$($o[0]) '$($o[1])'. Dozwolone: $($o[2] -join ', ')."))
+        }
+    }
+    if ($Interfejs -or $MuzykaWIso) {
+        throw (New-Object System.ArgumentException("-Interfejs i -MuzykaWIso to opcje budowy ISO (Linux: make iso-brb-live INTERFEJS=... MUZYKA_W_ISO=...). Gotowego obrazu nie zmieniają."))
+    }
+    if ($script:DiskIsTest) {
+        throw (New-Object System.ArgumentException("-TestDisk dotyczy trybów -Mode. BPR uruchamia system Live bez dysku."))
+    }
+}
+
+# Naglowek ISO 9660: podpis, etykieta BPR i kompletnosc pliku; potem suma SHA-256. Obraz GRUB jest odrzucany.
+function Assert-BprIso {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw ("Nie znaleziono obrazu BPR: $Path`n" +
+               "Launcher nie uruchamia zastępczo obrazu GRUB i sam nie buduje ISO.`n" +
+               "Skopiuj BursztynOS-BRB-Live-DEV.iso obok launchera albo podaj -Iso PLIK.`n" +
+               "Obraz powstaje na Linuksie: make iso-brb-live. Dotychczasowy obraz GRUB, świadomie: -Mode 2.")
+    }
+    $header = New-Object byte[] 2048
+    $read = 0
+    $length = (Get-Item -LiteralPath $Path).Length
+    $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+    try {
+        if ($length -ge 34816) {
+            [void]$stream.Seek(32768, [System.IO.SeekOrigin]::Begin)
+            while ($read -lt 2048) {
+                $n = $stream.Read($header, $read, 2048 - $read)
+                if ($n -le 0) { break }
+                $read += $n
+            }
+        }
+    }
+    finally { $stream.Dispose() }
+    $ascii = [System.Text.Encoding]::ASCII
+    if ($read -ne 2048 -or $ascii.GetString($header, 1, 5) -cne "CD001") { throw "Plik nie jest obrazem ISO albo jest uszkodzony: $Path" }
+    $label = $ascii.GetString($header, 40, 32).Trim([char]0, ' ')
+    if (@("BURSZTYN_BRB", "BURSZTYN_BRB_DEV") -cnotcontains $label) {
+        throw "To nie jest obraz BPR (etykieta '$label'): $Path`nObrazy GRUB uruchamiają tryby -Mode 1-18."
+    }
+    $declared = [Int64][System.BitConverter]::ToUInt32($header, 80) * 2048
+    if ($declared -eq 0 -or $length -lt $declared) {
+        throw "Obraz jest niepełny ($length B, nagłówek podaje $declared B): $Path`nSkopiuj albo pobierz plik ponownie."
+    }
+    $expected = $IsoSha256
+    $source = "-IsoSha256"
+    if (-not $expected -and (Test-Path -LiteralPath "$Path.sha256" -PathType Leaf)) {
+        $source = [System.IO.Path]::GetFileName("$Path.sha256")
+        $expected = ([System.IO.File]::ReadAllText("$Path.sha256").Trim() -split '\s+')[0]
+        if ($expected -notmatch '^[0-9a-fA-F]{64}$') { throw "Niepoprawna suma SHA-256 ($source): '$expected'" }
+    }
+    $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    if (-not $expected) {
+        Write-Host "SHA-256 ISO:  $actual (nie porównano - brak -IsoSha256 i pliku .sha256)"
+    }
+    elseif ($actual -ne $expected.ToLowerInvariant()) {
+        throw "Suma SHA-256 obrazu się nie zgadza ($source) - QEMU nie uruchomiono.`n  oczekiwano: $($expected.ToLowerInvariant())`n  jest:       $actual"
+    }
+    else { Write-Host "SHA-256 ISO:  zgodne ($source)" -ForegroundColor Green }
+}
+
+# Pyta sama platforme (WinHvPlatform.dll), bez uprawnien administratora. Brak biblioteki = funkcja Windows wylaczona.
+function Test-WindowsHypervisor {
+    try {
+        if (-not ("BursztynWhpx" -as [type])) {
+            Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class BursztynWhpx {
+    [DllImport("WinHvPlatform.dll")]
+    public static extern int WHvGetCapability(int code, out int buffer, uint size, out uint written);
+}
+"@ | Out-Null
+        }
+        $present = 0
+        $written = [uint32]0
+        return ([BursztynWhpx]::WHvGetCapability(0, [ref]$present, 4, [ref]$written) -eq 0 -and $present -ne 0)
+    }
+    catch { return $false }
+}
+
+# Pusty wynik = WHPX dostepny; inaczej powod.
+function Get-WhpxObstacle {
+    param([Parameter(Mandatory = $true)][string]$Qemu)
+    $arch = [System.Environment]::GetEnvironmentVariable("PROCESSOR_ARCHITECTURE", "Machine")
+    if ($arch -eq "ARM64") { return "procesor ARM nie wykona sprzętowo systemu x86-64" }
+    try { $probe = Invoke-NativeCapture -Exe $Qemu -Arguments @("-accel", "help") }
+    catch { return "nie udało się odczytać listy akceleratorów QEMU" }
+    if ($probe.ExitCode -ne 0 -or @($probe.Lines | Where-Object { $_.Trim() -eq "whpx" }).Count -eq 0) {
+        return "ta instalacja QEMU nie obsługuje WHPX (-accel help)"
+    }
+    if (-not (Test-WindowsHypervisor)) {
+        return "funkcja systemu Windows 'Platforma funkcji Hypervisor' jest wyłączona albo wirtualizacja jest wyłączona w firmware"
+    }
+    return ""
+}
+
+function Resolve-BprAccelerator {
+    param([Parameter(Mandatory = $true)][string]$Qemu, [switch]$ReadOnly)
+    $why = "wybrana jawnie"
+    if ($Akceleracja -ne "tcg") {
+        $why = if ($ReadOnly -and -not (Test-Path -LiteralPath $Qemu -PathType Leaf)) { "niesprawdzona - brak pliku QEMU" } else { Get-WhpxObstacle -Qemu $Qemu }
+        if (-not $why -or ($ReadOnly -and $Akceleracja -ne "auto")) {
+            $accel = if ($Akceleracja -eq "whpx-irqchip-off") { "whpx,kernel-irqchip=off" } else { "whpx" }
+            # SMEP i SMAP wprost: qemu64 ich nie zawiera, a sa zabezpieczeniami uzywanymi przez jadro.
+            return [pscustomobject]@{ Accel = $accel; Cpu = "qemu64,+smep,+smap"; Whpx = $true; Reason = "" }
+        }
+        if ($Akceleracja -ne "auto") {
+            throw "Akceleracja WHPX jest niedostępna: $why.`nQEMU nie uruchomiono. Emulacja programowa wymaga jawnej zgody: -Akceleracja tcg albo auto."
+        }
+    }
+    return [pscustomobject]@{ Accel = "tcg,thread=single,tb-size=256"; Cpu = "max"; Whpx = $false; Reason = $why }
+}
+
+# Para CODE+VARS z tej samej wersji (razem 2 albo 4 MiB) albo obraz monolityczny. Wzorce sa tylko czytane; kopia
+# zmiennych UEFI powstaje w prywatnym katalogu sesji i jest usuwana po zamknieciu QEMU.
+function Get-BprFirmware {
+    param([Parameter(Mandatory = $true)][bool]$Whpx, [switch]$ReadOnly)
+    if ($FirmwarePath) {
+        $full = if ([System.IO.Path]::IsPathRooted($FirmwarePath)) { $FirmwarePath } else { [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($InvocationDir, $FirmwarePath)) }
+        if (-not $ReadOnly -and -not [System.IO.File]::Exists($full)) { throw "-FirmwarePath: plik nie istnieje: $full" }
+        return [pscustomobject]@{ Arguments = @("-bios", (ConvertTo-QemuPath -Path $full)); Info = "$full (zmienne UEFI tylko w pamięci)"; Temp = "" }
+    }
+    $code = ""; $vars = ""; $mono = ""
+    foreach ($dir in Get-FirmwareDirs) {
+        foreach ($pair in @(@("edk2-x86_64-code.fd", "edk2-i386-vars.fd"), @("edk2-x86_64-code.fd", "edk2-x86_64-vars.fd"),
+                            @("OVMF_CODE_4M.fd", "OVMF_VARS_4M.fd"), @("OVMF_CODE.fd", "OVMF_VARS.fd"))) {
+            $c = [System.IO.Path]::Combine($dir, $pair[0]); $v = [System.IO.Path]::Combine($dir, $pair[1])
+            if (-not [System.IO.File]::Exists($c) -or -not [System.IO.File]::Exists($v)) { continue }
+            $cl = (New-Object System.IO.FileInfo($c)).Length; $vl = (New-Object System.IO.FileInfo($v)).Length
+            if ($cl -gt 0 -and $vl -gt 0 -and (($cl + $vl) % 1MB) -eq 0) { $code = $c; $vars = $v; break }
+        }
+        if ($code) { break }
+        foreach ($name in @("OVMF.fd", "edk2-x86_64.fd")) {
+            $m = [System.IO.Path]::Combine($dir, $name)
+            if ([System.IO.File]::Exists($m)) {
+                $ml = (New-Object System.IO.FileInfo($m)).Length
+                if ($ml -gt 0 -and ($ml % 1MB) -eq 0) { $mono = $m; break }
+            }
+        }
+        if ($mono) { break }
+    }
+    if ($mono) {
+        return [pscustomobject]@{ Arguments = @("-bios", (ConvertTo-QemuPath -Path $mono)); Info = "$mono (zmienne UEFI tylko w pamięci)"; Temp = "" }
+    }
+    if (-not $code) {
+        throw "Nie znaleziono firmware UEFI (zgodnej pary EDK2/OVMF CODE i VARS).`nZwykle jest w katalogu share instalacji QEMU. Sprawdź instalację QEMU albo podaj -FirmwarePath OVMF.fd."
+    }
+    $temp = [System.IO.Path]::Combine($ScriptDir, ".qemu_firmware", $(if ($ReadOnly) { "bpr-PRYWATNE" } else { "bpr-" + [guid]::NewGuid().ToString("N").Substring(0, 12) }))
+    $target = [System.IO.Path]::Combine($temp, $(if ($Whpx) { "OVMF.fd" } else { "VARS.fd" }))
+    if (-not $ReadOnly) {
+        try {
+            [void][System.IO.Directory]::CreateDirectory($temp)
+            $out = [System.IO.File]::Open($target, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+            try {
+                foreach ($part in $(if ($Whpx) { @($vars, $code) } else { @($vars) })) {
+                    $in = [System.IO.File]::OpenRead($part)
+                    try { $in.CopyTo($out) } finally { $in.Dispose() }
+                }
+            }
+            finally { $out.Dispose() }
+        }
+        catch {
+            Remove-BprTemp -Path $temp
+            throw "Nie można zapisać kopii zmiennych UEFI w $temp - skopiuj launcher i ISO do własnego katalogu. ($($_.Exception.Message))"
+        }
+    }
+    if ($Whpx) {
+        return [pscustomobject]@{ Arguments = @("-bios", (ConvertTo-QemuPath -Path $target)); Info = "$code + VARS, prywatny obraz sesji (WHPX)"; Temp = $temp }
+    }
+    return [pscustomobject]@{
+        Arguments = @("-drive", "if=pflash,format=raw,readonly=on,file=$(ConvertTo-QemuOptionPath -Path $code)",
+                      "-drive", "if=pflash,format=raw,file=$(ConvertTo-QemuOptionPath -Path $target)")
+        Info = "$code + prywatna kopia $([System.IO.Path]::GetFileName($vars))"; Temp = $temp
+    }
+}
+
+function Remove-BprTemp {
+    param([string]$Path)
+    if (-not $Path) { return }
+    foreach ($name in @("VARS.fd", "OVMF.fd")) {
+        $file = [System.IO.Path]::Combine($Path, $name)
+        try { if ([System.IO.File]::Exists($file)) { [System.IO.File]::Delete($file) } } catch { }
+    }
+    try { if ([System.IO.Directory]::Exists($Path)) { [System.IO.Directory]::Delete($Path) } }
+    catch { Write-Host "UWAGA: nie usunięto katalogu tymczasowego: $Path" -ForegroundColor Yellow }
+}
+
+function Assert-BprMemory {
+    $required = [int]$Ram + 512 + 1280     # RAM goscia + narzut QEMU + rezerwa hosta, jak w dev_workflow.py
+    $free = $null
+    try { $free = [int]((Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1024) } catch { }
+    if ($null -eq $free) {
+        Write-Host "UWAGA: nie udało się odczytać wolnej pamięci; dla RAM=$Ram potrzeba około $required MiB." -ForegroundColor Yellow
+    }
+    elseif ($free -lt $required) {
+        throw "Za mało pamięci: $free MiB wolnej, wymagane $required MiB dla RAM=$Ram. QEMU nie uruchomiono.`nZamknij programy albo użyj -Ram 1024."
+    }
+}
+
+# { Arguments; Audio (albo $null); Info }. -Dzwiek auto bez -AudioMode: SDL (odsluch potwierdzony na Windows 11),
+# potem DirectSound (tam znany blad DirectSoundCapture). Jawny -AudioMode nie jest po cichu zamieniany.
+function Resolve-BprAudio {
+    param([Parameter(Mandatory = $true)][string]$Qemu, [switch]$ReadOnly)
+    if ($Dzwiek -eq "0") { return [pscustomobject]@{ Arguments = @(); Audio = $null; Info = "wyłączony (-Dzwiek 0)" } }
+    $previous = $script:AudioSelection
+    try {
+        if (-not $script:AudioExplicit) {
+            $backends = if ($ReadOnly -and -not (Test-Path -LiteralPath $Qemu -PathType Leaf)) { @("sdl") } else { Get-QemuAudioBackends -Qemu $Qemu }
+            $pick = @(@("sdl", "dsound") | Where-Object { $backends -contains $_ }) | Select-Object -First 1
+            if (-not $pick) {
+                if ($Dzwiek -eq "1") { throw "-Dzwiek 1, ale ta instalacja QEMU nie ma wyjścia SDL ani DirectSound." }
+                return [pscustomobject]@{ Arguments = @(); Audio = $null; Info = "UWAGA: maszyna bez dźwięku - QEMU nie ma wyjścia SDL ani DirectSound" }
+            }
+            $script:AudioSelection = $pick
+        }
+        elseif ($Dzwiek -eq "1" -and $script:AudioSelection -eq "none") { throw "-Dzwiek 1 wymaga słyszalnego wyjścia, a wybrano 'none'." }
+        $audio = Resolve-AudioConfig -Qemu $Qemu -ReadOnly:$ReadOnly
+    }
+    finally { $script:AudioSelection = $previous }
+    if (-not $ReadOnly) { Assert-QemuGuestAudioDevice -Qemu $Qemu }
+    $list = @("-audiodev", $audio.Arg, "-device", "intel-hda", "-device", "hda-output,audiodev=snd")
+    if ($script:GuestAudio -eq "ac97") { $list = Use-Ac97GuestDevice -Arguments $list }
+    return [pscustomobject]@{ Arguments = $list; Audio = $audio; Info = $audio.HostInfo }
+}
+
+function Assert-BprDevices {
+    param([Parameter(Mandatory = $true)][string]$Qemu)
+    $probe = Invoke-NativeCapture -Exe $Qemu -Arguments @("-device", "help")
+    $text = $probe.Lines -join "`n"
+    $needed = @("VGA", "virtio-rng-pci", "virtio-keyboard-pci", "virtio-mouse-pci", "virtio-tablet-pci")
+    if ($Siec -eq "1") { $needed += "virtio-net-pci" }
+    $missing = @($needed | Where-Object { $text -cnotmatch ('"' + [Regex]::Escape($_) + '"') })
+    if ($probe.ExitCode -ne 0 -or $missing.Count -gt 0) { throw "Ta instalacja QEMU nie ma wymaganych urządzeń: $($missing -join ', ')" }
+}
+
+# Kod wyjscia QEMU nie dowodzi startu systemu; rozstrzyga konsola szeregowa.
+function Get-BprSerialVerdict {
+    param([string]$Text = "")
+    $panic = @($Text -split "`r?`n" | Where-Object { $_ -cmatch 'KERNEL-PANIC|\[PANIC\]|BSOD|KRYTYCZNY BLAD|#PF Page Fault|#DF Double Fault' }) | Select-Object -First 1
+    if ($panic) { return [pscustomobject]@{ Panic = $true; Info = "Jądro zgłosiło awarię: $($panic.Trim())" } }
+    foreach ($mark in @("[SYSTEM] Pulpit gotowy.", "System operacyjny gotowy!", "[WM] Initial Desktop ready")) {
+        if (-not $Text.Contains($mark)) {
+            return [pscustomobject]@{ Panic = $false; Info = "BPR: konsola nie potwierdziła pulpitu (tak jest też po wyborze instalatora albo zamknięciu okna przed końcem startu)." }
+        }
+    }
+    return [pscustomobject]@{ Panic = $false; Info = "BPR: start do pulpitu potwierdzony w konsoli szeregowej." }
+}
+
+function Start-Bpr {
+    $readOnly = [bool]($PrintArgv -or $Audit)
+    Assert-BprOptions
+    $isoPath = if ([string]::IsNullOrWhiteSpace($Iso)) { [System.IO.Path]::Combine($ScriptDir, "BursztynOS-BRB-Live-DEV.iso") } else { $IsoNormal }
+    $qemu = if ($readOnly -and $QemuPath) { $QemuPath } else { Find-Qemu }
+    $script:QemuExe = $qemu
+    if (-not $readOnly) { Assert-BprIso -Path $isoPath }
+    $accel = Resolve-BprAccelerator -Qemu $qemu -ReadOnly:$readOnly
+    $display = if ([string]::IsNullOrWhiteSpace($script:DisplayBackend)) { "gtk" } else { $script:DisplayBackend }
+    if (-not $readOnly) {
+        Assert-QemuDisplay -Qemu $qemu -Backend $display
+        Assert-BprDevices -Qemu $qemu
+        Assert-BprMemory
+    }
+    $sound = Resolve-BprAudio -Qemu $qemu -ReadOnly:$readOnly
+    $firmware = Get-BprFirmware -Whpx $accel.Whpx -ReadOnly:$readOnly
+    $limiter = $null
+    $exitCode = 0
+    try {
+        $argsList = @("-machine", "pc,hpet=on", "-cpu", $accel.Cpu, "-accel", $accel.Accel, "-m", $Ram, "-smp", "1") + $firmware.Arguments
+        $argsList += @("-vga", "std", "-global", "VGA.vgamem_mb=64",
+                       "-display", $(if ($display -eq "gtk") { "gtk,zoom-to-fit=on" } else { $display }),
+                       "-serial", "stdio", "-monitor", "none",
+                       "-device", "virtio-keyboard-pci", "-device", "virtio-mouse-pci", "-device", "virtio-tablet-pci")
+        if ($Siec -eq "1") { $argsList += @("-netdev", "user,id=n1", "-device", "virtio-net-pci,netdev=n1,disable-legacy=on") }
+        else { $argsList += @("-nic", "none") }
+        $argsList += $sound.Arguments
+        $isoOption = ConvertTo-QemuOptionPath -Path $isoPath
+        $argsList += @("-drive", "media=cdrom,format=raw,readonly=on,file=$isoOption", "-boot", "order=d",
+                       "-object", "rng-builtin,id=rng0", "-device", "virtio-rng-pci,rng=rng0,disable-legacy=on",
+                       "-name", "Bursztyn OS - BPR")
+        if ($readOnly) {
+            [ordered]@{ profile = "bpr"; argv = @($qemu) + $argsList; accelerator = $accel.Accel; accelerator_fallback_reason = $accel.Reason
+                        firmware = $firmware.Info; audio = $sound.Info; iso = $isoPath; iso_exists = [System.IO.File]::Exists($isoPath) } | ConvertTo-Json -Depth 5
+            return
+        }
+        Write-Host "============================================================"
+        Write-Host "Bursztynowy Program Rozruchowy (BPR) - gotowy obraz"
+        Write-Host "Launcher:     $LauncherVersion"
+        Write-Host "QEMU:         $qemu, $(Get-QemuVersionLine -Qemu $qemu)"
+        Write-Host "ISO:          $isoPath"
+        Write-Host "Akceleracja:  $($accel.Accel) (CPU $($accel.Cpu))"
+        Write-Host "Pamięć:       $Ram MiB"
+        Write-Host "Firmware:     $($firmware.Info)"
+        Write-Host "Entropia:     VirtIO-RNG$(if (-not $accel.Whpx) { " i RDRAND modelu CPU 'max'" })"
+        Write-Host "Sieć:         $(if ($Siec -eq '1') { 'włączona (Internet i usługi hosta pod 10.0.2.2; -Siec 0 wyłącza)' } else { 'wyłączona' })"
+        Write-Host "Dźwięk:       $($sound.Info)"
+        Write-Host "Dysk:         brak (system Live; dyski hosta nie są podłączane)"
+        Write-Host "Wygląd menu:  zapisany w ISO przy budowie"
+        Write-Host "============================================================"
+        if ($accel.Whpx) {
+            Write-Host "Jeśli okno zatrzyma się albo QEMU zgłosi błąd WHPX: -Akceleracja whpx-irqchip-off, a potem -Akceleracja tcg (wolniej)."
+        }
+        else {
+            Write-Host "UWAGA: emulacja programowa (TCG), bez akceleracji sprzętowej: $($accel.Reason)." -ForegroundColor Yellow
+            Write-Host "       System działa poprawnie, ale wielokrotnie wolniej; start może trwać minuty, a dźwięk się rwać." -ForegroundColor Yellow
+        }
+        if (-not $isoOption.StartsWith(".\") -and $isoOption -match '[^\x20-\x7E]') {
+            Write-Host "UWAGA: ścieżka ISO spoza katalogu launchera zawiera znaki spoza ASCII; QEMU może jej nie otworzyć. Bezpieczniej: ISO obok launchera." -ForegroundColor Yellow
+        }
+
+        [void][System.IO.Directory]::CreateDirectory($LogDir)
+        $utf8 = New-Object System.Text.UTF8Encoding($false)
+        $logFile = [System.IO.Path]::Combine($LogDir, "bpr-$(Get-Date -Format 'yyyyMMdd-HHmmss')-$PID.log")
+        $writer = New-Object System.IO.StreamWriter($logFile, $false, $utf8)
+        Write-Host "Konsola szeregowa: $logFile"
+        $audioLines = New-Object System.Collections.Generic.List[string]
+        $previousPreference = $ErrorActionPreference
+        $previousEncoding = [Console]::OutputEncoding
+        try {
+            if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+                $limiter = Start-QemuWindowLimiter -TitleFragment "Bursztyn OS - BPR" -MaxWidth $WindowWidth -MaxHeight $WindowHeight
+            }
+            $ErrorActionPreference = "Continue"
+            try { [Console]::OutputEncoding = $utf8 } catch { }
+            & $qemu @argsList 2>&1 | ForEach-Object {
+                $line = $_.ToString()
+                Write-Host $line
+                $writer.WriteLine($line)
+                $writer.Flush()
+                if ($line -match $script:AudioQemuLinePattern -and $audioLines.Count -lt 40) { $audioLines.Add($line) }
+            }
+            $exitCode = $LASTEXITCODE
+        }
+        finally {
+            $ErrorActionPreference = $previousPreference
+            try { [Console]::OutputEncoding = $previousEncoding } catch { }
+            $writer.Dispose()
+            if ($limiter) {
+                Stop-Job -Job $limiter -ErrorAction SilentlyContinue | Out-Null
+                Remove-Job -Job $limiter -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    finally { Remove-BprTemp -Path $firmware.Temp }
+
+    $script:LastQemuExitCode = $exitCode
+    if ($null -ne $sound.Audio) { Write-AudioOutcome -ExitCode $exitCode -Lines $audioLines.ToArray() -Audio $sound.Audio }
+    if ($exitCode -ne 0) {
+        Write-Host "QEMU zakończył się kodem $exitCode." -ForegroundColor Red
+        if ($accel.Whpx) { Write-Host "Jeśli przyczyną jest WHPX, spróbuj: -Akceleracja tcg (wolniej)." -ForegroundColor Yellow }
+        return
+    }
+    $verdict = Get-BprSerialVerdict -Text ([System.IO.File]::ReadAllText($logFile))
+    if ($verdict.Panic) {
+        Write-Host $verdict.Info -ForegroundColor Red
+        $script:LastQemuExitCode = $script:BprPanicExitCode
+    }
+    else { Write-Host $verdict.Info }
+}
+
 function Invoke-LauncherMode {
     param([Parameter(Mandatory = $true)][string]$Choice)
     switch ($Choice) {
@@ -1193,6 +1616,8 @@ function Invoke-LauncherMode {
 
         "A" { Show-AudioMenu }   # switch PowerShell nie rozroznia wielkosci liter: "a" tez trafia tutaj
 
+        "B" { Start-Bpr }
+
         "0" { exit 0 }
 
         default {
@@ -1201,6 +1626,18 @@ function Invoke-LauncherMode {
     }
 }
 
+if ($script:RunBpr) {
+    try { Start-Bpr }
+    catch [System.ArgumentException] {
+        Write-Host "BLAD: $($_.Exception.Message)" -ForegroundColor Red
+        exit 2
+    }
+    catch {
+        Write-Host "BLAD: $($_.Exception.Message)" -ForegroundColor Red
+        exit 1
+    }
+    exit $script:LastQemuExitCode
+}
 if ($PrintArgv -or $Audit) {
     # Bez -Mode: dotychczasowy raport dla trybu 2 (UEFI + VirtIO Full).
     $reportMode = if ([string]::IsNullOrWhiteSpace($Mode)) { "2" } else { $Mode }
@@ -1231,6 +1668,10 @@ while ($true) {
                  wersja: $LauncherVersion
 ================================================================
 
+ BURSZTYNOWY PROGRAM ROZRUCHOWY (BPR) - PODSTAWOWY
+  B  - uruchom gotowe ISO BPR (Enter)
+
+---------- DOTYCHCZASOWE TRYBY GRUB (BursztynOS.iso) ----------
  VIRTIO FULL - PROFIL ZGODNY Z LINUX/macOS
   1  - BIOS + VirtIO Full + BursztynOS.iso
   2  - UEFI + VirtIO Full + BursztynOS.iso
@@ -1273,7 +1714,8 @@ while ($true) {
 
 "@
 
-    $choice = Read-Host "Wybierz tryb [0-18, A]"
+    $choice = Read-Host "Wybierz tryb [Enter = BPR, 0-18, A, B]"
+    if ([string]::IsNullOrWhiteSpace($choice)) { $choice = "B" }
 
     try {
         Invoke-LauncherMode -Choice $choice

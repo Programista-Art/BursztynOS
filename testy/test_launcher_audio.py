@@ -304,6 +304,10 @@ else:
 # ============================================================ Windows (statycznie)
 raw = WIN.read_bytes()
 w = raw.decode('utf-8-sig')
+# Tryby GRUB (-Mode). Blok BPR ma wlasna liste urzadzen i wlasny dobor dzwieku: testy/test_bpr_launchers.py.
+_przed, _reszta = w.split('# ============================================================ BPR (Bursztynowy', 1)
+_bpr, _po = _reszta.split('function Invoke-LauncherMode {', 1)
+w = _przed + 'function Invoke-LauncherMode {' + _po
 check(raw.startswith(b'\xef\xbb\xbf'), 'runwindows.ps1: UTF-8 z BOM (PowerShell 5.1 i polskie znaki)')
 check('[ValidateSet("dsound", "sdl", "wav", "none", "")]' in w and '[string]$AudioMode = ""' in w, 'parametr -AudioMode')
 check('[string]$AudioWavPath = ""' in w and '[switch]$AudioOverwrite' in w, '-AudioWavPath / -AudioOverwrite')
@@ -329,7 +333,7 @@ _wzor = re.compile(_m.group(1))
 for _l in ("dsound: Could not initialize DirectSoundCapture", "qemu-system-x86_64.exe: dsound: Could not initialize DirectSoundCapture"):
     check(bool(_wzor.search(_l)) and bool(re.search(r"(?i)DirectSoundCapture", _l)), f'rozpoznana linia QEMU: {_l}')
 check(not _wzor.search("Grajek: Could not initialize DirectSoundCapture"), 'linia goscia (port szeregowy) nie jest komunikatem QEMU')
-check('"A" { Show-AudioMenu }' in w and 'Wybierz tryb [0-18, A]' in w, 'menu A')
+check('"A" { Show-AudioMenu }' in w and '0-18, A, B]' in w, 'menu A')
 check(w.index('$audio = Resolve-AudioConfig') < w.index('{ Prepare-Disk }'), 'dzwiek sprawdzany przed dyskiem')
 check('-ReadOnly:($PrintArgv -or $Audit)' in w, '-PrintArgv/-Audit bez tworzenia katalogow i sond')
 check('[ValidateSet("hda", "ac97", "")]' in w and '[string]$GuestAudio = ""' in w, 'parametr -GuestAudio')
@@ -341,7 +345,7 @@ for label in ('Wyjście dźwięku', 'Wykryte urządzenie Intel HDA', 'Błąd uru
 
 pwsh = shutil.which(os.environ.get('PWSH', 'pwsh'))
 if pwsh:
-    r = subprocess.run([pwsh, '-NoProfile', '-Command', f"$null=[System.Management.Automation.Language.Parser]::ParseFile('{WIN}',[ref]$null,[ref]$e); if($e){{$e;exit 1}}"],
+    r = subprocess.run([pwsh, '-NoProfile', '-Command', f"$t=$null;$e=$null;$null=[System.Management.Automation.Language.Parser]::ParseFile('{WIN}',[ref]$t,[ref]$e); if($e.Count){{$e;exit 1}}"],
                        capture_output=True, text=True)
     check(r.returncode == 0, 'skladnia PowerShell: ' + r.stdout)
     for mode, expected in (('dsound', 'dsound,id=snd'), ('sdl', 'sdl,id=snd'), ('none', 'none,id=snd')):

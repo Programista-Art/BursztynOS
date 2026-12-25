@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 # Bursztyn OS - QEMU launcher dla Linux + macOS
-# BIOS / UEFI + VirtIO Full + tryb zgodnosci Legacy
+#
+# SCIEZKA PODSTAWOWA: Bursztynowy Program Rozruchowy (BPR), obraz BursztynOS-BRB-Live-DEV.iso
+#   ./rununix_virtio_latest.sh --bpr           tryb zwykly: uruchamia GOTOWE ISO; nie wymaga zrodel, kompilatora,
+#                                              Make ani Pythona
+#   ./rununix_virtio_latest.sh --bpr-dev       tryb deweloperski (Linux): make runuefi-brb (budowa przyrostowa,
+#                                              pelna walidacja, chroniona sesja KVM)
+#   ./rununix_virtio_latest.sh --bpr-buduj     tylko budowa ISO: make iso-brb-live
+# Brak ISO BPR to blad; launcher nigdy nie przechodzi po cichu na obraz GRUB i sam niczego nie buduje.
+# Opis: docs/brb/bpr-cross-platform-launchers.md
+#
+# DOTYCHCZASOWE TRYBY GRUB (--mode 1-18): BIOS / UEFI + VirtIO Full + tryb zgodnosci Legacy, BursztynOS.iso.
 #
 # Domyslny profil "VirtIO Full" odpowiada najnowszej architekturze Bursztyn OS:
 #   - VirtIO 1.x Modern PCI
@@ -13,7 +23,7 @@
 #   - MSI/MSI-X obslugiwane przez Bursztyn OS
 #   - Intel HDA pozostaje aktualnym backendem audio
 #
-# Wymagane pliki w katalogu launchera:
+# Wymagane pliki w katalogu launchera (tylko tryby GRUB):
 #   BursztynOS.iso            (wynik `make -j1 iso`; brak = blad, bez cichego fallbacku)
 #   wirtualny_dysk.img        (TRWALY dysk uzytkownika; tworzony pusty tylko, gdy nie istnieje,
 #                              nigdy nie jest nadpisywany ani formatowany przez launcher)
@@ -21,11 +31,11 @@
 # Opcjonalnie:
 #   .bursztyn_ci_test.iso
 #
-# Skrypt NIE kompiluje systemu.
+# Skrypt sam NIE kompiluje systemu (--bpr-dev i --bpr-buduj wywoluja istniejace cele make).
 # Uruchamia istniejace ISO lub zainstalowany system z wirtualny_dysk.img.
 #
 # Uzycie:
-#   ./rununix_virtio_latest.sh                 menu interaktywne (jak dotad)
+#   ./rununix_virtio_latest.sh                 menu interaktywne (Enter = BPR)
 #   ./rununix_virtio_latest.sh --mode 2        bez menu: tryb 2 (UEFI + VirtIO Full); kod wyjscia = kod QEMU
 #   ./rununix_virtio_latest.sh --dry-run --mode 2
 #                                              tylko wypisuje polecenie QEMU (nie tworzy dysku, nie uruchamia)
@@ -76,7 +86,18 @@ case "$OS_NAME" in
         ;;
 esac
 
-QEMU="${QEMU:-qemu-system-x86_64}"
+# Bez jawnego QEMU: PATH, potem typowe miejsca (Homebrew, MacPorts). Na macOS programy z Homebrew bywaja poza PATH.
+if [[ -z "${QEMU:-}" ]]; then
+    QEMU="qemu-system-x86_64"
+    if ! command -v "$QEMU" >/dev/null 2>&1; then
+        for kandydat in /opt/homebrew/bin /usr/local/bin /opt/local/bin; do
+            if [[ -x "$kandydat/qemu-system-x86_64" ]]; then
+                QEMU="$kandydat/qemu-system-x86_64"
+                break
+            fi
+        done
+    fi
+fi
 QEMU_IMG="${QEMU_IMG:-qemu-img}"
 
 ISO_NORMAL="$SCRIPT_DIR/BursztynOS.iso"
@@ -96,7 +117,9 @@ OVMF_VARS_RUNTIME="$SCRIPT_DIR/.bursztyn_ovmf_vars_unix.fd"
 #
 # Linux defaults to GTK with viewport scaling, matching Windows.
 # macOS retains Cocoa; QEMU_DISPLAY_ARGS can select another frontend.
+AUDIO_JAWNY="${AUDIO_BACKEND:-}"      # wybor uzytkownika; BPR bez niego wybiera wyjscie automatycznie
 AUDIO_BACKEND="${AUDIO_BACKEND:-$DEFAULT_AUDIO}"
+DISPLAY_JAWNY="${QEMU_DISPLAY_ARGS:-}"
 # Match Windows: GTK fits the guest image to the host window, without choosing
 # guest physical resolution. macOS retains its native Cocoa frontend.
 if [[ "$HOST_NAME" == "Linux" ]]; then
@@ -144,10 +167,38 @@ AUDIO_WAV_PATH="${AUDIO_WAV_PATH:-}"
 # Kod wyjscia dla bledow konfiguracji dzwieku (backend nieobslugiwany/niedostepny, zly plik WAV).
 AUDIO_EXIT_CODE=3
 
+# ---- BPR
+ISO_BPR_DOMYSLNE="$SCRIPT_DIR/BursztynOS-BRB-Live-DEV.iso"
+BPR_AKCJA=""                 # uruchom | dev | buduj
+BPR_ISO_CLI=""; BPR_SHA_CLI=""; BPR_INTERFEJS_CLI=""; BPR_MUZYKA_CLI=""
+BPR_RAM="${RAM:-2048}"
+BPR_SIEC="${SIEC:-1}"
+BPR_DZWIEK="${DZWIEK:-auto}"
+BPR_AKCELERACJA="${AKCELERACJA:-auto}"
+BPR_OPCJA=""                 # ostatnia opcja wlasciwa tylko dla BPR
+BPR_EXIT_PANIC=6
+
 usage() {
     cat <<'EOF'
 Bursztyn OS - launcher QEMU (Linux/macOS)
 
+BPR (Bursztynowy Program Rozruchowy) - sciezka podstawowa:
+  --bpr               uruchom gotowe ISO BPR (bez zrodel, kompilatora, Make i Pythona)
+  --bpr-dev           Linux, repozytorium: make runuefi-brb (budowa przyrostowa + chroniona sesja KVM)
+  --bpr-buduj         Linux, repozytorium: tylko make iso-brb-live
+ Maszyna (dziala od razu, nie zmienia ISO):
+  --ram MIB           1024, 2048 (domyslnie) albo 4096                      zmienna RAM
+  --siec 1|0          1 = siec uzytkownika QEMU, 0 = brak karty             zmienna SIEC
+  --dzwiek auto|1|0   auto = gdy host ma wyjscie, 1 = wymagany, 0 = brak    zmienna DZWIEK
+  --akceleracja TRYB  auto, kvm (Linux), hvf (Mac z procesorem Intel), tcg  zmienna AKCELERACJA
+ Obraz (tylko --bpr):
+  --iso PLIK          inne ISO BPR niz BursztynOS-BRB-Live-DEV.iso obok launchera
+  --sha256 SUMA       oczekiwana suma ISO; bez niej uzywany jest plik ISO.sha256, jesli istnieje
+ Budowa (tylko --bpr-dev i --bpr-buduj; gotowego ISO nie zmienia):
+  --interfejs TRYB    auto (domyslnie), grafika, tekst                      zmienna INTERFEJS
+  --muzyka-w-iso 1|0  dolacz utwory z dane/muzyka                           zmienna MUZYKA_W_ISO
+
+Tryby GRUB (BursztynOS.iso) i opcje wspolne:
   --mode N, -m N      uruchom tryb N z menu (0-18) bez menu interaktywnego
   --dry-run, -n       wypisz polecenie QEMU bez uruchamiania (bez tworzenia dysku i NVRAM)
   --print-argv        to samo co --dry-run
@@ -169,15 +220,55 @@ Bursztyn OS - launcher QEMU (Linux/macOS)
                         ac97  - Intel ICH AC97 (TYLKO do rozwoju/testow sterownika AC97; zamiast HDA)
   --help, -h          ta pomoc
 
-Kody wyjscia: kod QEMU; 2 = zla opcja; 3 = blad konfiguracji dzwieku (QEMU nie uruchomiono).
+Kody wyjscia: kod QEMU; 1 = brak pliku, programu albo akceleratora; 2 = zla opcja; 3 = blad konfiguracji dzwieku
+(QEMU nie uruchomiono); 5 = odmowa straznika zasobow; 6 = BPR: jadro zglosilo awarie na konsoli szeregowej.
 
 Zmienne: QEMU, QEMU_IMG, QEMU_DISPLAY_ARGS, QEMU_EXTRA_ARGS, AUDIO_BACKEND, AUDIO_WAV_PATH, GUEST_AUDIO, GUEST_WIDTH,
-GUEST_HEIGHT, DISK_SIZE, OVMF_MONO, OVMF_CODE, OVMF_VARS, QEMU_SDL_BEZ_IME (1/0).
+GUEST_HEIGHT, DISK_SIZE, OVMF_MONO, OVMF_CODE, OVMF_VARS, OVMF_DIR (BPR: jedyny katalog z CODE i VARS),
+QEMU_SDL_BEZ_IME (1/0).
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
+    # Opcje BPR z wartoscia: postac "--opcja wartosc" i "--opcja=wartosc".
     case "$1" in
+        --iso|--sha256|--ram|--siec|--dzwiek|--akceleracja|--interfejs|--muzyka-w-iso)
+            if [[ $# -lt 2 ]]; then
+                echo "BLAD: $1 wymaga wartosci." >&2
+                exit 2
+            fi
+            opcja="$1"; wartosc="$2"; shift 2 ;;
+        --iso=*|--sha256=*|--ram=*|--siec=*|--dzwiek=*|--akceleracja=*|--interfejs=*|--muzyka-w-iso=*)
+            opcja="${1%%=*}"; wartosc="${1#*=}"; shift ;;
+        *) opcja="" ;;
+    esac
+    if [[ -n "$opcja" ]]; then
+        if [[ -z "$wartosc" ]]; then
+            echo "BLAD: $opcja wymaga niepustej wartosci." >&2
+            exit 2
+        fi
+        BPR_OPCJA="$opcja"
+        case "$opcja" in
+            --iso) BPR_ISO_CLI="$wartosc" ;;
+            --sha256) BPR_SHA_CLI="$wartosc" ;;
+            --ram) BPR_RAM="$wartosc" ;;
+            --siec) BPR_SIEC="$wartosc" ;;
+            --dzwiek) BPR_DZWIEK="$wartosc" ;;
+            --akceleracja) BPR_AKCELERACJA="$wartosc" ;;
+            --interfejs) BPR_INTERFEJS_CLI="$wartosc" ;;
+            --muzyka-w-iso) BPR_MUZYKA_CLI="$wartosc" ;;
+        esac
+        continue
+    fi
+    case "$1" in
+        --bpr|--bpr-dev|--bpr-buduj)
+            nowa="${1#--bpr}"; nowa="${nowa#-}"; nowa="${nowa:-uruchom}"
+            if [[ -n "$BPR_AKCJA" && "$BPR_AKCJA" != "$nowa" ]]; then
+                echo "BLAD: wybierz jedno z: --bpr, --bpr-dev, --bpr-buduj." >&2
+                exit 2
+            fi
+            BPR_AKCJA="$nowa"
+            ;;
         -n|--dry-run|--print-argv) DRY_RUN=true ;;
         -m|--mode)
             if [[ $# -lt 2 ]]; then
@@ -232,8 +323,16 @@ if [[ -n "$MODE" && ! "$MODE" =~ ^([0-9]|1[0-8])$ ]]; then
     echo "BLAD: nieprawidlowy tryb: $MODE (dozwolone 0-18)." >&2
     exit 2
 fi
-if [[ "$DRY_RUN" == "true" && -z "$MODE" ]]; then
+if [[ -n "$MODE" && ( -n "$BPR_AKCJA" || -n "$BPR_OPCJA" ) ]]; then
+    echo "BLAD: ${BPR_OPCJA:---bpr} dotyczy BPR, a --mode uruchamia dotychczasowe tryby GRUB. Wybierz jedno." >&2
+    exit 2
+fi
+if [[ -z "$BPR_AKCJA" && -n "$BPR_OPCJA" ]]; then
+    BPR_AKCJA="uruchom"
+fi
+if [[ "$DRY_RUN" == "true" && -z "$MODE" && -z "$BPR_AKCJA" ]]; then
     MODE="2"
+    echo "UWAGA: --dry-run bez wyboru pokazuje dotychczasowy tryb GRUB 2. Dla BPR: --bpr --dry-run." >&2
 fi
 
 # Zadany tryb dzwieku: --audio > AUDIO_BACKEND > domyslny hosta. Nazwy zastepcze: off -> none,
@@ -522,6 +621,21 @@ audio_label() {
     esac
 }
 
+# macOS nie ma `timeout` z GNU coreutils (bez tego sondy QEMU konczyly sie tam bledem 127).
+z_limitem() {
+    local s="$1"
+    shift
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$s" "$@"
+    elif command -v gtimeout >/dev/null 2>&1; then
+        gtimeout "$s" "$@"
+    elif command -v perl >/dev/null 2>&1; then
+        perl -e 'alarm shift; exec @ARGV or exit 127' "$s" "$@"
+    else
+        "$@"
+    fi
+}
+
 qemu_runnable() {
     command -v "$QEMU" >/dev/null 2>&1
 }
@@ -543,7 +657,7 @@ probe_qemu_audio_backends() {
     QEMU_AUDIO_BACKENDS=""
     qemu_runnable || return 1
     local out
-    out="$(timeout 15 "$QEMU" -audiodev help 2>/dev/null)" || return 1
+    out="$(z_limitem 15 "$QEMU" -audiodev help 2>/dev/null)" || return 1
     QEMU_AUDIO_BACKENDS="$(printf '%s\n' "$out" | parse_audiodev_help)"
     [[ -n "$QEMU_AUDIO_BACKENDS" ]]
 }
@@ -555,7 +669,7 @@ qemu_has_audio_backend() {
 qemu_version_line() {
     qemu_runnable || { printf '(nie znaleziono %s)' "$QEMU"; return; }
     local v
-    v="$(timeout 15 "$QEMU" --version 2>/dev/null | head -n 1)"
+    v="$(z_limitem 15 "$QEMU" --version 2>/dev/null | head -n 1)"
     printf '%s' "${v:-(nieznana - QEMU nie podal wersji)}"
 }
 
@@ -577,7 +691,7 @@ pipewire_server_status() {
         return 1
     fi
     if command -v pw-cli >/dev/null 2>&1; then
-        if ! timeout 3 pw-cli info 0 >/dev/null 2>&1; then
+        if ! z_limitem 3 pw-cli info 0 >/dev/null 2>&1; then
             AUDIO_STATUS_REASON="gniazdo $sock istnieje, ale serwer PipeWire nie odpowiada"
             return 1
         fi
@@ -604,7 +718,7 @@ pulse_server_status() {
         fi
     fi
     if command -v pactl >/dev/null 2>&1; then
-        if ! info="$(timeout 3 pactl info 2>/dev/null)"; then
+        if ! info="$(z_limitem 3 pactl info 2>/dev/null)"; then
             AUDIO_STATUS_REASON="serwer PulseAudio nie odpowiada (pactl info)"
             return 1
         fi
@@ -923,6 +1037,7 @@ audio_menu() {
         AUDIO_WAV_PATH="$path"
     fi
     AUDIO_REQUEST="$b"
+    AUDIO_JAWNY="$b"
     echo "Wyjście dźwięku: $(audio_label "$b")"
 }
 
@@ -950,11 +1065,11 @@ audio_diag() {
     done
     if command -v pactl >/dev/null 2>&1; then
         echo "--- pactl info (serwer, format próbek) ---"
-        timeout 3 pactl info 2>/dev/null | grep -E '^(Server Name|Server Version|Default Sample Specification|Default Sink|Nazwa serwera|Domyślny)' || echo "(brak odpowiedzi)"
+        z_limitem 3 pactl info 2>/dev/null | grep -E '^(Server Name|Server Version|Default Sample Specification|Default Sink|Nazwa serwera|Domyślny)' || echo "(brak odpowiedzi)"
         echo "--- wyjścia (sinks) ---"
-        timeout 3 pactl list short sinks 2>/dev/null || echo "(brak odpowiedzi)"
+        z_limitem 3 pactl list short sinks 2>/dev/null || echo "(brak odpowiedzi)"
         echo "--- aktywne strumienie odtwarzania (sink-inputs) - kto teraz gra ---"
-        timeout 3 pactl list short sink-inputs 2>/dev/null || echo "(brak odpowiedzi)"
+        z_limitem 3 pactl list short sink-inputs 2>/dev/null || echo "(brak odpowiedzi)"
     fi
     echo "--- /proc/asound/cards ---"
     cat "${BURSZTYN_ASOUND_CARDS:-/proc/asound/cards}" 2>/dev/null || echo "(brak)"
@@ -1187,6 +1302,519 @@ validate_virtio_environment() {
         echo "Zaktualizuj QEMU lub uzyj trybu LEGACY."
         exit 1
     fi
+}
+
+# ============================================================ BPR (Bursztynowy Program Rozruchowy)
+# Maszyna jak w `make runuefi-brb` (narzedzia/brb/dev_workflow.py, qemu_args), z dwiema roznicami:
+#  - akcelerator zalezy od hosta (KVM, HVF albo jawnie zgloszona emulacja TCG),
+#  - na koncu listy jest VirtIO-RNG (rng-builtin = generator kryptograficzny systemu hosta). Jadro bez RDRAND i bez
+#    VirtIO-RNG celowo zatrzymuje start (brak entropii dla ASLR). Dwa zrodla usuwaja zaleznosc od modelu CPU, bez
+#    oslabiania polityki jadra. Urzadzenie jest OSTATNIE, wiec adresy PCI pozostalych sa takie jak w trybie dev.
+# Funkcje zwracaja kod zamiast konczyc skrypt, bo dzialaja tez z menu.
+BPR_ACCEL=""; BPR_ACCEL_OPIS=""; BPR_FW_ARGS=(); BPR_FW_OPIS=""; BPR_TMP=""; BPR_ISO=""; BPR_DISPLAY=()
+BPR_AUDIO=(); BPR_AUDIO_OPIS=""
+BPR_NARZUT_MIB=512; BPR_REZERWA_MIB=1280      # jak NARZUT_QEMU_MIB i REZERWA_HOSTA_MIB w dev_workflow.py
+
+bpr_sprzataj() {
+    if [[ -n "$BPR_TMP" && -d "$BPR_TMP" ]]; then
+        rm -f -- "$BPR_TMP/VARS.fd"
+        rmdir -- "$BPR_TMP" 2>/dev/null || true
+    fi
+    BPR_TMP=""
+}
+trap bpr_sprzataj EXIT
+
+bpr_wartosc() {      # nazwa wartosc dozwolone...
+    local nazwa="$1" w="$2" d
+    shift 2
+    for d in "$@"; do
+        [[ "$w" == "$d" ]] && return 0
+    done
+    show_error "Nieobsługiwana wartość $nazwa='$w'. Dozwolone: $*"
+    return 2
+}
+
+bpr_sprawdz_opcje() {
+    bpr_wartosc RAM "$BPR_RAM" 1024 2048 4096 || return 2
+    bpr_wartosc SIEC "$BPR_SIEC" 1 0 || return 2
+    bpr_wartosc DZWIEK "$BPR_DZWIEK" auto 1 0 || return 2
+    bpr_wartosc AKCELERACJA "$BPR_AKCELERACJA" auto kvm hvf tcg || return 2
+    if [[ -n "$BPR_INTERFEJS_CLI" ]]; then bpr_wartosc INTERFEJS "$BPR_INTERFEJS_CLI" auto grafika tekst || return 2; fi
+    if [[ -n "$BPR_MUZYKA_CLI" ]]; then bpr_wartosc MUZYKA_W_ISO "$BPR_MUZYKA_CLI" 0 1 || return 2; fi
+    return 0
+}
+
+bpr_sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum < "$1" | cut -d ' ' -f 1
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 < "$1" | cut -d ' ' -f 1
+    fi
+}
+
+# Naglowek ISO 9660: podpis, etykieta BPR i kompletnosc pliku. Obraz GRUB ma inna etykiete i jest odrzucany.
+bpr_sprawdz_iso() {
+    local iso="$1" podpis etykieta bloki rozmiar oczekiwana="" zrodlo="" jest
+    if [[ ! -f "$iso" ]]; then
+        show_error "Nie znaleziono obrazu BPR: $iso"
+        {
+            echo "Launcher nie uruchamia zastępczo obrazu GRUB i sam nie buduje ISO. Możliwości:"
+            echo "  - gotowy obraz: skopiuj BursztynOS-BRB-Live-DEV.iso obok launchera albo podaj --iso PLIK,"
+            echo "  - repozytorium na Linuksie: ./rununix_virtio_latest.sh --bpr-buduj (make iso-brb-live),"
+            echo "  - dotychczasowy obraz GRUB, świadomie: --mode 2."
+        } >&2
+        return 1
+    fi
+    podpis="$(dd if="$iso" bs=1 skip=32769 count=5 2>/dev/null | tr -d '\0')"
+    etykieta="$(dd if="$iso" bs=1 skip=32808 count=32 2>/dev/null | tr -d '\0' | sed 's/ *$//')"
+    if [[ "$podpis" != "CD001" ]]; then
+        show_error "Plik nie jest obrazem ISO albo jest uszkodzony: $iso"
+        return 1
+    fi
+    if [[ "$etykieta" != "BURSZTYN_BRB" && "$etykieta" != "BURSZTYN_BRB_DEV" ]]; then
+        show_error "To nie jest obraz BPR (etykieta '$etykieta'): $iso"
+        echo "Obrazy GRUB uruchamiają tryby --mode 1-18." >&2
+        return 1
+    fi
+    bloki="$(od -An -tu4 -j 32848 -N 4 "$iso" | tr -d ' \n')"
+    rozmiar="$(wc -c < "$iso")"
+    if (( bloki == 0 || rozmiar < bloki * 2048 )); then
+        show_error "Obraz jest niepełny ($((rozmiar)) B, nagłówek podaje $((bloki * 2048)) B): $iso"
+        echo "Skopiuj albo pobierz plik ponownie." >&2
+        return 1
+    fi
+    if [[ -n "$BPR_SHA_CLI" ]]; then
+        oczekiwana="$BPR_SHA_CLI"; zrodlo="--sha256"
+    elif [[ -f "$iso.sha256" ]]; then
+        read -r oczekiwana _ < "$iso.sha256" || true
+        zrodlo="$(basename "$iso").sha256"
+    fi
+    if [[ -n "$zrodlo" && ! "$oczekiwana" =~ ^[0-9a-fA-F]{64}$ ]]; then
+        show_error "Niepoprawna suma SHA-256 ($zrodlo): '$oczekiwana'"
+        return 2
+    fi
+    jest="$(bpr_sha256 "$iso")"
+    if [[ -z "$zrodlo" ]]; then
+        echo "SHA-256 ISO:  ${jest:-(brak programu sha256sum/shasum)} (nie porównano - brak --sha256 i pliku .sha256)" >&2
+        return 0
+    fi
+    oczekiwana="$(printf '%s' "$oczekiwana" | tr 'A-F' 'a-f')"
+    if [[ "$jest" != "$oczekiwana" ]]; then
+        show_error "Suma SHA-256 obrazu się nie zgadza ($zrodlo) - QEMU nie uruchomiono."
+        printf '  oczekiwano: %s\n  jest:       %s\n' "$oczekiwana" "${jest:-(brak programu sha256sum/shasum)}" >&2
+        return 1
+    fi
+    echo "SHA-256 ISO:  zgodne ($zrodlo)" >&2
+}
+
+qemu_ma_akcelerator() {
+    local lista
+    lista="$(z_limitem 15 "$QEMU" -accel help 2>/dev/null)" || return 1
+    grep -Eq "^[[:space:]]*$1[[:space:]]*\$" <<< "$lista"
+}
+
+# 0 = akcelerator sprzetowy dostepny; powod odmowy w BPR_ACCEL_OPIS.
+bpr_status_akceleratora() {
+    case "$1" in
+        kvm)
+            local kvm="${BURSZTYN_KVM_DEV:-/dev/kvm}"
+            if [[ "$HOST_NAME" != "Linux" ]]; then BPR_ACCEL_OPIS="KVM istnieje tylko na Linuksie"; return 1; fi
+            if [[ "$HOST_ARCH" != "x86_64" && "$HOST_ARCH" != "amd64" ]]; then
+                BPR_ACCEL_OPIS="procesor $HOST_ARCH nie wykona sprzętowo systemu x86-64"; return 1
+            fi
+            if [[ ! -e "$kvm" ]]; then BPR_ACCEL_OPIS="brak $kvm (wirtualizacja wyłączona w firmware albo moduł kvm nie jest załadowany)"; return 1; fi
+            if [[ ! -r "$kvm" || ! -w "$kvm" ]]; then BPR_ACCEL_OPIS="brak uprawnień do $kvm (zwykle: członkostwo w grupie kvm)"; return 1; fi
+            ;;
+        hvf)
+            if [[ "$HOST_NAME" != "macOS" ]]; then BPR_ACCEL_OPIS="HVF istnieje tylko na macOS"; return 1; fi
+            if mac_apple_silicon; then
+                BPR_ACCEL_OPIS="Apple Silicon (ARM) nie wykona sprzętowo systemu x86-64"; return 1
+            fi
+            if [[ "$(sysctl -n kern.hv_support 2>/dev/null || true)" != "1" ]]; then
+                BPR_ACCEL_OPIS="macOS nie zgłasza Hypervisor.framework (kern.hv_support)"; return 1
+            fi
+            ;;
+    esac
+    if [[ "$DRY_RUN" == "true" ]] && ! qemu_runnable; then
+        return 0
+    fi
+    if ! qemu_ma_akcelerator "$1"; then BPR_ACCEL_OPIS="ta instalacja QEMU nie obsługuje $1 (-accel help)"; return 1; fi
+    return 0
+}
+
+# Pod Rosetta `uname -m` podaje x86_64, dlatego rozstrzyga sysctl.
+mac_apple_silicon() {
+    [[ "$HOST_ARCH" == "arm64" || "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" == "1" ]]
+}
+
+bpr_wybierz_akceleracje() {
+    local sprzetowy="kvm"
+    [[ "$HOST_NAME" == "macOS" ]] && sprzetowy="hvf"
+    case "$BPR_AKCELERACJA" in
+        tcg) BPR_ACCEL_OPIS="wybrana jawnie" ;;
+        auto)
+            if bpr_status_akceleratora "$sprzetowy"; then BPR_ACCEL="$sprzetowy"; return 0; fi
+            ;;
+        *)
+            if bpr_status_akceleratora "$BPR_AKCELERACJA"; then BPR_ACCEL="$BPR_AKCELERACJA"; return 0; fi
+            show_error "Akceleracja $BPR_AKCELERACJA jest niedostępna: $BPR_ACCEL_OPIS."
+            echo "QEMU nie uruchomiono. Emulacja programowa wymaga jawnej zgody: --akceleracja tcg albo auto." >&2
+            return 1
+            ;;
+    esac
+    # tb-size: bez niego QEMU moze przeznaczyc na kod emulacji do 1 GiB ponad RAM goscia.
+    BPR_ACCEL="tcg,thread=single,tb-size=256"
+    warn "Emulacja programowa (TCG), bez akceleracji sprzętowej: $BPR_ACCEL_OPIS."
+    echo "       System działa poprawnie, ale wielokrotnie wolniej; start może trwać minuty, a dźwięk się rwać." >&2
+    if [[ "$HOST_NAME" == "macOS" ]] && mac_apple_silicon; then
+        echo "       Bursztyn OS jest systemem x86-64; wersji dla procesorów ARM nie ma." >&2
+    fi
+}
+
+bpr_rozmiar() {
+    local n
+    n="$(wc -c < "$1" 2>/dev/null)" || return 1
+    printf '%s' "$((n))"
+}
+
+# CODE i VARS musza byc para z tej samej wersji: razem wypelniaja obraz 2 albo 4 MiB.
+bpr_para_ovmf() {
+    local c v
+    [[ -f "$1" && -r "$1" && -f "$2" && -r "$2" ]] || return 1
+    c="$(bpr_rozmiar "$1")"; v="$(bpr_rozmiar "$2")"
+    (( c > 0 && v > 0 && (c + v) % 1048576 == 0 ))
+}
+
+bpr_znajdz_ovmf() {
+    BPR_FW_ARGS=(); BPR_FW_OPIS=""
+    local code="" vars="" katalog para bin prefiks katalogi=()
+    if [[ -n "$OVMF_CODE" || -n "$OVMF_VARS" ]]; then
+        if ! bpr_para_ovmf "$OVMF_CODE" "$OVMF_VARS"; then
+            show_error "OVMF_CODE i OVMF_VARS muszą wskazywać istniejącą, zgodną parę plików (CODE='$OVMF_CODE', VARS='$OVMF_VARS')."
+            return 1
+        fi
+        code="$OVMF_CODE"; vars="$OVMF_VARS"
+    elif [[ -n "$OVMF_MONO" ]]; then
+        if [[ ! -f "$OVMF_MONO" ]]; then show_error "OVMF_MONO nie istnieje: $OVMF_MONO"; return 1; fi
+        BPR_FW_ARGS=( -bios "$OVMF_MONO" )
+        BPR_FW_OPIS="$OVMF_MONO (zmienne UEFI tylko w pamięci)"
+        return 0
+    else
+        if [[ -n "${OVMF_DIR:-}" ]]; then
+            katalogi=( "$OVMF_DIR" )
+        else
+            bin="$(command -v "$QEMU" 2>/dev/null || true)"
+            if [[ "$HOST_NAME" == "macOS" ]]; then
+                prefiks="$(brew_prefix_qemu)"
+                [[ -n "$prefiks" ]] && katalogi+=( "$prefiks/share/qemu" )
+                katalogi+=( /opt/homebrew/share/qemu /usr/local/share/qemu /opt/local/share/qemu )
+            else
+                katalogi+=( /usr/share/OVMF /usr/share/edk2/x64 /usr/share/edk2/ovmf /usr/share/edk2-ovmf/x64 /usr/share/qemu )
+            fi
+            [[ "$bin" == */* ]] && katalogi+=( "${bin%/*}/../share/qemu" )
+            katalogi+=( "$SCRIPT_DIR" )
+        fi
+        for katalog in "${katalogi[@]}"; do
+            for para in "OVMF_CODE_4M.fd|OVMF_VARS_4M.fd" "OVMF_CODE.4m.fd|OVMF_VARS.4m.fd" "OVMF_CODE.fd|OVMF_VARS.fd" \
+                        "edk2-x86_64-code.fd|edk2-i386-vars.fd" "edk2-x86_64-code.fd|edk2-x86_64-vars.fd" \
+                        "ovmf-x86_64-code.bin|ovmf-x86_64-vars.bin"; do
+                if bpr_para_ovmf "$katalog/${para%%|*}" "$katalog/${para#*|}"; then
+                    code="$katalog/${para%%|*}"; vars="$katalog/${para#*|}"
+                    break 2
+                fi
+            done
+        done
+        if [[ -z "$code" ]]; then
+            show_error "Nie znaleziono firmware UEFI (zgodnej pary OVMF/EDK2 CODE i VARS)."
+            if [[ "$HOST_NAME" == "macOS" ]]; then
+                echo "Firmware jest częścią QEMU z Homebrew (share/qemu). Sprawdź instalację albo ustaw OVMF_CODE i OVMF_VARS." >&2
+            else
+                echo "Zainstaluj pakiet ovmf (Debian, Ubuntu) albo edk2-ovmf (Fedora, Arch) lub ustaw OVMF_CODE i OVMF_VARS." >&2
+            fi
+            return 1
+        fi
+    fi
+    # Zmienne UEFI: prywatna kopia na jedna sesje. Wzorzec jest tylko czytany.
+    local kopia="${TMPDIR:-/tmp}/bpr-PRYWATNE/VARS.fd"
+    if [[ "$DRY_RUN" != "true" ]]; then
+        BPR_TMP="$(mktemp -d "${TMPDIR:-/tmp}/bpr-XXXXXX")" || { show_error "Nie można utworzyć katalogu tymczasowego."; return 1; }
+        kopia="$BPR_TMP/VARS.fd"
+        if ! cat -- "$vars" > "$kopia"; then show_error "Nie można skopiować zmiennych UEFI: $vars"; return 1; fi
+    fi
+    BPR_FW_ARGS=(
+        -drive "if=pflash,format=raw,readonly=on,file=$(qemu_opt_path "$code")"
+        -drive "if=pflash,format=raw,file=$(qemu_opt_path "$kopia")"
+    )
+    BPR_FW_OPIS="$code + prywatna kopia $(basename "$vars")"
+}
+
+# Ta sama zasada co w dev_workflow.py: RAM goscia + narzut QEMU + rezerwa hosta. Bez /proc: calkowita pamiec Maca.
+bpr_sprawdz_pamiec() {
+    local wymagane=$((BPR_RAM + BPR_NARZUT_MIB + BPR_REZERWA_MIB)) jest="" co="wolnej"
+    if [[ "$HOST_NAME" == "Linux" ]]; then
+        jest="$(sed -n 's/^MemAvailable:[[:space:]]*\([0-9]*\) kB.*/\1/p' "${BURSZTYN_MEMINFO:-/proc/meminfo}" 2>/dev/null)"
+        [[ -n "$jest" ]] && jest=$((jest / 1024))
+    else
+        co="całkowitej"
+        jest="$(sysctl -n hw.memsize 2>/dev/null || true)"
+        [[ "$jest" =~ ^[0-9]+$ ]] && jest=$((jest / 1048576)) || jest=""
+    fi
+    if [[ -z "$jest" ]]; then
+        warn "Nie udało się odczytać pamięci hosta; dla RAM=$BPR_RAM potrzeba około $wymagane MiB."
+    elif (( jest < wymagane )); then
+        show_error "Za mało pamięci: $jest MiB $co, wymagane $wymagane MiB dla RAM=$BPR_RAM."
+        echo "QEMU nie uruchomiono. Zamknij programy albo użyj --ram 1024." >&2
+        return 1
+    fi
+}
+
+bpr_dzwiek() {
+    BPR_AUDIO=(); BPR_AUDIO_OPIS=""; AUDIO_EFFECTIVE="none"; AUDIO_WAV_FINAL=""
+    if [[ "$BPR_DZWIEK" == "0" ]]; then BPR_AUDIO_OPIS="wyłączony (DZWIEK=0)"; return 0; fi
+    local poprzednie="$AUDIO_REQUEST" kod=0 jawny=true
+    if [[ -z "$AUDIO_CLI" && -z "$AUDIO_JAWNY" ]]; then
+        jawny=false
+        AUDIO_REQUEST="auto"
+    fi
+    if [[ "$AUDIO_REQUEST" == "none" && "$BPR_DZWIEK" == "1" ]]; then
+        show_error "DZWIEK=1 wymaga słyszalnego wyjścia, a wybrano 'none'."
+        return "$AUDIO_EXIT_CODE"
+    fi
+    if [[ "$jawny" == "false" && "$BPR_DZWIEK" == "auto" ]]; then
+        resolve_audio 2>/dev/null || kod=1
+        AUDIO_REQUEST="$poprzednie"
+        if [[ "$kod" -ne 0 ]]; then
+            warn "Maszyna bez dźwięku: host nie ma działającego wyjścia (szczegóły: --audio-diag)."
+            BPR_AUDIO_OPIS="brak - host nie ma działającego wyjścia"
+            AUDIO_EFFECTIVE="none"
+            return 0
+        fi
+    else
+        resolve_audio || kod=1
+        AUDIO_REQUEST="$poprzednie"
+        [[ "$kod" -eq 0 ]] || return "$AUDIO_EXIT_CODE"
+    fi
+    check_guest_audio_device || return "$AUDIO_EXIT_CODE"
+    QEMU_ARGS=()
+    append_audio_args
+    BPR_AUDIO=( "${QEMU_ARGS[@]}" )
+    BPR_AUDIO_OPIS="$AUDIO_HOST_INFO"
+}
+
+# SDL jak w make runuefi-brb; gdy go brak - GTK. Jawne QEMU_DISPLAY_ARGS ma pierwszenstwo. macOS: Cocoa (domyslne QEMU).
+bpr_okno() {
+    BPR_DISPLAY=()
+    if [[ -n "$DISPLAY_JAWNY" ]]; then
+        # shellcheck disable=SC2206
+        BPR_DISPLAY=( $DISPLAY_JAWNY )
+        return 0
+    fi
+    [[ "$HOST_NAME" == "macOS" ]] && return 0
+    local lista=""
+    qemu_runnable && lista="$(z_limitem 15 "$QEMU" -display help 2>/dev/null || true)"
+    if [[ -z "$lista" ]] || grep -Eq '^[[:space:]]*sdl' <<< "$lista"; then
+        BPR_DISPLAY=( -display sdl )
+    elif grep -Eq '^[[:space:]]*gtk' <<< "$lista"; then
+        BPR_DISPLAY=( -display gtk,zoom-to-fit=on )
+    else
+        show_error "Ta instalacja QEMU nie ma okna SDL ani GTK (-display help)."
+        return 1
+    fi
+}
+
+bpr_sprawdz_urzadzenia() {
+    [[ "$DRY_RUN" == "true" ]] && return 0
+    local d brak=""
+    for d in VGA virtio-rng-pci virtio-keyboard-pci virtio-mouse-pci virtio-tablet-pci; do
+        qemu_has_device "$d" || brak+=" $d"
+    done
+    if [[ "$BPR_SIEC" == "1" ]]; then qemu_has_device virtio-net-pci || brak+=" virtio-net-pci"; fi
+    if [[ -n "$brak" ]]; then
+        show_error "Ta instalacja QEMU nie ma wymaganych urządzeń:$brak"
+        return 1
+    fi
+}
+
+bpr_ocen_log() {
+    local log="$1" awaria ip
+    awaria="$(grep -aFm1 -e 'KERNEL-PANIC' -e '[PANIC]' -e 'BSOD' -e 'KRYTYCZNY BLAD' -e '#PF Page Fault' -e '#DF Double Fault' "$log" 2>/dev/null || true)"
+    if [[ -n "$awaria" ]]; then
+        show_error "Jądro zgłosiło awarię: $awaria"
+        return "$BPR_EXIT_PANIC"
+    fi
+    if grep -aqF '[SYSTEM] Pulpit gotowy.' "$log" && grep -aqF 'System operacyjny gotowy!' "$log" &&
+       grep -aqF '[WM] Initial Desktop ready' "$log"; then
+        echo "BPR: start do pulpitu potwierdzony w konsoli szeregowej."
+    else
+        echo "BPR: konsola nie potwierdziła pulpitu (tak jest też po wyborze instalatora albo zamknięciu okna przed końcem startu)."
+    fi
+    if [[ "$BPR_SIEC" == "1" ]]; then
+        ip="$(sed -n 's/.*\[DHCP\] IPv4:[[:space:]]*\([0-9.]*\).*/\1/p' "$log" | head -n 1)"
+        [[ -n "$ip" ]] && echo "Sieć: adres $ip z DHCP (dostępu do Internetu to nie potwierdza)."
+    fi
+    return 0
+}
+
+bpr_uruchom() {
+    local kod=0
+    bpr_sprawdz_opcje || return 2
+    if [[ -n "$BPR_INTERFEJS_CLI$BPR_MUZYKA_CLI" ]]; then
+        show_error "--interfejs i --muzyka-w-iso działają tylko przy budowie (--bpr-dev, --bpr-buduj). Gotowego ISO nie zmieniają."
+        return 2
+    fi
+    if [[ -n "${INTERFEJS:-}${MUZYKA_W_ISO:-}" ]]; then
+        warn "INTERFEJS i MUZYKA_W_ISO dotyczą budowy ISO; przy starcie gotowego obrazu są pomijane."
+    fi
+    BPR_ISO="${BPR_ISO_CLI:-$ISO_BPR_DOMYSLNE}"
+    [[ "$BPR_ISO" == /* ]] || BPR_ISO="$INVOCATION_DIR/$BPR_ISO"
+    if [[ "$DRY_RUN" != "true" ]] && ! qemu_runnable; then
+        show_error "Brak programu: $QEMU"
+        if [[ "$HOST_NAME" == "macOS" ]]; then
+            echo "Zainstaluj QEMU (na przykład przez Homebrew: brew install qemu) albo ustaw QEMU=/ścieżka/qemu-system-x86_64." >&2
+        else
+            echo "Zainstaluj QEMU dla x86 z pakietów dystrybucji (Debian, Ubuntu: qemu-system-x86) albo ustaw QEMU=/ścieżka." >&2
+        fi
+        return 1
+    fi
+    bpr_sprawdz_iso "$BPR_ISO" || return $?
+    bpr_wybierz_akceleracje || return $?
+    bpr_sprawdz_urzadzenia || return $?
+    bpr_okno || return $?
+    if [[ "$DRY_RUN" != "true" ]]; then bpr_sprawdz_pamiec || return $?; fi
+    bpr_dzwiek || return $?
+    bpr_znajdz_ovmf || { kod=$?; bpr_sprzataj; return "$kod"; }
+
+    local args=(
+        -machine pc,hpet=on -cpu max -accel "$BPR_ACCEL"
+        -m "$BPR_RAM" -smp 1
+        "${BPR_FW_ARGS[@]}"
+        -vga std -global VGA.vgamem_mb=64
+        ${BPR_DISPLAY[@]+"${BPR_DISPLAY[@]}"}
+        -serial stdio -monitor none
+        -device virtio-keyboard-pci -device virtio-mouse-pci -device virtio-tablet-pci
+    )
+    if [[ "$BPR_SIEC" == "1" ]]; then
+        args+=( -netdev user,id=n1 -device virtio-net-pci,netdev=n1,disable-legacy=on )
+    else
+        args+=( -nic none )
+    fi
+    args+=(
+        ${BPR_AUDIO[@]+"${BPR_AUDIO[@]}"}
+        -drive "media=cdrom,format=raw,readonly=on,file=$(qemu_opt_path "$BPR_ISO")" -boot order=d
+        -object rng-builtin,id=rng0 -device virtio-rng-pci,rng=rng0,disable-legacy=on
+        -name "Bursztyn OS - BPR"
+    )
+    if [[ -n "$QEMU_EXTRA_ARGS" ]]; then
+        # shellcheck disable=SC2206
+        local dodatkowe=( $QEMU_EXTRA_ARGS )
+        args+=( "${dodatkowe[@]}" )
+    fi
+    {
+        echo "============================================================"
+        echo "Bursztynowy Program Rozruchowy (BPR) - gotowy obraz"
+        echo "Host:         $HOST_NAME / $HOST_ARCH"
+        echo "ISO:          $BPR_ISO"
+        echo "Akceleracja:  $BPR_ACCEL"
+        echo "Pamięć:       $BPR_RAM MiB"
+        echo "Firmware:     $BPR_FW_OPIS"
+        echo "Entropia:     VirtIO-RNG i RDRAND modelu CPU 'max'"
+        echo "Sieć:         $([[ "$BPR_SIEC" == 1 ]] && echo 'włączona (Internet i usługi hosta pod 10.0.2.2; --siec 0 wyłącza)' || echo 'wyłączona')"
+        echo "Dźwięk:       $BPR_AUDIO_OPIS"
+        echo "Dysk:         brak (system Live; dyski hosta nie są podłączane)"
+        echo "Wygląd menu:  zapisany w ISO przy budowie"
+        echo "============================================================"
+    } >&2
+    if [[ "$DRY_RUN" == "true" ]]; then
+        print_dry_run "${args[@]}"
+        return 0
+    fi
+
+    local stamp log polecenie=( "$QEMU" "${args[@]}" )
+    stamp="$(date '+%Y%m%d-%H%M%S')-$$"
+    if ! mkdir -p "$LOG_DIR" 2>/dev/null || [[ ! -w "$LOG_DIR" ]]; then
+        show_error "Brak prawa zapisu w katalogu launchera (logi): $LOG_DIR. Skopiuj launcher i ISO do własnego katalogu."
+        bpr_sprzataj
+        return 1
+    fi
+    if sdl_ime_fix_active; then
+        polecenie=( env "IBUS_ADDRESS=$IBUS_ADDRESS_BEZ_IME" "${polecenie[@]}" )
+    fi
+    local straznik="$SCRIPT_DIR/narzedzia/brb/uruchom_obciazenie.py" blokada="$SCRIPT_DIR/narzedzia/brb/blokada_qemu.py"
+    if [[ "$HOST_NAME" == "Linux" && -f "$straznik" && -f "$blokada" ]] &&
+       command -v python3 >/dev/null 2>&1 && command -v systemd-run >/dev/null 2>&1; then
+        # Repozytorium: te same zabezpieczenia i limity co make runuefi-brb (straznik, osobna scope, jedno QEMU naraz).
+        log="$LOG_DIR/bpr/bpr-gotowe-$stamp.obciazenie.log"
+        echo "Ochrona:      strażnik zasobów z repozytorium. Konsola szeregowa: $log"
+        # blokada_qemu.py przyjmuje tylko nazwe qemu-system-*, wiec zmienna IBus ustawia zewnetrzne `env`.
+        polecenie=( python3 "$blokada" --czekaj 0 -- "$(command -v "$QEMU")" "${args[@]}" )
+        if sdl_ime_fix_active; then polecenie=( env "IBUS_ADDRESS=$IBUS_ADDRESS_BEZ_IME" "${polecenie[@]}" ); fi
+        python3 "$straznik" --id "bpr-gotowe-$stamp" --katalog "$LOG_DIR/bpr" \
+            --min-avail-mib "$((BPR_RAM + BPR_NARZUT_MIB + BPR_REZERWA_MIB))" \
+            --memory-high "$((BPR_RAM + 768))M" --memory-max "$((BPR_RAM + 1024))M" --swap-max 256M \
+            --cpu-quota 300% --limit 86400 -- "${polecenie[@]}"
+        kod=$?
+    else
+        log="$LOG_DIR/bpr-$stamp.log"
+        echo "Konsola szeregowa: $log"
+        "${polecenie[@]}" 2>&1 | tee "$log"
+        kod=${PIPESTATUS[0]}
+    fi
+    bpr_sprzataj
+    if [[ ${#BPR_AUDIO[@]} -gt 0 && -f "$log" ]]; then report_audio_outcome "$kod" "$log"; fi
+    if [[ "$kod" -ne 0 ]]; then
+        show_error "Uruchomienie zakończyło się kodem $kod."
+        [[ -f "$log" ]] && tail -n 5 "$log" >&2
+        if [[ "$BPR_ACCEL" != tcg* ]]; then echo "Jeśli przyczyną jest akcelerator, spróbuj: --akceleracja tcg (wolniej)." >&2; fi
+        return "$kod"
+    fi
+    if [[ ! -f "$log" ]]; then warn "Brak konsoli szeregowej - startu nie oceniono."; return 0; fi
+    bpr_ocen_log "$log"
+}
+
+# Tryb deweloperski: tylko wywolanie istniejacych celow make. Launcher nie powiela budowy ani walidacji ISO.
+bpr_make() {
+    local cel="$1" brak="" p
+    bpr_sprawdz_opcje || return 2
+    if [[ -n "$BPR_ISO_CLI$BPR_SHA_CLI" ]]; then
+        show_error "--iso i --sha256 dotyczą gotowego obrazu (--bpr). Tryb deweloperski uruchamia ISO z bieżącej budowy."
+        return 2
+    fi
+    if [[ "$HOST_NAME" != "Linux" ]]; then
+        show_error "Budowa i tryb deweloperski BPR wymagają Linuksa (GCC/G++ 13, KVM, systemd)."
+        echo "Na tym hoście uruchom gotowe ISO: ./rununix_virtio_latest.sh --bpr" >&2
+        return 1
+    fi
+    for p in Makefile narzedzia/brb/dev_workflow.py; do
+        [[ -f "$SCRIPT_DIR/$p" ]] || brak+=" $p"
+    done
+    for p in make python3; do
+        command -v "$p" >/dev/null 2>&1 || brak+=" $p"
+    done
+    if [[ -n "$brak" ]]; then
+        show_error "Brak środowiska deweloperskiego:$brak"
+        echo "Do gotowego ISO nie jest potrzebne: ./rununix_virtio_latest.sh --bpr" >&2
+        return 1
+    fi
+    local zmienne=()
+    if [[ "$cel" == "runuefi-brb" ]]; then
+        if [[ "$BPR_AKCELERACJA" != "auto" && "$BPR_AKCELERACJA" != "kvm" ]]; then
+            show_error "Tryb deweloperski działa tylko z KVM. Emulacja: --bpr --akceleracja tcg."
+            return 2
+        fi
+        zmienne+=( "RAM=$BPR_RAM" "SIEC=$BPR_SIEC" "DZWIEK=$BPR_DZWIEK" "QEMU_GUEST_AUDIO=$GUEST_AUDIO" )
+        if [[ -n "$AUDIO_CLI$AUDIO_JAWNY" ]]; then
+            case "$AUDIO_REQUEST" in
+                auto|pipewire|pa|alsa|sdl) zmienne+=( "AUDIO_BACKEND=$AUDIO_REQUEST" ) ;;
+                *) show_error "Tryb deweloperski nie obsługuje wyjścia '$AUDIO_REQUEST'. Bez dźwięku: --dzwiek 0."; return 2 ;;
+            esac
+        fi
+        [[ "$DRY_RUN" == "true" ]] && cel="runuefi-brb-argv"
+    fi
+    [[ -n "$BPR_INTERFEJS_CLI" ]] && zmienne+=( "INTERFEJS=$BPR_INTERFEJS_CLI" )
+    [[ -n "$BPR_MUZYKA_CLI" ]] && zmienne+=( "MUZYKA_W_ISO=$BPR_MUZYKA_CLI" )
+    echo "BPR, tryb deweloperski: make $cel ${zmienne[*]+"${zmienne[*]}"}" >&2
+    if [[ "$DRY_RUN" == "true" && "$cel" == "iso-brb-live" ]]; then return 0; fi
+    make -C "$SCRIPT_DIR" --no-print-directory "$cel" ${zmienne[@]+"${zmienne[@]}"}
 }
 
 LAST_QEMU_CODE=0
@@ -1486,6 +2114,16 @@ run_choice() {
         a|A)
             audio_menu
             ;;
+        b|B|"")
+            BPR_ISO_CLI=""; BPR_SHA_CLI=""
+            bpr_uruchom
+            ;;
+        d|D)
+            bpr_make "runuefi-brb"
+            ;;
+        i|I)
+            bpr_make "iso-brb-live"
+            ;;
         0)
             exit 0
             ;;
@@ -1509,7 +2147,16 @@ if [[ "$AUDIO_WYBOR" == "true" ]]; then
     exit 0
 fi
 
-if [[ "$DRY_RUN" != "true" ]]; then
+if [[ -n "$BPR_AKCJA" ]]; then
+    case "$BPR_AKCJA" in
+        uruchom) bpr_uruchom ;;
+        dev) bpr_make "runuefi-brb" ;;
+        buduj) bpr_make "iso-brb-live" ;;
+    esac
+    exit $?
+fi
+
+if [[ "$DRY_RUN" != "true" && -n "$MODE" ]]; then
     require_command "$QEMU"
 fi
 
@@ -1530,7 +2177,13 @@ while true; do
     echo "                    Linux / macOS"
     echo "================================================================"
     echo
-    echo " VIRTIO FULL - NAJNOWSZE STEROWNIKI"
+    echo " BURSZTYNOWY PROGRAM ROZRUCHOWY (BPR) - PODSTAWOWY"
+    echo "  B  - uruchom gotowe ISO BPR (Enter)"
+    echo "  D  - tryb deweloperski: zbuduj i uruchom (Linux, make runuefi-brb)"
+    echo "  I  - tylko zbuduj ISO BPR (Linux, make iso-brb-live)"
+    echo
+    echo "---------------- DOTYCHCZASOWE TRYBY GRUB (BursztynOS.iso) ----------------"
+    echo " VIRTIO FULL"
     echo "  1  - BIOS + VirtIO Full"
     echo "  2  - UEFI + VirtIO Full"
     echo
@@ -1568,13 +2221,19 @@ while true; do
     echo " 17  - UEFI: AHCI + E1000 + std VGA + USB HID"
     echo " 18  - Zainstalowany UEFI Legacy, bez ISO"
     echo
+    echo "---------------------------------------------------------------------------"
     echo " WYJŚCIE DŹWIĘKU (gość: Intel HDA)"
-    echo "  A  - zmień (obecnie: $(audio_label "$AUDIO_REQUEST"))"
+    echo "  A  - zmień (obecnie: $(audio_label "$AUDIO_REQUEST")$([[ -z "$AUDIO_JAWNY$AUDIO_CLI" ]] && printf '; BPR: automatycznie'))"
     echo
     echo "  0  - Wyjscie"
     echo
 
-    read -r -p "Wybierz tryb [0-18, A]: " choice || exit 0
+    read -r -p "Wybierz tryb [Enter = BPR, 0-18, A, B, D, I]: " choice || exit 0
 
+    # Tryby GRUB wymagaja QEMU; brak konczy tylko ten wybor, nie menu.
+    if [[ "$choice" =~ ^([1-9]|1[0-24-8])$ ]] && ! command -v "$QEMU" >/dev/null 2>&1; then
+        show_error "Brak programu: $QEMU"
+        continue
+    fi
     run_choice "$choice" || true
 done

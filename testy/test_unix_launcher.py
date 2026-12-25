@@ -2,7 +2,7 @@
 """rununix_virtio_latest.sh: skladnia, dry-run wszystkich trybow, zgodnosc z `make runuefi-argv`,
 bezpieczenstwo dysku i obejscie IBus tylko dla procesu QEMU. Bez uruchamiania QEMU; przypadki brzegowe
 w izolowanym katalogu tymczasowym (wirtualny_dysk.img uzytkownika nie jest dotykany)."""
-import json, os, shlex, shutil, subprocess, sys, tempfile
+import atexit, json, os, shlex, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +20,16 @@ def check(cond, msg):
         raise AssertionError(msg)
 
 
-def dry(mode, cwd=ROOT, script=SCRIPT, env=None, ok=True):
+# Tryby GRUB wymagaja BursztynOS.iso, ktorego w drzewie moze nie byc (podstawowy jest BPR): kopia launchera z pustym ISO i dyskiem.
+# Sciezki kopii sa zamieniane na katalog repozytorium, bo wzorcem jest `make runuefi-argv`.
+KOPIA = Path(tempfile.mkdtemp(prefix='bursztyn-launcher-'))
+atexit.register(shutil.rmtree, KOPIA, ignore_errors=True)
+shutil.copy2(SCRIPT, KOPIA / SCRIPT.name)
+(KOPIA / 'BursztynOS.iso').write_bytes(b'')
+(KOPIA / 'wirtualny_dysk.img').write_bytes(b'')
+
+
+def dry(mode, cwd=ROOT, script=KOPIA / SCRIPT.name, env=None, ok=True):
     p = subprocess.run(['bash', str(script), '--dry-run', '--mode', str(mode)], cwd=cwd, text=True,
                        capture_output=True, env=dict(os.environ, **(env or {})), timeout=60)
     if ok:
@@ -29,7 +38,7 @@ def dry(mode, cwd=ROOT, script=SCRIPT, env=None, ok=True):
 
 
 def argv_of(p):
-    line = p.stdout.strip().splitlines()[-1]
+    line = p.stdout.strip().splitlines()[-1].replace(str(KOPIA), str(ROOT))
     words = shlex.split(line)
     env = {}
     while words and '=' in words[0] and not words[0].startswith('-') and '/' not in words[0].split('=')[0]:
