@@ -2,12 +2,15 @@
 
 ## Przebieg
 
-Maszyna stanów `jadro/gui/instalator.cpp`: GPT → ESP → BSP2FORMAT → SYSTEMFILES → WALLPAPERS → GALLERY →
+Maszyna stanów `jadro/gui/instalator.cpp`: PREPARE → GPT → ESP → BSP2FORMAT → SYSTEMFILES → WALLPAPERS → GALLERY →
 VERIFY → znacznik ukończenia (`BSPINST1`, stan 2). Znacznik jest zapisywany **wyłącznie** po pełnej weryfikacji;
 każdy błąd zatrzymuje dalsze zapisy (`INST_BLAD`).
 
+* **PREPARE** (`przygotuj_zapis`, `jadro/gui/instalator.cpp`): po potwierdzeniu, przy zamkniętym filtrze zapisu.
+  Pełna kontrola treści plików systemowych, tapet i plików rozruchowych, potem tożsamość dysku. Log:
+  `[INSTALL] SOURCES OK, TARGET OK`. Bez tego etapu GPT się nie zaczyna.
 * **SYSTEMFILES** (`kernel_instaluj_system_step`, `jadro/rdzen/kernel.cpp`): plan z `instaluj_wbudowane_programy`
-  (≤ 128 plików), katalogi `KATALOGI_SYSTEMOWE`, każdy plik porcjami 4 KiB + FLUSH. Dla zapisanych bajtów liczone
+  (rosnący, do 640 plików, w całości sprawdzony przed pierwszym zapisem — `docs/brb/bursztyn-installer-capacity.md`), katalogi `KATALOGI_SYSTEMOWE`, każdy plik porcjami 4 KiB + FLUSH. Dla zapisanych bajtów liczone
   jest CRC-32 całego pliku i każdego segmentu 64 KiB (`InstalacjaPlikow::Rejestr`).
 * **VERIFY** (`kernel_weryfikuj_system_step`): FLUSH, odczyt kontrolny metadanych BSP2, potem każdy plik systemowy
   czytany z PSF porcjami 4 KiB (`InstalacjaPlikow::weryfikuj_krok`, `jadro/gui/instalacja_plikow.h`).
@@ -90,7 +93,7 @@ PSF działały poprawnie. Test hosta (scenariusz 14a) odtwarza tę sygnaturę co
 Poprawka i zabezpieczenia:
 
 * `static const char manifest440[]/manifest660[]` (jak wszystkie pozostałe manifesty).
-* `planuj_plik` odrzuca wpis, którego źródło leży między bieżącym RSP a ramką `kernel_instaluj_system_start`
+* `planuj_plik` odrzuca wpis, którego źródło leży między bieżącym RSP a ramką `kernel_przygotuj_plan_instalacji`
   (`cause=transient-source`, etap PLAN – instalacja nie zaczyna kopiowania).
 * Migawka CRC źródła w chwili planowania (pliki surowe ≤ 64 KiB; skompresowane bloby mają własne CRC w nagłówku
   BZB1 sprawdzane przy rozpakowaniu): po zapisie pliku CRC zapisanych bajtów musi się z nią zgadzać, inaczej

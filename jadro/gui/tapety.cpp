@@ -1,4 +1,5 @@
 #include "tapety.h"
+#include "jadro/gui/plan_instalacji.h"
 #include "instalator.h"
 #include "grafika.h"
 #include "heap.h"
@@ -135,6 +136,7 @@ constexpr const char* TAPETY_INWENTARZ_CFG = "/ustawienia/tapetysystemowe.cfg";
 constexpr const char* TAPETY_MANIFEST_CFG = "/tapety/manifest.cfg";
 constexpr size_t TAPETY_INWENTARZ_MAX = 64;
 constexpr size_t TAPETY_PAKIET_MAX = TAPETY_INWENTARZ_MAX * 2;
+static_assert(TAPETY_PAKIET_MAX <= InstalacjaPlikow::WEZLY_TAPET_MAKS, "plan instalatora rezerwuje mniej wezlow niz pakiet tapet");
 constexpr uint32_t TAPETY_MINIATURA_W = TAPETY_MINI_W;
 constexpr uint32_t TAPETY_MINIATURA_H = TAPETY_MINI_H;
 
@@ -428,43 +430,23 @@ uint32_t instalacja_offset=0;
 uint32_t instalacja_crc_offset=0,instalacja_crc=~0U;
 uint64_t instalacja_bajty=0,instalacja_bajty_razem=0;
 bool instalacja_przygotowana=false,instalacja_blad=false;
-void instaluj(uint64_t mbi,bool tylko_przygotuj=false) {
-    wymagane_tapety=0;
-    zainstalowane_tapety=0;
-    if(tylko_przygotuj){
-        instalacja_przygotowana=false;instalacja_blad=false;instalacja_pakiet_liczba=0;
-        instalacja_bajty=instalacja_bajty_razem=0;
-    }
-    if (!psf_czy_gotowy() || !zapewnij_katalog("/tapety") || !zapewnij_katalog("/tapety/miniatury")) {
-        klog_serial("[TAPETA] BLAD utworzenia /tapety; start bedzie kontynuowany.");
-        return;
-    }
-
-    ModulMB2 mod{};
-    if (!znajdz_modul_tapet(mbi, &mod) || !mod.poprawny) {
-        const bool installed_resources = instalator_system_zainstalowany() &&
-                                         tapety_weryfikuj_instalacje();
-        klog_serial(tapety_komunikat_braku_pakietu(
-            instalator_system_zainstalowany(),installed_resources));
-        return;
-    }
-
+// Struktura pakietu -> s_pakiet_wpisy: wspolna dla startu, instalacji i kontroli przed instalacja. Niczego nie zapisuje
+// w systemie plikow. `bez_crc`: CRC danych sprawdza wolajacy porcjami.
+bool wczytaj_pakiet(const ModulMB2& mod, bool bez_crc, uint32_t& liczba_plikow, size_t& pakiet_liczba) {
     log_liczba("[TAPETA] Znaleziono modul tapety.pak, bajtow: ", mod.rozmiar);
 
     const uint8_t* p = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(mod.start));
     if (mod.rozmiar < 32) {
         klog_serial("[TAPETA-BLAD] Rozmiar modulu tapety.pak < 32 bajtow.");
-        OdblokujZakres(mod.start, mod.rozmiar);
-        return;
+        return false;
     }
     if (p[0] != 'B' || p[1] != 'T' || p[2] != 'P' || p[3] != 'K' || p[4] != '1') {
         klog_serial("[TAPETA-BLAD] Niepoprawny naglowek magic tapety.pak.");
-        OdblokujZakres(mod.start, mod.rozmiar);
-        return;
+        return false;
     }
 
     const uint32_t wersja = odczytaj_u32_le(p + 8);
-    const uint32_t liczba_plikow = odczytaj_u32_le(p + 12);
+    liczba_plikow = odczytaj_u32_le(p + 12);
     wymagane_tapety=0;
     const uint32_t hdr_sz = odczytaj_u32_le(p + 16);
     const uint32_t tbl_sz = odczytaj_u32_le(p + 20);
@@ -477,8 +459,7 @@ void instaluj(uint64_t mbi,bool tylko_przygotuj=false) {
         tot_sz > mod.rozmiar ||
         liczba_plikow > TAPETY_PAKIET_MAX) {
         klog_serial("[TAPETA-BLAD] Uszkodzona struktura naglowka tapety.pak.");
-        OdblokujZakres(mod.start, mod.rozmiar);
-        return;
+        return false;
     }
 
     log_liczba("[TAPETA] Pakiet tapety.pak, liczba plikow: ", liczba_plikow);
@@ -490,7 +471,7 @@ void instaluj(uint64_t mbi,bool tylko_przygotuj=false) {
         s_inwentarz_poprzedni[i] = {};
         s_inwentarz_biezacy[i] = {};
     }
-    size_t pakiet_liczba = 0;
+    pakiet_liczba = 0;
     uint32_t toff = hdr_sz;
     const uint32_t tend = hdr_sz + tbl_sz;
 
@@ -581,7 +562,7 @@ void instaluj(uint64_t mbi,bool tylko_przygotuj=false) {
             continue;
         }
 
-        const uint32_t obl_crc = tylko_przygotuj ? crc : tapety_pamiec_crc32(p + poff, bsz);
+        const uint32_t obl_crc = bez_crc ? crc : tapety_pamiec_crc32(p + poff, bsz);
         if (obl_crc != crc) {
             log_sciezka("[TAPETA-BLAD] Niezgodnosc CRC32 w pakiecie dla: ", raw_nazwa);
             continue;
@@ -609,6 +590,35 @@ void instaluj(uint64_t mbi,bool tylko_przygotuj=false) {
             }
         }
         if (!znaleziona) log_sciezka("[TAPETA-BLAD] Brak miniatury w pakiecie dla: ", s_pakiet_wpisy[i].nazwa);
+    }
+    return true;
+}
+void instaluj(uint64_t mbi,bool tylko_przygotuj=false) {
+    wymagane_tapety=0;
+    zainstalowane_tapety=0;
+    if(tylko_przygotuj){
+        instalacja_przygotowana=false;instalacja_blad=false;instalacja_pakiet_liczba=0;
+        instalacja_bajty=instalacja_bajty_razem=0;
+    }
+    if (!psf_czy_gotowy() || !zapewnij_katalog("/tapety") || !zapewnij_katalog("/tapety/miniatury")) {
+        klog_serial("[TAPETA] BLAD utworzenia /tapety; start bedzie kontynuowany.");
+        return;
+    }
+
+    ModulMB2 mod{};
+    if (!znajdz_modul_tapet(mbi, &mod) || !mod.poprawny) {
+        const bool installed_resources = instalator_system_zainstalowany() &&
+                                         tapety_weryfikuj_instalacje();
+        klog_serial(tapety_komunikat_braku_pakietu(
+            instalator_system_zainstalowany(),installed_resources));
+        return;
+    }
+
+    uint32_t liczba_plikow = 0;
+    size_t pakiet_liczba = 0;
+    if (!wczytaj_pakiet(mod, tylko_przygotuj, liczba_plikow, pakiet_liczba)) {
+        OdblokujZakres(mod.start, mod.rozmiar);
+        return;
     }
 
     const size_t poprzednia_liczba = wczytaj_inwentarz(s_inwentarz_poprzedni, TAPETY_INWENTARZ_MAX);
@@ -960,6 +970,51 @@ bool tapety_weryfikuj_step(uint64_t*wykonane,bool*gotowe){
     if(weryfikacja_tapet_offset==e.rozmiar){if(~weryfikacja_tapet_crc!=e.crc32)return false;++weryfikacja_tapet_indeks;weryfikacja_tapet_offset=0;weryfikacja_tapet_crc=~0U;}
     if(wykonane)*wykonane=weryfikacja_tapet_bajty;
     if(weryfikacja_tapet_indeks==weryfikacja_tapet_liczba&&gotowe)*gotowe=true;
+    return true;
+}
+bool tapety_wymagania_instalacji(uint64_t mbi,uint64_t*bajty,uint32_t*pliki){
+    ModulMB2 mod{};
+    if(!bajty||!pliki||!znajdz_modul_tapet(mbi,&mod)||!mod.poprawny||mod.rozmiar<32)return false;
+    const uint8_t*p=reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(mod.start));
+    const uint32_t liczba=odczytaj_u32_le(p+12);
+    if(odczytaj_u32_le(p+8)!=1||!liczba||liczba>TAPETY_PAKIET_MAX||odczytaj_u32_le(p+28)>mod.rozmiar)return false;
+    *bajty=mod.rozmiar;*pliki=liczba;return true;
+}
+size_t kontrola_liczba=0,kontrola_indeks=0;
+uint32_t kontrola_offset=0,kontrola_crc=~0U;
+uint64_t kontrola_bajty=0;
+bool tapety_sprawdz_start(uint64_t mbi,uint64_t*razem){
+    kontrola_liczba=kontrola_indeks=0;kontrola_offset=0;kontrola_crc=~0U;kontrola_bajty=0;
+    if(razem)*razem=0;
+    ModulMB2 mod{};uint32_t w_naglowku=0;size_t poprawne=0;
+    if(!znajdz_modul_tapet(mbi,&mod)||!mod.poprawny||!wczytaj_pakiet(mod,true,w_naglowku,poprawne))return false;
+    if(!poprawne||poprawne!=w_naglowku)return false;   // ten sam warunek co tapety_instaluj_start
+    uint64_t suma=0;
+    for(size_t i=0;i<poprawne;++i){
+        char path[TAPETY_SCIEZKA_MAX]{};
+        if(!tapety_sciezka_z_pakietu(s_pakiet_wpisy[i],path,sizeof(path))||!InstalacjaPlikow::sciezka_planu_poprawna(path)){
+            log_sciezka("[TAPETA-BLAD] Niedozwolona sciezka w pakiecie: ",s_pakiet_wpisy[i].nazwa);return false;}
+        suma+=s_pakiet_wpisy[i].rozmiar;
+    }
+    kontrola_liczba=poprawne;if(razem)*razem=suma;
+    return true;
+}
+bool tapety_sprawdz_step(uint64_t*wykonane,bool*gotowe){
+    if(gotowe)*gotowe=false;
+    if(!kontrola_liczba)return false;
+    if(kontrola_indeks<kontrola_liczba){
+        const auto&e=s_pakiet_wpisy[kontrola_indeks];
+        constexpr uint32_t PORCJA=64*1024;
+        const uint32_t n=e.rozmiar-kontrola_offset<PORCJA?e.rozmiar-kontrola_offset:PORCJA;
+        kontrola_crc=InstalacjaPlikow::crc32_dalej(kontrola_crc,e.payload+kontrola_offset,n);
+        kontrola_offset+=n;kontrola_bajty+=n;
+        if(kontrola_offset==e.rozmiar){
+            if(~kontrola_crc!=e.crc32){log_sciezka("[TAPETA-BLAD] Niezgodnosc CRC32 przed instalacja: ",e.nazwa);kontrola_liczba=0;return false;}
+            ++kontrola_indeks;kontrola_offset=0;kontrola_crc=~0U;
+        }
+    }
+    if(wykonane)*wykonane=kontrola_bajty;
+    if(gotowe)*gotowe=kontrola_indeks==kontrola_liczba;
     return true;
 }
 bool tapety_instaluj_start(uint64_t mbi,uint64_t*razem){

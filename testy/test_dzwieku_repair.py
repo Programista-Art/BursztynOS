@@ -31,12 +31,13 @@ def extract_boot_install():
     # Since 08c03ba the installer globals use the shared file-control module (jadro/gui/instalacja_plikow.h),
     # and zapisz_plik_od_nowa/zapisz_blob_bur delegate to planuj_plik (stepwise SYSTEMFILES plan), which reports
     # through zglos_blad_instalacji. All of them are extracted verbatim, in kernel.cpp order.
-    names = ["dlugosc_tekstu_u32", "pobierz_rozmiar_bloba", "zglos_blad_instalacji", "zapisz_plik_od_nowa_impl",
+    names = ["dlugosc_tekstu_u32", "pobierz_rozmiar_bloba", "zglos_blad_instalacji", "odrzuc_plan", "blad_zrodla_planu",
+             "zapisz_plik_od_nowa_impl",
              "planuj_plik", "zapisz_plik_od_nowa", "rozpakuj_blob", "zapisz_blob_bur", "zapisz_manifest",
              "instaluj_paczke"]
-    include = re.search(r'^#include "jadro/gui/instalacja_plikow\.h"$', kernel, re.M)
+    include = re.search(r'^#include "jadro/gui/plan_instalacji\.h"$', kernel, re.M)
     if not include:
-        raise RuntimeError("kernel.cpp no longer includes jadro/gui/instalacja_plikow.h")
+        raise RuntimeError("kernel.cpp no longer includes jadro/gui/plan_instalacji.h")
     manifest = re.search(r"static const char MANIFEST_TEST_DZWIEKU\[\] =.*?;", kernel, re.S)[0]
     call = re.search(r'instaluj_paczke\(\s*"/programy/test_dzwieku\.cebula/opis\.aplikacji".*?\)',
                      kernel, re.S)[0]

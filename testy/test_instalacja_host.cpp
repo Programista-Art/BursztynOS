@@ -18,6 +18,7 @@
 #include "galeria_pak.h"
 #include "galeria_kopiowanie.h"
 #include "jadro/gui/instalacja_plikow.h"
+#include "jadro/gui/plan_instalacji.h"
 #include "../sterowniki/czas/zegar-rtc.h"
 #include <openssl/evp.h>
 #include <fcntl.h>
@@ -169,7 +170,7 @@ static bool zapisz_plik(Stan& st, const Scenariusz& sc, const PlanWpis& e, std::
         if (zmienny && sc.mutacja_zrodla) sc.mutacja_zrodla(*zmienny, off, true);
         IP::rejestr_dodaj(r, e.dane + off, n, st.segmenty.data(), &st.liczba_segmentow);
     }
-    if (st.kontrolne.size() >= 128) { zglos(st, IP::Etap::Zapis, IP::Przyczyna::Limit, sciezka); return false; }
+    if (st.kontrolne.size() >= IP::MAKS_PLIKOW_PLANU) { zglos(st, IP::Etap::Zapis, IP::Przyczyna::Limit, sciezka); return false; }
     IP::Kontrolny k{};
     IP::rejestr_zakoncz(r, k, sciezka.c_str(), e.rozmiar, st.segmenty.data(), &st.liczba_segmentow);
     if (sc.kontrola_zrodla && !IP::zrodlo_zgodne(e.zrodlo, k)) {
@@ -203,9 +204,7 @@ static Wynik instaluj(const std::string& img, const std::vector<Wpis>& m, const 
     gotowe = false;
     while (!gotowe) if (!psf_weryfikuj_dysk_step(&wyk, &gotowe)) return Wynik::Format;
 
-    // SYSTEMFILES: bsf_import_fonts tworzy katalogi czcionek w trakcie planowania, potem KATALOGI_SYSTEMOWE.
-    for (const char* k : {"/czcionki", "/czcionki/ttf", "/czcionki/otf", "/czcionki/ttc", "/czcionki/otc"})
-        CHECK(zapewnij_katalog_startowy(k));
+    // SYSTEMFILES: planowanie niczego nie zapisuje; wszystkie katalogi (takze czcionek) sa w KATALOGI_SYSTEMOWE.
     if (sc.przed_plikami) sc.przed_plikami(st);
     for (size_t i = 0; i < LICZBA_KATALOGOW_SYSTEMOWYCH; ++i)
         if (!zapewnij_katalog_startowy(KATALOGI_SYSTEMOWE[i]) || !psf_flush_cache()) {
@@ -370,9 +369,9 @@ static unsigned sprawdz_manifest(const std::vector<Wpis>& m) {
     for (const auto& e : m) ikony_grajka += e.sciezka.rfind("/ikonki/grajek_", 0) == 0;
     // 19 ikon przyciskow (14 grafik uzytkownika + 5 przelacznikow) + plyta winylowa
     CHECK(ikony_grajka == 20);
-    CHECK(systemowe > 100 && systemowe <= 128);                      // MAKS_PLANOWANYCH_PLIKOW / MAKS_PLIKOW_KONTROLNYCH
+    CHECK(systemowe > 100 && systemowe <= IP::MAKS_PLIKOW_PLANU);
     std::printf("manifest: %u plikow systemowych (%llu B), %zu wpisow lacznie, zapas planu %u\n",
-                systemowe, (unsigned long long)bajty, m.size(), 128 - systemowe);
+                systemowe, (unsigned long long)bajty, m.size(), IP::MAKS_PLIKOW_PLANU - systemowe);
     return systemowe;
 }
 
@@ -660,22 +659,17 @@ int main(int argc, char** argv) {
         while (n55.size() < 55) n55.insert(0, "a");
         CHECK(n55.size() == 55);
         std::vector<uint8_t> d(5000, 0x33);
-        // Plan systemowy moze zajmowac caly limit 128 plikow: dodatkowy plik zastepuje jedna ikone, zeby wynik
-        // zalezal od dlugosci nazwy, a nie od limitu planu.
-        std::vector<Wpis> m10 = m;
-        const auto ikona = std::find_if(m10.begin(), m10.end(), [](const Wpis& e) { return e.sciezka == "/ikonki/przyciskzasilania.png"; });
-        CHECK(ikona != m10.end());
-        m10.erase(ikona);
+        // Caly plan produkcyjny i jeden plik wiecej (dawniej limit 128 wymuszal usuniecie jednej ikony).
         {
             Stan st; Scenariusz sc; sc.galeria = false;
             sc.dodatkowe = {{"/dane/sponsorze/" + n55, d}};
-            CHECK(instaluj(img, m10, zdjecia, sc, st) == Wynik::OK);
+            CHECK(instaluj(img, m, zdjecia, sc, st) == Wynik::OK);
             zamknij(st);
         }
         {
             Stan st; Scenariusz sc; sc.galeria = false;
             sc.dodatkowe = {{"/dane/sponsorze/x" + n55, d}};
-            CHECK(instaluj(img, m10, zdjecia, sc, st) == Wynik::Pliki);
+            CHECK(instaluj(img, m, zdjecia, sc, st) == Wynik::Pliki);
             CHECK(st.diag.przyczyna == IP::Przyczyna::Utworzenie);
             opis(st, "10. nazwa 56 B:");
             zamknij(st);

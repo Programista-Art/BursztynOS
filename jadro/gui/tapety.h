@@ -4,6 +4,11 @@
 
 void tapety_inicjalizuj(uint64_t mbi = 0);
 bool tapety_instaluj_sprawdz(uint64_t mbi);
+// Gorne oszacowanie pakietu tapet (rozmiar modulu, liczba plikow) bez zapisow; false = brak lub zly naglowek.
+bool tapety_wymagania_instalacji(uint64_t mbi,uint64_t* bajty,uint32_t* pliki);
+// Pelna kontrola pakietu przed pierwszym zapisem instalatora: budowa, sciezki i CRC-32 kazdego pliku, porcjami.
+bool tapety_sprawdz_start(uint64_t mbi,uint64_t* razem);
+bool tapety_sprawdz_step(uint64_t* wykonane,bool* gotowe);
 bool tapety_instaluj_start(uint64_t mbi,uint64_t* razem);
 bool tapety_instaluj_step(uint64_t* wykonane,uint32_t* elementy,uint32_t* wszystkie,bool* gotowe);
 uint32_t tapety_liczba_zainstalowanych();

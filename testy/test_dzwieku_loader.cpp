@@ -393,6 +393,18 @@ static void install_repair_isolation() {
     }
     planowane_liczba = 0; planowane_bajty_razem = 0;
 
+    // Rejected package while planning: the plan runs in the installer preview on the live system, so the existing
+    // manifest must stay (outside planning a half-installed package still removes its manifest).
+    ++scenarios;
+    planowanie_instalacji = true; pliki_instalacja_ok = true; diagnoza_instalacji = {};
+    CHECK(!boot_install(executable.data(), executable.data()));
+    planowanie_instalacji = false;
+    CHECK(!pliki_instalacja_ok && diagnoza_instalacji.przyczyna == InstalacjaPlikow::Przyczyna::BrakZrodla);
+    CHECK(!std::strcmp(diagnoza_instalacji.sciezka, path));
+    CHECK(read_whole(manifest_path) == manifest_installed); CHECK(read_whole(path) == damaged);
+    logs.clear(); pliki_instalacja_ok = true; planowane_liczba = 0; planowane_bajty_razem = 0;
+    planowane_pliki.zwolnij(); pliki_kontrolne.zwolnij(); segmenty_kontrolne.zwolnij();   // heap-backed plan: no leak in clean()
+
     // Restore the good installation for the loader scenarios below.
     CHECK(boot_install(executable.data(), executable.data() + executable.size()));
     CHECK(read_whole(path) == executable);

@@ -5,6 +5,7 @@
 #include "scheduler.h"
 #include "tapety.h"
 #include "instalacja_plikow.h"
+#include "jadro/gui/cel_instalacji.h"
 extern "C" bool galeria_instaluj_start(uint64_t mbi, uint64_t* razem);
 extern "C" void galeria_instaluj_step(uint64_t* wykonane, bool* gotowe);
 extern "C" void galeria_instaluj_zakoncz();
@@ -19,7 +20,10 @@ Storage::BootFile boot_efi{},boot_kernel{};
 Storage::Layout layout{};
 Storage::Table table{};
 uint8_t disk_uuid[16]{};
-uint32_t selected=UINT32_MAX,stage=INST_GOTOWY,status=0,fingerprint=0;
+uint32_t selected=UINT32_MAX,stage=INST_GOTOWY,status=0;
+InstalacjaCel::Tozsamosc cel{};       // dysk pokazany w podgladzie; jedyny dopuszczony cel zapisu
+uint32_t kontrola_faza=0;             // kontrola zrodel przed zapisem: 0 pliki systemowe, 1 tapety, 2 gotowe
+uint64_t kontrola_wykonane=0,kontrola_razem=0,kontrola_systemowe=0;
 uint32_t progress=0,progress_stage=POSTEP_PRZYGOTOWANIE,progress_done=0,progress_total=0;
 uint32_t files_done=0,files_total=0,wallpapers_done=0,wallpapers_total=0;
 Storage::FatInstallState fat_state{};
@@ -62,6 +66,12 @@ void validation_error(uint32_t code,const char*why){
     klog_serial("[INSTALL VALIDATION] rejected before writes:");
     klog_serial(why);
 }
+// Plan plikow odrzucony w podgladzie: na dysk nic nie zapisano; komunikat wskazuje plik i przyczyne.
+void validation_plan(){
+    validation_error(INST_PLIKI,"installation plan rejected");
+    const InstalacjaPlikow::Diagnoza*d=kernel_diagnoza_instalacji();
+    if(d)InstalacjaPlikow::opisz(*d,error,sizeof(error));
+}
 bool token(const char*s,size_t n,const char*t){
     size_t len=0;while(t[len])++len;
     for(size_t i=0;i<n&&s[i];){size_t end=i;while(end<n&&s[end]&&s[end]!=' ')++end;
@@ -69,15 +79,7 @@ bool token(const char*s,size_t n,const char*t){
         i=end+1;}return false;
 }
 bool name(const char*s,size_t n,const char*t){size_t i=0;while(i<n&&t[i]&&s[i]==t[i])++i;return i<n&&!t[i]&&!s[i];}
-bool fingerprint_disk(Storage::Device*d,uint32_t*out){
-    if(!d||d->sectors<68||!out)return false;
-    Storage::Partition all{d,0,d->sectors};uint8_t b[512];uint32_t c=0;
-    for(unsigned i=0;i<68;++i){uint64_t lba=i<34?i:d->sectors-68+i;
-        if(!Storage::read(all,lba,1,b))return false;
-        c=(c<<1)|(c>>31);c^=Storage::crc32(b,512);}
-    *out=c;return true;
-}
-void fail(uint32_t code,const char*why){status=code;stage=INST_BLAD;text_copy(error,why,sizeof(error));klog_serial("[INSTALL] Instalacja nie powiodla sie:");klog_serial(why);}
+void fail(uint32_t code,const char*why){status=code;stage=INST_BLAD;text_copy(error,why,sizeof(error));klog_serial("[INSTALL] Instalacja nie powiodla sie:");klog_serial(why);kernel_zwolnij_plan_instalacji();}
 // Blad plikow systemowych: komunikat GUI wskazuje konkretny plik i przyczyne (kernel_diagnoza_instalacji),
 // a gdy diagnozy brak - ogolny tekst etapu. Kod bledu i zatrzymanie zapisow bez zmian.
 void fail_pliki(uint32_t code,const char*ogolny){
@@ -139,7 +141,8 @@ void snapshot(InstalatorOdpowiedz*out,uint32_t id){
     out->wykonane=progress_done;out->razem=progress_total;
     out->pliki_wykonane=files_done;out->pliki_razem=files_total;
     out->tapety_wykonane=wallpapers_done;out->tapety_razem=wallpapers_total;
-    text_copy(out->blad,error,sizeof(out->blad));
+    // Bez bledu pole niesie komunikat o opcjonalnej galerii (podglad i zakonczenie).
+    text_copy(out->blad,!status&&!error[0]&&(nonce||stage==INST_KONIEC)?kernel_opis_galerii():error,sizeof(out->blad));
     auto*dev=blokowy_dysk(id);
     if(!dev)return;
     out->backend=backend_id(dev);
@@ -149,8 +152,57 @@ void snapshot(InstalatorOdpowiedz*out,uint32_t id){
     Storage::Layout l{};if(Storage::plan(dev,&l)){out->esp_mib=Storage::EspBytes/Storage::MiB;out->bsp_mib=l.bsp.count/2048;out->nieprzydzielone_mib=l.unallocated/2048;}
     if(Storage::gpt_read(dev,&table))for(uint32_t i=0;i<table.count;++i)if(Storage::equal(table.entries[i].type,Storage::BspType,16))out->bursztyn=1;
 }
-bool payloads(){return boot_efi.data&&boot_efi.size>512&&boot_efi.data[0]=='M'&&boot_efi.data[1]=='Z'&&
-    boot_kernel.data&&boot_kernel.size>64&&Storage::equal(boot_kernel.data,"\177ELF",4);}
+bool payloads(){return InstalacjaCel::efi_poprawny(boot_efi)&&InstalacjaCel::elf_poprawny(boot_kernel);}
+// Swieza tozsamosc wybranego dysku wobec podgladu. nullptr = zgodna; inaczej polski opis roznicy.
+const char* cel_zmieniony(){
+    if(!cel.znana||layout.bsp.device!=blokowy_dysk(selected))return "pod wybraną pozycją jest inne urządzenie";
+    if(!blokowy_sprawdz_tozsamosc(selected))return "dysk nie potwierdził swojej tożsamości";
+    InstalacjaCel::Tozsamosc teraz{};
+    (void)InstalacjaCel::odczytaj(layout.bsp.device,selected,&teraz);
+    return InstalacjaCel::roznica(cel,teraz);
+}
+void opis_celu(const char*powod){
+    size_t p=0;append_text(error,sizeof(error),&p,"Dysk docelowy nie jest już tym, który potwierdzono: ");
+    append_text(error,sizeof(error),&p,powod);append_text(error,sizeof(error),&p,".\nInstalacja przerwana, dysk bez zmian.");error[p]=0;
+}
+void fail_celu(const char*powod){opis_celu(powod);char opis[sizeof(error)];text_copy(opis,error,sizeof(opis));fail(INST_DYSK_BLAD,opis);}
+// Ostatni etap bez prawa zapisu na dysk (blokowy_zezwol_instalatorowi jeszcze wylaczone). Kazdy krok sprawdza porcje
+// zrodel (do ok. 8 ms), a po calosci, w tym samym kroku co pierwszy zapis, tozsamosc dysku. true = wolno zapisywac.
+bool przygotuj_zapis(){
+    const uint64_t start=czas_monotoniczny_us();
+    for(unsigned i=0;i<16&&kontrola_faza<2;++i){
+        uint64_t wykonane=0,razem=0;bool gotowe=false;
+        if(kontrola_faza==0){
+            if(!kernel_sprawdz_zrodla_step(&wykonane,&razem,&gotowe)){
+                fail_pliki(INST_PLIKI,"Kontrola plików systemowych nie powiodła się.\nDysk bez zmian.");return false;}
+            kontrola_wykonane=wykonane;kontrola_razem=razem;
+            if(gotowe){
+                kontrola_systemowe=wykonane;
+                if(!tapety_sprawdz_start(mbi_saved,&razem)){
+                    fail(INST_PLIKI,"Pakiet tapet jest niekompletny lub uszkodzony.\nInstalacja przerwana, dysk bez zmian.");return false;}
+                kontrola_razem=kontrola_systemowe+razem;kontrola_faza=1;
+            }
+        }else{
+            if(!tapety_sprawdz_step(&wykonane,&gotowe)){
+                fail(INST_PLIKI,"Plik w pakiecie tapet jest uszkodzony (CRC-32).\nInstalacja przerwana, dysk bez zmian.");return false;}
+            kontrola_wykonane=kontrola_systemowe+wykonane;
+            if(gotowe)kontrola_faza=2;
+        }
+        if(czas_monotoniczny_us()-start>8000)break;
+    }
+    progress_done=uint32_t(kontrola_wykonane);progress_total=uint32_t(kontrola_razem);
+    if(kontrola_faza<2)return false;
+    // Rozmiary plikow rozruchowych i uklad ESP: fat_install_start tylko liczy, niczego nie zapisuje.
+    if(!payloads()||!Storage::fat_install_start(layout.esp,boot_efi,boot_kernel,{(const uint8_t*)config,sizeof(config)-1},&fat_state)){
+        fail(INST_BRAK_PLIKOW,"Pliki rozruchowe są uszkodzone lub nie mieszczą się na partycji ESP.\nDysk bez zmian.");return false;}
+    fat_state={};
+    if(!installer_backend_supported(layout.bsp.device)||Storage::source_iso(layout.bsp.device)){
+        fail_celu("nośnik nie jest już obsługiwany");return false;}
+    if(const char*powod=cel_zmieniony()){fail_celu(powod);return false;}
+    klog_serial("[INSTALL] SOURCES OK, TARGET OK: all sources verified, target identity unchanged; writes start now.");
+    set_progress(0,POSTEP_GPT);
+    return true;
+}
 void perform(){
     auto*d=layout.bsp.device;
     if(stage==INST_GPT){
@@ -160,6 +212,10 @@ void perform(){
                 fail(INST_DYSK_BLAD,"Walidacja: tożsamość dysku zmieniła się lub nieobsługiwany nośnik.");return;
             }
             gpt_started=Storage::gpt_install_start(d,layout,disk_uuid,&gpt_state);
+        }
+        // Faza 0 GPT to tylko FLUSH; pierwszy sektor zmienia faza 1, w osobnym kroku - tuz przed nia dysk jeszcze raz.
+        if(gpt_started&&gpt_state.phase==1){
+            if(const char*powod=cel_zmieniony()){fail_celu(powod);return;}
         }
         if(!gpt_started||!Storage::gpt_install_step(&gpt_state)){
             fail(INST_IO,"GPT: zapis / FLUSH / odczyt kontrolny nie powiódł się.");return;}
@@ -331,6 +387,7 @@ void perform(){
             fail(INST_IO,"Znacznik ukończenia: FLUSH / CRC / odczyt kontrolny.");return;}
         set_progress(100,POSTEP_COMPLETE,0,0,true);stage=INST_KONIEC;
 
+        kernel_zwolnij_plan_instalacji();
         klog_serial("[INSTALL] COMPLETE verified; AUTOMATED GUEST INSTALL TEST is not human hardware verification.");
     }
 }
@@ -358,6 +415,7 @@ void instalator_zamknij_proces(int pid){
     if(stage>INST_GOTOWY&&stage<INST_KONIEC){
         fail(INST_ZAJETY,"Proces instalatora zakonczyl sie podczas transakcji; dalsze zapisy zatrzymane.");
     }
+    kernel_zwolnij_plan_instalacji();   // anulowanie przed potwierdzeniem nie przechodzi przez fail()
     owner=-1;owner_cr3=0;nonce=0;
     blokowy_zezwol_instalatorowi(0,false);
 }
@@ -367,11 +425,12 @@ bool instalator_obsluz(const proces_t&p,const InstalatorZadanie&r,InstalatorOdpo
         *out={};out->wersja=1;out->status=INST_UPRAWNIENIA;return true;}
     if(r.operacja==INST_STAN||r.operacja==INST_DYSK){snapshot(out,r.dysk);return true;}
     if(r.operacja==INST_PODGLAD && stage==INST_GOTOWY){
-        status=0;error[0]=0;selected=UINT32_MAX;nonce=0;
+        status=0;error[0]=0;selected=UINT32_MAX;nonce=0;kernel_zwolnij_plan_instalacji();
         progress=0;progress_stage=POSTEP_PRZYGOTOWANIE;progress_done=progress_total=0;
         gpt_state={};gpt_started=false;fat_state={};fat_started=false;
         wallpapers_started=false;wallpapers_finished=false;galeria_phase=0;galeria_done=galeria_total=0;wallpaper_bytes_done=wallpaper_bytes_total=0;
         system_started=false;system_bytes_done=system_bytes_total=0;
+        cel={};kontrola_faza=0;kontrola_wykonane=kontrola_razem=kontrola_systemowe=0;
         verify_phase=0;verify_meta_done=verify_meta_total=0;
         verify_system_done=verify_system_total=verify_wall_done=verify_wall_total=0;
         perf_stage_us=perf_longest_us=perf_irq=perf_switches=0;
@@ -384,30 +443,31 @@ bool instalator_obsluz(const proces_t&p,const InstalatorZadanie&r,InstalatorOdpo
         else if(!installer_backend_supported(d))validation_error(INST_DYSK_BLAD,"unsupported block backend, sector size, write, FLUSH, or revalidate capability");
         else if(!Storage::plan(d,&layout))validation_error(INST_ZA_MALY,"target disk too small or layout invalid");
         else if(Storage::source_iso(d))validation_error(INST_ZRODLO,"target is installation source media");
-        else if(!fingerprint_disk(d,&fingerprint))validation_error(INST_DYSK_BLAD,"target fingerprint read failed");
         else if(!blokowy_sprawdz_tozsamosc(r.dysk))validation_error(INST_DYSK_BLAD,"target revalidation failed");
+        else if(!InstalacjaCel::odczytaj(d,r.dysk,&cel))validation_error(INST_DYSK_BLAD,"target identity read failed");
+        else if(cel.bsp_start!=layout.bsp.start||cel.bsp_sektory!=layout.bsp.count)validation_error(INST_DYSK_BLAD,"target geometry changed during preview");
+        else if(!kernel_przygotuj_plan_instalacji(layout.bsp.count))validation_plan();
         else {selected=r.dysk;uint32_t lo,hi;asm volatile("rdtsc":"=a"(lo),"=d"(hi));nonce=(uint64_t(hi)<<32|lo)|1;
-            for(unsigned i=0;i<16;++i)disk_uuid[i]=uint8_t((nonce>>(i%8*8))^(fingerprint>>(i%4*8))^(i*37));
+            for(unsigned i=0;i<16;++i)disk_uuid[i]=uint8_t((nonce>>(i%8*8))^(cel.odcisk>>(i%4*8))^(i*37));
             disk_uuid[7]=(disk_uuid[7]&15)|0x40;disk_uuid[8]=(disk_uuid[8]&63)|0x80;}
     }else if(r.operacja==INST_POTWIERDZ && stage==INST_GOTOWY){
-        uint32_t current=0;
+        const char*powod=nullptr;
         if(!nonce||r.token!=nonce||r.dysk!=selected||!r.zgoda_zrodlo||
            !instalator_potwierdzenie_poprawne(r.potwierdzenie,sizeof(r.potwierdzenie)))status=INST_POTWIERDZENIE;
         else if(!payloads())validation_error(INST_BRAK_PLIKOW,"installer payload changed or became invalid before confirmation");
+        else if(!kernel_plan_instalacji_gotowy())validation_error(INST_PLIKI,"installation plan missing before confirmation");
         else if(!layout.bsp.device)validation_error(INST_DYSK_BLAD,"target disk disappeared before confirmation");
         else if(Storage::source_iso(layout.bsp.device))validation_error(INST_ZRODLO,"target became installation source media");
         else if(!installer_backend_supported(layout.bsp.device))validation_error(INST_DYSK_BLAD,"target block backend or required capability changed");
-        else if(!blokowy_sprawdz_tozsamosc(selected))validation_error(INST_DYSK_BLAD,"target revalidation failed before confirmation");
-        else if(!fingerprint_disk(layout.bsp.device,&current))validation_error(INST_DYSK_BLAD,"target fingerprint read failed before confirmation");
-        else if(current!=fingerprint)validation_error(INST_DYSK_BLAD,"target identity changed before confirmation");
-        else {status=0;set_progress(0,POSTEP_GPT);stage=INST_GPT;
+        else if((powod=cel_zmieniony())!=nullptr){validation_error(INST_DYSK_BLAD,"target identity changed before confirmation");opis_celu(powod);}
+        else {status=0;error[0]=0;stage=INST_GPT;
             perf_stage_irq_start=scheduler_liczba_irq_timera();
             perf_stage_switch_start=scheduler_liczba_przelaczen();
             klog_serial("[INSTALL] Explicit final confirmation accepted. No disk sectors written before this point.");}
     }else if(r.operacja==INST_KROK&&stage>INST_GOTOWY&&stage<INST_KONIEC&&r.token==nonce&&r.dysk==selected){
         if(layout.bsp.device!=blokowy_dysk(selected)){
             fail(INST_DYSK_BLAD,"Transakcja utraciła powiązanie z wybranym dyskiem.");
-        }else{
+        }else if(stage!=INST_GPT||gpt_started||przygotuj_zapis()){
             const uint32_t old_stage=progress_stage;const uint64_t start=czas_monotoniczny_us();
             const uint64_t irq_before=scheduler_liczba_irq_timera(),switch_before=scheduler_liczba_przelaczen();
             uint64_t flags=0;asm volatile("pushfq; popq %0":"=r"(flags));

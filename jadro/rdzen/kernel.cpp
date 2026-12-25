@@ -5,7 +5,9 @@ extern "C" unsigned char _binary_pcm440_bin_bz_start[], _binary_pcm440_bin_bz_en
 #include "galeria_pak.h"
 #include "galeria_kopiowanie.h"
 #include "jadro/gui/instalacja_plikow.h"
+#include "jadro/gui/plan_instalacji.h"
 extern "C" bool podpis_sha256(const uint8_t* dane, uint64_t rozmiar, uint8_t wynik[32]);
+extern "C" bool tozsamosc_systemowa_zweryfikuj(const char* sciezka, const uint8_t* dane, uint64_t rozmiar);
 #include "jadro/gui/display_mode_policy.h"
 #include "jadro/mm/zarezerwowane_va.h"
 #include "system_identity.h"
@@ -745,24 +747,36 @@ bool ekran_aplikacja_instalacja_ok=false;
 bool tapety_aplikacja_instalacja_ok=false;
 // Kontrola plikow systemowych i diagnostyka bledow instalacji: wspolny modul jadra i testu hosta.
 using PlikKontrolny = InstalacjaPlikow::Kontrolny;
-uint32_t segmenty_kontrolne[InstalacjaPlikow::MAKS_SEGMENTOW]{};   // CRC-32 segmentow 64 KiB
+// Plan i dane kontrolne leza na stercie jadra i rosna z liczba plikow (plan_instalacji.h). Dla instalacji krokowej
+// cala pamiec jest przydzielana przed pierwszym zapisem na dysk (kernel_przygotuj_plan_instalacji).
+InstalacjaPlikow::Kolekcja<uint32_t> segmenty_kontrolne{};   // CRC-32 segmentow 64 KiB
 uint32_t liczba_segmentow_kontrolnych=0;
 InstalacjaPlikow::Diagnoza diagnoza_instalacji{};
 InstalacjaPlikow::Rejestr rejestr_pliku_instalacji{};
-constexpr unsigned MAKS_PLIKOW_KONTROLNYCH = 128;   // = MAKS_PLANOWANYCH_PLIKOW (96 -> 112 -> 128: Menedzer zadan)
-PlikKontrolny pliki_kontrolne[MAKS_PLIKOW_KONTROLNYCH]{};
+InstalacjaPlikow::Kolekcja<PlikKontrolny> pliki_kontrolne{};
 unsigned liczba_plikow_kontrolnych=0;
 // Kompresja blobow (2.2): data/koniec wskazuja skompresowany blob, a size
 // to rozmiar surowy; dane sa rozpakowywane dopiero przy zapisie pliku.
 struct PlanowanyPlik{char path[128];const char*data;uint32_t size;const uint8_t*koniec;bool skompresowany;
                      InstalacjaPlikow::Zrodlo zrodlo;};   // zrodlo: CRC bajtow w chwili planowania (male pliki surowe)
-constexpr unsigned MAKS_PLANOWANYCH_PLIKOW = 128;   // plik .bur + manifest na aplikacje, ikony, dane; bylo 96, potem 112
-PlanowanyPlik planowane_pliki[MAKS_PLANOWANYCH_PLIKOW]{};
+InstalacjaPlikow::Kolekcja<PlanowanyPlik> planowane_pliki{};
 unsigned planowane_liczba=0,planowane_indeks=0;
 size_t planowane_katalog_indeks=0;
 uint32_t planowane_offset=0;
 uint64_t planowane_bajty=0,planowane_bajty_razem=0;
 bool planowanie_instalacji=false,instalacja_krokowa=false;
+bool plan_sprawdzony=false;                // plan przeszedl pelna kontrole i ma przydzielona pamiec
+// Jeden bufor na najwiekszy rozpakowany plik, przydzielony w podgladzie: sluzy kolejno kontroli zrodel i SYSTEMFILES,
+// wiec po sformatowaniu dysku plan nie prosi juz o pamiec.
+InstalacjaPlikow::Kolekcja<uint8_t> bufor_rozpakowania{};
+uint8_t* planowane_surowe=nullptr;         // = bufor_rozpakowania.dane, gdy strumien biezacego pliku jest otwarty
+BlobZ::Strumien planowany_strumien;
+unsigned zrodla_indeks=0;                  // kontrola tresci zrodel przed pierwszym zapisem
+uint32_t zrodla_offset=0,zrodla_crc=~0U;
+uint64_t zrodla_bajty=0;
+bool zrodla_sprawdzone=false;
+unsigned planowane_surowe_indeks=0;
+void zamknij_surowe(){planowane_surowe=nullptr;}
 // Gorna granica ramek planowania (ramka kernel_instaluj_system_start): kazdy adres stosu ponizej niej, a powyzej
 // biezacego RSP, nalezy do ramki, ktora nie przetrwa do krokow zapisu. 0 = poza planowaniem.
 uintptr_t plan_granica_stosu=0;
@@ -812,6 +826,16 @@ void zglos_blad_instalacji(InstalacjaPlikow::Etap etap,InstalacjaPlikow::Przyczy
     InstalacjaPlikow::linia_logu(diagnoza_instalacji,linia,sizeof(linia));
     wypisz_log(linia);
 }
+// Blad planu: pierwsza przyczyna zostaje w diagnozie, reszta planu nie jest juz przyjmowana.
+bool odrzuc_plan(InstalacjaPlikow::Przyczyna przyczyna,const char* sciezka,uint64_t oczekiwano=0,uint64_t odczytano=0){
+    if(pliki_instalacja_ok)zglos_blad_instalacji(InstalacjaPlikow::Etap::Plan,przyczyna,sciezka,0,0,oczekiwano,odczytano);
+    pliki_instalacja_ok=false;return false;
+}
+// Wymaganego pliku nie da sie wziac do planu: instalator odrzuca caly plan zamiast pominac plik. Zwykly start: bez skutku.
+void blad_zrodla_planu(const char* sciezka){
+    if(planowanie_instalacji)(void)odrzuc_plan(InstalacjaPlikow::Przyczyna::BrakZrodla,sciezka);
+    else if(scisla_instalacja)pliki_instalacja_ok=false;
+}
 bool zapisz_plik_od_nowa_impl(const char* sciezka,
                          const char* dane,
                          uint32_t rozmiar) {
@@ -854,18 +878,22 @@ bool zapisz_plik_od_nowa_impl(const char* sciezka,
 // Wpis planu krokowego: zapamietywany jest tylko wskaznik `data`, wiec zrodlo musi zyc do konca SYSTEMFILES.
 // koniec != nullptr: skompresowany blob [data, koniec) z obrazu jadra, `size` = rozmiar po rozpakowaniu.
 bool planuj_plik(const char*path,const char*data,uint32_t size,const uint8_t*koniec){
-    if(!path||(size&&!data)||planowane_liczba>=MAKS_PLANOWANYCH_PLIKOW||planowane_bajty_razem>UINT64_MAX-size){
-        pliki_instalacja_ok=false;return false;
-    }
+    using P=InstalacjaPlikow::Przyczyna;
+    if(!pliki_instalacja_ok)return false;
+    if(!path||(size&&!data)||planowane_bajty_razem>UINT64_MAX-size)return odrzuc_plan(P::Nieobslugiwany,path);
+    if(InstalacjaPlikow::dlugosc_do(path,InstalacjaPlikow::MAKS_SCIEZKA)>=InstalacjaPlikow::MAKS_SCIEZKA)
+        return odrzuc_plan(P::Sciezka,path);
+    if(planowane_liczba>=InstalacjaPlikow::MAKS_PLIKOW_PLANU)
+        return odrzuc_plan(P::Limit,path,InstalacjaPlikow::MAKS_PLIKOW_PLANU,uint64_t(planowane_liczba)+1);
+    if(!planowane_pliki.zapewnij(planowane_liczba+1,InstalacjaPlikow::MAKS_PLIKOW_PLANU,InstalacjaPlikow::PRZYROST_PLANU))
+        return odrzuc_plan(P::Pamiec,path);
     const uint64_t bajty_zrodla=koniec?uint64_t(reinterpret_cast<uintptr_t>(koniec)-reinterpret_cast<uintptr_t>(data)):size;
     if(plan_granica_stosu&&InstalacjaPlikow::zakres_nachodzi(data,bajty_zrodla,biezacy_rsp(),plan_granica_stosu)){
         zglos_blad_instalacji(InstalacjaPlikow::Etap::Plan,InstalacjaPlikow::Przyczyna::ZrodloNietrwale,path,0,size);
         pliki_instalacja_ok=false;return false;
     }
-    auto&e=planowane_pliki[planowane_liczba];unsigned i=0;
-    for(;i+1<sizeof(e.path)&&path[i];++i){e.path[i]=path[i];}
-    e.path[i]=0;
-    if(path[i]){pliki_instalacja_ok=false;return false;}
+    auto&e=planowane_pliki[planowane_liczba];
+    InstalacjaPlikow::kopiuj(e.path,sizeof(e.path),path);
     ++planowane_liczba;
     e.data=data;e.size=size;e.koniec=koniec;e.skompresowany=koniec!=nullptr;planowane_bajty_razem+=size;
     e.zrodlo=koniec?InstalacjaPlikow::Zrodlo{0,false}:InstalacjaPlikow::migawka_zrodla(data,size);
@@ -874,9 +902,12 @@ bool planuj_plik(const char*path,const char*data,uint32_t size,const uint8_t*kon
 bool zapisz_plik_od_nowa(const char*path,const char*data,uint32_t size){
     if(planowanie_instalacji)return planuj_plik(path,data,size,nullptr);
     if(scisla_instalacja&&!pliki_instalacja_ok)return false;
+    // Miejsce na dane kontrolne przed zapisem: bez nich zapisanego pliku nie dalo by sie zweryfikowac.
+    if(scisla_instalacja&&!pliki_kontrolne.zapewnij(liczba_plikow_kontrolnych+1,InstalacjaPlikow::MAKS_PLIKOW_PLANU,
+                                                    InstalacjaPlikow::PRZYROST_PLANU)){pliki_instalacja_ok=false;return false;}
     bool ok=zapisz_plik_od_nowa_impl(path,data,size);
     if(scisla_instalacja){
-        if(!ok||liczba_plikow_kontrolnych>=MAKS_PLIKOW_KONTROLNYCH){pliki_instalacja_ok=false;return false;}
+        if(!ok){pliki_instalacja_ok=false;return false;}
         auto&e=pliki_kontrolne[liczba_plikow_kontrolnych++];e={};unsigned i=0;
         for(;i+1<sizeof(e.sciezka)&&path[i];++i){
             e.sciezka[i]=path[i];
@@ -914,7 +945,7 @@ bool zapisz_blob_bur(
     // Aplikacje wbudowane sa przechowywane w obrazie jadra skompresowane.
     if(BlobZ::czy_skompresowany(poczatek,koniec)){
         uint32_t n=0;
-        if(!BlobZ::rozmiar_surowy(poczatek,koniec,&n)||n<sizeof(NaglowekBur))return false;
+        if(!BlobZ::rozmiar_surowy(poczatek,koniec,&n)||n<sizeof(NaglowekBur)){blad_zrodla_planu(sciezka);return false;}
         if(planowanie_instalacji){
             // Plan zapamietuje tylko zrodlo; rozpakowanie nastapi przy zapisie.
             return planuj_plik(sciezka,reinterpret_cast<const char*>(poczatek),n,koniec);
@@ -932,6 +963,7 @@ bool zapisz_blob_bur(
             poczatek,
             koniec,
             &rozmiar)) {
+        blad_zrodla_planu(sciezka);
         return false;
     }
 
@@ -939,8 +971,10 @@ bool zapisz_blob_bur(
      * Minimalna kontrola chroni przed zapisaniem pustego/uszkodzonego
      * symbolu jako programu .bur.
      */
-    if (rozmiar < sizeof(NaglowekBur))
+    if (rozmiar < sizeof(NaglowekBur)) {
+        blad_zrodla_planu(sciezka);
         return false;
+    }
 
     return zapisz_plik_od_nowa(
         sciezka,
@@ -984,7 +1018,8 @@ bool instaluj_paczke(
             sciezka_programu,
             blob_start,
             blob_end)) {
-        (void)usun_twor(
+        // Planowanie niczego nie zapisalo; usuniecie skasowaloby manifest dzialajacego systemu live.
+        if (!planowanie_instalacji) (void)usun_twor(
             sciezka_manifestu);
         wypisz_log("[BSP-BLAD] instaluj_paczke: zapis programu nieudany");
         wypisz_log(sciezka_programu);
@@ -1518,19 +1553,70 @@ void importuj_muzyke_z_modulu(uint64_t mbi) {
  */
 GaleriaPak::Kopiarka g_galeria_kop;
 bool g_galeria_kop_aktywna = false;
+bool g_galeria_zaplanowana = false;      // galeria jest na nosniku i miesci sie obok systemu
+char opis_galerii[256]{};                // komunikat dla instalatora, do 2 wierszy
+
+// Podglad instalacji: galeria miesci sie w calosci (bloki i wezly BSP2) albo jest pomijana z komunikatem.
+void galeria_zaplanuj(uint64_t mbi, const InstalacjaPlikow::Zasoby& potrzebne, uint64_t sektory) {
+    using P = InstalacjaPlikow::Przyczyna;
+    g_galeria_zaplanowana = false; opis_galerii[0] = '\0';
+    ModulMB2 mod{};
+    if (!znajdz_modul_mb2(mbi, "zdjecia.pak", &mod)) return;
+    InstalacjaPlikow::Pisarz w(opis_galerii, sizeof(opis_galerii));
+    InstalacjaPlikow::Zasoby partycja{};
+    if (!galeria_otworz_modul(mbi, &g_galeria_modul) || !InstalacjaPlikow::zasoby_partycji(sektory, &partycja)) {
+        w.t("Galeria zdjęć nie zostanie zainstalowana: pakiet zdjęć jest uszkodzony.\nSystem zostanie zainstalowany bez niej.");
+        return;
+    }
+    const uint32_t n = g_galeria_modul.liczba;
+    const uint64_t mib = 1024u * 1024u;
+    uint64_t ile = 0, jest = 0, suma = 0;
+    const P p = InstalacjaPlikow::miejsce_na_galerie(potrzebne, InstalacjaPlikow::zasoby_galerii(g_galeria_modul.wpisy, n),
+                                                     partycja, &ile, &jest);
+    if (p == P::Brak) {
+        for (uint32_t i = 0; i < n; ++i) suma += g_galeria_modul.wpisy[i].rozmiar;
+        w.t("Galeria zdjęć zostanie zainstalowana. Liczba zdjęć: "); w.u(n);
+        w.t(", "); w.u((suma + mib - 1) / mib); w.t(" MiB.");
+        g_galeria_zaplanowana = true;
+    } else {
+        w.t("Galeria zdjęć nie zostanie zainstalowana: ");
+        if (p == P::BrakMiejsca) {
+            w.t("za mało miejsca (potrzeba "); w.u((ile + mib - 1) / mib); w.t(" MiB, wolne "); w.u(jest / mib); w.t(" MiB).");
+        } else {
+            w.t("za dużo plików dla dysku (potrzeba "); w.u(ile); w.t(", limit "); w.u(jest); w.t(").");
+        }
+        w.t("\nSystem zostanie zainstalowany bez niej.");
+    }
+    wypisz_log(g_galeria_zaplanowana ? "[INSTALL] galeria: zaplanowana" : "[INSTALL] galeria: pominieta przed zapisem");
+}
+void galeria_opisz_wynik(bool blad_zapisu) {
+    InstalacjaPlikow::Pisarz w(opis_galerii, sizeof(opis_galerii));
+    const auto& k = g_galeria_kop;
+    const uint32_t gotowe = k.zainstalowane + k.pominiete;
+    w.t("Zainstalowane zdjęcia galerii: "); w.u(gotowe); w.t(" z "); w.u(k.liczba); w.t(".");
+    if (blad_zapisu) w.t("\nKopiowanie galerii przerwał błąd zapisu. System jest zainstalowany.");
+    else if (gotowe != k.liczba) {
+        w.t("\nPominięto: uszkodzone lub błędne "); w.u(k.bledne); w.t(", bez miejsca "); w.u(k.bez_miejsca); w.t(".");
+    }
+}
 
 bool galeria_inst_start(uint64_t mbi, uint64_t* razem) {
     g_galeria_kop_aktywna = false;
     if (razem) *razem = 0;
+    if (!g_galeria_zaplanowana) return false;                 // brak galerii albo brak miejsca: komunikat z podgladu
     GaleriaModul* g = &g_galeria_modul;
-    if (!galeria_otworz_modul(mbi, g)) return false;          // brak modulu = brak galerii, nie blad instalacji
+    if (!galeria_otworz_modul(mbi, g)) return false;
     PsfStanStartu stan{};
     (void)zapewnij_katalog_startowy("/dane", &stan);
     if (!zapewnij_katalog_startowy("/dane/zdjecia", &stan)) return false;
     uint64_t suma = 0;
     for (uint32_t i = 0; i < g->liczba; ++i) suma += g->wpisy[i].rozmiar;
     if (razem) *razem = suma;
-    g_galeria_kop.start(g->dane, g->wpisy, g->liczba, galeria_io());
+    // Druga granica przy zapisie: zdjecie, po ktorym zabrakloby rezerwy na pliki stanu, jest pomijane.
+    GaleriaPak::Io io = galeria_io();
+    io.wolne = []() -> uint64_t { return psf_wolne_bajty(); };
+    io.rezerwa = uint64_t(InstalacjaPlikow::BLOKI_REZERWY) * InstalacjaPlikow::BLOK;
+    g_galeria_kop.start(g->dane, g->wpisy, g->liczba, io);
     g_galeria_kop_aktywna = true;
     return true;
 }
@@ -1546,6 +1632,7 @@ void galeria_inst_step(uint64_t* wykonane, bool* gotowe) {
     galeria_log_liczba("[INSTALL] galeria: zainstalowane=", g_galeria_kop.zainstalowane);
     galeria_log_liczba("[INSTALL] galeria: pominiete=", g_galeria_kop.pominiete);
     if (g_galeria_kop.bledne) galeria_log_liczba("[INSTALL] galeria: bledne=", g_galeria_kop.bledne);
+    galeria_opisz_wynik(k == GaleriaPak::Krok::KoniecBlad);
     g_galeria_kop_aktywna = false;
     if (gotowe) *gotowe = true;
 }
@@ -1571,7 +1658,7 @@ void instaluj_wbudowane_programy() {
     if(znajdz_modul_mb2(g_multiboot_info_ptr,"bsf-settings",&settings_payload)&&tekst_rowny(settings_payload.cmdline,"bsf-settings")&&settings_payload.rozmiar<=512*1024){
 
         (void)instaluj_paczke("/programy/ustawienia.cebula/opis.aplikacji",SETTINGS_MANIFEST,"/programy/ustawienia.cebula/ustawienia.bur",reinterpret_cast<const uint8_t*>(uintptr_t(settings_payload.start)),reinterpret_cast<const uint8_t*>(uintptr_t(settings_payload.koniec)));
-    }else{wypisz_log("[BSF] Settings payload unavailable; desktop bitmap fallback remains available.");if(scisla_instalacja||planowanie_instalacji)pliki_instalacja_ok=false;}
+    }else{wypisz_log("[BSF] Settings payload unavailable; desktop bitmap fallback remains available.");blad_zrodla_planu("/programy/ustawienia.cebula/ustawienia.bur");}
     static const char MANIFEST_PRZEGLADARKI[] =
         "nazwa = \"Husarz\"\n"
         "autor = \"Programista Art\"\n"
@@ -1829,6 +1916,7 @@ void instaluj_wbudowane_programy() {
             reinterpret_cast<const char*>(_binary_cytaty_txt_start),
             cytaty_rozmiar)) {
         wypisz_log("[BSP-BLAD] Nie mozna zainstalowac /cytaty.txt.");
+        blad_zrodla_planu("/cytaty.txt");
     } else {
         wypisz_log("[BSP] /cytaty.txt zainstalowany.");
     }
@@ -1839,7 +1927,7 @@ void instaluj_wbudowane_programy() {
        !zapisz_plik_od_nowa("/dane/sponsorze/sponsorzy",
         reinterpret_cast<const char*>(_binary_dane_sponsorze_sponsorzy_start),sponsorzy_rozmiar)) {
         wypisz_log("[BSP-BLAD] Nie mozna zainstalowac listy sponsorow.");
-        if(scisla_instalacja) pliki_instalacja_ok=false;
+        blad_zrodla_planu("/dane/sponsorze/sponsorzy");
     }
 
     // The same embedded byte streams populate live PSF and the installed PSF.
@@ -1903,7 +1991,7 @@ void instaluj_wbudowane_programy() {
         if(!pobierz_rozmiar_bloba(asset.start,asset.end,&bytes)||bytes>256U*1024U||
            !zapisz_plik_od_nowa(asset.path,reinterpret_cast<const char*>(asset.start),bytes)){
             wypisz_log("[IKONKI] Nie zapisano ikony UI.");
-            if(scisla_instalacja)pliki_instalacja_ok=false;
+            blad_zrodla_planu(asset.path);
         }
     }
 
@@ -1938,6 +2026,8 @@ void instaluj_wbudowane_programy() {
                 static_cast<uint32_t>(logo_png_rozmiar))) {
             wypisz_log("[BSP] /obrazy/logo.png dodany do planu instalacji.");
         }
+    } else {
+        blad_zrodla_planu("/obrazy/logo.png");
     }
 
 #if BURSZTYN_TESTY_PSF
@@ -2275,9 +2365,11 @@ void instaluj_wbudowane_programy() {
 
     // Remove only the retired system package's known payload and manifest.
     // Existing theme definitions and motyw.cfg remain untouched on upgrades.
+    if (!planowanie_instalacji) {
     (void)usun_twor("/programy/motywy.cebula/motywy.bur");
     (void)usun_twor("/programy/motywy.cebula/opis.aplikacji");
     (void)usun_twor("/programy/motywy.cebula");
+    }
 
     if (!instaluj_paczke("/programy/diagnostyka.cebula/opis.aplikacji",MANIFEST_DIAGNOSTYKA,
             DIAG_APP_PATH,_binary_diagnostyka_bin_bz_start,_binary_diagnostyka_bin_bz_end))
@@ -2484,6 +2576,7 @@ void instaluj_wbudowane_programy() {
     }
 #endif
 
+    if(planowanie_instalacji)return;   // ponizej sa tylko importy z zapisem; plan niczego nie zapisuje
     importuj_modul_test8k(g_multiboot_info_ptr);
     importuj_galerie_z_modulu(g_multiboot_info_ptr);
     powitanie_punkt_startu();
@@ -2573,24 +2666,127 @@ const InstalacjaPlikow::Diagnoza* kernel_diagnoza_instalacji(){
     return pliki_instalacja_ok&&ekran_aplikacja_instalacja_ok&&
            tapety_aplikacja_instalacja_ok&&liczba_plikow_kontrolnych!=0&&psf_flush_cache();
 }
-bool kernel_instaluj_system_start(uint64_t* razem){
-    scisla_instalacja=true;pliki_instalacja_ok=true;liczba_plikow_kontrolnych=0;
-    ekran_aplikacja_instalacja_ok=tapety_aplikacja_instalacja_ok=false;
+void kernel_zwolnij_plan_instalacji(){
+    zamknij_surowe();bufor_rozpakowania.zwolnij();
+    zrodla_indeks=0;zrodla_offset=0;zrodla_crc=~0U;zrodla_bajty=0;zrodla_sprawdzone=false;
+    planowane_pliki.zwolnij();pliki_kontrolne.zwolnij();segmenty_kontrolne.zwolnij();
     planowane_liczba=planowane_indeks=0;planowane_katalog_indeks=0;planowane_offset=0;
-    planowane_bajty=planowane_bajty_razem=0;instalacja_krokowa=false;
-    liczba_segmentow_kontrolnych=0;diagnoza_instalacji={};
-    planowanie_instalacji=true;
+    planowane_bajty=planowane_bajty_razem=0;liczba_plikow_kontrolnych=0;liczba_segmentow_kontrolnych=0;
+    plan_sprawdzony=false;instalacja_krokowa=false;
+    planowanie_instalacji=scisla_instalacja=false;plan_granica_stosu=0;   // takze po procesie zamknietym w trakcie planowania
+}
+bool kernel_plan_instalacji_gotowy(){return plan_sprawdzony&&pliki_instalacja_ok&&planowane_liczba!=0;}
+// Budowa i kontrola planu bez zapisow. Po sukcesie kontrola zrodel, zapis i weryfikacja nie przydzielaja juz pamieci.
+bool kernel_przygotuj_plan_instalacji(uint64_t sektory_bsp){
+    using P=InstalacjaPlikow::Przyczyna;
+    kernel_zwolnij_plan_instalacji();
+    diagnoza_instalacji={};pliki_instalacja_ok=true;
+    ekran_aplikacja_instalacja_ok=tapety_aplikacja_instalacja_ok=false;
+    scisla_instalacja=true;planowanie_instalacji=true;
     plan_granica_stosu=reinterpret_cast<uintptr_t>(__builtin_frame_address(0));
-    if(pliki_instalacja_ok)instaluj_wbudowane_programy();
+    instaluj_wbudowane_programy();
     plan_granica_stosu=0;
-    planowanie_instalacji=false;
-    instalacja_krokowa=pliki_instalacja_ok&&ekran_aplikacja_instalacja_ok&&
-        tapety_aplikacja_instalacja_ok&&planowane_liczba!=0;
-    if(!instalacja_krokowa&&diagnoza_instalacji.etap==InstalacjaPlikow::Etap::Brak)   // nie nadpisuj konkretnej diagnozy
-        zglos_blad_instalacji(InstalacjaPlikow::Etap::Plan,InstalacjaPlikow::Przyczyna::Limit,
-                              planowane_liczba?planowane_pliki[planowane_liczba-1].path:"(plan)");
+    planowanie_instalacji=false;scisla_instalacja=false;
+    if(!ekran_aplikacja_instalacja_ok)(void)odrzuc_plan(P::BrakZrodla,EKRAN_PROGRAM);
+    if(!tapety_aplikacja_instalacja_ok)(void)odrzuc_plan(P::BrakZrodla,"/programy/tapety.cebula");
+    InstalacjaPlikow::Zasoby tapety{},potrzebne{};
+    uint64_t tapety_bajty=0;uint32_t tapety_pliki=0;
+    if(pliki_instalacja_ok&&!tapety_wymagania_instalacji(g_multiboot_info_ptr,&tapety_bajty,&tapety_pliki))
+        (void)odrzuc_plan(P::BrakZrodla,"tapety.pak");
+    if(pliki_instalacja_ok){
+        tapety=InstalacjaPlikow::zasoby_pakietu(tapety_bajty,tapety_pliki);
+        ModulMB2 test8k{};   // opcjonalny obraz deweloperski zapisywany przed plikami systemowymi
+        if(znajdz_modul_mb2(g_multiboot_info_ptr,"test8k.bmp",&test8k)&&test8k.poprawny){
+            tapety.bloki+=InstalacjaPlikow::bloki_pliku(test8k.rozmiar);++tapety.wezly;
+        }
+        InstalacjaPlikow::Diagnoza d{};
+        if(!InstalacjaPlikow::sprawdz_plan(planowane_pliki.dane,planowane_liczba,KATALOGI_SYSTEMOWE,LICZBA_KATALOGOW_SYSTEMOWYCH,
+                                           tapety,sektory_bsp,&potrzebne,&d))
+            (void)odrzuc_plan(d.przyczyna,d.sciezka,d.oczekiwano,d.odczytano);
+    }
+    if(pliki_instalacja_ok){
+        uint64_t segmenty=0;uint32_t najwiekszy=0;
+        for(unsigned i=0;i<planowane_liczba;++i){
+            const auto&e=planowane_pliki[i];
+            segmenty+=e.size/InstalacjaPlikow::SEGMENT+(e.size%InstalacjaPlikow::SEGMENT!=0);
+            if(e.skompresowany&&e.size>najwiekszy)najwiekszy=e.size;
+        }
+        // Ponad MAKS_SEGMENTOW pliki sa weryfikowane tylko CRC calosci (jak dotad).
+        if(segmenty>InstalacjaPlikow::MAKS_SEGMENTOW)segmenty=InstalacjaPlikow::MAKS_SEGMENTOW;
+        bool ok=pliki_kontrolne.zapewnij(planowane_liczba,InstalacjaPlikow::MAKS_PLIKOW_PLANU,1)&&
+                (!segmenty||segmenty_kontrolne.zapewnij(uint32_t(segmenty),InstalacjaPlikow::MAKS_SEGMENTOW,1));
+        if(ok&&najwiekszy)ok=bufor_rozpakowania.zapewnij(najwiekszy,BlobZ::MAKS_ROZMIAR,1);
+        if(!ok)(void)odrzuc_plan(P::Pamiec,"(plan)");
+    }
+    if(!pliki_instalacja_ok){
+        if(diagnoza_instalacji.etap==InstalacjaPlikow::Etap::Brak)   // odrzucenie zawsze ma podana przyczyne
+            zglos_blad_instalacji(InstalacjaPlikow::Etap::Plan,P::BrakZrodla,"(plan)");
+        kernel_zwolnij_plan_instalacji();return false;
+    }
+    plan_sprawdzony=true;
+    galeria_zaplanuj(g_multiboot_info_ptr,potrzebne,sektory_bsp);
+    char linia[224]{};
+    InstalacjaPlikow::Pisarz w(linia,sizeof(linia));
+    w.t("[INSTALL] PLAN OK: files=");w.u(planowane_liczba);w.t("/");w.u(InstalacjaPlikow::MAKS_PLIKOW_PLANU);
+    w.t(" bytes=");w.u(planowane_bajty_razem);w.t(" blocks=");w.u(potrzebne.bloki);w.t(" inodes=");w.u(potrzebne.wezly);
+    w.t(" heap=");w.u(planowane_pliki.bajty()+pliki_kontrolne.bajty()+segmenty_kontrolne.bajty()+bufor_rozpakowania.bajty());
+    wypisz_log(linia);
+    return true;
+}
+bool kernel_sprawdz_zrodla_step(uint64_t* wykonane,uint64_t* razem,bool* gotowe){
+    using P=InstalacjaPlikow::Przyczyna;
+    if(gotowe)*gotowe=false;
     if(razem)*razem=planowane_bajty_razem;
-    return instalacja_krokowa;
+    if(wykonane)*wykonane=zrodla_bajty;
+    if(!kernel_plan_instalacji_gotowy())return false;
+    if(zrodla_sprawdzone){if(gotowe)*gotowe=true;return true;}
+    constexpr uint32_t PORCJA=64*1024;
+    auto&e=planowane_pliki[zrodla_indeks];
+    const uint32_t n=e.size-zrodla_offset<PORCJA?e.size-zrodla_offset:PORCJA;
+    const bool ostatnia=zrodla_offset+n==e.size;
+    if(e.skompresowany){
+        const auto* zrodlo=reinterpret_cast<const uint8_t*>(e.data);
+        if(zrodla_offset==0){
+            uint32_t surowy=0;
+            if(!BlobZ::rozmiar_surowy(zrodlo,e.koniec,&surowy)||surowy!=e.size)return odrzuc_plan(P::Rozpakowanie,e.path);
+            if(bufor_rozpakowania.pojemnosc<e.size)return odrzuc_plan(P::Pamiec,e.path);
+            if(!BlobZ::otworz(planowany_strumien,zrodlo,e.koniec,bufor_rozpakowania.dane,e.size))
+                return odrzuc_plan(P::Rozpakowanie,e.path);
+        }
+        // Ostatnia porcja: koniec strumienia, dokladny rozmiar, Adler-32 i CRC-32 calego programu.
+        if(!(ostatnia?BlobZ::zakoncz(planowany_strumien):BlobZ::dalej(planowany_strumien,zrodla_offset+n)))
+            return odrzuc_plan(P::Rozpakowanie,e.path);
+        if(ostatnia)e.zrodlo=InstalacjaPlikow::Zrodlo{BlobZ::le32(zrodlo+8),true};
+    }else{
+        zrodla_crc=InstalacjaPlikow::crc32_dalej(zrodla_crc,reinterpret_cast<const uint8_t*>(e.data)+zrodla_offset,n);
+        if(ostatnia){
+            if(e.zrodlo.znane&&e.zrodlo.crc!=~zrodla_crc)return odrzuc_plan(P::ZrodloZmienione,e.path,e.zrodlo.crc,~zrodla_crc);
+            // Ustawienia sa modulem rozruchowym bez wlasnej sumy; jadro zna ich SHA-256 (ta sama kontrola co przy starcie).
+            if(InstalacjaPlikow::rowne_sciezki(e.path,"/programy/ustawienia.cebula/ustawienia.bur")&&
+               !tozsamosc_systemowa_zweryfikuj(e.path,reinterpret_cast<const uint8_t*>(e.data),e.size))
+                return odrzuc_plan(P::Crc,e.path);
+            e.zrodlo=InstalacjaPlikow::Zrodlo{~zrodla_crc,true};   // zapis musi odtworzyc dokladnie te bajty
+        }
+    }
+    zrodla_offset+=n;zrodla_bajty+=n;
+    if(ostatnia){
+        zrodla_offset=0;zrodla_crc=~0U;
+        if(++zrodla_indeks==planowane_liczba)zrodla_sprawdzone=true;
+    }
+    if(wykonane)*wykonane=zrodla_bajty;
+    if(gotowe)*gotowe=zrodla_sprawdzone;
+    return true;
+}
+const char* kernel_opis_galerii(){return opis_galerii;}
+bool kernel_instaluj_system_start(uint64_t* razem){
+    if(razem)*razem=0;
+    if(!kernel_plan_instalacji_gotowy()||!zrodla_sprawdzone)return false;
+    planowane_indeks=0;planowane_katalog_indeks=0;planowane_offset=0;planowane_bajty=0;
+    liczba_plikow_kontrolnych=0;liczba_segmentow_kontrolnych=0;diagnoza_instalacji={};
+    importuj_modul_test8k(g_multiboot_info_ptr);   // opcjonalny obraz deweloperski, poza planem
+    instalacja_krokowa=true;
+    if(razem)*razem=planowane_bajty_razem;
+    return true;
 }
 bool kernel_instaluj_system_step(uint64_t* wykonane,uint32_t* pliki,uint32_t* wszystkie,bool* gotowe){
     if(wykonane)*wykonane=planowane_bajty;
@@ -2614,7 +2810,7 @@ bool kernel_instaluj_system_step(uint64_t* wykonane,uint32_t* pliki,uint32_t* ws
         return true;
     }
     if(planowane_indeks==planowane_liczba){
-        const bool ok=psf_flush_cache();scisla_instalacja=false;instalacja_krokowa=false;
+        const bool ok=psf_flush_cache();instalacja_krokowa=false;bufor_rozpakowania.zwolnij();
         if(gotowe)*gotowe=ok;
         return ok;
     }
@@ -2622,22 +2818,22 @@ bool kernel_instaluj_system_step(uint64_t* wykonane,uint32_t* pliki,uint32_t* ws
     // Skompresowany blob: bufor na caly plik (wymagany przez odwolania wstecz
     // DEFLATE), ale kazdy krok rozpakowuje tylko porcje, ktora zaraz zapisze,
     // wiec krok nie blokuje CPU na czas dekompresji calego pliku.
-    static uint8_t* planowane_surowe=nullptr;
-    static BlobZ::Strumien planowany_strumien;
-    static unsigned planowane_surowe_indeks=0;
-    auto zwolnij_surowe=[](){if(planowane_surowe){kfree(planowane_surowe);planowane_surowe=nullptr;}};
     // Bufor nalezy do jednego pliku; nowy plik (albo ponowiony plan) zawsze
     // otwiera strumien od poczatku.
-    if(planowane_surowe&&(planowane_offset==0||planowane_surowe_indeks!=planowane_indeks))zwolnij_surowe();
+    if(planowane_surowe&&(planowane_offset==0||planowane_surowe_indeks!=planowane_indeks))zamknij_surowe();
     if(e.skompresowany&&!planowane_surowe){
         uint32_t n=0;
         const auto* zrodlo=reinterpret_cast<const uint8_t*>(e.data);
         if(!BlobZ::rozmiar_surowy(zrodlo,e.koniec,&n)||n!=e.size||planowane_offset!=0){log_blad_pliku_instalacji(e.path,"unpack");
             zglos_blad_instalacji(InstalacjaPlikow::Etap::Zapis,InstalacjaPlikow::Przyczyna::Rozpakowanie,e.path,planowane_offset);
             pliki_instalacja_ok=false;return false;}
-        planowane_surowe=static_cast<uint8_t*>(kmalloc(n));
-        if(!planowane_surowe||!BlobZ::otworz(planowany_strumien,zrodlo,e.koniec,planowane_surowe,n)){
-            zwolnij_surowe();log_blad_pliku_instalacji(e.path,"unpack");
+        planowane_surowe=n<=bufor_rozpakowania.pojemnosc?bufor_rozpakowania.dane:nullptr;
+        if(!planowane_surowe){
+            zglos_blad_instalacji(InstalacjaPlikow::Etap::Zapis,InstalacjaPlikow::Przyczyna::Pamiec,e.path,0,0,n);
+            pliki_instalacja_ok=false;return false;
+        }
+        if(!BlobZ::otworz(planowany_strumien,zrodlo,e.koniec,planowane_surowe,n)){
+            zamknij_surowe();log_blad_pliku_instalacji(e.path,"unpack");
             zglos_blad_instalacji(InstalacjaPlikow::Etap::Zapis,InstalacjaPlikow::Przyczyna::Rozpakowanie,e.path);
             pliki_instalacja_ok=false;return false;
         }
@@ -2649,7 +2845,7 @@ bool kernel_instaluj_system_step(uint64_t* wykonane,uint32_t* pliki,uint32_t* ws
         if(!utworz_plik(e.path)){
             log_blad_pliku_instalacji(e.path,"create");
             zglos_blad_instalacji(InstalacjaPlikow::Etap::Zapis,InstalacjaPlikow::Przyczyna::Utworzenie,e.path);
-            zwolnij_surowe();pliki_instalacja_ok=false;return false;
+            zamknij_surowe();pliki_instalacja_ok=false;return false;
         }
     }
     constexpr uint32_t PORCJA=4*1024;
@@ -2664,32 +2860,32 @@ bool kernel_instaluj_system_step(uint64_t* wykonane,uint32_t* pliki,uint32_t* ws
             wypisz_log("[BSP-BLAD] Uszkodzony skompresowany blob aplikacji (CRC/Adler/rozmiar).");
             log_blad_pliku_instalacji(e.path,"unpack",planowane_offset,n);
             zglos_blad_instalacji(InstalacjaPlikow::Etap::Zapis,InstalacjaPlikow::Przyczyna::Rozpakowanie,e.path,planowane_offset,n);
-            zwolnij_surowe();(void)usun_twor(e.path);pliki_instalacja_ok=false;return false;
+            zamknij_surowe();(void)usun_twor(e.path);pliki_instalacja_ok=false;return false;
         }
     }
     if(n&&!zapisz_fragment_pliku(e.path,planowane_offset,dane+planowane_offset,n)){
         log_blad_pliku_instalacji(e.path,"write",planowane_offset,n);
         zglos_blad_instalacji(InstalacjaPlikow::Etap::Zapis,InstalacjaPlikow::Przyczyna::Zapis,e.path,planowane_offset,n);
-        zwolnij_surowe();(void)usun_twor(e.path);pliki_instalacja_ok=false;return false;
+        zamknij_surowe();(void)usun_twor(e.path);pliki_instalacja_ok=false;return false;
     }
     if(!psf_flush_cache()){
         log_blad_pliku_instalacji(e.path,"flush",planowane_offset,n);
         zglos_blad_instalacji(InstalacjaPlikow::Etap::Zapis,InstalacjaPlikow::Przyczyna::Flush,e.path,planowane_offset,n);
-        zwolnij_surowe();(void)usun_twor(e.path);pliki_instalacja_ok=false;return false;
+        zamknij_surowe();(void)usun_twor(e.path);pliki_instalacja_ok=false;return false;
     }
     // CRC calego pliku i segmentow 64 KiB z dokladnie tych bajtow, ktore zostaly zapisane.
     if(planowane_offset==0)InstalacjaPlikow::rejestr_start(rejestr_pliku_instalacji,liczba_segmentow_kontrolnych);
     InstalacjaPlikow::rejestr_dodaj(rejestr_pliku_instalacji,reinterpret_cast<const uint8_t*>(dane+planowane_offset),n,
-                                    segmenty_kontrolne,&liczba_segmentow_kontrolnych);
+                                    segmenty_kontrolne.dane,&liczba_segmentow_kontrolnych,segmenty_kontrolne.pojemnosc);
     planowane_offset+=n;planowane_bajty+=n;
     if(planowane_offset==e.size){
-        if(liczba_plikow_kontrolnych>=MAKS_PLIKOW_KONTROLNYCH){
+        if(liczba_plikow_kontrolnych>=pliki_kontrolne.pojemnosc){
             zglos_blad_instalacji(InstalacjaPlikow::Etap::Zapis,InstalacjaPlikow::Przyczyna::Limit,e.path);
             pliki_instalacja_ok=false;return false;}
         auto&k=pliki_kontrolne[liczba_plikow_kontrolnych++];
         InstalacjaPlikow::rejestr_zakoncz(rejestr_pliku_instalacji,k,e.path,e.size,
-                                          segmenty_kontrolne,&liczba_segmentow_kontrolnych);
-        zwolnij_surowe();
+                                          segmenty_kontrolne.dane,&liczba_segmentow_kontrolnych,segmenty_kontrolne.pojemnosc);
+        zamknij_surowe();
         // Zapisane bajty musza byc bajtami zrodla z chwili planowania; inaczej oczekiwane CRC weryfikacji
         // pochodziloby z pamieci zmienionej w trakcie zapisu (zrodlo != dysk != CRC).
         if(!InstalacjaPlikow::zrodlo_zgodne(e.zrodlo,k)){
@@ -2733,6 +2929,7 @@ const InstalacjaPlikow::Odczyt odczyt_weryfikacji{
 bool kernel_weryfikuj_system_start(uint64_t* razem){
     if(!pliki_instalacja_ok||!ekran_aplikacja_instalacja_ok||
        !tapety_aplikacja_instalacja_ok||liczba_plikow_kontrolnych==0)return false;
+    if(plan_sprawdzony&&liczba_plikow_kontrolnych!=planowane_liczba)return false;   // kazdy plik planu ma dane kontrolne
     uint64_t total=0;for(unsigned i=0;i<liczba_plikow_kontrolnych;++i){
         if(total>UINT64_MAX-pliki_kontrolne[i].rozmiar)return false;
         total+=pliki_kontrolne[i].rozmiar;
@@ -2744,8 +2941,8 @@ bool kernel_weryfikuj_system_start(uint64_t* razem){
 // Jedna porcja 4 KiB: rozmiar, odczyt i CRC-32 (segmentu 64 KiB i calego pliku) wzgledem zapisanych bajtow.
 // Pierwsza niezgodnosc -> diagnoza_instalacji (plik, oczekiwano/odczytano, blok, LBA) + linia [INSTALL DIAG].
 bool kernel_weryfikuj_system_step(uint64_t* wykonane,bool* gotowe){
-    const bool ok=InstalacjaPlikow::weryfikuj_krok(weryfikacja_stan,pliki_kontrolne,liczba_plikow_kontrolnych,
-        segmenty_kontrolne,odczyt_weryfikacji,weryfikacja_buf,gotowe,&diagnoza_instalacji);
+    const bool ok=InstalacjaPlikow::weryfikuj_krok(weryfikacja_stan,pliki_kontrolne.dane,liczba_plikow_kontrolnych,
+        segmenty_kontrolne.dane,odczyt_weryfikacji,weryfikacja_buf,gotowe,&diagnoza_instalacji);
     if(wykonane)*wykonane=weryfikacja_stan.bajty;
     if(ok&&gotowe&&*gotowe){
         char linia[160]="[INSTALL] VERIFY files OK: files=";size_t p=sizeof("[INSTALL] VERIFY files OK: files=")-1;

@@ -15,6 +15,8 @@ import argparse
 import re
 import sys
 
+from waliduj_iso_brb import Blad, sprawdz_rozmiar_cfg
+
 OPCJONALNE = {'zdjecia.pak', 'muzyka.pak', 'test8k.bmp'}
 RE_DZNAK = re.compile(r'^[A-Z0-9_]+$')
 WIDEO = {'800x600', '1024x768', '1280x720', '1280x800', '1366x768', '1600x900', '1920x1080', '2560x1440', '3440x1440',
@@ -118,8 +120,10 @@ def main():
         if len(x.encode()) > 256:
             blad(f'wiersz > 256 B: {x}')
     tekst = '\n'.join(w) + '\n'
-    if len(tekst.encode()) > 16384:
-        blad('plik > 16 KiB')
+    try:
+        sprawdz_rozmiar_cfg(len(tekst.encode()))
+    except Blad as e:
+        blad(str(e))
     with open(o.wyjscie, 'w', encoding='utf-8', newline='\n') as f:
         f.write(tekst)
     with open(o.mapa, 'w', encoding='utf-8', newline='\n') as f:

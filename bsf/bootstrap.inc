@@ -6,18 +6,21 @@
 void bsf_import_fonts() {
   if (!g_multiboot_info_ptr)
     return;
-  if (!zapewnij_katalog_startowy("/czcionki"))
-    return;
-  for (unsigned d = 0; d < BSF::FontDirectoryCount; ++d)
-    if (!zapewnij_katalog_startowy(BSF::FontDirectories[d].path))
+  // Planowanie instalacji niczego nie zapisuje: katalogi czcionek sa w KATALOGI_SYSTEMOWE.
+  if (!planowanie_instalacji) {
+    if (!zapewnij_katalog_startowy("/czcionki"))
       return;
+    for (unsigned d = 0; d < BSF::FontDirectoryCount; ++d)
+      if (!zapewnij_katalog_startowy(BSF::FontDirectories[d].path))
+        return;
+  }
   uint64_t mbi = g_multiboot_info_ptr;
   uint32_t total = *reinterpret_cast<const uint32_t *>(mbi);
   if (total < 16 || total > 1024 * 1024)
     return;
   unsigned count = 0;
   uint64_t bytes = 0;
-  for (uint64_t off = 8; off + 8 <= total && count < BSF::MaxFiles;) {
+  for (uint64_t off = 8; off + 8 <= total;) {
     const auto *tag = reinterpret_cast<const WpisTaguMB2 *>(mbi + off);
     if (tag->rozmiar < 8 || tag->rozmiar > total - off)
       break;
@@ -27,10 +30,17 @@ void bsf_import_fonts() {
       const char *label = reinterpret_cast<const char *>(mbi + off + 16);
       unsigned cap = tag->rozmiar - 16;
       if (label[0]=='b' && label[1]=='s' && label[2]=='f' && label[3]=='/' &&
-          end>start && end-start>BSF::MaxFile)
+          end>start && end-start>BSF::MaxFile) {
         wypisz_log("[BSF] Boot asset exceeds bounded font-file payload; skipped.");
+        blad_zrodla_planu("/czcionki");
+      }
       if (label[0] == 'b' && label[1] == 's' && label[2] == 'f' &&
           label[3] == '/' && end > start && end - start <= BSF::MaxFile) {
+        if (count >= BSF::MaxFiles) {
+          wypisz_log("[BSF] Boot asset count limit reached; rest skipped.");
+          blad_zrodla_planu("/czcionki");
+          break;
+        }
         char path[128] = "/czcionki/ttf/";
         unsigned n = 0;
         bool safe = true;
@@ -56,8 +66,10 @@ void bsf_import_fonts() {
               path, reinterpret_cast<const char *>(uintptr_t(start)),
               end - start)) { bytes += end - start; ++count; }
           else wypisz_log("[BSF] Boot asset write failed; fallback retained.");
-        } else if (safe)
-          wypisz_log("[BSF] Boot asset budget reached; skipped.");
+        } else {
+          if (safe) wypisz_log("[BSF] Boot asset budget reached; skipped.");
+          blad_zrodla_planu(safe ? path : "/czcionki");
+        }
       }
     }
     if (!tag->typ)

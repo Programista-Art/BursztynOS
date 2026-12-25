@@ -16,10 +16,13 @@ Biblioteka: waliduj(bajty_iso, oczekiwane{sciezka: sha256}) -> (bledy, raport).
 import argparse
 import hashlib
 import json
+import os
+import re
 import struct
 import sys
 
 SEKTOR = 2048
+ZRODLA_BRB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'rozruch/brb')
 
 
 class Blad(Exception):
@@ -32,6 +35,34 @@ def u16(b, o):
 
 def u32(b, o):
     return struct.unpack_from('<I', b, o)[0]
+
+
+# ------------------------------------------------------------------------------------------------- limity BPR
+def stala_brb(plik, nazwa):
+    """Wartosc stalej liczbowej wprost z naglowka BPR - bez drugiej kopii limitu, ktora moglaby sie rozjechac."""
+    with open(os.path.join(ZRODLA_BRB, plik), encoding='utf-8') as f:
+        m = re.search(rf'constexpr uint\d+_t {nazwa} = ([\d\s*ulUL]+);', f.read())
+    if not m:
+        raise Blad(f'brak stalej {nazwa} w {plik}')
+    w = 1
+    for x in m[1].split('*'):
+        w *= int(x.strip().rstrip('ulUL'))
+    return w
+
+
+def limit_odczytu_cfg():
+    """Limit, z ktorym BPR NAPRAWDE czyta BRB.CFG. Parser dopuszcza wiecej (CFG_PELNY_MAKS_ROZMIAR), ale wiekszy plik
+    jest odrzucany juz przy odczycie (BRB-E210), a BPR przechodzi na konfiguracje wbudowana, ktorej ISO nie obsluguje."""
+    with open(os.path.join(ZRODLA_BRB, 'uefi/program.cpp'), encoding='utf-8') as f:
+        m = re.search(r'wczytaj_plik_jadra\([^;]*?SCIEZKA_KONFIGURACJI\),\s*(\w+),', f.read())
+    if not m:
+        raise Blad('program.cpp: nie znaleziono limitu odczytu BRB.CFG')
+    return stala_brb('wspolne/konfiguracja.h', m[1])
+
+
+def sprawdz_rozmiar_cfg(n):
+    if not 0 < n <= limit_odczytu_cfg():
+        raise Blad(f'BRB.CFG ma {n} B, BPR czyta najwyzej {limit_odczytu_cfg()} B (BRB-E210)')
 
 
 # ------------------------------------------------------------------------------------------------- ISO9660
@@ -320,6 +351,8 @@ def waliduj(iso, oczekiwane, dopusc_grub_iso=False):
             raport['pe'] = pe_sprawdz(mapa['/efi/boot/bootx64.efi'])
         else:
             bledy.append('FAT: brak \\EFI\\BOOT\\BOOTX64.EFI')
+        if '/efi/bursztyn/brb.cfg' in mapa:
+            sprawdz_rozmiar_cfg(len(mapa['/efi/bursztyn/brb.cfg']))
         if '/boot/system_operacyjny.bin' in mapa:
             raport['jadro'] = elf_sprawdz(mapa['/boot/system_operacyjny.bin'])
     except Blad as e:
@@ -385,7 +418,24 @@ def waliduj6(iso, manifest):
     raport['wpisy'] = [{'nazwa': e['nazwa'], 'rodzaj': e['rodzaj'], 'moduly': len(e['moduly'])} for e in wpisy]
     oczekiwane = manifest['pliki_iso_modulow']
     sumy = {}
+    maks_modulow = stala_brb('wspolne/moduly_rozruchu.h', 'MODULY_MAKS')
+    maks_pliku = stala_brb('wspolne/moduly_rozruchu.h', 'MODUL_MAKS_ROZMIAR')
+    maks_lacznie = stala_brb('wspolne/moduly_rozruchu.h', 'MODULY_MAKS_LACZNIE')
+    maks_jadra = stala_brb('wspolne/elf64.h', 'ELF_MAKS_ROZMIAR_PLIKU')
+    kontrola(any(e['jadro'] for e in wpisy), 'BRB.CFG: zaden wpis nie wskazuje jadra')
     for e in wpisy:
+        kontrola(e['jadro'] or e['rodzaj'] in ('uruchom_ponownie', 'wylacz'), f'BRB.CFG: wpis {e["nazwa"]} bez jadra')
+        kontrola(len(e['moduly']) <= maks_modulow, f'BRB.CFG: wpis {e["nazwa"]} ma {len(e["moduly"])} modulow, limit {maks_modulow}')
+        rozmiary = [widziane[m[0].upper()]['rozmiar'] for m in e['moduly'] if m[0].upper() in widziane]
+        kontrola(all(0 < r <= maks_pliku for r in rozmiary) and sum(rozmiary) <= maks_lacznie,
+                 f'ISO: modul wpisu {e["nazwa"]} pusty albo ponad limit BPR')
+        j = widziane.get((e['jadro'] or '').upper())
+        if j and not j['katalog']:
+            kontrola(j['rozmiar'] <= maks_jadra, f'ISO: jadro ma {j["rozmiar"]} B, limit BPR {maks_jadra} B')
+            try:
+                elf_sprawdz(iso[j['lba'] * SEKTOR:j['lba'] * SEKTOR + j['rozmiar']])
+            except (Blad, struct.error, IndexError) as x:
+                bledy.append(f'ISO: {e["jadro"]}: {x}')
         sciezki = ([e['jadro']] if e['jadro'] else []) + [m[0] for m in e['moduly']]
         etyk = [m[1] for m in e['moduly']]
         kontrola(len(set(etyk)) == len(etyk), f'BRB.CFG: powtorzona etykieta we wpisie {e["nazwa"]}')

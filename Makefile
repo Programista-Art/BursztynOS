@@ -2825,6 +2825,25 @@ test-instalacja-host:
 	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 .installertest/test-instalacja .installertest/manifest/manifest.tsv $(ISO_DIR)/boot/zdjecia.pak .installertest
 	rm -rf .installertest/manifest
 
+# Pojemnosc planu instalatora: produkcyjne fragmenty kernel.cpp na jednorazowych obrazach, 0-641 plikow, bledy pamieci
+# i dysku (ASan/UBSan). Czesc z manifestem produkcyjnym wymaga zbudowanego $(ISO_DIR); bez niego jest pomijana jawnie.
+.PHONY: test-instalator-pojemnosc
+test-instalator-pojemnosc:
+	@mkdir -p .installertest
+	@if test -f $(ISO_DIR)/boot/grub/grub.cfg; then rm -rf .installertest/manifest-pojemnosc; \
+		$(PYTHON) narzedzia/instalator/manifest_instalacji.py $(ISO_DIR) .installertest/manifest-pojemnosc && \
+		HOST_CXX="$(HOST_CXX)" $(PYTHON) testy/test_instalator_pojemnosc.py .installertest/manifest-pojemnosc/manifest.tsv; \
+	else HOST_CXX="$(HOST_CXX)" $(PYTHON) testy/test_instalator_pojemnosc.py; fi
+
+# Pelny przebieg instalatora na hoscie: kontrola zrodel i tozsamosci dysku przed pierwszym zapisem, galeria, 640 plikow.
+# Wymaga zbudowanego $(ISO_DIR); nie uruchamia QEMU, obrazy dyskow sa jednorazowe.
+.PHONY: test-instalator-przebieg
+test-instalator-przebieg:
+	@test -f $(ISO_DIR)/boot/grub/grub.cfg || { echo "Brak $(ISO_DIR); najpierw zbuduj ISO"; exit 1; }
+	@mkdir -p .installertest && rm -rf .installertest/manifest-przebieg
+	$(PYTHON) narzedzia/instalator/manifest_instalacji.py $(ISO_DIR) .installertest/manifest-przebieg
+	HOST_CXX="$(HOST_CXX)" $(PYTHON) testy/test_instalator_przebieg.py .installertest/manifest-przebieg/manifest.tsv $(ISO_DIR)
+
 # Faza 6-R-P: wiersze '[INSTALL] progress=' instalatora niemalejace (zrodlo + pomocniki postepu; bez ISO i QEMU).
 .PHONY: test-instalator-postep-host
 test-instalator-postep-host:

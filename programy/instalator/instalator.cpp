@@ -63,6 +63,16 @@ class Wizard : public Panel {
         return "nieobsługiwany";
     }
     void line(unsigned i,const char*s){lines[i]->ustaw_tekst(s);lines[i]->pokaz();}
+    // Komunikat o opcjonalnej galerii (do 2 wierszy rozdzielonych '\n') w wierszach i oraz i+1.
+    void galeria_info(unsigned i){
+        if(state.status||!state.blad[0])return;
+        char wiersz[256]{};unsigned p=0,k=0;
+        for(;state.blad[p]&&k<2;){
+            unsigned n=0;while(state.blad[p]&&state.blad[p]!='\n')wiersz[n++]=state.blad[p++];
+            wiersz[n]=0;if(state.blad[p])++p;
+            line(i+k++,wiersz);
+        }
+    }
     const char* progress_text()const{
         switch(state.postep_etap){
             case POSTEP_GPT:return "Tworzenie tablicy GPT...";
@@ -73,7 +83,7 @@ class Wizard : public Panel {
             case POSTEP_GALERIA:return "Instalowanie galerii...";
             case POSTEP_WERYFIKACJA:return "Weryfikowanie instalacji...";
             case POSTEP_COMPLETE:return "Instalacja zakończona.";
-            default:return "Przygotowywanie dysku...";
+            default:return "Sprawdzanie plików instalacyjnych. Dysk nie jest jeszcze zmieniany...";
         }
     }
     void aktualizuj_mozliwosc_instalacji() {
@@ -151,6 +161,7 @@ class Wizard : public Panel {
                 line(5,"Rozmiar instalacji BSP2 2 GiB (2048 MiB) — system plików Bursztyn OS");
                 number(text,sizeof(text),"Pozostałe miejsce nieprzydzielone: ",state.nieprzydzielone_mib," MiB");line(6,text);
                 line(7,"Uwaga: Bursztyn OS używa tylko 2 GiB. Pozostałe miejsce nieprzydzielone.");
+                galeria_info(9);
                 next->ustaw_tekst("Potwierdź wymazanie");
             }else{
                 line(0,"OSTATECZNE POTWIERDZENIE — bezpowrotne zniszczenie danych");
@@ -182,6 +193,7 @@ class Wizard : public Panel {
         }else if(page==6){line(0,"Gotowe — instalacja zweryfikowana");progressbar->ustaw_wartosc(state.procent);progressbar->pokaz();
             line(3,"Instalacja zakończona.");line(4,"Wyłącz komputer, odłącz nośnik instalacyjny i uruchom z dysku.");
             line(5,"Rozruch: UEFI / EFI/BOOT/BOOTX64.EFI (bez zmiany NVRAM).");
+            galeria_info(6);
             line(8,"Testy QEMU nie stanowią ręcznej weryfikacji na fizycznym komputerze.");next->ustaw_tekst("Zamknij");
         }else{line(0,"Instalacja nie powiodła się.");progressbar->ustaw_wartosc(state.procent);progressbar->pokaz();
             line(3,progress_text());

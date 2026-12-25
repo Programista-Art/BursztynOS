@@ -20,6 +20,8 @@ enum class Przyczyna : uint8_t {
     Brak = 0, Limit, Katalog, Utworzenie, Rozpakowanie, Zapis, Flush,   // zapis
     BrakPliku, Rozmiar, Odczyt, Crc,                                    // weryfikacja
     ZrodloNietrwale, ZrodloZmienione,                                   // zrodlo wpisu planu (blad wewnetrzny)
+    // kontrola planu przed pierwszym zapisem (plan_instalacji.h)
+    Pamiec, PlanPusty, Sciezka, Duplikat, Konflikt, BrakKatalogu, Nieobslugiwany, BrakZrodla, BrakMiejsca, BrakWezlow,
 };
 
 // --- zrodlo wpisu planu krokowego ---
@@ -103,7 +105,9 @@ struct Rejestr {
     bool przepelnienie = false;
 };
 inline void rejestr_start(Rejestr& r, uint32_t liczba_segmentow) { r = Rejestr{}; r.pierwszy = liczba_segmentow; }
-inline void rejestr_dodaj(Rejestr& r, const uint8_t* d, uint32_t n, uint32_t* segmenty, uint32_t* liczba_segmentow) {
+// `pojemnosc`: liczba elementow tablicy `segmenty`.
+inline void rejestr_dodaj(Rejestr& r, const uint8_t* d, uint32_t n, uint32_t* segmenty, uint32_t* liczba_segmentow,
+                          uint32_t pojemnosc = MAKS_SEGMENTOW) {
     r.crc = crc32_dalej(r.crc, d, n);
     while (n) {
         uint32_t k = SEGMENT - r.w_segmencie;
@@ -111,16 +115,16 @@ inline void rejestr_dodaj(Rejestr& r, const uint8_t* d, uint32_t n, uint32_t* se
         r.crc_segmentu = crc32_dalej(r.crc_segmentu, d, k);
         r.w_segmencie += k; d += k; n -= k;
         if (r.w_segmencie == SEGMENT) {
-            if (*liczba_segmentow < MAKS_SEGMENTOW && segmenty) segmenty[(*liczba_segmentow)++] = ~r.crc_segmentu, ++r.segmentow;
+            if (*liczba_segmentow < pojemnosc && segmenty) segmenty[(*liczba_segmentow)++] = ~r.crc_segmentu, ++r.segmentow;
             else r.przepelnienie = true;
             r.crc_segmentu = ~0u; r.w_segmencie = 0;
         }
     }
 }
 inline void rejestr_zakoncz(Rejestr& r, Kontrolny& k, const char* sciezka, uint32_t rozmiar,
-                            uint32_t* segmenty, uint32_t* liczba_segmentow) {
+                            uint32_t* segmenty, uint32_t* liczba_segmentow, uint32_t pojemnosc = MAKS_SEGMENTOW) {
     if (r.w_segmencie) {
-        if (*liczba_segmentow < MAKS_SEGMENTOW && segmenty) segmenty[(*liczba_segmentow)++] = ~r.crc_segmentu, ++r.segmentow;
+        if (*liczba_segmentow < pojemnosc && segmenty) segmenty[(*liczba_segmentow)++] = ~r.crc_segmentu, ++r.segmentow;
         else r.przepelnienie = true;
     }
     kopiuj(k.sciezka, sizeof(k.sciezka), sciezka);
@@ -234,6 +238,11 @@ inline const char* token_przyczyny(Przyczyna p) {
     case Przyczyna::BrakPliku: return "missing"; case Przyczyna::Rozmiar: return "size-mismatch";
     case Przyczyna::Odczyt: return "read-error"; case Przyczyna::Crc: return "crc-mismatch";
     case Przyczyna::ZrodloNietrwale: return "transient-source"; case Przyczyna::ZrodloZmienione: return "source-changed";
+    case Przyczyna::Pamiec: return "no-memory"; case Przyczyna::PlanPusty: return "empty-plan";
+    case Przyczyna::Sciezka: return "invalid-path"; case Przyczyna::Duplikat: return "duplicate-path";
+    case Przyczyna::Konflikt: return "file-directory-conflict"; case Przyczyna::BrakKatalogu: return "missing-parent";
+    case Przyczyna::Nieobslugiwany: return "unsupported-entry"; case Przyczyna::BrakZrodla: return "missing-source";
+    case Przyczyna::BrakMiejsca: return "no-space"; case Przyczyna::BrakWezlow: return "no-inodes";
     default: return "none";
     }
 }
@@ -251,6 +260,16 @@ inline const char* opis_przyczyny(Przyczyna p) {
     case Przyczyna::Crc: return "niezgodna zawartość (CRC-32)";
     case Przyczyna::ZrodloNietrwale: return "dane źródłowe w pamięci tymczasowej (błąd wewnętrzny instalatora)";
     case Przyczyna::ZrodloZmienione: return "dane źródłowe zmieniły się podczas zapisu (błąd wewnętrzny instalatora)";
+    case Przyczyna::Pamiec: return "za mało wolnej pamięci RAM";
+    case Przyczyna::PlanPusty: return "plan instalacji jest pusty";
+    case Przyczyna::Sciezka: return "niedozwolona ścieżka docelowa";
+    case Przyczyna::Duplikat: return "ścieżka docelowa powtarza się w planie";
+    case Przyczyna::Konflikt: return "ta sama nazwa oznacza plik i katalog";
+    case Przyczyna::BrakKatalogu: return "brak katalogu docelowego w planie";
+    case Przyczyna::Nieobslugiwany: return "nieobsługiwany wpis planu";
+    case Przyczyna::BrakZrodla: return "brak albo uszkodzenie pliku źródłowego";
+    case Przyczyna::BrakMiejsca: return "za mało miejsca na dysku docelowym";
+    case Przyczyna::BrakWezlow: return "za dużo plików i katalogów dla dysku docelowego";
     default: return "nieznany błąd";
     }
 }
@@ -279,7 +298,9 @@ inline void linia_logu(const Diagnoza& d, char* out, size_t cap) {
     w.t(" object="); w.sciezka(d.sciezka, 100);
     if (d.liczba_plikow && d.indeks_pliku < d.liczba_plikow) { w.t(" file="); w.u(d.indeks_pliku + 1); w.t("/"); w.u(d.liczba_plikow); }
     const bool crc = d.przyczyna == Przyczyna::Crc || d.przyczyna == Przyczyna::ZrodloZmienione;
-    if (d.przyczyna == Przyczyna::Rozmiar || d.przyczyna == Przyczyna::BrakPliku || crc || d.przyczyna == Przyczyna::Odczyt) {
+    const bool granica = d.oczekiwano && (d.przyczyna == Przyczyna::Limit || d.przyczyna == Przyczyna::BrakMiejsca ||
+                                          d.przyczyna == Przyczyna::BrakWezlow);
+    if (granica || d.przyczyna == Przyczyna::Rozmiar || d.przyczyna == Przyczyna::BrakPliku || crc || d.przyczyna == Przyczyna::Odczyt) {
         w.t(" expected="); crc ? w.x(d.oczekiwano) : w.u(d.oczekiwano);
         w.t(" actual="); crc ? w.x(d.odczytano) : w.u(d.odczytano);
     }
@@ -306,7 +327,8 @@ inline void linia_logu(const Diagnoza& d, char* out, size_t cap) {
 // pelny rekord (CRC, LBA, ponowny odczyt, czasy) jest tylko w logu szeregowym (linia_logu).
 inline void opisz(const Diagnoza& d, char* out, size_t cap) {
     Pisarz w(out, cap);
-    w.t(d.etap == Etap::Weryfikacja ? "Weryfikacja plików systemowych" : "Zapis plików systemowych");
+    w.t(d.etap == Etap::Weryfikacja ? "Weryfikacja plików systemowych"
+        : d.etap == Etap::Plan ? "Plan instalacji odrzucony, dysk bez zmian" : "Zapis plików systemowych");
     if (d.liczba_plikow && d.indeks_pliku < d.liczba_plikow) {
         w.t(" (plik "); w.u(d.indeks_pliku + 1); w.t(" z "); w.u(d.liczba_plikow); w.t(")");
     }
@@ -314,7 +336,13 @@ inline void opisz(const Diagnoza& d, char* out, size_t cap) {
     const size_t pierwsza = w.p;
     w.t(opis_przyczyny(d.przyczyna));
     if (out && pierwsza < w.p && out[pierwsza] >= 'a' && out[pierwsza] <= 'z') out[pierwsza] = char(out[pierwsza] - 'a' + 'A');
-    if (d.przyczyna == Przyczyna::Rozmiar) { w.t(" ("); w.u(d.odczytano); w.t(" zamiast "); w.u(d.oczekiwano); w.t(" B)"); }
+    if (d.przyczyna == Przyczyna::Limit && d.oczekiwano) { w.t(" ("); w.u(d.oczekiwano); w.t(" plików)"); }
+    else if (d.przyczyna == Przyczyna::BrakMiejsca && d.oczekiwano) {
+        const uint64_t mib = 1024u * 1024u;
+        w.t(" (potrzeba "); w.u((d.oczekiwano + mib - 1) / mib); w.t(" MiB, dostępne "); w.u(d.odczytano / mib); w.t(" MiB)");
+    } else if (d.przyczyna == Przyczyna::BrakWezlow) {
+        w.t(" (potrzeba "); w.u(d.oczekiwano); w.t(", dostępne "); w.u(d.odczytano); w.t(")");
+    } else if (d.przyczyna == Przyczyna::Rozmiar) { w.t(" ("); w.u(d.odczytano); w.t(" zamiast "); w.u(d.oczekiwano); w.t(" B)"); }
     else if (d.dlugosc && d.przyczyna != Przyczyna::BrakPliku) {
         const uint64_t a = d.offset / 4096u, b = (d.offset + d.dlugosc - 1) / 4096u;
         if (a == b) { w.t(", blok "); w.u(a); } else { w.t(", bloki "); w.u(a); w.t("–"); w.u(b); }
