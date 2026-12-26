@@ -6,6 +6,12 @@ namespace brb {
 
 namespace {
 
+#if defined(BRB_ZAINSTALOWANY_8R0)
+constexpr bool CEL_NA_DYSKU_STARTOWYM = false;
+#else
+constexpr bool CEL_NA_DYSKU_STARTOWYM = true;
+#endif
+
 constexpr EFI_GUID GUID_DP = EFI_DEVICE_PATH_PROTOCOL_GUID;
 constexpr EFI_GUID GUID_BIO = EFI_BLOCK_IO_PROTOCOL_GUID;
 constexpr EFI_GUID GUID_SFS = EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID;
@@ -55,7 +61,7 @@ void log_guid(LogSzeregowy& log, const Guid& g) {
 }
 
 BladCelu porazka(LogSzeregowy& log, BladCelu b, const char* szczegol = nullptr) {
-    log.tekst("[BRB] 8R0: ODMOWA celu - ");
+    log.tekst(ZAINST_LOG "ODMOWA celu - ");
     log.tekst(opis_bledu_celu(b));
     if (szczegol) {
         log.tekst(" (");
@@ -73,7 +79,7 @@ BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, con
     brb_memset(wy, 0, sizeof(*wy));
     if (!bs || !bs->HandleProtocol || !bs->LocateHandleBuffer || !bs->FreePool || !urz_brb)
         return porazka(log, BladCelu::Firmware);
-    log.tekst("[BRB] 8R0: cel dysk=");
+    log.tekst(ZAINST_LOG "cel dysk=");
     log_guid(log, g_dysk);
     log.tekst(" esp=");
     log_guid(log, g_esp);
@@ -89,6 +95,7 @@ BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, con
     EFI_BLOCK_IO_PROTOCOL* bio_celu = nullptr;
     UINT32 media = 0;
     uint32_t pasujace = 0;
+    bool na_startowym = false;
     SciezkaUrzadzenia sd{};
     for (UINTN i = 0; i < bio_u.n; ++i) {
         VOID* p = nullptr;
@@ -108,10 +115,11 @@ BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, con
         UINT8 sciezka_kand[DP_MAKS_DLUGOSC];
         SciezkaUrzadzenia sk;
         if (!sciezka(bs, bio_u.h[i], sciezka_kand, &sk)) return porazka(log, BladCelu::SciezkaBrb, "dysk celu bez sciezki");
-        if (sciezka_prefiks(sciezka_kand, sk.dlugosc_bez_konca, g_sciezka_brb, sb.dlugosc_bez_konca))
-            return porazka(log, BladCelu::DyskJestNosnikiemBrb);
+        const bool startowy = sciezka_prefiks(sciezka_kand, sk.dlugosc_bez_konca, g_sciezka_brb, sb.dlugosc_bez_konca);
+        if (!CEL_NA_DYSKU_STARTOWYM && startowy) return porazka(log, BladCelu::DyskJestNosnikiemBrb);
         ++pasujace;
         if (pasujace > 1) return porazka(log, BladCelu::WieleDyskow);
+        na_startowym = startowy;
         wy->dysk = bio_u.h[i];
         wy->gpt = n;
         bio_celu = bio;
@@ -119,7 +127,7 @@ BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, con
         sd = sk;
         brb_memcpy(g_sciezka_dysku, sciezka_kand, sk.dlugosc_bez_konca + 4);
     }
-    log.tekst("[BRB] 8R0: nosniki 512 B=");
+    log.tekst(ZAINST_LOG "nosniki 512 B=");
     log.dziesietnie(wy->dyski_zbadane);
     log.tekst(" z GPT=");
     log.dziesietnie(wy->dyski_gpt);
@@ -127,13 +135,14 @@ BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, con
     log.dziesietnie(pasujace);
     log.znak('\n');
     if (pasujace == 0) return porazka(log, BladCelu::BrakDysku);
+    if (CEL_NA_DYSKU_STARTOWYM && !na_startowym) return porazka(log, BladCelu::DyskNieStartowy);
 
     // ---- 3. tablica wpisow ----
     if (!czytaj(bio_celu, media, wy->gpt.lba_wpisow, wy->gpt.bloki_tablicy, g_tablica))
         return porazka(log, BladCelu::Odczyt, "tablica wpisow GPT");
     wy->blad_gpt = znajdz_partycje_celu(g_tablica, sizeof(g_tablica), wy->gpt, g_esp, g_bsp, &wy->esp, &wy->bsp_partycja);
     if (wy->blad_gpt != BladGpt::Brak) return porazka(log, BladCelu::Gpt, opis_bledu_gpt(wy->blad_gpt));
-    log.tekst("[BRB] 8R0: GPT poprawny ESP LBA ");
+    log.tekst(ZAINST_LOG "GPT poprawny ESP LBA ");
     log.dziesietnie(wy->esp.pierwszy);
     log.tekst("-");
     log.dziesietnie(wy->esp.ostatni);
@@ -147,7 +156,7 @@ BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, con
     if (!czytaj(bio_celu, media, LBA_STANU_0, 1, g_stan[0]) || !czytaj(bio_celu, media, LBA_STANU_1, 1, g_stan[1]))
         return porazka(log, BladCelu::Odczyt, "sektory stanu LBA 2046/2047");
     wy->stan = rozstrzygnij_stan(g_stan[0], g_stan[1]);
-    log.tekst("[BRB] 8R0: stan kopie_poprawne=");
+    log.tekst(ZAINST_LOG "stan kopie_poprawne=");
     log.dziesietnie(wy->stan.kopie_poprawne);
     log.tekst(" generacja=");
     log.dziesietnie(wy->stan.generacja);
@@ -175,6 +184,8 @@ BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, con
             wy->esp_sfs = sfs_u.h[i];
         }
         if (ile == 0) return porazka(log, BladCelu::BrakEsp);
+        // BPR i jego BRB.CFG musza pochodzic z tej samej ESP, z ktorej czytane bedzie jadro.
+        if (CEL_NA_DYSKU_STARTOWYM && wy->esp_sfs != urz_brb) return porazka(log, BladCelu::EspNieStartowa);
     }
     // ---- 6. BSP2 (partycja Block I/O tego samego dysku) ----
     uint32_t ile_bsp = 0;
@@ -190,7 +201,7 @@ BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, con
         wy->bsp = bio_u.h[i];
     }
     if (ile_bsp == 0) return porazka(log, BladCelu::BrakBsp);
-    log.linia("[BRB] 8R0: cel zidentyfikowany jednoznacznie (dysk, ESP przez SFS, BSP2 na tym samym dysku)");
+    log.linia(ZAINST_LOG "cel zidentyfikowany jednoznacznie (dysk, ESP przez SFS, BSP2 na tym samym dysku)");
     return BladCelu::Brak;
 }
 
@@ -202,6 +213,8 @@ const char* opis_bledu_celu(BladCelu b) {
         case BladCelu::BrakDysku: return "brak dysku z GPT o dysk_guid";
         case BladCelu::WieleDyskow: return "wiecej niz jeden dysk o dysk_guid";
         case BladCelu::DyskJestNosnikiemBrb: return "dysk o dysk_guid jest nosnikiem BRB";
+        case BladCelu::DyskNieStartowy: return "dysk o dysk_guid nie jest dyskiem, z ktorego wystartowal BPR";
+        case BladCelu::EspNieStartowa: return "BPR nie wystartowal z partycji esp_guid";
         case BladCelu::Gpt: return "GPT dysku celu";
         case BladCelu::Odczyt: return "odczyt Block I/O nieudany";
         case BladCelu::Stan: return "stan rozruchu";

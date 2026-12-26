@@ -1,6 +1,6 @@
 /*
- * BRB - EKSPERYMENTALNA Faza 8-R0: czyste (bez firmware) elementy rozruchu ZAINSTALOWANEGO systemu z osobnego
- * nosnika BRB. Wspolne dla obrazu UEFI (wariant BRB_ZAINSTALOWANY_8R0) i testow hosta.
+ * BRB - czyste (bez firmware) elementy rozruchu ZAINSTALOWANEGO systemu: z dysku startowego (program produkcyjny)
+ * i z osobnego nosnika (historyczny wariant 8-R0). Wspolne dla obrazu UEFI i testow hosta.
  *
  *   - GUID tekstowy (8-4-4-4-12, male litery hex) <-> postac dyskowa GPT (pierwsze trzy pola little-endian);
  *   - skrot SHA-256 zapisany jako 64 male litery hex (zerowy skrot odrzucany);
@@ -12,7 +12,7 @@
  *     sektory stanu rozruchu LBA 2046/2047 poza kazda partycja;
  *   - stan rozruchu (jadro/aktualizacja/aktualizacja_rozruch.h - ta sama walidacja rekordu i wybor kopii) w trybie
  *     TYLKO DO ODCZYTU: rownej generacji z roznymi bajtami nie rozstrzygamy (niejednoznacznosc), slot oczekujacy
- *     (aktywacja, licznik prob, rollback) jest NIEOBSLUGIWANY w 8-R0 - odmowa zamiast wyboru A;
+ *     (aktywacja, licznik prob, rollback) jest NIEOBSLUGIWANY - odmowa zamiast wyboru A;
  *   - sciezka urzadzenia (UEFI 10.3): ograniczony spacer, porownanie prefiksow, wezel Media/Hard Drive (4/1, 42 B)
  *     z podpisem GUID partycji GPT.
  */
@@ -43,7 +43,7 @@ extern const Guid GUID_TYP_ESP;   // C12A7328-F81F-11D2-BA4B-00A0C93EC93B
 extern const Guid GUID_TYP_BSP;   // B21FE73C-0414-4585-BD07-8AB4980F9C88 (partycja Bursztyn OS, instalator)
 
 // ---- GPT -------------------------------------------------------------------------------------------------------
-constexpr uint32_t GPT_BLOK = 512;              // 8-R0: wylacznie sektory 512 B (4Kn nieobslugiwane)
+constexpr uint32_t GPT_BLOK = 512;              // wylacznie sektory 512 B (4Kn nieobslugiwane)
 constexpr uint32_t GPT_WPIS = 128;
 constexpr uint32_t GPT_MAKS_WPISOW = 128;
 constexpr uint32_t GPT_MAKS_TABLICA = GPT_WPIS * GPT_MAKS_WPISOW;   // 16 KiB
@@ -108,7 +108,7 @@ enum class BladStanu : uint8_t {
     Brak = 0,
     ObieKopieUszkodzone,
     Niejednoznaczny,         // rowna generacja, rozne bajty - zadnego rozstrzygania na korzysc A
-    SlotOczekujacy,          // slot oczekujacy A/B (aktywacja/licznik/rollback) - NIEOBSLUGIWANY w 8-R0
+    SlotOczekujacy,          // slot oczekujacy A/B (aktywacja/licznik/rollback) - NIEOBSLUGIWANY
 };
 
 struct WynikStanu {

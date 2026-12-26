@@ -6,8 +6,8 @@ Uklad (docs/brb/faza-6-pelne-srodowisko-live.md, "Struktura ISO"):
              \\EFI\\BURSZTYN\\BRB.CFG (pelny format). Zadnych kopii jadra ani modulow w efi.img.
   ISO 9660 poziom 3 + Rock Ridge (nazwy podstawowe = d-znaki, czytane przez BRB; RR dla innych czytnikow):
     /BOOT/SYSTEM_OPERACYJNY.BIN (jadro 4C-S2), /BOOT/TAPETY.PAK, /BOOT/USTAWIENIA.BUR, /BOOT/PULPIT/*.BMP,
-    /BOOT/ZDJECIA.PAK, /BOOT/INSTALLER/BOOTX64.EFI (ladunek instalatora = GRUB standalone - NIE lancuch rozruchu
-    Live), /CZCIONKI/{TTF,OTF}/*, oraz pliki informacyjne jak w produkcji (licenses/, ikonki/, dane/sponsorze/).
+    /BOOT/ZDJECIA.PAK, ladunek instalatora (--instalator-natywny: /BOOT/INSTALLER/BPRX64.EFI = ten sam BPR co w efi.img
+    i MANIFEST.TXT z rozmiarami i SHA-256; --instalator-efi, starszy: /BOOT/INSTALLER/BOOTX64.EFI = GRUB standalone), /CZCIONKI/{TTF,OTF}/*, oraz pliki informacyjne jak w produkcji (licenses/, ikonki/, dane/sponsorze/).
   Zestaw modulow i plikow pochodzi z PRODUKCYJNYCH skryptow pakujacych uruchomionych na izolowanym stagingu.
 Determinizm: SOURCE_DATE_EPOCH, mkfs.fat --invariant, daty plikow = epoka, xorriso z data modyfikacji i uid/gid 0.
 Wylacznie .brb-build/6/. Staging jest usuwany po budowie (zawartosc w ISO; SHA kazdego pliku w manifescie).
@@ -39,6 +39,17 @@ menuentry "Bursztyn OS Instalator" {
     boot
 }
 '''
+
+
+GRUB_INST = '    module2 /boot/installer/BOOTX64.EFI installer.efi\n'
+NATYWNY_INST = ('    module2 /boot/installer/BPRX64.EFI installer.brb\n'
+                '    module2 /boot/installer/MANIFEST.TXT installer.manifest\n')
+
+
+def manifest_ladunku(brb, jadro):
+    """Modul installer.manifest; dokladna postac czytana przez jadro/gui/rozruch_natywny.h (czytaj_manifest)."""
+    return (f'BURSZTYN-ROZRUCH 1\nbpr {os.path.getsize(brb)} {sha(brb)}\n'
+            f'jadro {os.path.getsize(jadro)} {sha(jadro)}\n')
 
 
 def sha(p):
@@ -89,7 +100,9 @@ def main():
     a.add_argument('--brb', required=True)
     a.add_argument('--jadro', required=True)
     a.add_argument('--tapety', required=True)
-    a.add_argument('--instalator-efi', required=True)
+    g = a.add_mutually_exclusive_group(required=True)
+    g.add_argument('--instalator-natywny', action='store_true', help='instalator zapisuje na dysk BPR z tego ISO (bez GRUB)')
+    g.add_argument('--instalator-efi', help='starszy ladunek: GRUB standalone')
     a.add_argument('--katalog', required=True)
     a.add_argument('--iso', required=True)
     a.add_argument('--epoka', type=int, required=True)
@@ -116,7 +129,7 @@ def main():
         raise SystemExit('zbuduj_iso_brb6: BLAD: ISO musi lezec w katalogu wyjsciowym i nie moze byc BursztynOS.iso')
     if os.path.exists(iso) and not os.access(iso, os.W_OK):
         raise SystemExit(f'zbuduj_iso_brb6: BLAD: {iso} jest tylko do odczytu - odmowa nadpisania')
-    for p in (o.brb, o.jadro, o.tapety, o.instalator_efi):
+    for p in (o.brb, o.jadro, o.tapety, *([o.instalator_efi] if o.instalator_efi else [])):
         if not os.path.isfile(p):
             raise SystemExit(f'zbuduj_iso_brb6: BLAD: brak pliku wejsciowego {p}')
     env = dict(os.environ, SOURCE_DATE_EPOCH=str(o.epoka), MTOOLS_SKIP_CHECK='1', LC_ALL='C', PYTHONHASHSEED='0')
@@ -127,11 +140,16 @@ def main():
     os.makedirs(os.path.join(st, 'boot', 'grub'))
     os.makedirs(os.path.join(st, 'boot', 'installer'))
     with open(os.path.join(st, 'boot', 'grub', 'grub.cfg'), 'w') as f:
-        f.write(SZABLON)
+        f.write(SZABLON.replace(GRUB_INST, NATYWNY_INST) if o.instalator_natywny else SZABLON)
     # Kopie (nie dowiazania): daty plikow drzewa ISO sa ustawiane na epoke - zrodla nie moga byc zmieniane.
     shutil.copyfile(o.jadro, os.path.join(st, 'boot', 'system_operacyjny.bin'))
     shutil.copyfile(o.tapety, os.path.join(st, 'boot', 'tapety.pak'))
-    shutil.copyfile(o.instalator_efi, os.path.join(st, 'boot', 'installer', 'BOOTX64.EFI'))
+    if o.instalator_natywny:
+        shutil.copyfile(o.brb, os.path.join(st, 'boot', 'installer', 'BPRX64.EFI'))
+        with open(os.path.join(st, 'boot', 'installer', 'MANIFEST.TXT'), 'w', newline='\n') as f:
+            f.write(manifest_ladunku(o.brb, o.jadro))
+    else:
+        shutil.copyfile(o.instalator_efi, os.path.join(st, 'boot', 'installer', 'BOOTX64.EFI'))
     log = []
     cfg_grub = os.path.join(st, 'boot', 'grub', 'grub.cfg')
     for s in SKRYPTY:
@@ -220,7 +238,8 @@ def main():
         'pliki_iso_modulow': pliki,
         'pliki_iso_informacyjne': dodatkowe,
         'zrodla': {'brb': o.brb, 'jadro': o.jadro, 'jadro_sha256': sha(o.jadro), 'tapety': o.tapety,
-                   'instalator_efi': o.instalator_efi, 'instalator_efi_sha256': sha(o.instalator_efi)},
+                   'instalator': 'natywny' if o.instalator_natywny else 'grub', 'instalator_efi': o.instalator_efi or o.brb,
+                   'instalator_efi_sha256': sha(o.instalator_efi or o.brb)},
         'muzyka_w_iso': env['MUZYKA_W_ISO'],
         'fikstura_testowa': fikstura,
         'log': log,

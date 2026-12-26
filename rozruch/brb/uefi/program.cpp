@@ -6,10 +6,8 @@
 #include "../wspolne/pamiec_podstawowa.h"
 #include "../wspolne/utf8.h"
 #include "../wspolne/wersja.h"
-#if defined(BRB_ZAINSTALOWANY_8R0)
 #include "cel_zainstalowany.h"
 #include "../wspolne/sha256.h"
-#endif
 
 namespace brb {
 
@@ -483,9 +481,8 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         return pokaz_blad(k, log, "Akcja niedostępna (brak ResetSystem).",
                           "Oprogramowanie układowe nie wykonało polecenia. Użyj przycisku zasilania.");
     }
-#if defined(BRB_ZAINSTALOWANY_8R0)
     EFI_HANDLE urzadzenie_jadra = zaladowany->DeviceHandle;
-    // Eksperymentalna Faza 8-R0: system zainstalowany. Cel i stan TYLKO DO ODCZYTU; jadro z ESP celu (SFS, tryb
+    // System zainstalowany. Cel i stan TYLKO DO ODCZYTU; jadro z ESP celu (SFS, tryb
     // READ), skrot calego pliku sprawdzany przed ELF. Kazda niezgodnosc = odmowa, bez wyboru domyslnego.
     const uint8_t* oczekiwany_skrot = nullptr;
     if (cfg.rodzaj == RodzajWpisu::Zainstalowany) {
@@ -499,8 +496,10 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         Tekst l8;
         if (bc != BladCelu::Brak) {
             stan.status_jadra = EFI_NOT_FOUND;
-            l8.dodaj("Błąd celu 8-R0: ").dodaj(opis_bledu_celu(bc)).dodaj(". Jądro nie zostało uruchomione.");
-            return wypisz(k, l8.b);
+            l8.dodaj("Błąd dysku systemowego: ").dodaj(opis_bledu_celu(bc)).dodaj(".");
+            const EFI_STATUS sc = pokaz_blad(k, log, l8.b, "Nie można jednoznacznie wskazać dysku zainstalowanego systemu.");
+            if (EFI_ERROR(sc)) return sc;
+            return wypisz(k, "Jądro nie zostało uruchomione.");
         }
         const uint8_t slot = cel.stan.slot;
         const int w_linii = slot_w_linii(cfg.linia);
@@ -518,12 +517,30 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
                 ++cfg.liczba_parametrow;
             }
         }
+#if !defined(BRB_ZAINSTALOWANY_8R0)
+        // Jadro montuje dokladnie te partycje BSP2, ktora BPR znalazl na dysku startowym (a nie pierwsza kompletna).
+        // Parametr dodaje wylacznie BPR: w BRB.CFG jest niedozwolony.
+        if (!odmowa) {
+            static const char klucz[] = " bursztyn.bsp=";
+            uint32_t n = 0;
+            while (n <= CFG_MAKS_PARAMETRY_B && cfg.linia[n]) ++n;
+            if (n + sizeof(klucz) - 1 + GUID_TEKST > CFG_MAKS_PARAMETRY_B) {
+                odmowa = "linia polecen za dluga na bursztyn.bsp";
+            } else {
+                for (uint32_t q = 0; klucz[q]; ++q) cfg.linia[n++] = klucz[q];
+                guid_na_tekst(cel.bsp_partycja.unikalny, cfg.linia + n);
+                ++cfg.liczba_parametrow;
+            }
+        }
+#endif
         if (odmowa) {
-            log.tekst("[BRB] 8R0: ODMOWA - ");
+            log.tekst(ZAINST_LOG "ODMOWA - ");
             log.linia(odmowa);
             stan.status_jadra = EFI_NOT_FOUND;
-            l8.dodaj("Błąd 8-R0: ").dodaj(odmowa).dodaj(". Jądro nie zostało uruchomione.");
-            return wypisz(k, l8.b);
+            l8.dodaj("Błąd systemu zainstalowanego: ").dodaj(odmowa).dodaj(".");
+            const EFI_STATUS so = pokaz_blad(k, log, l8.b, "Konfiguracja nie pasuje do stanu zainstalowanego systemu.");
+            if (EFI_ERROR(so)) return so;
+            return wypisz(k, "Jądro nie zostało uruchomione.");
         }
         const char* sciezka = slot ? "\\boot\\jadro_b.bin" : "\\boot\\jadro_a.bin";
         uint32_t q = 0;
@@ -536,7 +553,7 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         cfg.zrodlo_iso = false;
         oczekiwany_skrot = e.sha256_slotu[slot];
         urzadzenie_jadra = cel.esp_sfs;
-        log.tekst("[BRB] 8R0: slot=");
+        log.tekst(ZAINST_LOG "slot=");
         log.znak(slot ? 'B' : 'A');
         log.tekst(" jadro=");
         log.tekst(cfg.jadro);
@@ -544,7 +561,6 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         log.tekst(cfg.linia);
         log.linia("\"");
     }
-#endif
     if (cfg.zrodlo_iso) {
         // Faza 6: jadro i moduly z ISO 9660 urzadzenia nadrzednego. Brak jednoznacznej identyfikacji = odmowa
         // (bez przeszukiwania innych urzadzen i bez powrotu do konfiguracji wbudowanej).
@@ -563,13 +579,8 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
     BuforJadra bufor{0, 0, 0};
     const WynikPliku wp = cfg.zrodlo_iso
         ? wczytaj_plik_iso(g_nosnik, cfg.jadro, ELF_MAKS_ROZMIAR_PLIKU, &bufor, log)
-#if defined(BRB_ZAINSTALOWANY_8R0)
         : wczytaj_plik_jadra(bs, urzadzenie_jadra, reinterpret_cast<const CHAR16*>(cfg.jadro16),
                              ELF_MAKS_ROZMIAR_PLIKU, &bufor, log, 0, cfg.jadro);
-#else
-        : wczytaj_plik_jadra(bs, zaladowany->DeviceHandle, reinterpret_cast<const CHAR16*>(cfg.jadro16),
-                             ELF_MAKS_ROZMIAR_PLIKU, &bufor, log, 0, cfg.jadro);
-#endif
     stan.blad_pliku = wp.blad;
     Tekst linia;
     if (wp.blad != BladPliku::Brak) {
@@ -605,7 +616,6 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
     log.tekst(" strony=");
     log.dziesietnie(bufor.strony);
     log.linia(" (EfiLoaderData, tymczasowy)");
-#if defined(BRB_ZAINSTALOWANY_8R0)
     if (oczekiwany_skrot) {
         uint8_t skrot[SHA256_ROZMIAR];
         sha256(bufor.dane(), bufor.rozmiar, skrot);
@@ -616,18 +626,20 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
             hx[2 * q + 1] = H[skrot[q] & 15];
         }
         hx[2 * SHA256_ROZMIAR] = 0;
-        log.tekst("[BRB] 8R0: SHA-256 jadra (caly plik) = ");
+        log.tekst(ZAINST_LOG "SHA-256 jadra (caly plik) = ");
         log.linia(hx);
         if (!sha256_rowne(skrot, oczekiwany_skrot)) {
             zwolnij_bufor_jadra(bs, &bufor);
             stan.bufor_zwolniony = true;
             stan.status_jadra = EFI_BLAD(26);   // EFI_SECURITY_VIOLATION
-            log.linia("[BRB] 8R0: ODMOWA - skrot jadra niezgodny z przypietym (przed parsowaniem ELF)");
-            return wypisz(k, "Błąd: skrót SHA-256 jądra niezgodny z przypiętym. Jądro nie zostało uruchomione.");
+            log.linia(ZAINST_LOG "ODMOWA - skrot jadra niezgodny z przypietym (przed parsowaniem ELF)");
+            const EFI_STATUS ss = pokaz_blad(k, log, "Skrót SHA-256 jądra jest niezgodny z zapisanym przy instalacji.",
+                                             "Plik jądra na dysku jest uszkodzony albo podmieniony.");
+            if (EFI_ERROR(ss)) return ss;
+            return wypisz(k, "Jądro nie zostało uruchomione.");
         }
-        log.linia("[BRB] 8R0: skrot jadra zgodny z przypietym - dalej walidacja ELF i kontrakt natywny");
+        log.linia(ZAINST_LOG "skrot jadra zgodny z przypietym - dalej walidacja ELF i kontrakt natywny");
     }
-#endif
 
     PlanLadowania plan;
     const WynikElf we = zbuduj_plan_ladowania(bufor.dane(), bufor.rozmiar, POLITYKA_JADRA_BURSZTYN, &plan);

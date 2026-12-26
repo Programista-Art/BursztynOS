@@ -3992,7 +3992,16 @@ extern "C" [[noreturn]] void kernel_main_natywny(const KontraktPamieci::Kontrakt
     Storage::Partition boot_partition{};
     if(instalator_system_zainstalowany()){
         bool found=false;
-        for(uint32_t i=0;blokowy_znajdz_bsp(i,&boot_partition);++i){
+        if(const uint8_t* guid=instalator_bsp_wymagany()){
+            // BPR wskazal partycje z dysku startowego: bez niej, z jej klonem albo bez ukonczenia system nie startuje.
+            uint32_t liczba=0;
+            if(blokowy_znajdz_bsp_guid(guid,&boot_partition,&liczba)){
+                psf_ustaw_partycje(&boot_partition);
+                inicjalizuj_psf(reinterpret_cast<void*>(ADRES_RAM_DYSKU_PSF),ROZMIAR_RAM_DYSKU_PSF);
+                found=psf_weryfikuj_dysk();
+            }
+            if(liczba>1)zatrzymaj_start("Wiecej niz jeden dysk ma partycje systemowa wskazana przez BPR. Odlacz kopie dysku.");
+        }else for(uint32_t i=0;blokowy_znajdz_bsp(i,&boot_partition);++i){
             psf_ustaw_partycje(&boot_partition);
             inicjalizuj_psf(reinterpret_cast<void*>(ADRES_RAM_DYSKU_PSF),ROZMIAR_RAM_DYSKU_PSF);
             if(psf_weryfikuj_dysk()){found=true;break;}

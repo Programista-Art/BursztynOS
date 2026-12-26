@@ -67,7 +67,8 @@ Nigdy: `bursztyn.installed`, `bursztyn.slot`, `bursztyn.awaria_slotu`, `bursztyn
 ### 2.3. Zasoby wymagane nie mogą zostać osłabione ani pominięte
 Polityka BRB (oba formaty): `opcjonalny` wyłącznie dla `zdjecia.pak`, `muzyka.pak`, `test8k.bmp` (specyfikacja §7);
 wpis `system`/`instalator` musi zawierać wymagane `tapety.pak` (Faza 5: tylko ten), a w pełnym formacie także
-`bsf-settings` i ≥ 1 czcionkę `bsf/`; instalator dodatkowo `installer.efi` i `installer.kernel`. Naruszenie =
+`bsf-settings` i ≥ 1 czcionkę `bsf/`; instalator dodatkowo `installer.kernel` i jeden
+komplet rozruchowy: `installer.brb` z `installer.manifest` (BPR, od 2026-12-26) albo `installer.efi` (GRUB). Naruszenie =
 `ModulPolityka` → cała konfiguracja odrzucona → wbudowana. Zaostrzenie zmienia oczekiwania 6 przypadków testu Fazy 5
 (np. konfiguracja bez modułów, parametry `bursztyn.p*`), opisane w teście.
 Zachowanie awaryjne Fazy 5 bez zmian: brak pliku (`brak … - konfiguracja wbudowana`) i plik błędny (`BLAD BRB-E9xx

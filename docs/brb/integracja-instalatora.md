@@ -1,6 +1,9 @@
 # BRB — integracja z instalatorem, aktualizacjami i odzyskiwaniem
 
 Status: **[PROJEKT]** (Faza 12). Fakty: `audyt-rozruchu.md`, sekcje 3.3 i 9, oraz `docs/aktualizacja-systemu.md`.
+**Aktualizacja 2026-12-26:** instalację natywną BPR (bez GRUB, z jednym jądrem) opisuje `bpr-native-uefi-installation.md`.
+Aktualizacje A/B i migracja starszych instalacji pozostają projektem. Poniżej plan z Fazy 1.
+
 W Fazie 1 **nie zmieniono** instalatora ani mechanizmu aktualizacji. Nie zapisano niczego na istniejących
 obrazach dysków.
 

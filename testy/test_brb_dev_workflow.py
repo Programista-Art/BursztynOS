@@ -85,8 +85,7 @@ class Atrapa(unittest.TestCase):
             self.krok('make')
             self.make = c
             tresc = json.dumps(self.sync_atrapa(False)).encode()
-            for f in (W.KERNEL, W.EFI, W.WORK / 'tapety.pak', W.WORK / 'ustawienia.bin',
-                      W.WORK / '.installer-build/BOOTX64.EFI'):
+            for f in (W.KERNEL, W.EFI, W.WORK / 'tapety.pak', W.WORK / 'ustawienia.bin'):
                 f.parent.mkdir(parents=True, exist_ok=True)
                 f.write_bytes(f.name.encode() + tresc)
         elif 'package_release_kernel.py' in c[1]:
@@ -104,8 +103,7 @@ class Atrapa(unittest.TestCase):
                 'iso': str(iso), 'sha256_iso': h(iso),
                 'pliki_iso_modulow': {'/BOOT/SYSTEM_OPERACYJNY.BIN': {'sha256': h(W.PUBLIC)},
                                       '/BOOT/TAPETY.PAK': {'sha256': h(W.WORK / 'tapety.pak')},
-                                      '/BOOT/INSTALLER/BOOTX64.EFI': {
-                                          'sha256': h(W.WORK / '.installer-build/BOOTX64.EFI')}},
+                                      '/BOOT/INSTALLER/BPRX64.EFI': {'sha256': h(W.EFI)}},
                 'efi_img': {'pliki': {'/EFI/BOOT/BOOTX64.EFI': {'sha256': h(W.EFI)}}}}))
         elif 'waliduj_iso_brb.py' in c[1]:
             self.krok('walidacja')
@@ -686,6 +684,44 @@ class PakietMuzyki(unittest.TestCase):
             W.sync(False)
             self.assertFalse(kopia.exists())
             self.assertEqual(utwor.read_bytes(), b'22')
+
+
+class LadunekNatywny(unittest.TestCase):
+    """Reguła walidatora ISO dla instalacji natywnej, na małym obrazie w pamięci."""
+
+    def bledy(self, zmien=None, moduly=('brb', 'manifest', 'kernel'), licencja=b'GNU GRUB, tekst licencji', inny=None):
+        import hashlib
+        import waliduj_iso_brb as V
+        h = lambda b: hashlib.sha256(b).hexdigest()  # noqa: E731
+        bpr, jadro = b'MZ\0program BPR', b'\x7fELF\0jadro'
+        pliki = {'/B.EFI': bpr, '/K.BIN': jadro, V.LICENCJA_GRUB: licencja,
+                 '/M.TXT': f'BURSZTYN-ROZRUCH 1\nbpr {len(bpr)} {h(bpr)}\njadro {len(jadro)} {h(jadro)}\n'.encode()}
+        pliki.update(inny or {})
+        for sciezka in zmien or ():
+            pliki[sciezka] = pliki[sciezka][:-2] + b'?' + pliki[sciezka][-1:]
+        iso, drzewo = b'', {}
+        for sciezka, dane in pliki.items():
+            drzewo[sciezka] = {'lba': len(iso) // V.SEKTOR, 'rozmiar': len(dane), 'katalog': False}
+            iso += dane.ljust(V.SEKTOR, b'\0')
+        nazwy = {'brb': ('/B.EFI', 'installer.brb'), 'manifest': ('/M.TXT', 'installer.manifest'),
+                 'kernel': ('/K.BIN', 'installer.kernel'), 'efi': ('/G.EFI', 'installer.efi')}
+        wpisy = [{'rodzaj': 'instalator', 'moduly': [nazwy[m] for m in moduly]}]
+        grub = [{'plik': s, 'sygnatura_GNU_GRUB': b'GNU GRUB' in d} for s, d in pliki.items() if b'GNU GRUB' in d]
+        wynik = []
+        V.sprawdz_ladunek_natywny(iso, drzewo, wpisy, h(bpr), grub, {}, lambda ok, opis: ok or wynik.append(opis))
+        return wynik
+
+    def test_poprawny_z_tekstem_licencji(self):
+        self.assertEqual(self.bledy(), [])
+
+    def test_odrzucone(self):
+        for opis, kw in (('BPR', {'zmien': ['/B.EFI']}), ('jądro', {'zmien': ['/K.BIN']}), ('manifest', {'zmien': ['/M.TXT']}),
+                         ('bez manifestu', {'moduly': ('brb', 'kernel')}), ('mieszany', {'moduly': ('brb', 'manifest', 'kernel', 'efi')}),
+                         ('program GRUB', {'inny': {'/G.EFI': b'MZ\0GNU GRUB'}}),
+                         ('tekst poza licencją', {'inny': {'/OPIS.TXT': b'GNU GRUB'}}),
+                         ('program w miejscu licencji', {'licencja': b'MZ\0GNU GRUB'})):
+            with self.subTest(przypadek=opis):
+                self.assertTrue(self.bledy(**kw))
 
 
 if __name__ == '__main__':

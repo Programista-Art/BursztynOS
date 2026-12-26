@@ -217,6 +217,29 @@ bool blokowy_znajdz_bsp(uint32_t ordinal, Storage::Partition* out) {
     return false;
 }
 
+bool blokowy_znajdz_bsp_guid(const uint8_t guid[16], Storage::Partition* out, uint32_t* liczba) {
+    if (!guid || !out || !liczba) return false;
+    *liczba = 0;
+    Storage::Device* dysk = nullptr;
+    bool ukonczona = false;
+    for (uint32_t d = 0; d < registered_device_count; ++d) {
+        auto* dev = blokowy_dysk(d);
+        if (!Storage::gpt_read(dev, &table)) continue;
+        for (uint32_t i = 0; i < table.count; ++i) {
+            const auto& e = table.entries[i];
+            if (!Storage::equal(e.type, Storage::BspType, 16) || !Storage::equal(e.uuid, guid, 16)) continue;
+            ++*liczba;
+            dysk = dev;
+            *out = Storage::Partition{dev, e.start, e.count};
+            ukonczona = Storage::complete(*out, table.uuid);
+        }
+    }
+    if (*liczba != 1 || !ukonczona) return false;
+    dysk_glowny = dysk;
+    klog_serial("[BSP] Wybrano wolumin wskazany przez BPR (GUID partycji z dysku startowego).");
+    return true;
+}
+
 bool blokowy_znajdz_esp(uint32_t ordinal, Storage::Partition* out) {
     if (!out) return false;
     uint32_t found = 0;

@@ -417,6 +417,15 @@ static void test_pelny() {
                         opis_bledu_konfiguracji(b.ocz), opis_bledu_konfiguracji(r.blad), r.wiersz);
         }
     }
+    // Ladunek instalatora: dokladnie jeden komplet, natywny (BPR + manifest) albo starszy (GRUB).
+    {
+        const std::string grub = "modul = /BOOT/INSTALLER/BOOTX64.EFI installer.efi\n", bpr = "modul = /BOOT/INSTALLER/BPRX64.EFI installer.brb\n",
+                          man = "modul = /BOOT/INSTALLER/MANIFEST.TXT installer.manifest\n", jadro = "modul = /BOOT/SYSTEM_OPERACYJNY.BIN installer.kernel\n";
+        SPRAWDZ(parsuj(zamien(PELNY, grub, bpr + man)).blad == BladKonfiguracji::Brak);
+        for (const std::string& z : {bpr, man, grub + bpr, grub + man, grub + bpr + man})
+            SPRAWDZ(parsuj(zamien(PELNY, grub, z)).blad == BladKonfiguracji::ModulPolityka);
+        SPRAWDZ(parsuj(zamien(zamien(PELNY, grub, bpr + man), jadro, "")).blad == BladKonfiguracji::ModulPolityka);
+    }
     // Limity rozmiaru: plik > 16 KiB, wiersz > 256 B, brak wpisow, klucz przed sekcja.
     std::string duzy = PELNY;
     while (duzy.size() <= 16384) duzy += "# wypelnienie\n";

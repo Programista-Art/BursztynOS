@@ -2842,7 +2842,7 @@ test-instalator-przebieg:
 	@test -f $(ISO_DIR)/boot/grub/grub.cfg || { echo "Brak $(ISO_DIR); najpierw zbuduj ISO"; exit 1; }
 	@mkdir -p .installertest && rm -rf .installertest/manifest-przebieg
 	$(PYTHON) narzedzia/instalator/manifest_instalacji.py $(ISO_DIR) .installertest/manifest-przebieg
-	HOST_CXX="$(HOST_CXX)" $(PYTHON) testy/test_instalator_przebieg.py .installertest/manifest-przebieg/manifest.tsv $(ISO_DIR)
+	HOST_CXX="$(HOST_CXX)" $(PYTHON) testy/test_instalator_przebieg.py .installertest/manifest-przebieg/manifest.tsv $(ISO_DIR) $(BRB_BUILD)/uefi/brb-x64.efi
 
 # Faza 6-R-P: wiersze '[INSTALL] progress=' instalatora niemalejace (zrodlo + pomocniki postepu; bez ISO i QEMU).
 .PHONY: test-instalator-postep-host
@@ -4014,6 +4014,9 @@ BRB_ZRODLA_R2  := rozruch/brb/uefi/ladowanie_natywne.cpp rozruch/brb/wspolne/met
                   rozruch/brb/wspolne/weryfikacja_tablic.cpp $(BRB_ZRODLA_4B)
 # Menu rozruchu: wspolny stan i klawiatura, widok tekstowy i graficzny.
 BRB_ZRODLA_MENU := rozruch/brb/uefi/menu_rozruchu.cpp rozruch/brb/uefi/ekran_graficzny.cpp rozruch/brb/wspolne/plotno.cpp
+# System zainstalowany (wpis rodzaj = zainstalowany): identyfikacja dysku, stan rozruchu, SHA-256 jadra.
+BRB_ZRODLA_ZAINST := rozruch/brb/uefi/cel_zainstalowany.cpp rozruch/brb/wspolne/zainstalowany.cpp \
+                  rozruch/brb/wspolne/sha256.cpp
 # Faza 4C: blok przejscia (asembler: lgdt/ltr/lidt/CR3, procedury wyjatkow z in/out) - TYLKO obraz UEFI.
 BRB_ZRODLA     := rozruch/brb/uefi/efi_main.cpp rozruch/brb/uefi/przejscie_4c.cpp \
                   rozruch/brb/uefi/program.cpp $(BRB_ZRODLA_MENU) rozruch/brb/uefi/plik_jadra.cpp \
@@ -4021,13 +4024,13 @@ BRB_ZRODLA     := rozruch/brb/uefi/efi_main.cpp rozruch/brb/uefi/przejscie_4c.cp
                   rozruch/brb/wspolne/pamiec_podstawowa.cpp rozruch/brb/wspolne/utf8.cpp \
                   rozruch/brb/wspolne/log_szeregowy.cpp rozruch/brb/wspolne/elf64.cpp \
                   rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp \
-                  $(BRB_ZRODLA_R2)
+                  $(BRB_ZRODLA_ZAINST) $(BRB_ZRODLA_R2)
 BRB_ZRODLA_HOSTA := rozruch/brb/uefi/program.cpp $(BRB_ZRODLA_MENU) rozruch/brb/uefi/plik_jadra.cpp rozruch/brb/uefi/mapa_uefi.cpp \
                   rozruch/brb/uefi/ladowanie_jadra.cpp rozruch/brb/wspolne/utf8.cpp \
                   rozruch/brb/wspolne/log_szeregowy.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp \
                   rozruch/brb/wspolne/elf64.cpp rozruch/brb/wspolne/mapa_pamieci.cpp rozruch/brb/wspolne/ladowanie.cpp \
-                  $(BRB_ZRODLA_R2)
-BRB_NAGLOWKI   := $(wildcard rozruch/brb/uefi/*.h rozruch/brb/wspolne/*.h)
+                  $(BRB_ZRODLA_ZAINST) $(BRB_ZRODLA_R2)
+BRB_NAGLOWKI   := $(wildcard rozruch/brb/uefi/*.h rozruch/brb/wspolne/*.h) jadro/aktualizacja/aktualizacja_rozruch.h
 BRB_OBIEKTY    := $(patsubst rozruch/brb/%.cpp,$(BRB_UEFI_OBJ)/%.o,$(BRB_ZRODLA))
 BRB_GCC_INC    := $(shell $(CC) -print-file-name=include)
 BRB_OBRAZ_BAZA := 0x10000000
@@ -4112,7 +4115,7 @@ BRB5_ODSW   ?= $(BURSZTYN_REFRESH_HZ)
 
 .PHONY: iso-brb test-brb-konfiguracja
 
-BRB_KONF_ZRODLA := rozruch/brb/wspolne/konfiguracja.cpp rozruch/brb/wspolne/iso9660.cpp \
+BRB_KONF_ZRODLA := rozruch/brb/wspolne/konfiguracja.cpp rozruch/brb/wspolne/zainstalowany.cpp rozruch/brb/wspolne/iso9660.cpp \
 		rozruch/brb/wspolne/moduly_rozruchu.cpp rozruch/brb/wspolne/pamiec_podstawowa.cpp
 $(BRB_HOST_DIR)/test-brb-konfiguracja: testy/test_brb_konfiguracja.cpp $(BRB_KONF_ZRODLA) $(BRB_NAGLOWKI) Makefile
 	@mkdir -p $(dir $@)
@@ -4336,8 +4339,7 @@ brb-uefi-diag-4b: $(BRB_DIAG4B_EFI)
 #   make test-brb-8r0-host -> testy hosta 8-R0 (ASan/UBSan): konfiguracja, GPT, stan, sciezki, SHA-256, cel UEFI (atrapa)
 BRB_8R0_DIR      := $(BRB_BUILD)/8r0/uefi
 BRB_8R0_EFI      := $(BRB_8R0_DIR)/brb-x64-8r0.efi
-BRB_8R0_ZRODLA   := $(BRB_ZRODLA) rozruch/brb/uefi/cel_zainstalowany.cpp rozruch/brb/wspolne/zainstalowany.cpp \
-                    rozruch/brb/wspolne/sha256.cpp
+BRB_8R0_ZRODLA   := $(BRB_ZRODLA)
 BRB_8R0_OBIEKTY  := $(patsubst rozruch/brb/%.cpp,$(BRB_8R0_DIR)/obj/%.o,$(BRB_8R0_ZRODLA))
 $(BRB_8R0_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) jadro/aktualizacja/aktualizacja_rozruch.h Makefile
 	@mkdir -p $(dir $@)
@@ -4362,6 +4364,21 @@ $(BRB_HOST_DIR)/test-brb-8r0: testy/test_brb_8r0_host.cpp $(BRB_8R0_HOST_ZRODLA)
 	@mkdir -p $(dir $@)
 	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -DBRB_ZAINSTALOWANY_8R0 -I. testy/test_brb_8r0_host.cpp \
 		$(BRB_8R0_HOST_ZRODLA) -o $@
+# Ten sam test bez makra 8-R0: polityka programu produkcyjnego (BPR startuje z dysku zainstalowanego systemu).
+$(BRB_HOST_DIR)/test-brb-zainstalowany: testy/test_brb_8r0_host.cpp $(BRB_8R0_HOST_ZRODLA) $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -DBRB_TEST_HOSTA -I. testy/test_brb_8r0_host.cpp $(BRB_8R0_HOST_ZRODLA) -o $@
+# Instalacja natywna BPR: manifest, BRB.CFG z jadra w parserze BPR, zapis i odczyt kontrolny ESP z usterkami.
+BPR_NATYWNY_ZRODLA := testy/test_bpr_natywny.cpp jadro/fs/storage_format.cpp $(BRB_KONF_ZRODLA)
+$(BRB_HOST_DIR)/test-bpr-natywny: $(BPR_NATYWNY_ZRODLA) jadro/gui/rozruch_natywny.h jadro/fs/storage_format.h $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(HOST_CXX) -std=gnu++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -I. -DBRB_TEST_HOSTA -DBURSZTYN_PSF_HOST_TEST \
+		-fsanitize=address,undefined -fno-sanitize-recover=undefined $(BPR_NATYWNY_ZRODLA) -o $@
+.PHONY: test-brb-zainstalowany-host test-bpr-natywny-host
+test-brb-zainstalowany-host: $(BRB_HOST_DIR)/test-brb-zainstalowany
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-zainstalowany $(BRB_FUZZ_8R0)
+test-bpr-natywny-host: $(BRB_HOST_DIR)/test-bpr-natywny
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-bpr-natywny
 test-brb-8r0-host: $(BRB_HOST_DIR)/test-brb-8r0
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-8r0 $(BRB_FUZZ_8R0) "$(BRB_8R0_PLIK_SKROTU)" "$(BRB_8R0_CFG)"
 

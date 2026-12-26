@@ -4,6 +4,9 @@
 void instalator_boot(uint64_t mbi);
 bool instalator_tryb();
 bool instalator_system_zainstalowany();
+// GUID partycji BSP2 z parametru bursztyn.bsp (dodaje go tylko BPR); nullptr = brak parametru (starszy rozruch GRUB).
+// Niepoprawna wartosc daje GUID zerowy, ktorego nie ma zadna partycja: start jest odmowiony, a nie domyslny.
+const uint8_t* instalator_bsp_wymagany();
 void instalator_autoryzuj(int pid);
 void instalator_zamknij_proces(int pid);
 bool instalator_obsluz(const proces_t&,const InstalatorZadanie&,InstalatorOdpowiedz*);

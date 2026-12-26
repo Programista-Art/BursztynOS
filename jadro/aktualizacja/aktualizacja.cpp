@@ -526,7 +526,8 @@ void aktualizacja_sprawdz_rozruch(uint64_t mbi) {
     char grub_potw[4]{'A', 0};
     char grub_oczek[16]{'B', 'R', 'A', 'K', 0};
     uint32_t grub_proby = 0;
-    bool grub_ok = blokowy_esp_systemowy(&esp) && Storage::esp_odczytaj_grubenv(esp, grub_potw, grub_oczek, &grub_proby);
+    const bool esp_jest = blokowy_esp_systemowy(&esp);
+    bool grub_ok = esp_jest && Storage::esp_odczytaj_grubenv(esp, grub_potw, grub_oczek, &grub_proby);
 
     if (stan_odczytany) {
         akt_log("[ROZRUCH] Stan rozruchu odczytany pomyslnie.");
@@ -560,6 +561,9 @@ void aktualizacja_sprawdz_rozruch(uint64_t mbi) {
                 if (blokowy_esp_systemowy(&esp)) {
                     Storage::esp_zapisz_grubenv(esp, ten_str, "BRAK", 0);
                 }
+            } else if (esp_jest && Storage::esp_natywny(esp)) {
+                /* Rozruch przez BPR: stan jest wylacznie w LBA 2046/2047, na ESP nie ma grubenv. */
+                akt_log("[ROZRUCH] Slot potwierdzony, rozruch przez BPR.");
             } else if (!grub_ok || akt_porownaj_bajty(grub_potw, ten_str, 1) != 0) {
                 /* Samonaprawa grubenv ze stanu autorytatywnego LBA */
                 akt_log("[ROZRUCH] Samonaprawa grubenv rozpoczeta.");
@@ -713,6 +717,12 @@ bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
     Storage::Partition esp{};
     if (!blokowy_esp_systemowy(&esp)) {
         akt_log("[AKTUALIZACJA] BLAD: Brak partycji ESP dla rozruchu A/B.");
+        return false;
+    }
+    /* BPR odrzuca slot oczekujacy i jadro o innym skrocie niz w BRB.CFG: taka aktualizacja zablokowalaby start systemu.
+     * Odmowa przed pierwszym zapisem. Opis: docs/brb/bpr-native-uefi-installation.md. */
+    if (Storage::esp_natywny(esp)) {
+        akt_log("[AKTUALIZACJA] Odmowa: aktualizacje A/B nie sa jeszcze obslugiwane na dysku uruchamianym przez BPR. System bez zmian.");
         return false;
     }
 

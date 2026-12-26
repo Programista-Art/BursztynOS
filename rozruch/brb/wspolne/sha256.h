@@ -1,5 +1,5 @@
 /*
- * BRB - SHA-256 (FIPS 180-4) dla eksperymentalnej Fazy 8-R0: weryfikacja CALEGO pliku jadra zainstalowanego
+ * BRB - SHA-256 (FIPS 180-4) - weryfikacja CALEGO pliku jadra zainstalowanego
  * systemu przed jakimkolwiek parsowaniem ELF. Czysty kod (bez alokacji, bez SSE: BRB kompiluje z
  * -mgeneral-regs-only), wspolny dla UEFI i testow hosta. Nie jest to mechanizm Secure Boot ani podpisu.
  */

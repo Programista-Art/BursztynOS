@@ -67,6 +67,8 @@ bool equal(const void*,const void*,size_t);
 bool plan(Device*,Layout*);
 bool gpt_read(Device*,Table*);
 bool gpt_write(Device*,const Layout&,const uint8_t uuid[16]);
+// GUID partycji zapisywany przez gpt_write/gpt_install_*: 0 = ESP, 1 = BSP2.
+void gpt_guid_partycji(const uint8_t dysk[16],unsigned indeks,uint8_t out[16]);
 struct GptInstallState {
     Device* device;
     Layout layout;
@@ -93,6 +95,7 @@ struct FatInstallState {
     uint32_t file_start[5];
     uint32_t file_clusters[5];
     uint32_t next_cluster;
+    uint32_t file_count;   // 5 = starszy uklad GRUB, 3 = natywny BPR
     uint32_t phase;
     uint32_t index;
     uint32_t file_index;
@@ -105,7 +108,25 @@ struct FatInstallState {
 };
 bool fat_install_start(const Partition&,BootFile efi,BootFile kernel,
                        BootFile config,FatInstallState*);
+// Natywny uklad ESP: \EFI\BOOT\BOOTX64.EFI (BPR), \EFI\BURSZTYN\BRB.CFG, \BOOT\JADRO_A.BIN. Zadnych plikow GRUB.
+bool fat_install_start_natywny(const Partition&,BootFile bpr,BootFile kernel,BootFile config,FatInstallState*);
+// ESP zapisana przez fat_install_start_natywny (jest BRB.CFG, nie ma GRUBENV).
+bool esp_natywny(const Partition&);
 bool fat_install_step(FatInstallState*);
+// Odczyt kontrolny natywnej ESP z dysku, niezaleznie od stanu zapisu: sciezki od katalogu glownego, obie kopie FAT,
+// pelny lancuch klastrow i kazdy bajt wobec zrodla. Po kazdym kroku dane/ile to bajty wlasnie odczytane z pliku `plik`.
+struct EspKontrola {
+    Partition partition;
+    BootFile files[3];         // kolejnosc: BPR, jadro, BRB.CFG
+    uint32_t fat_sectors, data_start, clusters;
+    uint32_t plik, klaster, pozycja;
+    uint64_t wykonane, razem;
+    uint32_t ile;
+    bool failed, complete;
+    uint8_t dane[4096], fat[512], fat2[512];
+};
+bool esp_kontrola_start(const Partition&,BootFile bpr,BootFile kernel,BootFile config,EspKontrola*);
+bool esp_kontrola_step(EspKontrola*);
 bool fat_install(const Partition&,BootFile efi,BootFile kernel,BootFile config);
 bool marker(const Partition&,const uint8_t uuid[16],uint64_t fs_bytes,bool complete);
 bool complete(const Partition&,const uint8_t uuid[16]);

@@ -59,7 +59,7 @@ def kompilacja(prog):
     """sprawdz_rozruch_brb.cpp z produkcyjnymi źródłami BPR."""
     return [os.environ.get('HOST_CXX', 'g++-13'), '-std=c++17', '-O1', '-Wall', '-Wextra', '-DBRB_TEST_HOSTA', '-I.',
             'narzedzia/brb/sprawdz_rozruch_brb.cpp', *(f'rozruch/brb/wspolne/{m}.cpp' for m in
-            ('konfiguracja', 'iso9660', 'moduly_rozruchu', 'elf64', 'pamiec_podstawowa', 'log_szeregowy')),
+            ('konfiguracja', 'zainstalowany', 'iso9660', 'moduly_rozruchu', 'elf64', 'pamiec_podstawowa', 'log_szeregowy')),
             'rozruch/brb/uefi/plik_jadra.cpp', '-o', prog]
 
 
@@ -104,7 +104,7 @@ def wymagaj_rozruchu(iso, kat):
 
 
 def przygotuj(o):
-    for p in (W.PUBLIC, W.EFI, W.WORK / 'tapety.pak', W.WORK / '.installer-build/BOOTX64.EFI', W.MANIFEST, W.ISO):
+    for p in (W.PUBLIC, W.EFI, W.WORK / 'tapety.pak', W.MANIFEST, W.ISO):
         if not p.is_file():
             raise SystemExit(f'Brak {p}. Najpierw: make iso-brb-live MUZYKA_W_ISO=0')
     if W.sha(W.ISO) != json.loads(W.MANIFEST.read_text())['sha256_iso']:
@@ -119,7 +119,7 @@ def przygotuj(o):
     epoka = json.loads(W.MANIFEST.read_text())['epoka']
     iso = proba / 'BursztynOS-TEST-INSTALATORA.iso'
     sys.argv = ['zbuduj_iso_brb6.py', '--brb', str(W.EFI), '--jadro', str(W.PUBLIC), '--tapety', str(W.WORK / 'tapety.pak'),
-                '--instalator-efi', str(W.WORK / '.installer-build/BOOTX64.EFI'), '--katalog', str(proba), '--iso', str(iso),
+                '--instalator-natywny', '--katalog', str(proba), '--iso', str(iso),
                 '--epoka', str(epoka), '--cfg-dodatkowe=--interfejs=auto']   # menu jak w głównym ISO
     Z.main()
     os.environ.pop('BURSZTYN_ETAP_PLIKI_TESTOWE')
@@ -213,7 +213,7 @@ def polecenia(o):
         q = W.qemu_args(opcje, p / f'VARS-{etap}.fd')
         if etap == 'dysk':
             i = next(i for i, x in enumerate(q) if 'media=cdrom' in x)
-            # Zainstalowany system startuje przez GRUB; z S3 firmware OVMF zajmuje 0x800000 i jądro odmawia startu
+            # Starsze instalacje startują przez GRUB; z S3 firmware OVMF zajmuje 0x800000 i jądro odmawia startu
             # (OBRAZ_NA_ACPI_NVS, znane sprzed tej zmiany). Konfiguracja testowa T-R1A-UEFI, nie obejście w systemie.
             q = q[:i - 1] + ['-global', 'PIIX4_PM.disable_s3=1']
         q += [] if etap == 'live' else dysk
@@ -265,7 +265,8 @@ def sprawdz(o):
         'instalacja zakończona i zweryfikowana': '[INSTALL] COMPLETE verified' in inst,
         f'na dysku są wszystkie pliki PLAN_TEST ({jest} z {ile})': ile > 0 and jest == ile,
         f'treść plików PLAN_TEST jest zgodna ({zgodne} z {ile})': ile > 0 and zgodne == ile,
-        'start z dysku do pulpitu bez ISO': all(z in t['dysk'] for z in W.PULPIT) and '[BRB] etap 1' not in t['dysk'],
+        'start z dysku do pulpitu bez ISO': all(z in t['dysk'] for z in W.PULPIT) and (
+            '[BRB] etap 1' not in t['dysk'] or 'rodzaj=zainstalowany' in t['dysk']),
         'brak awarii jądra i błędu krytycznego instalacji': all(t.values()) and not any(z in x for x in t.values() for z in W.AWARIE)
         and '[INSTALL] Instalacja nie powiodla sie' not in inst,
     }

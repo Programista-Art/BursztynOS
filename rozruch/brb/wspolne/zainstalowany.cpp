@@ -230,7 +230,7 @@ const char* opis_bledu_stanu(BladStanu b) {
         case BladStanu::Brak: return "brak bledu";
         case BladStanu::ObieKopieUszkodzone: return "obie kopie stanu LBA 2046/2047 niepoprawne";
         case BladStanu::Niejednoznaczny: return "kopie stanu o rownej generacji roznia sie (niejednoznacznosc)";
-        case BladStanu::SlotOczekujacy: return "slot oczekujacy (aktywacja/licznik/rollback) nieobslugiwany w 8-R0";
+        case BladStanu::SlotOczekujacy: return "slot oczekujacy (aktywacja/licznik/rollback) nieobslugiwany";
     }
     return "?";
 }

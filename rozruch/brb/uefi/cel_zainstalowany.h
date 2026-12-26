@@ -1,10 +1,13 @@
 /*
- * BRB - EKSPERYMENTALNA Faza 8-R0 (wylacznie wariant BRB_ZAINSTALOWANY_8R0): identyfikacja dysku zainstalowanego
- * systemu i odczyt stanu rozruchu TYLKO DO ODCZYTU, z osobnego nosnika BRB.
+ * BRB - wpis rodzaj = zainstalowany: identyfikacja dysku zainstalowanego systemu i odczyt stanu rozruchu, TYLKO
+ * DO ODCZYTU. Ten sam kod w dwoch wariantach, rozniacych sie wylacznie polityka nosnika startowego:
+ *   - produkcyjny brb-x64.efi: cel MUSI byc dyskiem, z ktorego wystartowal BPR, a ESP celu - partycja startowa
+ *     (docs/brb/bpr-native-uefi-installation.md);
+ *   - historyczny 8-R0 (BRB_ZAINSTALOWANY_8R0): BPR na OSOBNYM nosniku, dysk celu nie moze byc nosnikiem BPR.
  *
  * Identyfikacja (bez kolejnosci enumeracji, bez "pierwszego woluminu FAT", bez dopasowania po nazwie pliku):
  *   1. sciezka urzadzenia nosnika BRB (LoadedImage->DeviceHandle) - dysk, ktorego sciezka jest jej prefiksem,
- *      jest nosnikiem BRB i NIE moze byc celem (odmowa, gdy ma GUID celu);
+ *      jest nosnikiem BRB (polityka wariantu wyzej);
  *   2. wszystkie uchwyty Block I/O calych nosnikow (!LogicalPartition, MediaPresent, blok 512 B): naglowek GPT
  *      LBA 1 sprawdzony (CRC, MyLBA, AlternateLBA, zakresy); GUID dysku == dysk_guid - DOKLADNIE jeden dysk;
  *   3. tablica wpisow GPT tego dysku (CRC): ESP (esp_guid, typ ESP) i BSP2 (bsp_guid, typ Bursztyn) dokladnie raz;
@@ -20,6 +23,13 @@
 #include "uefi_typy.h"
 #include "../wspolne/log_szeregowy.h"
 #include "../wspolne/zainstalowany.h"
+
+// Prefiks logu wariantu (dowody 8-R0 zachowuja dawny zapis).
+#if defined(BRB_ZAINSTALOWANY_8R0)
+#define ZAINST_LOG "[BRB] 8R0: "
+#else
+#define ZAINST_LOG "[BRB] zainstalowany: "
+#endif
 
 namespace brb {
 
@@ -39,6 +49,8 @@ enum class BladCelu : uint8_t {
     BrakBsp,
     WieleBsp,
     BspNiejednoznaczna,
+    DyskNieStartowy,     // wariant produkcyjny: dysk celu nie jest dyskiem startowym BPR
+    EspNieStartowa,      // wariant produkcyjny: BPR wystartowal z innej partycji tego dysku
 };
 
 struct CelZainstalowany {

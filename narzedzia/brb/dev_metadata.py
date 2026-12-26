@@ -11,11 +11,15 @@ from waliduj_iso_brb import Blad, deskryptory
 
 ROOT = Path(__file__).resolve().parents[2]
 DEV = ROOT / '.brb-build/local-brb-dev/workflow'
+EFI = 'budowa/.brb-build/uefi/brb-x64.efi'
 ISO_NAME = 'BursztynOS-BRB-Live-DEV.iso'
 PUBLIKACJA = ROOT / ISO_NAME
 LABEL = 'BURSZTYN_BRB_DEV'
 MARKER = 'TYLKO-ROZWOJ.txt'
 MARKER_TEXT = 'Lokalny obraz deweloperski BRB. Wydanie publiczne: niezatwierdzone.\n'
+# Instalacja natywna: ladunkiem jest BPR z tej samej budowy, zadnych wyjatkow metadanych. Ladunek GRUB (starsze ISO):
+# dwa udokumentowane znaleziska ponizej.
+INSTALLER_BPR = 'BOOT/INSTALLER/BPRX64.EFI'
 INSTALLER = 'BOOT/INSTALLER/BOOTX64.EFI'
 INSTALLER_SHA256 = '3adf8203fb81d1fe9b793a0738db896d85197ead1076d4990e8755f38a3c1b19'
 PACKAGE = 'grub-efi-amd64-bin'
@@ -61,12 +65,16 @@ def local_paths(iso):
 def verify_report(report_path, rc, iso_sha):
     """Weryfikacja świeżego, rygorystycznego raportu, bez modyfikacji jego treści."""
     report = json.loads(report_path.read_text())
-    if (rc != 1 or not isinstance(report, dict) or report.get('artifact_sha256') != iso_sha
+    natywny = isinstance(report, dict) and any(isinstance(e, dict) and e.get('path') == INSTALLER_BPR
+                                               for e in report.get('inventory') or [])
+    expected = [] if natywny else EXPECTED
+    if (rc != (0 if natywny else 1) or not isinstance(report, dict) or report.get('artifact_sha256') != iso_sha
             or not all(isinstance(report.get(k), list) for k in ('inventory', 'findings', 'string_baseline'))):
         raise RuntimeError('Niepoprawny raport lub kod rygorystycznego audytu wydania')
     findings = report['findings']
-    if len(findings) != len(EXPECTED) or any(findings.count(f) != 1 for f in EXPECTED):
-        raise RuntimeError('Zestaw znalezisk wykracza poza dwa zweryfikowane wyjątki GRUB')
+    if len(findings) != len(expected) or any(findings.count(f) != 1 for f in expected):
+        raise RuntimeError('Zestaw znalezisk wykracza poza dwa zweryfikowane wyjątki GRUB' if expected else
+                           'Audyt metadanych zgłosił znaleziska w ISO z instalacją natywną')
     entries = report['inventory']
     if not entries or any(not isinstance(e, dict) or not isinstance(e.get('path'), str)
                           or not e['path'] or type(e.get('size')) is not int or e['size'] < 0
@@ -85,11 +93,11 @@ def verify_report(report_path, rc, iso_sha):
                                          or any(k not in e or (e[k] is not None and not isinstance(e[k], dict))
                                                 for k in ('elf', 'pe')) for e in baseline)
             or {e['path'] for e in baseline} != paths or len(baseline) != len(entries)
-            or sum(e['paths'] for e in baseline) != len(EXPECTED)
+            or sum(e['paths'] for e in baseline) != len(expected)
             or MARKER not in paths):
         raise RuntimeError('Niepełny lub niejednoznaczny inwentarz rygorystycznego audytu')
-    installer = [e for e in entries if e['path'] == INSTALLER]
-    if len(installer) != 1 or installer[0]['sha256'] != INSTALLER_SHA256:
+    installer = [e for e in entries if e['path'] in (INSTALLER, INSTALLER_BPR)]
+    if len(installer) != 1 or installer[0]['sha256'] != (file_digest(DEV / EFI) if natywny else INSTALLER_SHA256):
         raise RuntimeError('Niezgodna tożsamość ładunku instalatora w raporcie')
     return installer[0]
 
@@ -146,7 +154,7 @@ def audit_dev(iso, env):
                 raise RuntimeError('Brak etykiety lokalnego obrazu deweloperskiego')
             extracted = tmp / 'instalator.efi'
             marker = tmp / MARKER
-            for name, dest in ((INSTALLER, extracted), (MARKER, marker)):
+            for name, dest in ((entry['path'], extracted), (MARKER, marker)):
                 subprocess.run(['xorriso', '-osirrox', 'on', '-indev', str(iso), '-extract',
                                 '/' + name, str(dest)], check=True, capture_output=True, env=env)
             if marker.read_text() != MARKER_TEXT:
@@ -154,12 +162,15 @@ def audit_dev(iso, env):
             data = extracted.read_bytes()
             if len(data) != entry['size']:
                 raise RuntimeError('Rozmiar ładunku instalatora niezgodny z raportem')
-            decision['moduly_grub'] = verify_provenance(data)
+            natywny = entry['path'] == INSTALLER_BPR
+            if natywny and digest(data) != entry['sha256']:
+                raise RuntimeError('BPR instalatora niezgodny z raportem')
+            decision['moduly_grub'] = [] if natywny else verify_provenance(data)
             if file_digest(iso) != iso_sha:
                 raise RuntimeError('ISO zmieniło się w trakcie audytu')
         decision['status'] = 'DOPUSZCZONE-LOKALNIE'
-        print('[BRB-DEV] Metadane: dopuszczono dwa zweryfikowane znaleziska GRUB; audyt wydania odrzucony.',
-              flush=True)
+        print('[BRB-DEV] Metadane: bez znalezisk, ładunek instalatora to BPR z tej budowy.' if natywny else
+              '[BRB-DEV] Metadane: dopuszczono dwa zweryfikowane znaleziska GRUB; audyt wydania odrzucony.', flush=True)
     except (Blad, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         decision['powod'] = str(exc)
         raise RuntimeError(f'Odmowa lokalnego audytu metadanych: {exc}') from exc

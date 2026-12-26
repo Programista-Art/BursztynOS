@@ -6,6 +6,8 @@
 #include "tapety.h"
 #include "instalacja_plikow.h"
 #include "jadro/gui/cel_instalacji.h"
+#include "jadro/gui/rozruch_natywny.h"
+#include "mbedtls/sha256.h"
 extern "C" bool galeria_instaluj_start(uint64_t mbi, uint64_t* razem);
 extern "C" void galeria_instaluj_step(uint64_t* wykonane, bool* gotowe);
 extern "C" void galeria_instaluj_zakoncz();
@@ -17,12 +19,26 @@ bool mode=false,installed=false,uefi=false;
 int owner=-1;
 uint64_t owner_cr3=0,mbi_saved=0,nonce=0;
 Storage::BootFile boot_efi{},boot_kernel{};
+// Ladunek natywny: installer.brb (program BPR) + installer.manifest (rozmiary i SHA-256 z budowy ISO). Zapis bez GRUB.
+// Ladunek starszy: installer.efi (GRUB), uklad ESP i grubenv bez zmian. Obecnosc obu naraz albo polowy = odmowa.
+Storage::BootFile boot_bpr{},boot_manifest{};
+RozruchNatywny::Manifest manifest{};
+char natywny_config[RozruchNatywny::KONFIGURACJA_MAKS];
+uint32_t natywny_config_size=0;
+uint8_t bsp_wymagany[16]{};
+bool bsp_wskazany=false;
+mbedtls_sha256_context skrot_ctx;
+Storage::EspKontrola esp_kontrola{};
+bool esp_kontrola_trwa=false,esp_zweryfikowana=false;
+uint64_t verify_esp_total=0;
+uint32_t skrot_pozycja=0;             // kontrola SHA-256 modulow przed zapisem
+bool natywny(){return boot_bpr.size||boot_manifest.size;}
 Storage::Layout layout{};
 Storage::Table table{};
 uint8_t disk_uuid[16]{};
 uint32_t selected=UINT32_MAX,stage=INST_GOTOWY,status=0;
 InstalacjaCel::Tozsamosc cel{};       // dysk pokazany w podgladzie; jedyny dopuszczony cel zapisu
-uint32_t kontrola_faza=0;             // kontrola zrodel przed zapisem: 0 pliki systemowe, 1 tapety, 2 gotowe
+uint32_t kontrola_faza=0;             // kontrola zrodel przed zapisem: 0 pliki systemowe, 1 tapety, 2 BPR, 3 jadro, 4 gotowe
 uint64_t kontrola_wykonane=0,kontrola_razem=0,kontrola_systemowe=0;
 uint32_t progress=0,progress_stage=POSTEP_PRZYGOTOWANIE,progress_done=0,progress_total=0;
 uint32_t files_done=0,files_total=0,wallpapers_done=0,wallpapers_total=0;
@@ -77,6 +93,16 @@ bool token(const char*s,size_t n,const char*t){
     for(size_t i=0;i<n&&s[i];){size_t end=i;while(end<n&&s[end]&&s[end]!=' ')++end;
         if(end-i==len&&Storage::equal(s+i,t,len))return true;
         i=end+1;}return false;
+}
+// bursztyn.bsp=<GUID>: partycja BSP2 z dysku startowego BPR. Wartosc bledna albo podana dwa razy = GUID zerowy (odmowa startu).
+void wczytaj_bsp(const char*s,size_t n){
+    static const char klucz[]="bursztyn.bsp=";const size_t dl=sizeof(klucz)-1;
+    for(size_t i=0;i<n&&s[i];){size_t end=i;while(end<n&&s[end]&&s[end]!=' ')++end;
+        if(end-i>=dl&&Storage::equal(s+i,klucz,dl)&&
+           (bsp_wskazany||!RozruchNatywny::guid_z_tekstu(s+i+dl,end-i-dl,bsp_wymagany)))
+            for(auto&b:bsp_wymagany)b=0;
+        if(end-i>=dl&&Storage::equal(s+i,klucz,dl))bsp_wskazany=true;
+        i=end+1;}
 }
 bool name(const char*s,size_t n,const char*t){size_t i=0;while(i<n&&t[i]&&s[i]==t[i])++i;return i<n&&!t[i]&&!s[i];}
 void fail(uint32_t code,const char*why){status=code;stage=INST_BLAD;text_copy(error,why,sizeof(error));klog_serial("[INSTALL] Instalacja nie powiodla sie:");klog_serial(why);kernel_zwolnij_plan_instalacji();}
@@ -152,7 +178,54 @@ void snapshot(InstalatorOdpowiedz*out,uint32_t id){
     Storage::Layout l{};if(Storage::plan(dev,&l)){out->esp_mib=Storage::EspBytes/Storage::MiB;out->bsp_mib=l.bsp.count/2048;out->nieprzydzielone_mib=l.unallocated/2048;}
     if(Storage::gpt_read(dev,&table))for(uint32_t i=0;i<table.count;++i)if(Storage::equal(table.entries[i].type,Storage::BspType,16))out->bursztyn=1;
 }
-bool payloads(){return InstalacjaCel::efi_poprawny(boot_efi)&&InstalacjaCel::elf_poprawny(boot_kernel);}
+bool payloads(){
+    if(!InstalacjaCel::elf_poprawny(boot_kernel))return false;
+    if(!natywny())return InstalacjaCel::efi_poprawny(boot_efi);
+    return !boot_efi.size&&InstalacjaCel::efi_poprawny(boot_bpr)&&
+        RozruchNatywny::czytaj_manifest(boot_manifest.data,boot_manifest.size,&manifest)&&
+        manifest.bpr.rozmiar==boot_bpr.size&&manifest.jadro.rozmiar==boot_kernel.size;
+}
+// BRB.CFG dla podanego dysku; GUID partycji takie, jakie zapisuje gpt_install_step.
+uint32_t zbuduj_config(const uint8_t dysk[16],char*out){
+    uint8_t esp[16],bsp[16];
+    Storage::gpt_guid_partycji(dysk,0,esp);Storage::gpt_guid_partycji(dysk,1,bsp);
+    return RozruchNatywny::konfiguracja(dysk,esp,bsp,manifest.jadro.skrot,out,RozruchNatywny::KONFIGURACJA_MAKS);
+}
+bool esp_start(){
+    if(!natywny())return Storage::fat_install_start(layout.esp,boot_efi,boot_kernel,{(const uint8_t*)config,sizeof(config)-1},&fat_state);
+    return natywny_config_size&&Storage::fat_install_start_natywny(layout.esp,boot_bpr,boot_kernel,
+        {(const uint8_t*)natywny_config,natywny_config_size},&fat_state);
+}
+// SHA-256 porcjami (na raz do 64 KiB): poczatek przy pozycji 0, wynik porownany po ostatnim bajcie.
+bool skrot_porcja(const uint8_t*d,uint32_t n,bool pierwsza,bool ostatnia,const uint8_t oczekiwany[32]){
+    if(pierwsza){mbedtls_sha256_init(&skrot_ctx);if(mbedtls_sha256_starts_ret(&skrot_ctx,0))return false;}
+    if(mbedtls_sha256_update_ret(&skrot_ctx,d,n))return false;
+    if(!ostatnia)return true;
+    uint8_t wynik[32];
+    const bool ok=!mbedtls_sha256_finish_ret(&skrot_ctx,wynik)&&Storage::equal(wynik,oczekiwany,32);
+    mbedtls_sha256_free(&skrot_ctx);
+    return ok;
+}
+// Odczyt kontrolny ESP: GUID z tablicy partycji na dysku wobec BRB.CFG, potem kazdy bajt BPR, jadra i konfiguracji
+// wobec zrodla oraz SHA-256 odczytanych bajtow BPR i jadra wobec manifestu budowy ISO.
+bool esp_kontrola_start(){
+    if(!Storage::gpt_read(layout.esp.device,&table)||table.count!=2)return false;
+    const Storage::Entry&e=table.entries[0],&b=table.entries[1];
+    if(!Storage::equal(e.type,Storage::EspType,16)||!Storage::equal(b.type,Storage::BspType,16)||
+       e.start!=layout.esp.start||e.count!=layout.esp.count||b.start!=layout.bsp.start||b.count!=layout.bsp.count)return false;
+    static char zdysku[RozruchNatywny::KONFIGURACJA_MAKS];
+    if(!natywny_config_size||RozruchNatywny::konfiguracja(table.uuid,e.uuid,b.uuid,manifest.jadro.skrot,zdysku,sizeof(zdysku))!=
+       natywny_config_size||!Storage::equal(zdysku,natywny_config,natywny_config_size))return false;
+    return Storage::esp_kontrola_start(layout.esp,boot_bpr,boot_kernel,
+        {(const uint8_t*)natywny_config,natywny_config_size},&esp_kontrola);
+}
+bool esp_kontrola_krok(){
+    const uint32_t plik=esp_kontrola.plik,poz=esp_kontrola.pozycja;
+    if(!Storage::esp_kontrola_step(&esp_kontrola))return false;
+    if(plik==2)return true;
+    const bool ostatnia=esp_kontrola.plik!=plik;
+    return skrot_porcja(esp_kontrola.dane,esp_kontrola.ile,poz==0,ostatnia,(plik?manifest.jadro:manifest.bpr).skrot);
+}
 // Swieza tozsamosc wybranego dysku wobec podgladu. nullptr = zgodna; inaczej polski opis roznicy.
 const char* cel_zmieniony(){
     if(!cel.znana||layout.bsp.device!=blokowy_dysk(selected))return "pod wybraną pozycją jest inne urządzenie";
@@ -170,7 +243,7 @@ void fail_celu(const char*powod){opis_celu(powod);char opis[sizeof(error)];text_
 // zrodel (do ok. 8 ms), a po calosci, w tym samym kroku co pierwszy zapis, tozsamosc dysku. true = wolno zapisywac.
 bool przygotuj_zapis(){
     const uint64_t start=czas_monotoniczny_us();
-    for(unsigned i=0;i<16&&kontrola_faza<2;++i){
+    for(unsigned i=0;i<16&&kontrola_faza<4;++i){
         uint64_t wykonane=0,razem=0;bool gotowe=false;
         if(kontrola_faza==0){
             if(!kernel_sprawdz_zrodla_step(&wykonane,&razem,&gotowe)){
@@ -180,25 +253,35 @@ bool przygotuj_zapis(){
                 kontrola_systemowe=wykonane;
                 if(!tapety_sprawdz_start(mbi_saved,&razem)){
                     fail(INST_PLIKI,"Pakiet tapet jest niekompletny lub uszkodzony.\nInstalacja przerwana, dysk bez zmian.");return false;}
-                kontrola_razem=kontrola_systemowe+razem;kontrola_faza=1;
+                kontrola_razem=kontrola_systemowe+razem+(natywny()?uint64_t(boot_bpr.size)+boot_kernel.size:0);kontrola_faza=1;
             }
-        }else{
+        }else if(kontrola_faza==1){
             if(!tapety_sprawdz_step(&wykonane,&gotowe)){
                 fail(INST_PLIKI,"Plik w pakiecie tapet jest uszkodzony (CRC-32).\nInstalacja przerwana, dysk bez zmian.");return false;}
             kontrola_wykonane=kontrola_systemowe+wykonane;
-            if(gotowe)kontrola_faza=2;
+            if(gotowe){kontrola_faza=natywny()?2:4;skrot_pozycja=0;}
+        }else{
+            const bool jadro=kontrola_faza==3;
+            const Storage::BootFile&f=jadro?boot_kernel:boot_bpr;
+            const uint32_t reszta=f.size-skrot_pozycja,n=reszta>65536?65536:reszta;
+            if(!skrot_porcja(f.data+skrot_pozycja,n,!skrot_pozycja,n==reszta,(jadro?manifest.jadro:manifest.bpr).skrot)){
+                fail(INST_BRAK_PLIKOW,jadro?"Jądro na nośniku instalacyjnym jest uszkodzone (SHA-256).\nInstalacja przerwana, dysk bez zmian."
+                    :"Program rozruchowy BPR na nośniku jest uszkodzony (SHA-256).\nInstalacja przerwana, dysk bez zmian.");return false;}
+            kontrola_wykonane+=n;skrot_pozycja+=n;
+            if(n==reszta){skrot_pozycja=0;++kontrola_faza;}
         }
         if(czas_monotoniczny_us()-start>8000)break;
     }
     progress_done=uint32_t(kontrola_wykonane);progress_total=uint32_t(kontrola_razem);
-    if(kontrola_faza<2)return false;
+    if(kontrola_faza<4)return false;
     // Rozmiary plikow rozruchowych i uklad ESP: fat_install_start tylko liczy, niczego nie zapisuje.
-    if(!payloads()||!Storage::fat_install_start(layout.esp,boot_efi,boot_kernel,{(const uint8_t*)config,sizeof(config)-1},&fat_state)){
+    if(!payloads()||!esp_start()){
         fail(INST_BRAK_PLIKOW,"Pliki rozruchowe są uszkodzone lub nie mieszczą się na partycji ESP.\nDysk bez zmian.");return false;}
     fat_state={};
     if(!installer_backend_supported(layout.bsp.device)||Storage::source_iso(layout.bsp.device)){
         fail_celu("nośnik nie jest już obsługiwany");return false;}
     if(const char*powod=cel_zmieniony()){fail_celu(powod);return false;}
+    if(natywny())klog_serial("[INSTALL] BOOT PAYLOAD: BPR (natywny, bez GRUB), SHA-256 BPR i jadra zgodne z manifestem.");
     klog_serial("[INSTALL] SOURCES OK, TARGET OK: all sources verified, target identity unchanged; writes start now.");
     set_progress(0,POSTEP_GPT);
     return true;
@@ -231,8 +314,7 @@ void perform(){
     }else if(stage==INST_ESP){
         if(!fat_started){
 
-            fat_started=Storage::fat_install_start(layout.esp,boot_efi,boot_kernel,
-                {(const uint8_t*)config,sizeof(config)-1},&fat_state);
+            fat_started=esp_start();
         }
         if(!fat_started){fail(INST_IO,"ESP FAT32 / pliki rozruchowe: start nie powiódł się.");return;}
         bool ok=true;
@@ -320,6 +402,7 @@ void perform(){
             if(!psf_flush_cache()||!psf_weryfikuj_dysk_start(&verify_meta_total)||
                !kernel_weryfikuj_system_start(&verify_system_total)||!tapety_weryfikuj_start(&verify_wall_total)){
                 fail(INST_IO,"Weryfikacja: metadane / przygotowanie odczytu kontrolnego.");return;}
+            verify_esp_total=natywny()?uint64_t(boot_bpr.size)+boot_kernel.size+natywny_config_size:0;
             verify_phase=1;
         }else if(verify_phase==1){
             bool done=false;
@@ -335,20 +418,33 @@ void perform(){
                     fail_pliki(INST_IO,"Weryfikacja: pliki systemowe.");return;}
             }
             if(done)verify_phase=3;
-        }else{
+        }else if(verify_phase==3){
             bool done=false;
             for(int b=0;b<8&&!done;++b){
                 if(!tapety_weryfikuj_step(&verify_wall_done,&done)){
                     fail(INST_IO,"Weryfikacja: tapety / CRC.");return;}
             }
-            if(done)verify_phase=4;
+            if(done)verify_phase=natywny()?4:5;
+        }else{
+            if(!esp_kontrola_trwa){
+                esp_kontrola_trwa=esp_kontrola_start();
+                if(!esp_kontrola_trwa){fail(INST_IO,"Weryfikacja: partycja ESP lub BRB.CFG niezgodne z tablicą partycji.");return;}
+            }
+            for(int b=0;b<32&&!esp_kontrola.complete;++b){
+                if(!esp_kontrola_krok()){
+                    fail(INST_IO,"Weryfikacja: plik rozruchowy na ESP (BPR, jądro lub BRB.CFG) różni się od źródła.");return;}
+            }
+            if(esp_kontrola.complete){
+                esp_zweryfikowana=true;verify_phase=5;
+                klog_serial("[INSTALL] VERIFY ESP OK: BPR, BRB.CFG, jadro odczytane z dysku; SHA-256 zgodne z manifestem.");
+            }
         }
-        const uint64_t total=verify_meta_total*4096+verify_system_total+verify_wall_total;
-        const uint64_t done=verify_meta_done*4096+verify_system_done+verify_wall_done;
+        const uint64_t total=verify_meta_total*4096+verify_system_total+verify_wall_total+verify_esp_total;
+        const uint64_t done=verify_meta_done*4096+verify_system_done+verify_wall_done+(verify_esp_total?esp_kontrola.wykonane:0);
         if(total>UINT32_MAX||done>UINT32_MAX){fail(INST_IO,"Weryfikacja: licznik bajtów poza zakresem.");return;}
         set_progress(instalator_podpostep(92,99,uint32_t(done),uint32_t(total)),POSTEP_WERYFIKACJA,
                      uint32_t(done),uint32_t(total));
-        if(verify_phase==4){set_progress(99,POSTEP_WERYFIKACJA);stage=INST_ZNACZNIK;}
+        if(verify_phase==5){set_progress(99,POSTEP_WERYFIKACJA);stage=INST_ZNACZNIK;}
     }else if(stage==INST_ZNACZNIK){
         if (!Storage::rozruch_weryfikuj_uklad_dysku(layout.bsp.device)) {
             fail(INST_DYSK_BLAD, "Układ dysku niezgodny z wymaganiami zarezerwowanych sektorów stanu rozruchu (LBA 2046/2047).");
@@ -378,7 +474,9 @@ void perform(){
         }
 
         char p_potw[4]{}, p_oczek[16]{}; uint32_t p_prob = 99;
-        if (!Storage::esp_odczytaj_grubenv(layout.esp, p_potw, p_oczek, &p_prob) ||
+        if (natywny()) {
+            if (!esp_zweryfikowana) { fail(INST_IO, "Pliki rozruchowe na ESP nie zostały zweryfikowane."); return; }
+        } else if (!Storage::esp_odczytaj_grubenv(layout.esp, p_potw, p_oczek, &p_prob) ||
             p_potw[0] != 'A' || p_prob != 0) {
             fail(INST_IO, "Weryfikacja bloku grubenv na ESP nie powiodła się."); return;
         }
@@ -394,6 +492,7 @@ void perform(){
 }
 bool instalator_tryb(){return mode;}
 bool instalator_system_zainstalowany(){return installed;}
+const uint8_t* instalator_bsp_wymagany(){return bsp_wskazany?bsp_wymagany:nullptr;}
 void instalator_boot(uint64_t mbi){
     mbi_saved=mbi;if(!mbi)return;
     uint32_t total=*(const uint32_t*)mbi;if(total<16||total>1024*1024||mbi>UINT64_MAX-total)return;
@@ -401,9 +500,11 @@ void instalator_boot(uint64_t mbi){
         if(size<8||size>total-off)return;
         if(typ==12||typ==20)uefi=true;
         if(typ==1){const char*s=(const char*)(p+2);size_t n=size-8;
-            mode=token(s,n,"bursztyn.install=1");installed=token(s,n,"bursztyn.installed=1");}
+            mode=token(s,n,"bursztyn.install=1");installed=token(s,n,"bursztyn.installed=1");wczytaj_bsp(s,n);}
         if(typ==3&&size>16&&p[3]>p[2]){const char*s=(const char*)(p+4);Storage::BootFile f{(const uint8_t*)uintptr_t(p[2]),p[3]-p[2]};
-            if(f.size<=64*Storage::MiB){if(name(s,size-16,"installer.efi"))boot_efi=f;if(name(s,size-16,"installer.kernel"))boot_kernel=f;}}
+            if(f.size<=64*Storage::MiB){if(name(s,size-16,"installer.efi"))boot_efi=f;if(name(s,size-16,"installer.kernel"))boot_kernel=f;
+                if(name(s,size-16,"installer.brb"))boot_bpr=f;
+                if(name(s,size-16,"installer.manifest"))boot_manifest=f;}}
         if(!typ)break;
         off+=(uint64_t(size)+7)&~7ULL;
     }
@@ -430,6 +531,7 @@ bool instalator_obsluz(const proces_t&p,const InstalatorZadanie&r,InstalatorOdpo
         gpt_state={};gpt_started=false;fat_state={};fat_started=false;
         wallpapers_started=false;wallpapers_finished=false;galeria_phase=0;galeria_done=galeria_total=0;wallpaper_bytes_done=wallpaper_bytes_total=0;
         system_started=false;system_bytes_done=system_bytes_total=0;
+        natywny_config_size=0;skrot_pozycja=0;esp_kontrola_trwa=esp_zweryfikowana=false;verify_esp_total=0;
         cel={};kontrola_faza=0;kontrola_wykonane=kontrola_razem=kontrola_systemowe=0;
         verify_phase=0;verify_meta_done=verify_meta_total=0;
         verify_system_done=verify_system_total=verify_wall_done=verify_wall_total=0;
@@ -438,7 +540,7 @@ bool instalator_obsluz(const proces_t&p,const InstalatorZadanie&r,InstalatorOdpo
         files_done=files_total=wallpapers_done=wallpapers_total=0;
         auto*d=blokowy_dysk(r.dysk);
         if(!uefi)validation_error(INST_BRAK_PLIKOW,"boot is not UEFI");
-        else if(!payloads())validation_error(INST_BRAK_PLIKOW,"installer.efi or installer.kernel missing/invalid");
+        else if(!payloads())validation_error(INST_BRAK_PLIKOW,"boot payload missing/invalid (installer.brb+manifest or installer.efi, installer.kernel)");
         else if(!d)validation_error(INST_DYSK_BLAD,"target disk not found");
         else if(!installer_backend_supported(d))validation_error(INST_DYSK_BLAD,"unsupported block backend, sector size, write, FLUSH, or revalidate capability");
         else if(!Storage::plan(d,&layout))validation_error(INST_ZA_MALY,"target disk too small or layout invalid");
@@ -449,7 +551,8 @@ bool instalator_obsluz(const proces_t&p,const InstalatorZadanie&r,InstalatorOdpo
         else if(!kernel_przygotuj_plan_instalacji(layout.bsp.count))validation_plan();
         else {selected=r.dysk;uint32_t lo,hi;asm volatile("rdtsc":"=a"(lo),"=d"(hi));nonce=(uint64_t(hi)<<32|lo)|1;
             for(unsigned i=0;i<16;++i)disk_uuid[i]=uint8_t((nonce>>(i%8*8))^(cel.odcisk>>(i%4*8))^(i*37));
-            disk_uuid[7]=(disk_uuid[7]&15)|0x40;disk_uuid[8]=(disk_uuid[8]&63)|0x80;}
+            disk_uuid[7]=(disk_uuid[7]&15)|0x40;disk_uuid[8]=(disk_uuid[8]&63)|0x80;
+            natywny_config_size=natywny()?zbuduj_config(disk_uuid,natywny_config):0;}
     }else if(r.operacja==INST_POTWIERDZ && stage==INST_GOTOWY){
         const char*powod=nullptr;
         if(!nonce||r.token!=nonce||r.dysk!=selected||!r.zgoda_zrodlo||

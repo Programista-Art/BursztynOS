@@ -210,6 +210,52 @@ class PolitykaLokalna(unittest.TestCase):
         self.assertFalse((self.dev / 'niedozwolony.json').exists())
 
 
+class PolitykaNatywna(unittest.TestCase):
+    """ISO z instalacją natywną: ładunkiem jest BPR z tej budowy, a audyt nie ma żadnych wyjątków."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix='brb-natywne-')
+        self.addCleanup(temp.cleanup)
+        self.dev = Path(temp.name) / 'workflow'
+        self.pack = self.dev / 'budowa/lokalne'
+        self.pack.mkdir(parents=True)
+        self.iso = self.pack / policy.ISO_NAME
+        self.stage = Path(temp.name) / 'staging'
+        self.bpr = bytes(range(256)) * 64
+        for path, data in ((self.dev / policy.EFI, self.bpr), (self.stage / policy.INSTALLER_BPR, self.bpr),
+                           (self.stage / policy.MARKER, policy.MARKER_TEXT.encode())):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        dev_patch = patch.object(policy, 'DEV', self.dev)
+        dev_patch.start()
+        self.addCleanup(dev_patch.stop)
+
+    make_iso = PolitykaLokalna.make_iso
+    decision = PolitykaLokalna.decision
+
+    def reject(self):
+        self.make_iso()
+        PolitykaLokalna.reject(self)
+
+    def test_bez_znalezisk(self):
+        self.make_iso()
+        policy.audit_dev(self.iso, os.environ.copy())
+        self.assertEqual(self.decision()['status'], 'DOPUSZCZONE-LOKALNIE')
+        self.assertEqual(self.decision()['moduly_grub'], [])
+
+    def test_bpr_inny_niz_z_budowy(self):
+        (self.stage / policy.INSTALLER_BPR).write_bytes(self.bpr[:-1] + b'x')
+        self.reject()
+
+    def test_dodatkowy_ladunek_grub(self):
+        (self.stage / policy.INSTALLER).write_bytes(b'inny program')
+        self.reject()
+
+    def test_sciezka_prywatna_nie_ma_wyjatku(self):
+        (self.stage / 'plik.txt').write_text('/home/ktos/projekt/plik.c')
+        self.reject()
+
+
 class SciezkiGalerii(unittest.TestCase):
     """Regresje rzeczywistego skanera na małych ISO z nazwami Rock Ridge i ISO 9660."""
 
@@ -363,7 +409,7 @@ class TozsamosciBSF(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix='brb-bsf-')
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        for name in ('verify_bsf_iso.py', 'bsf_release_assets.py', 'brb/generuj_brb_cfg6.py'):
+        for name in ('verify_bsf_iso.py', 'bsf_release_assets.py', 'brb/generuj_brb_cfg6.py', 'brb/waliduj_iso_brb.py'):
             dest = self.root / 'narzedzia' / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / 'narzedzia' / name, dest)

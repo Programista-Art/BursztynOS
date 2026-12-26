@@ -224,13 +224,14 @@ bool gpt_write(Device*d,const Layout&l,const uint8_t uuid[16]){
     return flush(all);
 }
 
+void gpt_guid_partycji(const uint8_t dysk[16],unsigned indeks,uint8_t out[16]){copy(out,dysk,16);out[0]^=uint8_t(indeks+1);}
 static void gpt_entries(const Layout&l,const uint8_t uuid[16],uint8_t out[512]){
     zero(out,512);
-    auto entry=[&](unsigned off,const uint8_t*type,const Partition&p,const char*name,uint8_t salt){
-        auto*e=out+off;copy(e,type,16);copy(e+16,uuid,16);e[16]^=salt;p64(e+32,p.start);p64(e+40,p.start+p.count-1);
+    auto entry=[&](unsigned off,const uint8_t*type,const Partition&p,const char*name,unsigned indeks){
+        auto*e=out+off;copy(e,type,16);gpt_guid_partycji(uuid,indeks,e+16);p64(e+32,p.start);p64(e+40,p.start+p.count-1);
         for(unsigned i=0;name[i]&&i<36;++i)p16(e+56+2*i,uint8_t(name[i]));
     };
-    entry(0,EspType,l.esp,"EFI System Partition",1);entry(128,BspType,l.bsp,"Bursztyn OS",2);
+    entry(0,EspType,l.esp,"EFI System Partition",0);entry(128,BspType,l.bsp,"Bursztyn OS",1);
 }
 static void gpt_header_sector(const GptInstallState&s,bool primary,uint8_t out[512]){
     uint64_t cap = s.device->total_sectors ? s.device->total_sectors : s.device->sectors;
@@ -323,23 +324,21 @@ static void inicjalizuj_domyslny_grubenv(){
     default_grubenv_init = true;
 }
 
-bool fat_install_start(const Partition&p,BootFile efi,BootFile kernel,BootFile config,
-                       FatInstallState*state){
-    if(!state)return false;
-    *state={};
-    inicjalizuj_domyslny_grubenv();
+// Wspolny plan obu ukladow; files[1] to zawsze jadro (CRC = numer seryjny woluminu).
+static bool fat_plan(const Partition&p,const BootFile*files,uint32_t count,FatInstallState*state){
+    const BootFile&kernel=files[1];
     if(!p.device||p.device->sector_size!=512||p.count!=EspBytes/512||p.start>UINT32_MAX||
-       !efi.data||!efi.size||!kernel.data||!kernel.size||!config.data||!config.size)return false;
+       count>5)return false;
+    for(unsigned i=0;i<count;++i)if(!files[i].data||!files[i].size)return false;
     const uint32_t total=uint32_t(p.count),fat=(total/8*4+511)/512;
     const uint32_t data_start=32+2*fat,clusters=(total-data_start)/8;
-    BootFile files[5]={efi,kernel,kernel,config,{default_grubenv_bytes,1024}};
     uint32_t start[5],length[5],next=7,total_file_clusters=0;
-    for(unsigned i=0;i<5;++i){length[i]=(uint64_t(files[i].size)+4095)/4096;start[i]=next;
+    for(unsigned i=0;i<count;++i){length[i]=(uint64_t(files[i].size)+4095)/4096;start[i]=next;
         if(length[i]>clusters||next>clusters+2-length[i]||total_file_clusters>UINT32_MAX-length[i])return false;
         total_file_clusters+=length[i];next+=length[i];}
     if(clusters<65525||uint64_t(clusters+2)*4>uint64_t(fat)*512)return false;
-    state->partition=p;
-    for(unsigned i=0;i<5;++i){
+    state->partition=p;state->file_count=count;
+    for(unsigned i=0;i<count;++i){
         state->files[i]=files[i];
         state->file_start[i]=start[i];
         state->file_clusters[i]=length[i];
@@ -350,12 +349,27 @@ bool fat_install_start(const Partition&p,BootFile efi,BootFile kernel,BootFile c
     state->total_units=4+crc_units+1+1+(fat+7)/8+5+total_file_clusters+1;
     return true;
 }
+bool fat_install_start(const Partition&p,BootFile efi,BootFile kernel,BootFile config,
+                       FatInstallState*state){
+    if(!state)return false;
+    *state={};
+    inicjalizuj_domyslny_grubenv();
+    const BootFile files[5]={efi,kernel,kernel,config,{default_grubenv_bytes,1024}};
+    return fat_plan(p,files,5,state);
+}
+bool fat_install_start_natywny(const Partition&p,BootFile bpr,BootFile kernel,BootFile config,FatInstallState*state){
+    if(!state)return false;
+    *state={};
+    const BootFile files[3]={bpr,kernel,config};
+    return fat_plan(p,files,3,state);
+}
 
 bool fat_install_step(FatInstallState*s){
     if(!s||s->failed||s->complete)return false;
     GuardStorageFormatter guard(__func__);
     const Partition&p=s->partition;const uint32_t fat=s->fat_sectors;
     const uint32_t data_start=s->data_start,clusters=s->clusters,next=s->next_cluster;
+    const uint32_t count=s->file_count;const bool natywny=count==3;
     const BootFile*files=s->files;const uint32_t*start=s->file_start;const uint32_t*length=s->file_clusters;
     uint8_t* b = g_workspace.fat_install_b;
     zero(b, 4096);
@@ -384,7 +398,7 @@ bool fat_install_step(FatInstallState*s){
         const uint32_t off=s->index;
         for(unsigned j=0;j<1024;++j){uint32_t cl=off*128+j,v=0;
             if(cl==0)v=0x0FFFFFF8;else if(cl==1|| (cl>=2&&cl<7))v=0x0FFFFFFF;
-            else for(unsigned f=0;f<5;++f)if(cl>=start[f]&&cl<start[f]+length[f])v=cl+1==start[f]+length[f]?0x0FFFFFFF:cl+1;
+            else for(unsigned f=0;f<count;++f)if(cl>=start[f]&&cl<start[f]+length[f])v=cl+1==start[f]+length[f]?0x0FFFFFFF:cl+1;
             p32(b+4*j,v);}
         uint32_t n=fat-off<8?fat-off:8;
         ok=write_verify(p,32+off,n,b)&&write_verify(p,32+fat+off,n,b);
@@ -393,12 +407,14 @@ bool fat_install_step(FatInstallState*s){
         auto dirent=[&](unsigned index,const char*name,uint32_t cl,uint32_t size,bool dir){auto*e=b+32*index;
             copy(e,name,11);e[11]=dir?0x10:0x20;p16(e+20,cl>>16);p16(e+26,cl);p32(e+28,size);p16(e+24,0x5821);};
         const uint32_t cl=2+s->index;
-        if(cl==2){dirent(0,"EFI        ",3,0,true);dirent(1,"BOOT       ",5,0,true);}
+        if(cl==2){dirent(0,"EFI        ",3,0,true);dirent(1,"BOOT       ",5,0,true);
+            if(natywny){dirent(2,"BURSZTYNESP",0,0,false);b[64+11]=0x08;}}   // etykieta woluminu, jak w sektorze startowym
         else {
-            dirent(0,".          ",cl,0,true);dirent(1,"..         ",cl==4?3:(cl==6?5:0),0,true);
-            if(cl==3)dirent(2,"BOOT       ",4,0,true);
+            dirent(0,".          ",cl,0,true);dirent(1,"..         ",cl==4?3:(cl==6?(natywny?3:5):0),0,true);
+            if(cl==3){dirent(2,"BOOT       ",4,0,true);if(natywny)dirent(3,"BURSZTYN   ",6,0,true);}
             if(cl==4)dirent(2,"BOOTX64 EFI",start[0],files[0].size,false);
-            if(cl==5){
+            if(cl==5&&natywny)dirent(2,"JADRO_A BIN",start[1],files[1].size,false);
+            else if(cl==5){
                 dirent(2,"GRUB       ",6,0,true);
                 const char*name="system_operacyjny.bin";const char*alias="SYSTEM~1BIN";
                 uint8_t sum=0;for(unsigned i=0;i<11;++i)sum=uint8_t(((sum&1)?128:0)+(sum>>1)+uint8_t(alias[i]));
@@ -409,7 +425,8 @@ bool fat_install_step(FatInstallState*s){
                 dirent(6,"JADRO_A BIN",start[1],files[1].size,false);
                 dirent(7,"JADRO_B BIN",start[2],files[2].size,false);
             }
-            if(cl==6){
+            if(cl==6&&natywny)dirent(2,"BRB     CFG",start[2],files[2].size,false);
+            else if(cl==6){
                 dirent(2,"GRUB    CFG",start[3],files[3].size,false);
                 dirent(3,"GRUBENV    ",start[4],files[4].size,false);
             }
@@ -422,7 +439,7 @@ bool fat_install_step(FatInstallState*s){
         const uint32_t n=files[f].size-off>4096?4096:uint32_t(files[f].size-off);
         copy(b,files[f].data+off,n);
         ok=write_verify(p,data_start+uint64_t(start[f]+i-2)*8,8,b);
-        if(++s->index==length[f]){s->index=0;if(++s->file_index==5)s->phase=7;}
+        if(++s->index==length[f]){s->index=0;if(++s->file_index==count)s->phase=7;}
     }else{
         ok=flush(p);s->complete=ok;
     }
@@ -435,6 +452,76 @@ bool fat_install(const Partition&p,BootFile efi,BootFile kernel,BootFile config)
     FatInstallState state{};
     if(!fat_install_start(p,efi,kernel,config,&state))return false;
     while(!state.complete)if(!fat_install_step(&state))return false;
+    return true;
+}
+
+// Parametry woluminu odczytane z dysku; tylko uklad zapisywany przez instalator (512 B, klastry 4 KiB, dwie kopie FAT).
+static bool esp_wolumin(const Partition&p,uint32_t*fat,uint32_t*data,uint32_t*clusters){
+    uint8_t a[512],b[512];
+    if(!p.device||p.device->sector_size!=512||p.count<65536||p.count>UINT32_MAX||
+       !read(p,0,1,a)||!read(p,6,1,b)||!equal(a,b,512)||a[510]!=0x55||a[511]!=0xAA||
+       !equal(a+3,"BURSZTYN",8)||!equal(a+82,"FAT32   ",8)||u16(a+11)!=512||a[13]!=8||u16(a+14)!=32||a[16]!=2||
+       u32(a+28)!=uint32_t(p.start)||u32(a+32)!=uint32_t(p.count)||u32(a+44)!=2)return false;
+    *fat=u32(a+36);
+    if(!*fat||*fat>p.count/4)return false;
+    *data=32+2**fat;*clusters=(uint32_t(p.count)-*data)/8;
+    return uint64_t(*clusters+2)*4<=uint64_t(*fat)*512;
+}
+// Wpis w jednoklastrowym katalogu; nazwa 8.3 musi wystapic dokladnie raz.
+static bool esp_wpis(const Partition&p,uint32_t data,uint32_t clusters,uint32_t katalog,const char*nazwa,bool dir,
+                     uint8_t*b,uint32_t*klaster,uint32_t*rozmiar){
+    if(katalog<2||katalog>=clusters+2||!read(p,data+uint64_t(katalog-2)*8,8,b))return false;
+    unsigned ile=0;
+    for(unsigned i=0;i<128&&b[32*i];++i){const uint8_t*e=b+32*i;
+        if(e[0]==0xE5||e[11]==0x0F||!equal(e,nazwa,11))continue;
+        if(++ile>1||((e[11]&0x10)!=0)!=dir)return false;
+        *klaster=uint32_t(u16(e+20))<<16|u16(e+26);*rozmiar=u32(e+28);}
+    return ile==1;
+}
+bool esp_natywny(const Partition&p){
+    uint32_t fat=0,data=0,clusters=0,kl=0,n=0;
+    if(!esp_wolumin(p,&fat,&data,&clusters))return false;
+    GuardStorageFormatter guard(__func__);
+    uint8_t*b=g_workspace.esp_grub_dir;
+    return esp_wpis(p,data,clusters,2,"EFI        ",true,b,&kl,&n)&&
+           esp_wpis(p,data,clusters,kl,"BURSZTYN   ",true,b,&kl,&n)&&
+           esp_wpis(p,data,clusters,kl,"BRB     CFG",false,b,&kl,&n);
+}
+bool esp_kontrola_start(const Partition&p,BootFile bpr,BootFile kernel,BootFile config,EspKontrola*s){
+    if(!s)return false;
+    zero((uint8_t*)s,sizeof(*s));
+    s->partition=p;s->files[0]=bpr;s->files[1]=kernel;s->files[2]=config;
+    for(const auto&f:s->files){if(!f.data||!f.size)return false;s->razem+=f.size;}
+    return esp_wolumin(p,&s->fat_sectors,&s->data_start,&s->clusters);
+}
+bool esp_kontrola_step(EspKontrola*s){
+    if(!s||s->failed||s->complete||!s->razem)return false;
+    const Partition&p=s->partition;const BootFile&f=s->files[s->plik];
+    s->ile=0;s->failed=true;
+    if(!s->pozycja){                                   // sciezka pliku od katalogu glownego
+        static const char*const sciezki[3][3]={{"EFI        ","BOOT       ","BOOTX64 EFI"},{"BOOT       ","JADRO_A BIN",nullptr},
+                                               {"EFI        ","BURSZTYN   ","BRB     CFG"}};
+        uint32_t kl=2,n=0;
+        for(unsigned i=0;i<3&&sciezki[s->plik][i];++i){
+            const bool dir=i<2&&sciezki[s->plik][i+1]!=nullptr;
+            if(!esp_wpis(p,s->data_start,s->clusters,kl,sciezki[s->plik][i],dir,s->dane,&kl,&n))return false;}
+        if(n!=f.size)return false;
+        s->klaster=kl;
+    }
+    const uint32_t kl=s->klaster;
+    if(kl<7||kl>=s->clusters+2||!read(p,s->data_start+uint64_t(kl-2)*8,8,s->dane))return false;
+    const uint32_t reszta=f.size-s->pozycja,n=reszta>4096?4096:reszta;
+    if(!equal(s->dane,f.data+s->pozycja,n))return false;
+    for(uint32_t i=n;i<4096;++i)if(s->dane[i])return false;
+    if(!read(p,32+kl/128,1,s->fat)||!read(p,32+s->fat_sectors+kl/128,1,s->fat2)||!equal(s->fat,s->fat2,512))return false;
+    const uint32_t nast=u32(s->fat+kl%128*4)&0x0FFFFFFF;
+    s->pozycja+=n;s->wykonane+=n;s->ile=n;
+    if(s->pozycja==f.size){
+        if(nast<0x0FFFFFF8)return false;               // lancuch dluzszy niz plik
+        s->pozycja=0;
+        if(++s->plik==3){s->plik=2;s->complete=true;}
+    }else s->klaster=nast;                             // zakres sprawdza nastepny krok
+    s->failed=false;
     return true;
 }
 

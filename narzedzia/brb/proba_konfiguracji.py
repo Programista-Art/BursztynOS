@@ -39,7 +39,7 @@ def iso_etapu(p, etap):
 
 def zbuduj(kat, rozmiar, interfejs):
     W.run([sys.executable, 'narzedzia/brb/zbuduj_iso_brb6.py', '--brb', W.EFI, '--jadro', W.PUBLIC, '--tapety', W.WORK / 'tapety.pak',
-           '--instalator-efi', W.WORK / '.installer-build/BOOTX64.EFI', '--katalog', kat, '--iso', kat / ISO,
+           '--instalator-natywny', '--katalog', kat, '--iso', kat / ISO,
            '--epoka', json.loads(W.MANIFEST.read_text())['epoka'], f'--cfg-dodatkowe=--rozmiar={rozmiar}',
            f'--cfg-dodatkowe=--interfejs={interfejs}'],
           env=dict(os.environ, MUZYKA_W_ISO='0', BURSZTYN_SETTINGS_BINARY=str(W.WORK / 'ustawienia.bin')))

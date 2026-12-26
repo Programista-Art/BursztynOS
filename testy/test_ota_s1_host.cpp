@@ -44,6 +44,7 @@ struct Fixture {
     size_t kmalloc_live = 0;
     size_t kmalloc_fail_at = 0;
 
+    bool esp_natywny = false;   /* disk booted by BPR: no grubenv, no A/B updates */
     bool esp_layout_fail = false;
     bool esp_read_fail = false;
     bool esp_read_partial = false;
@@ -58,6 +59,7 @@ struct Fixture {
     void reset_faults() {
         kmalloc_calls = 0;
         kmalloc_fail_at = 0;
+        esp_natywny = false;
         esp_layout_fail = false;
         esp_read_fail = false;
         esp_read_partial = false;
@@ -200,6 +202,7 @@ bool esp_odczytaj_uklad(const Partition&, EspLayout* out) {
                             : static_cast<uint32_t>(g_fx.esp_kernel_b.size());
     return true;
 }
+bool esp_natywny(const Partition&) { return g_fx.esp_natywny; }
 bool esp_zapisz_jadro_slotu(const Partition&, uint8_t slot, const uint8_t* dane, uint32_t rozmiar) {
     auto& dst = (slot == 0) ? g_fx.esp_kernel_a : g_fx.esp_kernel_b;
     dst.assign(dane, dane + rozmiar);
@@ -406,6 +409,23 @@ int main() {
             for (const auto& s : g_fx.logs) if (s.find("BLAD obliczania SHA-256 istniejacego jadra na ESP.") != std::string::npos) saw = true;
             CHECK(saw);
         }
+    }
+
+    /* 5a. Native BPR disk: both package kinds are refused before the first write (BPR would reject a pending slot). */
+    for (int mode = 0; mode < 2; ++mode) {
+        g_fx.reset_all();
+        g_fx.esp_natywny = true;
+        const auto initial = g_fx.boot_state;
+        const auto files = g_fx.files;
+        const auto kernel_a = g_fx.esp_kernel_a, kernel_b = g_fx.esp_kernel_b;
+        CHECK(!(mode ? aktualizacja_zainstaluj_zweryfikowany(pkt_nok.data(), pkt_nok.size(), &wykaz_nok)
+                     : aktualizacja_zainstaluj_zweryfikowany(pkt_k.data(), pkt_k.size(), &wykaz_k)));
+        verify_unchanged_boot_state(initial);
+        CHECK(!g_fx.grubenv_written && g_fx.files == files && g_fx.kmalloc_live == 0);
+        CHECK(g_fx.esp_kernel_a == kernel_a && g_fx.esp_kernel_b == kernel_b);
+        bool saw = false;
+        for (const auto& s : g_fx.logs) if (s.find("Odmowa: aktualizacje A/B") != std::string::npos) saw = true;
+        CHECK(saw);
     }
 
     /* 6. aktualizacja_sha256 zeroes output buffer on failure (no uninitialized/stale digest leak). */

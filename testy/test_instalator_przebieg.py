@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pełny przebieg instalatora na hoście: produkcyjny instalator.cpp, blokowy.cpp, tapety.cpp i psf.cpp na jednorazowym pliku.
 
-Użycie: test_instalator_przebieg.py MANIFEST.tsv ISODIR
+Użycie: test_instalator_przebieg.py MANIFEST.tsv ISODIR BRB-X64.EFI [CZĘŚĆ...]
 Nie uruchamia QEMU i nie dotyka istniejących dysków; obrazy testowe są usuwane zaraz po otwarciu.
 """
 import hashlib
@@ -19,10 +19,12 @@ from test_dzwieku_repair import function  # noqa: E402
 from test_instalator_pojemnosc import fragmenty, uruchom_po_kolei  # noqa: E402
 sys.path.insert(0, str(ROOT / 'narzedzia/brb'))
 import proba_instalatora as P  # noqa: E402
+import proba_natywna as N  # noqa: E402
 
 OUT = ROOT / '.installertest/przebieg'
 CZESCI = {0: 'błędne źródła', 1: 'zmiana dysku', 2: 'manifest produkcyjny i galeria', 3: 'galeria bez miejsca',
-          4: 'galeria bez węzłów i 640 plików', 5: 'galeria: 256 zdjęć i uszkodzenia', 6: 'obraz dla narzędzia próby'}
+          4: 'galeria bez węzłów i 640 plików', 5: 'galeria: 256 zdjęć i uszkodzenia', 6: 'obraz dla narzędzia próby',
+          7: 'starszy ładunek GRUB', 8: 'usterki zapisu i odczytu ESP'}
 
 
 def bzp3(pliki):
@@ -77,9 +79,10 @@ def narzedzie_proby(obraz):
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) < 4:
         raise SystemExit(__doc__)
-    manifest, isodir = (Path(x).resolve() for x in sys.argv[1:])
+    manifest, isodir, bpr = (Path(x).resolve() for x in sys.argv[1:4])
+    czesci = [int(x) for x in sys.argv[4:]] or list(CZESCI)
     kernel = (ROOT / 'jadro/rdzen/kernel.cpp').read_text(encoding='utf-8')
     for d in (OUT, OUT.parent / 'pakiety'):
         d.mkdir(parents=True, exist_ok=True)
@@ -95,8 +98,11 @@ def main():
     (OUT / 'plan_test').mkdir(exist_ok=True)
     for i in range(12):
         (OUT / f'plan_test/PLAN_TEST_{i + 1:02}.TXT').write_text(P.tresc(i), encoding='utf-8')
+    # SHA-256 instalatora: biblioteka jądra z minimalną konfiguracją.
+    (OUT / 'sha-config.h').write_text('#define MBEDTLS_SHA256_C\n')
     inkl = ['-I.', '-I' + str(OUT), '-Itesty', *('-Ijadro/' + d for d in ('arch', 'mm', 'fs', 'bws', 'gui', 'siec', 'aktualizacja', 'diag', 'rdzen')),
-            '-Isterowniki/grafika', '-Isterowniki/magazyn', '-Isterowniki/czas', '-Isterowniki/usb', '-Isterowniki/virtio', '-Isterowniki/pci']
+            '-Isterowniki/grafika', '-Isterowniki/magazyn', '-Isterowniki/czas', '-Isterowniki/usb', '-Isterowniki/virtio', '-Isterowniki/pci',
+            '-Ibiblioteki/mbedtls/include', '-DMBEDTLS_CONFIG_FILE="sha-config.h"']
     flagi = [os.environ.get('HOST_CXX', 'g++-13'), '-std=gnu++17', '-O1', '-g', '-fno-omit-frame-pointer', '-ffunction-sections', '-fdata-sections',
              *inkl, '-DBURSZTYN_PSF_HOST_TEST', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined']
     zrodla = ['testy/test_instalator_przebieg.cpp', 'jadro/gui/instalator.cpp', 'jadro/gui/tapety.cpp', 'sterowniki/magazyn/blokowy.cpp',
@@ -104,14 +110,20 @@ def main():
     ob = [OUT / (Path(z).stem + '.o') for z in zrodla]
     for z, o in zip(zrodla, ob):                       # po kolei: równoległa kompilacja przekraczała pamięć hosta
         subprocess.run([*flagi, '-Wall', '-Wextra', '-c', z, '-o', o], cwd=ROOT, check=True)
+    for z in ('sha256', 'platform_util'):
+        ob.append(OUT / f'mbedtls_{z}.o')
+        subprocess.run([os.environ.get('HOST_CC', 'gcc-13'), '-std=c99', '-O2', '-Ibiblioteki/mbedtls/include', '-I' + str(OUT),
+                        '-DMBEDTLS_CONFIG_FILE="sha-config.h"', '-c', f'biblioteki/mbedtls/library/{z}.c', '-o', ob[-1]], cwd=ROOT, check=True)
     prog = OUT / 'test'
     subprocess.run([*flagi, *ob, '-Wl,--gc-sections', '-o', prog], cwd=ROOT, check=True)
     env = dict(os.environ, ASAN_OPTIONS='detect_leaks=1:halt_on_error=1', UBSAN_OPTIONS='halt_on_error=1:print_stacktrace=1')
     obraz = OUT / 'cel-testowy.img'
     obraz.unlink(missing_ok=True)
-    zle = uruchom_po_kolei([(opis, OUT / f'log-{nr}.txt', [prog, manifest, isodir, ROOT / 'kalkulator.bin.bz', OUT, str(nr)],
-                             {'PRZEBIEG_OBRAZ': str(obraz)} if nr == 6 else {}) for nr, opis in CZESCI.items()], env)
-    if not zle:
+    zle = uruchom_po_kolei([(opis, OUT / f'log-{nr}.txt', [prog, manifest, isodir, ROOT / 'kalkulator.bin.bz', OUT, str(nr), bpr],
+                             {'PRZEBIEG_OBRAZ': str(obraz)} if nr == 6 else {}) for nr, opis in CZESCI.items() if nr in czesci], env)
+    if not zle and 6 in czesci:
+        for w in N.sprawdz_dysk(obraz, OUT, bpr, isodir / 'boot/system_operacyjny.bin'):
+            print('--- ' + w, flush=True)
         narzedzie_proby(obraz)
     obraz.unlink(missing_ok=True)
     return 1 if zle else 0

@@ -201,16 +201,15 @@ def build(o):
             'CROSS=x86_64-linux-gnu-', 'BRB_BUILD=.brb-build', 'MUZYKA_W_ISO=0']
     env['MUZYKA_W_ISO'] = o.muzyka
     outputs = {'jadro': KERNEL, 'efi': EFI, 'tapety': WORK / 'tapety.pak',
-               'ustawienia': WORK / 'ustawienia.bin', 'instalator': WORK / '.installer-build/BOOTX64.EFI'}
+               'ustawienia': WORK / 'ustawienia.bin'}
     inputs = {'config': config, 'sources': sources}
     if all(path.is_file() for path in outputs.values()):
         inputs.update({key: sha(path) for key, path in outputs.items()})
     if previous != inputs:
         if previous and any(inputs.get(key) != previous.get(key) for key in outputs):
             force = True
-        print('[BRB-DEV] Budowa lokalnego jądra, aplikacji, BRB i ładunku instalatora.', flush=True)
-        run(args + (['-B'] if force else []) + ['all', 'ustawienia_blob.o', 'brb-uefi',
-                                               '.installer-build/BOOTX64.EFI'], WORK, env)
+        print('[BRB-DEV] Budowa lokalnego jądra, aplikacji i BPR.', flush=True)
+        run(args + (['-B'] if force else []) + ['all', 'ustawienia_blob.o', 'brb-uefi'], WORK, env)
         inputs.update({key: sha(path) for key, path in outputs.items()})
         zapis(state, inputs)
     else:
@@ -227,8 +226,7 @@ def build(o):
         epoch = subprocess.check_output(['git', 'log', '-1', '--format=%ct'], cwd=ROOT, text=True).strip()
         candidate = PACK / ISO.name
         run([sys.executable, 'narzedzia/brb/zbuduj_iso_brb6.py', '--brb', EFI, '--jadro', PUBLIC,
-             '--tapety', WORK / 'tapety.pak', '--instalator-efi', WORK / '.installer-build/BOOTX64.EFI',
-             '--katalog', PACK, '--iso', candidate, '--epoka', epoch, '--wideo', o.wideo,
+             '--tapety', WORK / 'tapety.pak', '--instalator-natywny', '--katalog', PACK, '--iso', candidate, '--epoka', epoch, '--wideo', o.wideo,
              '--odswiezanie', o.odswiezanie, '--lokalne-dev',
              *([] if o.interfejs == 'tekst' else [f'--cfg-dodatkowe=--interfejs={o.interfejs}'])], WORK, env)
         validate(candidate, env, utwory)
@@ -293,7 +291,7 @@ def validate(iso, env, utwory):
             or modules['/BOOT/SYSTEM_OPERACYJNY.BIN']['sha256'] != sha(PUBLIC)
             or manifest['efi_img']['pliki']['/EFI/BOOT/BOOTX64.EFI']['sha256'] != sha(EFI)
             or modules['/BOOT/TAPETY.PAK']['sha256'] != sha(WORK / 'tapety.pak')
-            or modules['/BOOT/INSTALLER/BOOTX64.EFI']['sha256'] != sha(WORK / '.installer-build/BOOTX64.EFI')):
+            or modules['/BOOT/INSTALLER/BPRX64.EFI']['sha256'] != sha(EFI)):
         raise RuntimeError('Niezgodność ISO z bieżącymi artefaktami budowy')
     run([sys.executable, 'narzedzia/brb/waliduj_iso_brb.py', iso, '--faza6', MANIFEST,
          '--raport', PACK / 'walidacja-iso6.json'], WORK, env)

@@ -399,6 +399,33 @@ def cfg_sciezki(tekst):
     return wpisy
 
 
+LICENCJA_GRUB = '/LICENSES/GRUB_COPYRIGHT.TXT'
+
+
+def sprawdz_ladunek_natywny(iso, drzewo, wpisy, sha_bpr, grub, raport, kontrola):
+    """Instalacja natywna (installer.brb): ten sam BPR co w efi.img, manifest zgodny z plikami, zadnego programu GRUB."""
+    inst = [dict((m[1], m[0]) for m in e['moduly']) for e in wpisy if e['rodzaj'] == 'instalator']
+    raport['instalator'] = 'natywny' if any('installer.brb' in m for m in inst) else 'grub' if inst else 'brak'
+    if raport['instalator'] != 'natywny':
+        return
+
+    def plik(sc):
+        w = drzewo.get((sc or '').upper())
+        return iso[w['lba'] * SEKTOR:w['lba'] * SEKTOR + w['rozmiar']] if w and not w['katalog'] else b''
+    for m in inst:
+        kontrola(all(m.get(x) for x in ('installer.brb', 'installer.manifest', 'installer.kernel')) and 'installer.efi' not in m,
+                 'BRB.CFG: niepelny albo mieszany ladunek instalatora')
+        bpr, jadro = plik(m.get('installer.brb')), plik(m.get('installer.kernel'))
+        h = hashlib.sha256
+        kontrola(h(bpr).hexdigest() == sha_bpr, 'ISO: BPR instalatora inny niz BPR rozruchowy ISO')
+        kontrola(plik(m.get('installer.manifest')).decode('ascii', 'replace') ==
+                 f'BURSZTYN-ROZRUCH 1\nbpr {len(bpr)} {h(bpr).hexdigest()}\njadro {len(jadro)} {h(jadro).hexdigest()}\n',
+                 'ISO: manifest ladunku instalatora niezgodny z plikami')
+        kontrola(b'GRUB' not in bpr, 'ISO: BPR instalatora zawiera tresc GRUB')
+    # Tekst licencji wymienia nazwe GRUB; wyjatek tylko dla tego pliku i tylko dopoki jest tekstem (program ma bajty NUL).
+    kontrola(not any(g['sygnatura_GNU_GRUB'] and (g['plik'] != LICENCJA_GRUB or b'\0' in plik(g['plik'])) for g in grub), 'ISO: program GRUB w obrazie z instalacja natywna')
+
+
 def waliduj6(iso, manifest):
     """Faza 6: maly efi.img (BRB + BRB.CFG), sciezki BRB.CFG w ISO 9660 (przestrzen podstawowa), sumy, duplikaty, GRUB."""
     efi = manifest['efi_img']['pliki']
@@ -471,6 +498,7 @@ def waliduj6(iso, manifest):
             grub.append({'plik': sc, 'rozmiar': w['rozmiar'], 'sha256': hashlib.sha256(dane).hexdigest(),
                          'sygnatura_GNU_GRUB': b'GNU GRUB' in dane})
     raport['inwentarz_grub'] = grub
+    sprawdz_ladunek_natywny(iso, widziane, wpisy, efi['/EFI/BOOT/BOOTX64.EFI']['sha256'], grub, raport, kontrola)
     raport['sumy_modulow'] = sumy
     return bledy, raport
 

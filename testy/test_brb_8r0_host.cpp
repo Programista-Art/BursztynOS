@@ -730,11 +730,56 @@ static void dodaj_nosnik_brb(bool z_gpt_celu = false) {
                            polacz(sciezka_pci(2), hd(1, 2048, 65536, G("99999999-0000-4000-8000-000000000001")))});
 }
 
-static BladCelu uruchom(CelZainstalowany* c) {
+static BladCelu uruchom(CelZainstalowany* c, int start = H_BRB) {
     LogSzeregowy log;
-    return znajdz_cel_zainstalowany(&g_bs, uch(H_BRB), G(T_DYSK), G(T_ESP), G(T_BSP), log, c);
+    return znajdz_cel_zainstalowany(&g_bs, uch(start), G(T_DYSK), G(T_ESP), G(T_BSP), log, c);
 }
 
+#if !defined(BRB_ZAINSTALOWANY_8R0)
+// Program produkcyjny: BPR startuje z ESP dysku celu (uchwyt 401). Kazde inne powiazanie to odmowa.
+static void test_cel_uefi() {
+    CelZainstalowany c{};
+    const int ESP = 401;
+    struct S { const char* nazwa; int start; BladCelu oczek; std::function<void()> f; };
+    const S scen[] = {
+        {"jeden dysk", ESP, BladCelu::Brak, [] { nowy_dysk(40, 4); }},
+        {"dysk celu po innych dyskach i ISO", ESP, BladCelu::Brak, [] {
+             nowy_dysk(20, 3, [](AtrapaDysku& d) { d.ma_gpt = false; d.losowe.assign(65536, 7); });
+             nowy_dysk(30, 6, [](AtrapaDysku& d) { d.media.BlockSize = 2048; }, false);
+             nowy_dysk(40, 4);
+         }},
+        {"inny dysk systemowy przed celem", ESP, BladCelu::Brak, [] {
+             nowy_dysk(50, 2, [](AtrapaDysku& d) { d.gpt.naglowek[56] ^= 0x10; d.gpt.wpisy[16] ^= 0x10; d.gpt.wpisy[144] ^= 0x10; d.gpt.podpisz(); });
+             nowy_dysk(40, 4);
+         }},
+        {"BPR z osobnego nosnika", H_BRB, BladCelu::DyskNieStartowy, [] { dodaj_nosnik_brb(); nowy_dysk(40, 4); }},
+        {"BPR z innej partycji tego dysku", 402, BladCelu::EspNieStartowa, [] { nowy_dysk(40, 4); }},
+        {"klon przed dyskiem startowym", ESP, BladCelu::WieleDyskow, [] { nowy_dysk(50, 2); nowy_dysk(40, 4); }},
+        {"klon za dyskiem startowym", ESP, BladCelu::WieleDyskow, [] { nowy_dysk(40, 4); nowy_dysk(50, 5); }},
+        {"dysk o innym GUID niz w BRB.CFG", ESP, BladCelu::BrakDysku, [] { nowy_dysk(40, 4, [](AtrapaDysku& d) { d.gpt.naglowek[56] ^= 1; d.gpt.podpisz(); }); }},
+        {"stan rozruchu niezapisany (instalacja przerwana)", ESP, BladCelu::Stan,
+         [] { nowy_dysk(40, 4, [](AtrapaDysku& d) { std::memset(d.gpt.stan, 0, sizeof(d.gpt.stan)); }); }},
+        {"tablica wpisow uszkodzona", ESP, BladCelu::Gpt, [] { nowy_dysk(40, 4, [](AtrapaDysku& d) { d.gpt.wpisy[300] ^= 1; }); }},
+        {"ta sama BSP2 na innym dysku", ESP, BladCelu::BspNiejednoznaczna, [] {
+             nowy_dysk(40, 4);
+             g_uch.push_back(Uchwyt{91, nullptr, &g_dyski.back()->bio_part, {}, false, polacz(sciezka_pci(9), hd(2, 1050624, 4194304, G(T_BSP)))});
+         }},
+        {"brak partycji BSP2", ESP, BladCelu::BrakBsp, [] {
+             nowy_dysk(40, 4);
+             for (auto it = g_uch.begin(); it != g_uch.end(); ++it) if (it->id == 402) { g_uch.erase(it); break; }
+         }},
+    };
+    for (const S& s : scen) {
+        reset_atrapy();
+        s.f();
+        const BladCelu w = uruchom(&c, s.start);
+        if (w != s.oczek) std::printf("  cel '%s': %s\n", s.nazwa, opis_bledu_celu(w));
+        SPRAWDZ(w == s.oczek && !g_zapis && g_free_pool == g_locate);
+        if (w == BladCelu::Brak) SPRAWDZ(c.dysk == uch(40) && c.esp_sfs == uch(ESP) && c.bsp == uch(402) && guid_rowne(c.bsp_partycja.unikalny, G(T_BSP)));
+    }
+    reset_atrapy();
+}
+#else
 static void test_cel_uefi() {
     CelZainstalowany c{};
     {   // poprawny: nosnik BRB + sentinel (losowe dane) + dysk 4K + dysk celu
@@ -841,6 +886,7 @@ static void test_cel_uefi() {
     }
     reset_atrapy();
 }
+#endif
 
 // ---------------------------------------------------------------------------------------------------------------
 static void fuzz(long n) {
@@ -927,6 +973,6 @@ int main(int argc, char** argv) {
         std::printf("konfiguracja nosnika %s: blad=%d wiersz=%u wpisy=%u linia_jadra='%s'\n", argv[3], int(w.blad),
                     unsigned(w.wiersz), unsigned(k.liczba_wpisow), k.liczba_wpisow ? k.wpisy[0].linia : "");
     }
-    std::printf("8-R0 (host): %d PASS, %d FAIL\n", g_spr - g_bledy, g_bledy);
+    std::printf("system zainstalowany (host): %d PASS, %d FAIL\n", g_spr - g_bledy, g_bledy);
     return g_bledy ? 1 : 0;
 }

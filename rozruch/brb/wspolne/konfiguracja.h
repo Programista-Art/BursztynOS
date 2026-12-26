@@ -24,7 +24,8 @@
  * Polityka: parametry z listy dozwolonych (nazwa i wartosc dokladnie, wg rodzaju wpisu); bursztyn.install=1 wymagany
  * w instalatorze i zakazany gdzie indziej; moduly opcjonalne wylacznie zdjecia.pak / muzyka.pak / test8k.bmp; wpisy
  * system/instalator musza zawierac wymagane zasoby Live (tapety.pak, bsf-settings, >= 1 czcionka bsf/), instalator
- * dodatkowo installer.efi i installer.kernel - poprawna skladniowo konfiguracja nie moze ich pominac ani oslabic.
+ * dodatkowo installer.kernel oraz installer.efi (starszy ladunek GRUB) ALBO installer.brb i installer.manifest
+ * (instalacja natywna BPR) - poprawna skladniowo konfiguracja nie moze ich pominac ani oslabic.
  */
 #ifndef BRB_KONFIGURACJA_H
 #define BRB_KONFIGURACJA_H
@@ -102,18 +103,14 @@ enum class BladKonfiguracji : uint8_t {
     NazwaNiepoprawna,
     NazwaPowtorzona,
     ModulPolityka,          // modul wymagany oznaczony jako opcjonalny / brak wymaganego zasobu wpisu
-#if defined(BRB_ZAINSTALOWANY_8R0)
-    // Eksperymentalna Faza 8-R0 (wylacznie wariant BRB_ZAINSTALOWANY_8R0)
+    // rodzaj = zainstalowany
     GuidNiepoprawny,
     SkrotNiepoprawny,
-#endif
 };
 
 enum class RodzajWpisu : uint8_t {
     System = 0, Instalator, Diagnostyczny, UruchomPonownie, Wylacz,
-#if defined(BRB_ZAINSTALOWANY_8R0)
-    Zainstalowany,   // 8-R0: system zainstalowany z dysku celu (GUID), jadro \\boot\\jadro_{a,b}.bin ze skrotem
-#endif
+    Zainstalowany,   // system zainstalowany z dysku celu (GUID), jadro \\boot\\jadro_{a,b}.bin ze skrotem
 };
 enum class InterfejsMenu : uint8_t { Tekst = 0, Grafika, Auto };   // 0 = domyslny we wszystkich formatach
 enum class FormatKonfiguracji : uint8_t { Wbudowana = 0, Faza5, Pelny };
@@ -134,14 +131,12 @@ struct WpisKonfiguracji {
     uint32_t liczba_parametrow;
     uint32_t liczba_modulow;
     ModulKonfiguracji moduly[MODULY_MAKS];
-#if defined(BRB_ZAINSTALOWANY_8R0)
-    // 8-R0 (rodzaj = zainstalowany): identyfikatory celu w postaci dyskowej GPT i przypiete skroty jader slotow.
+    // rodzaj = zainstalowany: identyfikatory celu w postaci dyskowej GPT i przypiete skroty jader slotow.
     uint8_t cel_dysk[16];
     uint8_t cel_esp[16];
     uint8_t cel_bsp[16];
     uint8_t sha256_slotu[2][32];
     bool sha256_jest[2];
-#endif
 };
 
 // Struktura zawiera wskazniki do wlasnych pol (opisy[]) - nie kopiowac; po przeniesieniu: uzupelnij_opisy().
@@ -184,10 +179,8 @@ void uzupelnij_opisy(KonfiguracjaBrb* k);
 const char* opis_bledu_konfiguracji(BladKonfiguracji b);
 const char* nazwa_rodzaju(RodzajWpisu r);
 bool wpis_uruchamia_jadro(RodzajWpisu r);
-#if defined(BRB_ZAINSTALOWANY_8R0)
-// 8-R0: slot z parametru bursztyn.slot w (zwalidowanej) linii polecen: -1 = brak, 0 = A, 1 = B.
+// Slot z parametru bursztyn.slot w (zwalidowanej) linii polecen: -1 = brak, 0 = A, 1 = B.
 int slot_w_linii(const char* linia);
-#endif
 
 }  // namespace brb
 
