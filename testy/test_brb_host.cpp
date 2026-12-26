@@ -151,6 +151,11 @@ struct ModelFirmware {
     std::vector<uint8_t> dane_pliku;
     std::vector<uint8_t> cfg;                     // niepusty: \EFI\BURSZTYN\BRB.CFG istnieje na woluminie BRB
     const std::vector<uint8_t>* czytany = &dane_pliku;
+    // Usterka tylko przy odczycie BRB.CFG; jadro z tego samego woluminu czyta sie poprawnie.
+    enum class Cfg { Brak, Pusty, Katalog, Otwarcie, Metadane, Pamiec, Odczyt, Skrocony, Dluzszy, Rozmiar } usterka_cfg = Cfg::Brak;
+    UINT64 cfg_rozmiar_zgloszony = 0;
+    int cfg_odczyty = 0, cfg_przydzialy = 0;
+    bool czyta_cfg() const { return czytany == &cfg; }
     std::vector<EFI_INPUT_KEY> kody;              // kody kolejnych udanych ReadKeyStroke (po wyczerpaniu: 'x')
     size_t indeks_kodu = 0;
     EFI_RUNTIME_SERVICES_RESET rt{};
@@ -373,8 +378,9 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_file_open(EFI_FILE_PROTOCOL
     M->ostatnie_atrybuty = atr;
     if (tryb != EFI_FILE_MODE_READ || atr != 0) M->zle_argumenty = true;   // tylko odczyt
     if (M->status_open != EFI_SUCCESS) return M->status_open;
-    const bool cfg = !M->cfg.empty() && M->ostatnia_sciezka == u"\\EFI\\BURSZTYN\\BRB.CFG";
+    const bool cfg = (!M->cfg.empty() || M->usterka_cfg == ModelFirmware::Cfg::Pusty) && M->ostatnia_sciezka == u"\\EFI\\BURSZTYN\\BRB.CFG";
     M->czytany = cfg ? &M->cfg : &M->dane_pliku;
+    if (cfg && M->usterka_cfg == ModelFirmware::Cfg::Otwarcie) return EFI_DEVICE_ERROR;
     if (cfg) { ++M->otwarcia_plikow; M->pozycja = 0; *nowy = &M->plik; return EFI_SUCCESS; }
     if (!M->plik_istnieje || M->ostatnia_sciezka != u"\\boot\\system_operacyjny.bin") return EFI_NOT_FOUND;
     ++M->otwarcia_plikow;
@@ -390,6 +396,7 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_file_close(EFI_FILE_PROTOCO
 extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_file_read(EFI_FILE_PROTOCOL* t, UINTN* rozmiar, VOID* bufor) {
     if (t != &M->plik || !rozmiar || (!bufor && *rozmiar)) { M->zle_argumenty = true; return EFI_INVALID_PARAMETER; }
     const int n = M->read_wywolania_pliku++;
+    if (M->czyta_cfg() && M->cfg_odczyty++ == 0 && M->usterka_cfg == ModelFirmware::Cfg::Odczyt) return EFI_DEVICE_ERROR;
     if (M->read_blad_od >= 0 && n >= M->read_blad_od) return M->status_read_blad;
     const UINT64 dostepne = M->czytany->size() - M->pozycja;
     UINTN ile = *rozmiar;
@@ -406,6 +413,7 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_file_get_info(EFI_FILE_PROT
         return EFI_UNSUPPORTED;
     }
     if (M->status_info != EFI_SUCCESS) return M->status_info;
+    if (M->czyta_cfg() && M->usterka_cfg == ModelFirmware::Cfg::Metadane) return EFI_DEVICE_ERROR;
     static const char16_t nazwa[] = u"system_operacyjny.bin";
     const UINTN potrzebne = EFI_FILE_INFO_STALA_CZESC + sizeof(nazwa);
     const UINTN wymagane = M->info_wymagany ? M->info_wymagany : potrzebne;
@@ -413,8 +421,11 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_file_get_info(EFI_FILE_PROT
     auto* b = static_cast<uint8_t*>(bufor);
     std::memset(b, 0, potrzebne);
     const UINT64 size = M->info_pole_size ? M->info_pole_size : potrzebne;
-    const UINT64 fsize = M->rozmiar_zgloszony_ustawiony ? M->rozmiar_zgloszony : M->czytany->size();
-    const UINT64 atr = M->katalog ? EFI_FILE_DIRECTORY : 0x20 /* EFI_FILE_ARCHIVE */;
+    using Cfg = ModelFirmware::Cfg;
+    const Cfg u = M->czyta_cfg() ? M->usterka_cfg : Cfg::Brak;
+    const UINT64 fsize = u == Cfg::Rozmiar ? M->cfg_rozmiar_zgloszony : u == Cfg::Skrocony ? M->czytany->size() + 10
+        : u == Cfg::Dluzszy ? M->czytany->size() - 10 : M->rozmiar_zgloszony_ustawiony ? M->rozmiar_zgloszony : M->czytany->size();
+    const UINT64 atr = M->katalog || u == Cfg::Katalog ? EFI_FILE_DIRECTORY : 0x20 /* EFI_FILE_ARCHIVE */;
     std::memcpy(b + offsetof(EFI_FILE_INFO, Size), &size, 8);
     std::memcpy(b + offsetof(EFI_FILE_INFO, FileSize), &fsize, 8);
     std::memcpy(b + offsetof(EFI_FILE_INFO, PhysicalSize), &fsize, 8);
@@ -446,6 +457,8 @@ extern "C" __attribute__((used)) EFI_STATUS EFIAPI m_allocate_pages(EFI_ALLOCATE
         return EFI_INVALID_PARAMETER;
     }
     if (M->status_alloc != EFI_SUCCESS) return M->status_alloc;
+    if (M->czyta_cfg() && M->usterka_cfg == ModelFirmware::Cfg::Pamiec) return EFI_OUT_OF_RESOURCES;
+    M->cfg_przydzialy += M->czyta_cfg();
     if (M->any_blad_przy == M->any_wywolania++) return EFI_OUT_OF_RESOURCES;
     void* p = std::aligned_alloc(4096, strony * 4096);
     if (!p) return EFI_OUT_OF_RESOURCES;
@@ -1329,6 +1342,9 @@ void test_jadro_plik() {
         SPRAWDZ(p.w_logu("[BRB] blad pliku: BRB-E2"));
         SPRAWDZ(!p.w_logu("etap 3:"));
         SPRAWDZ(p.na_ekranie("Naciśnij dowolny klawisz"));   // program kontynuuje do kontrolowanego powrotu
+        if (c.blad == brb::BladPliku::ZaDuzyPlik)   // jadro: dotychczasowy limit 64 MiB i opis, dodatkowo rozmiary
+            SPRAWDZ(p.na_ekranie("plik jadra przekracza limit 64 MiB.") && p.na_ekranie(" B, limit: 67108864 B.\r\n"));
+        SPRAWDZ(p.na_ekranie("Szukano pliku \\boot\\system_operacyjny.bin z konfiguracji wbudowanej (bez BRB.CFG)."));
         p.sprawdz_sprzatanie();
     }
     {   // Odczyt porcjami po 512 B (dopuszczalne skrocone odczyty firmware): sukces, wiele wywolan Read.
@@ -1639,14 +1655,117 @@ EFI_STATUS EFIAPI m_locate_device_path(const EFI_GUID*, EFI_DEVICE_PATH_PROTOCOL
     return EFI_NOT_FOUND;
 }
 
+// Poprawna skladniowo konfiguracja o dokladnym rozmiarze: dopelnienie to wiersze komentarza, wiec odrzucic ja moze tylko limit.
+std::string dopelnij(std::string s, size_t rozmiar) {
+    while (s.size() + 64 < rozmiar) s += "#" + std::string(62, 'k') + "\n";
+    if (s.size() < rozmiar) s += std::string(rozmiar - s.size() - 1, '#') + "\n";
+    return s;
+}
+
+// Limit pliku BRB.CFG przez cale brb::uruchom: ten sam czytnik i parser, ktore trafiaja do EFI.
+void test_limit_konfiguracji() {
+    std::printf("[test] uruchom: rozmiar i bledy odczytu BRB.CFG\n");
+    using Cfg = ModelFirmware::Cfg;
+    for (size_t n : {4095u, 4096u, 4097u, 4293u, 16383u, 16384u}) for (UINTN porcja : {0u, 512u}) {
+        Przebieg p;
+        const std::string cfg = dopelnij(CFG_MENU, n);
+        SPRAWDZ(cfg.size() == n);
+        p.fw.cfg.assign(cfg.begin(), cfg.end());
+        p.fw.maks_porcja = porcja;                                                 // takze firmware skracajace odczyty
+        p.uruchom();
+        SPRAWDZ(p.w_logu(("BRB.CFG rozmiar=" + std::to_string(n) + " B (metadane poprawne)").c_str()));
+        SPRAWDZ(p.w_logu("[BRB] konfiguracja: BRB.CFG poprawny") && p.w_logu("[BRB] menu: wpisy=3 "));
+        SPRAWDZ(!p.w_logu("wbudowana") && !p.na_ekranie("wbudowana"));
+        p.sprawdz_sprzatanie();
+    }
+    struct P { const char* nazwa; Cfg usterka; size_t rozmiar; UINT64 zgloszony; const char* kod; const char* opis; int przydzialy; };
+    const P bledy[] = {
+        {"16385 B", Cfg::Brak, 16385, 0, "10", "plik BRB.CFG przekracza dopuszczalny rozmiar 16 KiB", 0},
+        {"1 MiB", Cfg::Brak, 1u << 20, 0, "10", "plik BRB.CFG przekracza dopuszczalny rozmiar 16 KiB", 0},
+        {"2^32 + 100 (metadane)", Cfg::Rozmiar, 4096, (1ull << 32) + 100, "10", "plik BRB.CFG przekracza dopuszczalny rozmiar 16 KiB", 0},
+        {"2^64 - 1 (metadane)", Cfg::Rozmiar, 4096, ~0ull, "10", "plik BRB.CFG przekracza dopuszczalny rozmiar 16 KiB", 0},
+        {"pusty", Cfg::Pusty, 0, 0, "09", "plik BRB.CFG jest pusty", 0},
+        {"katalog", Cfg::Katalog, 16384, 0, "08", "sciezka BRB.CFG wskazuje katalog", 0},
+        {"blad otwarcia", Cfg::Otwarcie, 16384, 0, "05", "nie mozna otworzyc pliku BRB.CFG", 0},
+        {"blad metadanych", Cfg::Metadane, 16384, 0, "06", "nie mozna odczytac metadanych pliku", 0},
+        {"brak pamieci", Cfg::Pamiec, 16384, 0, "11", "brak pamieci na bufor pliku", 0},
+        {"blad odczytu", Cfg::Odczyt, 16384, 0, "12", "blad odczytu pliku", 1},
+        {"plik skrocony w trakcie", Cfg::Skrocony, 16374, 0, "13", "nieoczekiwany koniec pliku", 1},
+        {"plik wydluzony w trakcie", Cfg::Dluzszy, 16394, 0, "16", "plik dluzszy niz rozmiar w metadanych", 1},
+    };
+    for (const P& b : bledy) for (bool jadro : {true, false}) {
+        Przebieg p;
+        if (b.rozmiar) { const std::string cfg = dopelnij(CFG_MENU, b.rozmiar); p.fw.cfg.assign(cfg.begin(), cfg.end()); }
+        p.fw.usterka_cfg = b.usterka;
+        p.fw.cfg_rozmiar_zgloszony = b.zgloszony;
+        p.fw.plik_istnieje = jadro;
+        p.uruchom();
+        const std::string kod = std::string("BRB-E2") + b.kod;
+        const std::string linia = "Błąd odczytu BRB.CFG (" + kod + "): " + b.opis + ".\r\n";
+        const bool duzy = std::strcmp(b.kod, "10") == 0;
+        const std::string rozmiar = "Rozmiar pliku: " + std::to_string(b.zgloszony ? b.zgloszony : UINT64(b.rozmiar)) + " B, limit: 16384 B.";
+        const std::string razem = linia + (duzy ? rozmiar + "\r\n" : "") + "Używana jest konfiguracja wbudowana.\r\n";
+        if (p.ile_na_ekranie(razem.c_str()) != 1) std::printf("  przypadek '%s'\n", b.nazwa);
+        SPRAWDZ(p.ile_na_ekranie(razem.c_str()) == 1);
+        SPRAWDZ(p.w_logu(("[BRB] konfiguracja: BLAD odczytu BRB.CFG " + kod + " " + b.opis + " - konfiguracja wbudowana").c_str()));
+        SPRAWDZ(p.w_logu(("[BRB] " + rozmiar).c_str()) == duzy);
+        SPRAWDZ(!p.na_ekranie("64 MiB") && !p.w_logu("64 MiB") && !p.w_logu("[BRB] menu:"));
+        SPRAWDZ(p.fw.cfg_przydzialy == b.przydzialy && (b.przydzialy || p.fw.cfg_odczyty == 0));
+        // Dotychczasowe zachowanie zastepcze: jadro ze sciezki wbudowanej; jego brak to osobny blad, juz o jadrze.
+        SPRAWDZ(p.fw.ostatnia_sciezka == u"\\boot\\system_operacyjny.bin");
+        SPRAWDZ(p.stan.status_jadra == (jadro ? EFI_SUCCESS : EFI_NOT_FOUND));
+        SPRAWDZ(p.na_ekranie("Błąd pliku jądra (BRB-E204): brak pliku jadra.") == !jadro);
+        SPRAWDZ(p.na_ekranie("Szukano pliku \\boot\\system_operacyjny.bin z konfiguracji wbudowanej (bez BRB.CFG).") == !jadro);
+        p.sprawdz_sprzatanie();
+    }
+    {   // Konsola firmware bez polskich liter: ten sam komunikat w czystym ASCII.
+        Przebieg p;
+        const std::string cfg = dopelnij(CFG_MENU, 16385);
+        p.fw.cfg.assign(cfg.begin(), cfg.end());
+        p.uruchom({3, 100, 2, false});
+        SPRAWDZ(p.na_ekranie("Blad odczytu BRB.CFG (BRB-E210): plik BRB.CFG przekracza dopuszczalny rozmiar 16 KiB.\r\n"
+                             "Rozmiar pliku: 16385 B, limit: 16384 B.\r\nUzywana jest konfiguracja wbudowana.\r\n"));
+        for (char16_t c : p.fw.ekran) SPRAWDZ(c >= 0x20 ? c <= 0x7E : (c == u'\r' || c == u'\n'));
+    }
+    {   // Skladnia: uciety w polowie wiersza (ale spojny z metadanymi) i uszkodzony plik to E9nn, nie E2nn.
+        const std::string caly = dopelnij(CFG_MENU, 16384);
+        std::string zepsuty = caly;
+        zepsuty[zepsuty.size() - 5] = '\0';
+        for (const std::string& cfg : {std::string(CFG_MENU).substr(0, 130), zepsuty}) {
+            Przebieg p;
+            p.fw.cfg.assign(cfg.begin(), cfg.end());
+            p.uruchom();
+            SPRAWDZ(p.na_ekranie("Błąd BRB.CFG (BRB-E9") && !p.w_logu("BRB-E2") && p.na_ekranie("Używana jest konfiguracja wbudowana.\r\n"));
+            p.sprawdz_sprzatanie();
+        }
+    }
+    {   // Starszy format Fazy 5 ma wlasny limit gramatyki: opis mowi o BRB.CFG i o obu limitach.
+        Przebieg p;
+        const std::string cfg = dopelnij("wersja = 1\njadro = \\boot\\k\nmodul = \\boot\\t tapety.pak wymagany\n", 4097);
+        p.fw.cfg.assign(cfg.begin(), cfg.end());
+        p.uruchom();
+        SPRAWDZ(p.na_ekranie("Błąd BRB.CFG (BRB-E902, wiersz 0): plik BRB.CFG przekracza limit formatu (16 KiB, starszy format 4 KiB).\r\n"));
+    }
+    for (int i = 0; i <= int(brb::BladPliku::PlikIso); ++i) {                       // zaden opis nie myli rodzaju pliku
+        const auto b = brb::BladPliku(i);
+        const std::string k = brb::opis_bledu_pliku(b, brb::RodzajPliku::Konfiguracja), m = brb::opis_bledu_pliku(b, brb::RodzajPliku::Modul),
+                          j = brb::opis_bledu_pliku(b, brb::RodzajPliku::Jadro);
+        SPRAWDZ(k.find("jadr") == std::string::npos && k.find("modul") == std::string::npos && k.find("64 MiB") == std::string::npos);
+        SPRAWDZ(m.find("jadr") == std::string::npos && m.find("BRB.CFG") == std::string::npos && j.find("BRB.CFG") == std::string::npos);
+        SPRAWDZ(j != "nieznany blad pliku" && !k.empty() && !m.empty());
+    }
+}
+
 // interfejs = grafika przez cale brb::uruchom: wybor strzalkami, odmowa rozruchu (brak nosnika), powrot do firmware.
-void test_menu_graficzne() {
+// rozmiar != 0: ta sama konfiguracja dopelniona do podanej liczby bajtow.
+void test_menu_graficzne(size_t rozmiar = 0) {
     enum Wariant { Grafika, Tekst, AutoMaly, BezGop, ZmianaTrybu };
     for (int w : {Grafika, Tekst, AutoMaly, BezGop, ZmianaTrybu}) {
         Przebieg p;
         std::string cfg = CFG_MENU;
         const char* klucz = w == Tekst ? "interfejs = tekst\n" : w == AutoMaly ? "interfejs = auto\n" : "interfejs = grafika\n";
         cfg.insert(cfg.find("[wpis]"), klucz);
+        if (rozmiar) cfg = dopelnij(cfg, rozmiar);
         p.fw.cfg.assign(cfg.begin(), cfg.end());
         p.fw.kody = {{SCAN_DOWN, 0}, {0, u'\r'}};
         p.fw.klawisze = {EFI_NOT_READY, EFI_SUCCESS, EFI_SUCCESS};
@@ -1736,6 +1855,7 @@ void test_menu_z_konfiguracji() {
         p.sprawdz_sprzatanie();
     }
     test_menu_graficzne();
+    for (size_t n : {4097u, 4293u, 16384u}) test_menu_graficzne(n);
     {   // Bledna konfiguracja: bez menu, kod i wiersz na ekranie, dotychczasowa konfiguracja wbudowana.
         Przebieg p;
         const std::string zla = "[globalne]\nwersja_formatu = 7\n";
@@ -1764,6 +1884,7 @@ int main(int argc, char** argv) {
     test_przebieg_awaryjny();
     test_przebieg_bledy();
     test_menu_z_konfiguracji();
+    test_limit_konfiguracji();
     test_jadro_plik();
     test_faza4a();
     test_faza4a_konflikty();

@@ -23,6 +23,7 @@ import sys
 
 SEKTOR = 2048
 ZRODLA_BRB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'rozruch/brb')
+STARY_LIMIT_CFG = 4096   # wylacznie rozpoznanie historycznych obrazow EFI, nie limit biezacego BPR
 
 
 class Blad(Exception):
@@ -50,19 +51,28 @@ def stala_brb(plik, nazwa):
     return w
 
 
-def limit_odczytu_cfg():
-    """Limit, z ktorym BPR NAPRAWDE czyta BRB.CFG. Parser dopuszcza wiecej (CFG_PELNY_MAKS_ROZMIAR), ale wiekszy plik
-    jest odrzucany juz przy odczycie (BRB-E210), a BPR przechodzi na konfiguracje wbudowana, ktorej ISO nie obsluguje."""
-    with open(os.path.join(ZRODLA_BRB, 'uefi/program.cpp'), encoding='utf-8') as f:
-        m = re.search(r'wczytaj_plik_jadra\([^;]*?SCIEZKA_KONFIGURACJI\),\s*(\w+),', f.read())
-    if not m:
-        raise Blad('program.cpp: nie znaleziono limitu odczytu BRB.CFG')
-    return stala_brb('wspolne/konfiguracja.h', m[1])
+def limit_odczytu_cfg(efi=None):
+    """Limit pliku BRB.CFG z konfiguracja.h (jedyne zrodlo). `efi`: program BPR z badanego ISO. Obrazy sprzed ujednolicenia
+    limitu czytaly najwyzej 4096 B; poznaje sie je po braku nowego komunikatu, ktorego liczbe pilnuje static_assert."""
+    limit = stala_brb('wspolne/konfiguracja.h', 'CFG_MAKS_ROZMIAR_PLIKU')
+    if efi is not None and f'plik BRB.CFG przekracza dopuszczalny rozmiar {limit // 1024} KiB'.encode() not in efi:
+        return STARY_LIMIT_CFG
+    return limit
 
 
-def sprawdz_rozmiar_cfg(n):
-    if not 0 < n <= limit_odczytu_cfg():
-        raise Blad(f'BRB.CFG ma {n} B, BPR czyta najwyzej {limit_odczytu_cfg()} B (BRB-E210)')
+def sprawdz_rozmiar_cfg(n, efi=None):
+    if n == 0:
+        raise Blad('BRB.CFG jest pusty (BRB-E209)')
+    if n > limit_odczytu_cfg(efi):
+        raise Blad(f'BRB.CFG ma {n} B, BPR czyta najwyzej {limit_odczytu_cfg(efi)} B (BRB-E210)')
+
+
+def sprawdz_format_cfg(cfg):
+    """Starszy format (podzbior Fazy 5: pierwszy wiersz tresci nie jest sekcja) ma w parserze wlasny, ciasniejszy limit."""
+    tresc = [x.strip() for x in cfg.split(b'\n') if x.strip() and not x.strip().startswith(b'#')]
+    maks = stala_brb('wspolne/konfiguracja.h', 'CFG_FAZA5_MAKS_ROZMIAR')
+    if tresc and not tresc[0].startswith(b'[') and len(cfg) > maks:
+        raise Blad(f'BRB.CFG w starszym formacie ma {len(cfg)} B, parser przyjmuje najwyzej {maks} B (BRB-E902)')
 
 
 # ------------------------------------------------------------------------------------------------- ISO9660
@@ -352,7 +362,9 @@ def waliduj(iso, oczekiwane, dopusc_grub_iso=False):
         else:
             bledy.append('FAT: brak \\EFI\\BOOT\\BOOTX64.EFI')
         if '/efi/bursztyn/brb.cfg' in mapa:
-            sprawdz_rozmiar_cfg(len(mapa['/efi/bursztyn/brb.cfg']))
+            cfg = mapa['/efi/bursztyn/brb.cfg']
+            sprawdz_rozmiar_cfg(len(cfg), mapa.get('/efi/boot/bootx64.efi'))
+            sprawdz_format_cfg(cfg)
         if '/boot/system_operacyjny.bin' in mapa:
             raport['jadro'] = elf_sprawdz(mapa['/boot/system_operacyjny.bin'])
     except Blad as e:

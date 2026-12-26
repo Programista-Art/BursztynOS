@@ -317,15 +317,25 @@ static void test_pelny() {
     for (int i = 3; i < 16; ++i) w16 += "[wpis]\nnazwa = Akcja " + std::to_string(i) + "\nrodzaj = wylacz\n";
     SPRAWDZ(parsuj(w16).blad == BladKonfiguracji::Brak && g_k.liczba_wpisow == 16);
     SPRAWDZ(parsuj(w16 + "[wpis]\nnazwa = X\nrodzaj = wylacz\n").blad == BladKonfiguracji::ZaDuzoWpisow);
-    // Pelny format: samotny CR i rozmiar pliku (granica CFG_PELNY_MAKS_ROZMIAR; komentarze dopelniaja rozmiar).
+    // Pelny format: samotny CR i rozmiar pliku (granica CFG_MAKS_ROZMIAR_PLIKU; komentarze dopelniaja rozmiar).
     SPRAWDZ(parsuj(zamien(PELNY, "limit_czasu = 3\n", "limit_czasu = 3\r# x\n")).blad == BladKonfiguracji::ZnakNiedozwolony);
     SPRAWDZ(parsuj(zamien(PELNY, "limit_czasu = 3\n", "limit_czasu = 3\r\n")).blad == BladKonfiguracji::Brak);
     {
         std::string duzy = PELNY;
-        while (duzy.size() + 64 <= CFG_PELNY_MAKS_ROZMIAR) duzy += "# " + std::string(60, 'k') + "\n";
-        while (duzy.size() < CFG_PELNY_MAKS_ROZMIAR) duzy += "\n";
-        SPRAWDZ(duzy.size() == CFG_PELNY_MAKS_ROZMIAR && parsuj(duzy).blad == BladKonfiguracji::Brak);
+        while (duzy.size() + 64 <= CFG_MAKS_ROZMIAR_PLIKU) duzy += "# " + std::string(60, 'k') + "\n";
+        while (duzy.size() < CFG_MAKS_ROZMIAR_PLIKU) duzy += "\n";
+        SPRAWDZ(duzy.size() == CFG_MAKS_ROZMIAR_PLIKU && parsuj(duzy).blad == BladKonfiguracji::Brak);
         SPRAWDZ(parsuj(duzy + "\n").blad == BladKonfiguracji::ZaDuza);
+        // Granice pliku: bufor ma dokladnie tyle bajtow (ASan), bez NUL i z ostatnim wierszem bez LF.
+        for (size_t n : {4095u, 4096u, 4097u, 4293u, 16383u, 16384u, 16385u}) {
+            std::string plik = PELNY;
+            while (plik.size() + 64 < n) plik += "# " + std::string(60, 'k') + "\n";
+            plik += std::string(n - plik.size(), '#');
+            const std::vector<uint8_t> b(plik.begin(), plik.end());
+            const bool ok = n <= CFG_MAKS_ROZMIAR_PLIKU;
+            SPRAWDZ(b.size() == n && parsuj_konfiguracje(b.data(), b.size(), &g_k).blad == (ok ? BladKonfiguracji::Brak : BladKonfiguracji::ZaDuza));
+            SPRAWDZ(ok ? !g_k.wbudowana : rowna_wbudowanej(g_k));
+        }
     }
     // Faza 6-R (P8b): pelny rozmiar wejscia (uint64_t) sprawdzany PRZED zawezeniem do uint32_t. Rozmiar 2^32 + k
     // po obcieciu dalby k (krotki, poprawny prefiks) - musi byc odrzucony jako ZaDuza bez czytania danych (bufor ma
@@ -336,7 +346,7 @@ static void test_pelny() {
             const WynikKonfiguracji wy = parsuj_konfiguracje(d, gorne + prefiks.size(), &g_k);
             SPRAWDZ(wy.blad == BladKonfiguracji::ZaDuza && rowna_wbudowanej(g_k));
         }
-        SPRAWDZ(parsuj_konfiguracje(d, uint64_t(CFG_PELNY_MAKS_ROZMIAR) + 1, &g_k).blad == BladKonfiguracji::ZaDuza);
+        SPRAWDZ(parsuj_konfiguracje(d, uint64_t(CFG_MAKS_ROZMIAR_PLIKU) + 1, &g_k).blad == BladKonfiguracji::ZaDuza);
     }
     // Zgodnosc z Faza 5: wygenerowany BRB.CFG Fazy 5 nadal przyjmowany (format Faza5, sciezki SFS).
     SPRAWDZ(parsuj(BAZA).blad == BladKonfiguracji::Brak && g_k.format == FormatKonfiguracji::Faza5 && !g_k.zrodlo_iso);

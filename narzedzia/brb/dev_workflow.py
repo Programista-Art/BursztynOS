@@ -190,10 +190,11 @@ def build(o):
     previous = json.loads(state.read_text()) if state.exists() else None
     packed = json.loads(publication.read_text()) if publication.exists() else None
     built_sources = previous['sources'] if previous else {}
-    packaging_only = {'narzedzia/brb/dev_workflow.py', 'narzedzia/brb/dev_metadata.py',
-                      'narzedzia/brb/zbuduj_iso_brb6.py', 'narzedzia/package_muzyka.py'}
+    # narzedzia/brb/: skrypty użyte przy kompilacji są jawnymi zależnościami w Makefile, reszta tylko pakuje i sprawdza.
+    def packaging_only(name):
+        return name.startswith('narzedzia/brb/') or name == 'narzedzia/package_muzyka.py'
     force = previous is None or previous['config'] != config or any(
-        name == 'Makefile' or (name.startswith('narzedzia/') and name not in packaging_only)
+        name == 'Makefile' or (name.startswith('narzedzia/') and not packaging_only(name))
         or name not in sources
         for name in sources.keys() | built_sources.keys() if sources.get(name) != built_sources.get(name))
     args = ['make', '-j1', f'CC={cc}', f'CXX={cxx}', f'NAPISY_POWITANIA_HOSTCXX={cxx}',

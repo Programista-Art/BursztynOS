@@ -359,7 +359,7 @@ bool nastepny_wiersz(const char* t, uint32_t n, uint32_t* i, uint32_t maks, Wier
 
 // ---------------------------------------------------------------------------------------- podzbior Fazy 5
 WynikKonfiguracji parsuj_faza5(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
-    if (n > CFG_MAKS_ROZMIAR) return porazka(wy, BladKonfiguracji::ZaDuza, 0);
+    if (n > CFG_FAZA5_MAKS_ROZMIAR) return porazka(wy, BladKonfiguracji::ZaDuza, 0);
     for (uint32_t i = 0; i < n; ++i) {
         const uint8_t c = uint8_t(t[i]);
         if (c == '\n' || (c >= 0x20 && c <= 0x7E)) continue;
@@ -470,7 +470,7 @@ bool liczba_dziesietna(const char* w, uint32_t n, uint32_t maks, uint32_t* wy) {
 }
 
 WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
-    if (n > CFG_PELNY_MAKS_ROZMIAR) return porazka(wy, BladKonfiguracji::ZaDuza, 0);
+    if (n > CFG_MAKS_ROZMIAR_PLIKU) return porazka(wy, BladKonfiguracji::ZaDuza, 0);
     // Znaki: ASCII 0x20..0x7E, LF, CR przed LF, UTF-8 (sprawdzany scisle w nazwach; poza nazwa - blad nizej).
     for (uint32_t i = 0; i < n; ++i) {
         const uint8_t c = uint8_t(t[i]);
@@ -852,7 +852,7 @@ void konfiguracja_wbudowana(KonfiguracjaBrb* wy) {
 WynikKonfiguracji parsuj_konfiguracje(const uint8_t* dane, uint64_t rozmiar, KonfiguracjaBrb* wy) {
     if (!wy) return WynikKonfiguracji{BladKonfiguracji::Pusta, 0};
     if (!dane || rozmiar == 0) return porazka(wy, BladKonfiguracji::Pusta, 0);
-    if (rozmiar > CFG_PELNY_MAKS_ROZMIAR) return porazka(wy, BladKonfiguracji::ZaDuza, 0);
+    if (rozmiar > CFG_MAKS_ROZMIAR_PLIKU) return porazka(wy, BladKonfiguracji::ZaDuza, 0);
     const char* t = reinterpret_cast<const char*>(dane);
     const uint32_t n = uint32_t(rozmiar);
     // Wykrycie formatu: pierwszy wiersz niebedacy komentarzem ani pustym.
@@ -887,10 +887,11 @@ const char* nazwa_rodzaju(RodzajWpisu r) {
 }
 
 const char* opis_bledu_konfiguracji(BladKonfiguracji b) {
+    static_assert(CFG_MAKS_ROZMIAR_PLIKU == 16 * 1024 && CFG_FAZA5_MAKS_ROZMIAR == 4 * 1024, "liczby w opisie ZaDuza");
     switch (b) {
         case BladKonfiguracji::Brak: return "brak bledu";
         case BladKonfiguracji::Pusta: return "plik konfiguracji pusty";
-        case BladKonfiguracji::ZaDuza: return "plik konfiguracji za duzy";
+        case BladKonfiguracji::ZaDuza: return "plik BRB.CFG przekracza limit formatu (16 KiB, starszy format 4 KiB)";
         case BladKonfiguracji::ZnakNiedozwolony: return "znak niedozwolony";
         case BladKonfiguracji::ZaDlugiWiersz: return "wiersz za dlugi";
         case BladKonfiguracji::BrakRownosci: return "wiersz bez znaku '='";

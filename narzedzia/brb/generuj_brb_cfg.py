@@ -11,9 +11,13 @@ Przyklad:
 """
 import argparse
 import re
+from pathlib import Path
 import sys
 
-MAKS_PLIK = 4096
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # takze przy imporcie jako brb.* (verify_bsf_iso.py)
+from waliduj_iso_brb import stala_brb  # noqa: E402
+
+MAKS_PLIK = stala_brb('wspolne/konfiguracja.h', 'CFG_FAZA5_MAKS_ROZMIAR')
 MAKS_WIERSZ = 255
 MAKS_SCIEZKA = 96
 MAKS_MODULY = 8

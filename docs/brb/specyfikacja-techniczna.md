@@ -232,7 +232,12 @@ Lista i semantyka bez zmian (`audyt-rozruchu.md` §8). Wymagania BRB:
 
 ### 8.1. Format
 
-- Tekst UTF-8 bez BOM, ≤ 16 KiB, linie ≤ 256 B, zakończenia `\n` albo `\r\n`.
+- Plik ma od 1 do 16384 B (16 KiB); 16385 B jest odrzucane (BRB-E210) i BPR używa konfiguracji wbudowanej. Jedyne źródło
+  limitu to `CFG_MAKS_ROZMIAR_PLIKU` w `rozruch/brb/wspolne/konfiguracja.h`: korzystają z niego czytnik UEFI i parser, a
+  generator, walidator ISO i weryfikator offline odczytują je z tego pliku. Limit dotyczy rozmiaru pliku, nie bufora:
+  parser pracuje na długości i nie potrzebuje kończącego NUL. Starszy format Fazy 5 (`wersja = 1`) ma w parserze osobny
+  limit 4096 B (`CFG_FAZA5_MAKS_ROZMIAR`). Zob. `bpr-config-limit-unification.md`.
+- Tekst UTF-8 bez BOM, linie ≤ 256 B, zakończenia `\n` albo `\r\n`.
 - Komentarz: `#` do końca linii. Puste linie ignorowane.
 - Sekcje: `[globalne]` (dokładnie jedna, pierwsza) i `[wpis]` (1–16).
 - Para `klucz = wartość`. Klucze ASCII `[a-z_]`. Wartość: tekst do końca linii bez spacji brzegowych albo w

@@ -396,7 +396,7 @@ static std::string zamien(std::string s, const std::string& a, const std::string
 static KonfiguracjaBrb g_k;
 
 static void test_konfiguracja() {
-    static_assert(CFG_PELNY_MAKS_ROZMIAR == 16384 && CFG_MAKS_WPISOW == 16 && CFG_MAKS_PARAMETRY == 16 &&
+    static_assert(CFG_MAKS_ROZMIAR_PLIKU == 16384 && CFG_MAKS_WPISOW == 16 && CFG_MAKS_PARAMETRY == 16 &&
                   CFG_MAKS_PARAMETRY_B == 1023 && MODULY_MAKS == 32, "limity parsera bez zmian");
     WynikKonfiguracji w = parsuj(WPIS_OK, &g_k);
     SPRAWDZ(w.blad == BladKonfiguracji::Brak);

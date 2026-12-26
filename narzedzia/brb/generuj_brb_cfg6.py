@@ -13,9 +13,11 @@ Uzycie: generuj_brb_cfg6.py --inwentarz STAGE/boot/grub/grub.cfg --wyjscie BRB.C
 """
 import argparse
 import re
+from pathlib import Path
 import sys
 
-from waliduj_iso_brb import Blad, sprawdz_rozmiar_cfg
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # takze przy imporcie jako brb.* (verify_bsf_iso.py)
+from waliduj_iso_brb import Blad, sprawdz_rozmiar_cfg  # noqa: E402
 
 OPCJONALNE = {'zdjecia.pak', 'muzyka.pak', 'test8k.bmp'}
 RE_DZNAK = re.compile(r'^[A-Z0-9_]+$')
@@ -84,6 +86,7 @@ def main():
     a.add_argument('--limit-czasu', type=int, default=3)
     a.add_argument('--domyslny', type=int, default=1)
     a.add_argument('--interfejs', choices=('tekst', 'grafika', 'auto'), default='tekst')
+    a.add_argument('--rozmiar', type=int, help='testy limitu: dopelnij plik komentarzami do dokladnie tylu bajtow')
     o = a.parse_args()
     if o.wideo not in WIDEO or o.odswiezanie not in ODSW or not 0 <= o.limit_czasu <= 30:
         blad('parametry spoza listy dozwolonych')
@@ -120,6 +123,11 @@ def main():
         if len(x.encode()) > 256:
             blad(f'wiersz > 256 B: {x}')
     tekst = '\n'.join(w) + '\n'
+    if o.rozmiar:
+        brak = o.rozmiar - len(tekst.encode())
+        if brak < 0:
+            blad(f'konfiguracja ma juz {len(tekst.encode())} B, wiecej niz --rozmiar {o.rozmiar}')
+        tekst += ('#' * 63 + '\n') * (brak // 64) + ('#' * (brak % 64 - 1) + '\n' if brak % 64 else '')
     try:
         sprawdz_rozmiar_cfg(len(tekst.encode()))
     except Blad as e:

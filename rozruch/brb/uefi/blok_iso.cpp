@@ -210,7 +210,7 @@ WynikPliku wczytaj_plik_iso(NosnikIso& n, const char* sciezka, UINT64 maks, Bufo
         return WynikPliku{EFI_LOAD_ERROR, BladPliku::PlikIso, 0};
     }
     if (p.rozmiar == 0) return WynikPliku{EFI_LOAD_ERROR, BladPliku::PustyPlik, 0};
-    if (p.rozmiar > maks) return WynikPliku{EFI_BAD_BUFFER_SIZE, BladPliku::ZaDuzyPlik, 0};
+    if (p.rozmiar > maks) return WynikPliku{EFI_BAD_BUFFER_SIZE, BladPliku::ZaDuzyPlik, 0, p.rozmiar};
     const UINT64 bajty = (UINT64(p.rozmiar) + 4095) & ~4095ULL;     // strony, >= sektory*2048
     const UINTN strony = UINTN(bajty / 4096);
     EFI_PHYSICAL_ADDRESS adres = maks_adres ? maks_adres : 0;

@@ -35,8 +35,13 @@
 
 namespace brb {
 
-// Podzbior Fazy 5.
-constexpr uint32_t CFG_MAKS_ROZMIAR = 4096;
+// JEDYNE zrodlo limitu pliku BRB.CFG: czytnik UEFI (wczytaj_plik_konfiguracji), parser, generator, walidator ISO i
+// narzedzia hosta biora go stad (skrypty odczytuja te linie). To rozmiar PLIKU, nie pojemnosc bufora: bufor to pelne
+// strony z AllocatePages, a parser dostaje dlugosc i nigdy nie szuka konczacego NUL, wiec 16384 B jest dozwolone.
+constexpr uint32_t CFG_MAKS_ROZMIAR_PLIKU = 16384;
+
+// Podzbior Fazy 5 (starszy format, jeden wpis): wlasny, ciasniejszy limit gramatyki sprawdzany tylko przez parser.
+constexpr uint32_t CFG_FAZA5_MAKS_ROZMIAR = 4096;
 constexpr uint32_t CFG_MAKS_WIERSZ = 255;
 constexpr uint32_t CFG_MAKS_SCIEZKA = 96;           // sciezki '\boot\...' (SFS)
 constexpr uint32_t CFG_MAKS_LINIA = 255;
@@ -46,7 +51,6 @@ constexpr uint32_t CFG_MAKS_WARTOSC_PARAMETRU = 32;
 constexpr uint32_t CFG_WERSJA = 1;
 constexpr uint32_t LICZBA_MODULOW_FAZY5 = 8;           // limit podzbioru Fazy 5 (bez zmian)
 // Pelna gramatyka (Faza 6).
-constexpr uint32_t CFG_PELNY_MAKS_ROZMIAR = 16384;
 constexpr uint32_t CFG_PELNY_MAKS_WIERSZ = 256;
 constexpr uint32_t CFG_MAKS_WPISOW = 16;
 constexpr uint32_t CFG_MAKS_NAZWA_ZNAKI = 64;

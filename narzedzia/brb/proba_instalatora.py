@@ -7,9 +7,8 @@
   proba_instalatora.py sprawdz PRÓBA           wynik: logi trzech prób i treść plików PLAN_TEST odczytana z dysku testowego
 
 Pliki testowe to moduły bsf/PLAN_TEST_nn.TXT: jądro kopiuje je do /czcionki/ttf jak noty licencyjne czcionek, więc plan
-rośnie bez specjalnego jądra. Są tylko we wpisie instalatora: BPR czyta BRB.CFG do 4096 B, a zdublowane we wpisie Live
-przekraczały ten limit (próba 20261225-123501, BRB-E210). Wszystko leży w .brb-build/instalator-pojemnosc/; ISO w katalogu głównym, istniejące
-dyski i urządzenia hosta nie są używane. Przed wypisaniem poleceń `sprawdz_izolacje` odrzuca każdy inny plik dyskowy.
+rośnie bez specjalnego jądra. Są tylko we wpisie instalatora, bo tylko tam powiększają plan. Wszystko leży
+w .brb-build/instalator-pojemnosc/; ISO w katalogu głównym, istniejące dyski i urządzenia hosta nie są używane. Przed wypisaniem poleceń `sprawdz_izolacje` odrzuca każdy inny plik dyskowy.
 """
 import argparse
 import json
@@ -56,20 +55,44 @@ ETAPY = (('live', 'Start systemu Live z menu BPR, bez żadnego dysku'),
          ('dysk', 'Start z zainstalowanego dysku testowego, bez ISO'))
 
 
+def kompilacja(prog):
+    """sprawdz_rozruch_brb.cpp z produkcyjnymi źródłami BPR."""
+    return [os.environ.get('HOST_CXX', 'g++-13'), '-std=c++17', '-O1', '-Wall', '-Wextra', '-DBRB_TEST_HOSTA', '-I.',
+            'narzedzia/brb/sprawdz_rozruch_brb.cpp', *(f'rozruch/brb/wspolne/{m}.cpp' for m in
+            ('konfiguracja', 'iso9660', 'moduly_rozruchu', 'elf64', 'pamiec_podstawowa', 'log_szeregowy')),
+            'rozruch/brb/uefi/plik_jadra.cpp', '-o', prog]
+
+
+def obraz_efi(kat):
+    """[program BPR z bieżącej budowy, adresy jego funkcji] dla sprawdz_rozruch_brb; [] bez budowy."""
+    debug = W.EFI.with_suffix('.debug.efi')
+    if not W.EFI.is_file() or not debug.is_file():
+        return []
+    symbole = Path(kat) / 'symbole'
+    symbole.write_text(subprocess.check_output(['nm', '-C', debug], text=True))
+    return [W.EFI, symbole]
+
+
 def sprawdz_rozruch(iso, kat):
     """BRB.CFG, jądro i wszystkie moduły odczytane z ISO produkcyjnym kodem BPR skompilowanym na hoście (bez QEMU)."""
     dane = iso.read_bytes()
     pvd = next(d for t, _, d in V.deskryptory(dane) if t == 1)
     efi = next(x for s, x in V.drzewo_iso(dane, V.u32(pvd, 158), V.u32(pvd, 166)) if s.upper() == '/EFI.IMG')
-    pliki = V.fat_pliki(dane[efi['lba'] * V.SEKTOR:efi['lba'] * V.SEKTOR + efi['rozmiar']])[1]
+    pliki = {s.upper(): d for s, d in V.fat_pliki(dane[efi['lba'] * V.SEKTOR:efi['lba'] * V.SEKTOR + efi['rozmiar']])[1]}
     del dane
+    bpr, konf = pliki['/EFI/BOOT/BOOTX64.EFI'], pliki['/EFI/BURSZTYN/BRB.CFG']
+    if V.limit_odczytu_cfg(bpr) != V.limit_odczytu_cfg():   # ISO ze starszym BPR: jego limitu nie ma w bieżących źródłach
+        try:
+            V.sprawdz_rozmiar_cfg(len(konf), bpr)
+        except V.Blad as e:
+            return False, f'BLAD {e}'
     with tempfile.TemporaryDirectory(dir=kat) as t:
         cfg, prog = Path(t) / 'BRB.CFG', Path(t) / 'sprawdz'
-        cfg.write_bytes(next(d for s, d in pliki if s.upper() == '/EFI/BURSZTYN/BRB.CFG'))
-        subprocess.run([os.environ.get('HOST_CXX', 'g++-13'), '-std=c++17', '-O1', '-Wall', '-Wextra', '-DBRB_TEST_HOSTA', '-I.',
-                        'narzedzia/brb/sprawdz_rozruch_brb.cpp', *(f'rozruch/brb/wspolne/{m}.cpp' for m in
-                        ('konfiguracja', 'iso9660', 'moduly_rozruchu', 'elf64', 'pamiec_podstawowa')), '-o', prog], cwd=W.ROOT, check=True)
-        w = subprocess.run([prog, iso, cfg, str(V.limit_odczytu_cfg())], capture_output=True, text=True)
+        cfg.write_bytes(konf)
+        # Gdy BPR w ISO to bieżąca budowa, działa też czytnik i parser z samego obrazu EFI.
+        z_iso = obraz_efi(t) if W.EFI.is_file() and W.EFI.read_bytes() == bpr else []
+        subprocess.run(kompilacja(prog), cwd=W.ROOT, check=True)
+        w = subprocess.run([prog, iso, cfg, *z_iso], capture_output=True, text=True)
     return w.returncode == 0, w.stdout.strip() or w.stderr.strip() or f'kod {w.returncode}'
 
 
@@ -134,8 +157,8 @@ def katalog(nazwa):
     return p
 
 
-def sprawdz_izolacje(q, p, etap):
-    """Polecenie QEMU może pisać wyłącznie do VARS tego etapu i (poza Live) do dysku tej próby."""
+def napedy(q):
+    """(zapisywalne, tylko do odczytu) pliki napędów polecenia QEMU; inny sposób podłączenia dysku = odmowa."""
     zapis, odczyt = set(), set()
     for i, x in enumerate(q):
         if x == '-drive':
@@ -147,10 +170,25 @@ def sprawdz_izolacje(q, p, etap):
         elif x in ('-blockdev', '-hda', '-hdb', '-hdc', '-hdd', '-cdrom', '-snapshot', '-virtfs', '-fsdev', '-usbdevice', '-mtdblock',
                    '-sd', '-pflash', '-kernel') or 'vfio' in x or 'usb-host' in x or 'scsi-generic' in x:
             raise SystemExit(f'Niedozwolona opcja QEMU w próbie: {x}')
+    return zapis, odczyt
+
+
+def sprawdz_izolacje(q, p, etap):
+    """Polecenie QEMU może pisać wyłącznie do VARS tego etapu i (poza Live) do dysku tej próby."""
+    zapis, odczyt = napedy(q)
     dozwolony = {f'{p}/VARS-{etap}.fd'} | (set() if etap == 'live' else {f'{p}/cel-testowy.img'})
     iso = set() if etap == 'dysk' else {f'{p}/BursztynOS-TEST-INSTALATORA.iso'}
     if zapis != dozwolony or odczyt != iso | {CODE}:
         raise SystemExit(f'Polecenie etapu {etap} używa innych plików niż pliki próby: {sorted(zapis | odczyt)}')
+
+
+def uruchomienie(q, nazwa, kat, ram):
+    """Polecenie dla właściciela: QEMU z limitami pamięci i blokadą jednej maszyny naraz; log w `kat`."""
+    q[0] = shutil.which(q[0]) or q[0]
+    return shlex.join([sys.executable, str(W.ROOT / 'narzedzia/brb/uruchom_obciazenie.py'), '--id', nazwa, '--katalog', str(kat),
+                       '--min-avail-mib', str(ram['host']), '--memory-high', f"{ram['high']}M", '--memory-max', f"{ram['max']}M",
+                       '--swap-max', '256M', '--cpu-quota', '300%', '--limit', '7200', '--', sys.executable,
+                       str(W.ROOT / 'narzedzia/brb/blokada_qemu.py'), '--czekaj', '0', '--', *q])
 
 
 def polecenia(o):
@@ -180,12 +218,7 @@ def polecenia(o):
             q = q[:i - 1] + ['-global', 'PIIX4_PM.disable_s3=1']
         q += [] if etap == 'live' else dysk
         sprawdz_izolacje(q, p, etap)
-        q[0] = shutil.which(q[0]) or q[0]
-        wrap = [sys.executable, str(W.ROOT / 'narzedzia/brb/uruchom_obciazenie.py'), '--id', f'{o.proba}-{etap}', '--katalog', str(p),
-                '--min-avail-mib', str(ram['host']), '--memory-high', f"{ram['high']}M", '--memory-max', f"{ram['max']}M",
-                '--swap-max', '256M', '--cpu-quota', '300%', '--limit', '7200', '--', sys.executable,
-                str(W.ROOT / 'narzedzia/brb/blokada_qemu.py'), '--czekaj', '0', '--', *q]
-        print(f'# {opis}\n{shlex.join(wrap)}\n')
+        print(f'# {opis}\n{uruchomienie(q, f"{o.proba}-{etap}", p, ram)}\n')
     if 'dysk' not in etapy:
         print('# Start z dysku: po ukończonej instalacji uruchom to samo narzędzie ponownie; wypisze trzecie polecenie.')
 

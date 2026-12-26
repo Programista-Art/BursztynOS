@@ -1,5 +1,5 @@
 /*
- * BRB - odczyt pliku jadra z woluminu, z ktorego uruchomiono BRB (Faza 3).
+ * BRB - odczyt pliku (jadro, BRB.CFG, modul) z woluminu, z ktorego uruchomiono BRB (Faza 3).
  *
  * UEFI 2.10: 9.1 (LoadedImage->DeviceHandle), 13.4 (Simple File System), 13.5 (File Protocol, EFI_FILE_INFO),
  * 7.2 (AllocatePages/FreePages). Tylko odczyt: plik otwierany z EFI_FILE_MODE_READ; zadnych Write/Delete/
@@ -54,14 +54,20 @@ struct WynikPliku {
     EFI_STATUS status;
     BladPliku blad;
     UINT32 odczyty;               // liczba wywolan Read (diagnostyka)
+    UINT64 rozmiar = 0;           // rozmiar z metadanych, takze przy bledzie; 0 = nieznany
 };
+
+// Czego dotyczy komunikat: ten sam BladPliku (i kod BRB-E2nn) dla konfiguracji nie moze mowic o jadrze.
+enum class RodzajPliku : uint8_t { Jadro = 0, Konfiguracja, Modul };
 
 // maks_adres != 0: bufor przez AllocateMaxAddress (ostatni dozwolony bajt), inaczej AllocateAnyPages (jadro).
 WynikPliku wczytaj_plik_jadra(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, const CHAR16* sciezka, UINT64 maks_rozmiar,
                               BuforJadra* wynik, LogSzeregowy& log, UINT64 maks_adres = 0,
                               const char* sciezka_ascii = nullptr);   // do logu; nullptr = SCIEZKA_JADRA_ASCII
+// \EFI\BURSZTYN\BRB.CFG z limitem CFG_MAKS_ROZMIAR_PLIKU (konfiguracja.h). Jedyny czytnik konfiguracji.
+WynikPliku wczytaj_plik_konfiguracji(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, BuforJadra* wynik, LogSzeregowy& log);
 void zwolnij_bufor_jadra(EFI_BOOT_SERVICES* bs, BuforJadra* bufor);
-const char* opis_bledu_pliku(BladPliku blad);
+const char* opis_bledu_pliku(BladPliku blad, RodzajPliku rodzaj);
 
 }  // namespace brb
 

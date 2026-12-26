@@ -211,6 +211,7 @@ sprawdzenia tego i bez zgody właściciela.
 - Uszkodzone zdjęcie galerii wychodzi na jaw dopiero przy kopiowaniu; jest pomijane i nie zatrzymuje instalacji.
 - BPR czyta `BRB.CFG` tylko do 4096 B, choć specyfikacja i parser dopuszczają 16 KiB, a komunikat mówi wtedy
   o jądrze i 64 MiB (rozdział 12). Kod BPR pozostał bez zmian; poprawka wymaga osobnej zgody.
+  **Aktualizacja (2026-12-25):** usunięte w osobnym zadaniu, zob. `bpr-config-limit-unification.md`.
 - Zainstalowany system nadal startuje przez GRUB. Na OVMF z włączonym S3 jądro odmawia startu
   (`OBRAZ_NA_ACPI_NVS`) — stan sprzed tej zmiany. Natywna instalacja BPR to osobne zadanie.
 

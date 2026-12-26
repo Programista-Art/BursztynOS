@@ -305,6 +305,25 @@ void log_plan(LogSzeregowy& log, const PlanLadowania& p) {
     }
 }
 
+// Plik ponad limit: rozmiar i limit w logu i na ekranie (osobna linia, zeby przyczyna z kodem BRB-E miescila sie w calosci).
+void pokaz_rozmiar(Konsola& k, LogSzeregowy& log, const WynikPliku& w, uint64_t limit) {
+    if (w.blad != BladPliku::ZaDuzyPlik) return;
+    Tekst t;
+    t.dodaj("Rozmiar pliku: ").dziesietnie(w.rozmiar).dodaj(" B, limit: ").dziesietnie(limit).dodaj(" B.");
+    log.tekst("[BRB] ");
+    log.linia(t.b);
+    (void)wypisz(k, t.b);
+}
+
+// Odrzucona konfiguracja: przyczyna, a potem jednoznacznie, czym BRB ja zastapil.
+void pokaz_wbudowana(Konsola& k, LogSzeregowy& log, const char* przyczyna, const WynikPliku& w) {
+    ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLACK));
+    (void)wypisz(k, przyczyna);
+    pokaz_rozmiar(k, log, w, CFG_MAKS_ROZMIAR_PLIKU);
+    (void)wypisz(k, "Używana jest konfiguracja wbudowana.");
+    ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK));
+}
+
 // Faza 5: konfiguracja BRB.CFG z woluminu BRB. Brak pliku albo jakikolwiek blad -> konfiguracja wbudowana
 // (dotychczasowe zachowanie) z jawnym wpisem w logu i na ekranie. Bufor pliku zwalniany na kazdej sciezce.
 // Statyczna (BSS): KonfiguracjaBrb ~3,5 KiB i zawiera wskazniki do wlasnych pol (nie kopiowac).
@@ -312,8 +331,7 @@ KonfiguracjaBrb g_konfiguracja;
 
 void wczytaj_konfiguracje(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, Konsola& k, LogSzeregowy& log) {
     BuforJadra b{0, 0, 0};
-    const WynikPliku w = wczytaj_plik_jadra(bs, urzadzenie, reinterpret_cast<const CHAR16*>(SCIEZKA_KONFIGURACJI),
-                                            CFG_MAKS_ROZMIAR, &b, log, 0, SCIEZKA_KONFIGURACJI_ASCII);
+    const WynikPliku w = wczytaj_plik_konfiguracji(bs, urzadzenie, &b, log);
     Tekst linia;
     if (w.blad == BladPliku::BrakPliku) {
         konfiguracja_wbudowana(&g_konfiguracja);
@@ -327,13 +345,11 @@ void wczytaj_konfiguracje(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, Konsola&
         log.dziesietnie(uint32_t(w.blad) / 10);
         log.dziesietnie(uint32_t(w.blad) % 10);
         log.tekst(" ");
-        log.tekst(opis_bledu_pliku(w.blad));
+        log.tekst(opis_bledu_pliku(w.blad, RodzajPliku::Konfiguracja));
         log.linia(" - konfiguracja wbudowana");
         linia.dodaj("Błąd odczytu BRB.CFG (BRB-E2").dziesietnie(uint32_t(w.blad) / 10).dziesietnie(uint32_t(w.blad) % 10)
-            .dodaj("): ").dodaj(opis_bledu_pliku(w.blad)).dodaj(". Używana jest konfiguracja wbudowana.");
-        ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLACK));
-        (void)wypisz(k, linia.b);
-        ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK));
+            .dodaj("): ").dodaj(opis_bledu_pliku(w.blad, RodzajPliku::Konfiguracja)).dodaj(".");
+        pokaz_wbudowana(k, log, linia.b, w);
         return;
     }
     const WynikKonfiguracji wk = parsuj_konfiguracje(b.dane(), b.rozmiar, &g_konfiguracja);
@@ -348,11 +364,8 @@ void wczytaj_konfiguracje(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, Konsola&
         log.tekst(opis_bledu_konfiguracji(wk.blad));
         log.linia(" - konfiguracja wbudowana");
         linia.dodaj("Błąd BRB.CFG (BRB-E9").dziesietnie(uint32_t(wk.blad) / 10).dziesietnie(uint32_t(wk.blad) % 10)
-            .dodaj(", wiersz ").dziesietnie(wk.wiersz).dodaj("): ").dodaj(opis_bledu_konfiguracji(wk.blad))
-            .dodaj(". Używana jest konfiguracja wbudowana.");
-        ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLACK));
-        (void)wypisz(k, linia.b);
-        ustaw_kolor(k, log, EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK));
+            .dodaj(", wiersz ").dziesietnie(wk.wiersz).dodaj("): ").dodaj(opis_bledu_konfiguracji(wk.blad)).dodaj(".");
+        pokaz_wbudowana(k, log, linia.b, w);
         return;
     }
     log.tekst("[BRB] konfiguracja: BRB.CFG poprawny wersja=");
@@ -564,12 +577,22 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         log.tekst("[BRB] blad pliku: ");
         log_kod(log, '2', uint32_t(wp.blad));
         log.tekst(" ");
-        log.tekst(opis_bledu_pliku(wp.blad));
+        log.tekst(opis_bledu_pliku(wp.blad, RodzajPliku::Jadro));
         log_status(log, "", wp.status);
         linia.dodaj("Błąd pliku jądra (BRB-E2").dziesietnie(uint32_t(wp.blad) / 10).dziesietnie(uint32_t(wp.blad) % 10)
-            .dodaj("): ").dodaj(opis_bledu_pliku(wp.blad)).dodaj(".");
+            .dodaj("): ").dodaj(opis_bledu_pliku(wp.blad, RodzajPliku::Jadro)).dodaj(".");
         const EFI_STATUS sp = pokaz_blad(k, log, linia.b, "Nie udało się odczytać pliku jądra z nośnika startowego.");
         if (EFI_ERROR(sp)) return sp;
+        pokaz_rozmiar(k, log, wp, ELF_MAKS_ROZMIAR_PLIKU);
+        if (cfg.wbudowana) {
+            // Bez BRB.CFG jadro jest szukane tylko pod sciezka wbudowana, wiec jego brak bywa skutkiem bledu konfiguracji.
+            linia = Tekst();
+            linia.dodaj("Szukano pliku ").dodaj(cfg.jadro).dodaj(" z konfiguracji wbudowanej (bez BRB.CFG).");
+            log.tekst("[BRB] ");
+            log.linia(linia.b);
+            const EFI_STATUS sw = wypisz(k, linia.b);
+            if (EFI_ERROR(sw)) return sw;
+        }
         return wypisz(k, "Jądro nie zostało uruchomione.");
     }
     stan.rozmiar_jadra = bufor.rozmiar;
@@ -722,7 +745,7 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
             l2.dodaj("Błąd fazy 4B (BRB-E8").dziesietnie(uint32_t(r4b.blad) / 10).dziesietnie(uint32_t(r4b.blad) % 10)
                 .dodaj("): ").dodaj(opis_bledu_f4b(r4b.blad));
             if (r4b.blad == BladF4b::Modul)
-                l2.dodaj(" - ").dodaj(r4b.blad_modulu == BladModulu::Odczyt ? opis_bledu_pliku(r4b.blad_pliku)
+                l2.dodaj(" - ").dodaj(r4b.blad_modulu == BladModulu::Odczyt ? opis_bledu_pliku(r4b.blad_pliku, RodzajPliku::Modul)
                                                                           : opis_bledu_modulu(r4b.blad_modulu));
             l2.dodaj(". Wszystkie zasoby zwolnione.");
             wyjasnienie = wyjasnienie_f4b(r4b.blad);

@@ -752,7 +752,8 @@ są niezaufane; wyciek uchwytu firmware jest bezpieczniejszy niż skok pod niezw
    - pole `Size` ∈ [82, zwrócony rozmiar];
    - nazwa zakończona `NUL` w granicach `Size`;
    - naruszenie któregokolwiek z tych warunków → E207.
-2. **Rodzaj i rozmiar pliku:** atrybut `EFI_FILE_DIRECTORY` → E208; `FileSize = 0` → E209; `FileSize > 64 MiB` → E210.
+2. **Rodzaj i rozmiar pliku:** atrybut `EFI_FILE_DIRECTORY` → E208; `FileSize = 0` → E209; `FileSize` ponad limit rodzaju pliku → E210
+   (jądro i moduł: 64 MiB, `BRB.CFG`: 16384 B).
    Alokacja następuje dopiero po tych kontrolach.
 3. **`Read`:**
    - status błędu → E212;
@@ -880,7 +881,7 @@ Nie stwierdzono niezgodności, które wymagałyby zmian w jądrze, `linker.ld` a
 
 | Grupa | Kod | Znaczenie |
 |---|---|---|
-| plik (E2nn = numer `BladPliku`) | E201 brak systemu plików / `DeviceHandle`; E202 niepoprawny protokół; E203 `OpenVolume`; E204 brak pliku; E205 `Open`; E206 `GetInfo`; E207 niespójne metadane; E208 katalog; E209 pusty; E210 > 64 MiB; E211 brak pamięci; E212 błąd `Read`; E213 przedwczesny koniec; E214 zbyt wiele częściowych odczytów; E215 `Read` > bufor; E216 plik dłuższy niż metadane | status UEFI: błąd firmware przekazywany bez zmian (np. `EFI_NOT_FOUND`, `EFI_DEVICE_ERROR`, `EFI_OUT_OF_RESOURCES`); błędy zawartości → `EFI_LOAD_ERROR`; E210 → `EFI_BAD_BUFFER_SIZE` |
+| plik (E2nn = numer `BladPliku`) | E201 brak systemu plików / `DeviceHandle`; E202 niepoprawny protokół; E203 `OpenVolume`; E204 brak pliku; E205 `Open`; E206 `GetInfo`; E207 niespójne metadane; E208 katalog; E209 pusty; E210 ponad limit pliku (jądro i moduł 64 MiB, `BRB.CFG` 16384 B; opis nazywa właściwy plik); E211 brak pamięci; E212 błąd `Read`; E213 przedwczesny koniec; E214 zbyt wiele częściowych odczytów; E215 `Read` > bufor; E216 plik dłuższy niż metadane | status UEFI: błąd firmware przekazywany bez zmian (np. `EFI_NOT_FOUND`, `EFI_DEVICE_ERROR`, `EFI_OUT_OF_RESOURCES`); błędy zawartości → `EFI_LOAD_ERROR`; E210 → `EFI_BAD_BUFFER_SIZE` |
 | ELF (E1nn = numer `BladElf`) | E101 za krótki; E102 > 64 MiB; E103 sygnatura; E104 klasa; E105 kolejność bajtów; E106 wersja; E107 ABI; E108 architektura; E109 typ; E110 `e_ehsize`; E111 `e_phentsize`; E112 `e_phnum`; E113 tablica PH; E114 segment nieobsługiwany; E115 za dużo `PT_LOAD`; E116 zerowy segment; E117 `filesz > memsz`; E118 dane poza plikiem; E119 wyrównanie; E120 kongruencja; E121 przepełnienie; E122 zakres; E123 tożsamość; E124 kolejność; E125 nakładanie; E126 konflikt strony; E127 W+X; E128 brak R; E129 brak `PT_LOAD`; E130 wejście poza segmentem; E131 wejście niewykonywalne; E132 wejście w BSS; E133 wejście ≥ 4 GiB; E134 limit pamięci; E135 brak Multiboot2; E136 zły Multiboot2 | `EFI_LOAD_ERROR`; w logu także `ph=<indeks>` |
 
 **Korekta:** przykładowe kody z `specyfikacja-techniczna.md` §11.1 (E010–E012) zastępuje powyższy, jednoznaczny

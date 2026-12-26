@@ -131,7 +131,7 @@ void zaladuj_moduly(Stan4b& s) {
             s.log->tekst(o.sciezka_ascii);
             s.log->tekst(o.wymagany ? " (wymagany)" : " (opcjonalny)");
             s.log->tekst(": ");
-            s.log->linia(opis_bledu_pliku(w.blad));
+            s.log->linia(opis_bledu_pliku(w.blad, RodzajPliku::Modul));
             if (o.wymagany || w.blad != BladPliku::BrakPliku) { s.porazka(BladF4b::Modul, EFI_ERROR(w.status) ? w.status : EFI_LOAD_ERROR); return; }
             continue;
         }

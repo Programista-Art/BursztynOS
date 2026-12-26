@@ -2,6 +2,7 @@
 
 #include "../wspolne/arytmetyka.h"
 #include "../wspolne/elf64.h"
+#include "../wspolne/konfiguracja.h"
 #include "../wspolne/pamiec_podstawowa.h"
 
 namespace brb {
@@ -61,9 +62,27 @@ WynikPliku czytaj_info(EFI_FILE_PROTOCOL* plik, InfoPliku* info) {
     return wynik(EFI_SUCCESS, BladPliku::Brak);
 }
 
+// Opisy zalezne od rodzaju pliku; nullptr = opis wspolny. Liczby w tekstach pilnowane przez static_assert.
+const char* opis_rodzaju(BladPliku b, RodzajPliku r) {
+    static_assert(ELF_MAKS_ROZMIAR_PLIKU == 64ull << 20 && MODUL_MAKS_ROZMIAR == 64ull << 20 && CFG_MAKS_ROZMIAR_PLIKU == 16u << 10,
+                  "limity w opisach");
+    const bool cfg = r == RodzajPliku::Konfiguracja;
+    if (r == RodzajPliku::Jadro) return nullptr;
+    switch (b) {
+        case BladPliku::BrakPliku: return cfg ? "brak pliku BRB.CFG" : "brak pliku modulu";
+        case BladPliku::OtwarciePliku: return cfg ? "nie mozna otworzyc pliku BRB.CFG" : "nie mozna otworzyc pliku modulu";
+        case BladPliku::Katalog: return cfg ? "sciezka BRB.CFG wskazuje katalog" : "sciezka modulu wskazuje katalog";
+        case BladPliku::PustyPlik: return cfg ? "plik BRB.CFG jest pusty" : "plik modulu jest pusty";
+        case BladPliku::ZaDuzyPlik:
+            return cfg ? "plik BRB.CFG przekracza dopuszczalny rozmiar 16 KiB" : "plik modulu przekracza limit 64 MiB";
+        default: return nullptr;
+    }
+}
+
 }  // namespace
 
-const char* opis_bledu_pliku(BladPliku b) {
+const char* opis_bledu_pliku(BladPliku b, RodzajPliku rodzaj) {
+    if (const char* o = opis_rodzaju(b, rodzaj)) return o;
     switch (b) {
         case BladPliku::Brak: return "brak bledu";
         case BladPliku::BrakSystemuPlikow: return "wolumin BRB nie udostepnia systemu plikow";
@@ -190,12 +209,18 @@ WynikPliku wczytaj_plik_jadra(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, cons
     zamknij(plik, log);
     zamknij(korzen, log);
     w.odczyty = odczyty;
+    w.rozmiar = info.rozmiar;
     if (w.blad != BladPliku::Brak) {
         if (adres) bs->FreePages(adres, strony);
         return w;
     }
     *wy = BuforJadra{adres, strony, info.rozmiar};
     return w;
+}
+
+WynikPliku wczytaj_plik_konfiguracji(EFI_BOOT_SERVICES* bs, EFI_HANDLE urzadzenie, BuforJadra* wy, LogSzeregowy& log) {
+    return wczytaj_plik_jadra(bs, urzadzenie, reinterpret_cast<const CHAR16*>(SCIEZKA_KONFIGURACJI), CFG_MAKS_ROZMIAR_PLIKU,
+                              wy, log, 0, SCIEZKA_KONFIGURACJI_ASCII);
 }
 
 }  // namespace brb
