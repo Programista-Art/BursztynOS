@@ -1252,7 +1252,7 @@ przegladarka_obrazow_blob.o: przegladarka_obrazow_tmp.o btp_ring3.o image_ring3.
 	$(LD) -r -b binary przegladarka_obrazow.bin.bz -o przegladarka_obrazow_blob.o
 
 # Aktualizacje Systemu
-aktualizacje_tmp.o: programy/aktualizacje/aktualizacje.cpp jadro/gui/bursztyn_gui.h jadro/bws/bws_ota.h $(wildcard bursztyn_ui/*.h)
+aktualizacje_tmp.o: programy/aktualizacje/aktualizacje.cpp programy/aktualizacje/okno.h jadro/gui/bursztyn_gui.h jadro/bws/bws_ota.h $(wildcard bursztyn_ui/*.h)
 	$(CXX) $(RING3_FLAGS) -Os -c $< -o $@
 
 aktualizacje_blob.o: aktualizacje_tmp.o bursztyn_gui.o $(AKTUALIZACJE_LINKER)
@@ -2524,6 +2524,8 @@ kernel.o: jadro/fs/psf_bootstrap.h
 -include $(wildcard *.d jadro/*/*.d biblioteki/mbedtls/library/*.d)
 
 PSF_BOOTSTRAP_HOST_FLAGS := -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibiblioteki/mbedtls/include -DBURSZTYN_PSF_HOST_TEST -ffunction-sections -fdata-sections -Wl,--gc-sections -fsanitize=address,undefined
+# aktualizacja.cpp liczy SHA-256 plikow slotu.
+PSF_BOOTSTRAP_SHA := $(patsubst %,.brb-build/host/ab/%.c.o,sha256 platform_util)
 .PHONY: test-gui-text-input-host test-recursive-delete-host test-file-watch-host
 test-file-watch-host:
 	@mkdir -p .installertest
@@ -2544,11 +2546,11 @@ test-psf-przenoszenie-host:
 	@mkdir -p .installertest
 	g++ $(PSF_BOOTSTRAP_HOST_FLAGS) testy/test_psf_przenoszenie_host.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-przenoszenie
 	ASAN_OPTIONS=detect_leaks=1 .installertest/test-psf-przenoszenie
-test-psf-bootstrap-host:
+test-psf-bootstrap-host: $(PSF_BOOTSTRAP_SHA)
 	@mkdir -p .installertest
-	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) -DBURSZTYNDIAGPSFBOOTSTRAP=0 testy/test_psf_bootstrap_host.cpp jadro/aktualizacja/aktualizacja.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-bootstrap-normal
+	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) -DBURSZTYNDIAGPSFBOOTSTRAP=0 testy/test_psf_bootstrap_host.cpp jadro/aktualizacja/aktualizacja.cpp jadro/fs/storage_format.cpp $(PSF_BOOTSTRAP_SHA) -o .installertest/test-psf-bootstrap-normal
 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-psf-bootstrap-normal
-	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) -DBURSZTYNDIAGPSFBOOTSTRAP=1 testy/test_psf_bootstrap_host.cpp jadro/aktualizacja/aktualizacja.cpp jadro/fs/storage_format.cpp -o .installertest/test-psf-bootstrap
+	$(HOST_CXX) $(HOST_INCLUDES) $(PSF_BOOTSTRAP_HOST_FLAGS) -DBURSZTYNDIAGPSFBOOTSTRAP=1 testy/test_psf_bootstrap_host.cpp jadro/aktualizacja/aktualizacja.cpp jadro/fs/storage_format.cpp $(PSF_BOOTSTRAP_SHA) -o .installertest/test-psf-bootstrap
 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-psf-bootstrap
 
 
@@ -2865,6 +2867,20 @@ test-muzyka-pak-host:
 	@mkdir -p .bsf-test
 	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined testy/test_muzyka_pak_host.cpp -lcrypto -o .bsf-test/muzyka-pak
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/muzyka-pak
+
+# Okno Aktualizacji z prawdziwymi czcionkami TTF: stany, uklad, przyciski, klawiatura. Podglady: AKTUALIZACJE_PODGLADY=katalog.
+# Ocena startow w logach proby A/B: kontrolowana awaria 1.0.3 jest dozwolona, GRUB, inne awarie i ciche restarty nie.
+.PHONY: test-proba-ab-starty
+test-proba-ab-starty:
+	$(PYTHON) testy/test_proba_ab_starty.py
+
+# Czesci sa niezalezne i krotkie; test nie uruchamia maszyny wirtualnej.
+AKTUALIZACJE_UI_CZESCI ?= uklad-ciemny uklad-jasny przebieg stabilnosc-ciemny stabilnosc-jasny motyw
+.PHONY: test-aktualizacje-ui-ttf-host
+test-aktualizacje-ui-ttf-host:
+	@mkdir -p .bsf-test
+	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -Ibursztyn_ui -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -ffunction-sections -fdata-sections testy/test_aktualizacje_ui_ttf_host.cpp bsf/bsf.cpp bsf/runtime.cpp $(BSF2_SOURCES) bsf/bitmap.cpp -lz -Wl,--gc-sections -o .bsf-test/aktualizacje-ui-ttf
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 sh -e -c 'for c in $(AKTUALIZACJE_UI_CZESCI); do .bsf-test/aktualizacje-ui-ttf $$c $(AKTUALIZACJE_PODGLADY); done'
 
 # Uklad okna Grajka z prawdziwymi czcionkami TTF (BSF, DejaVu z czcionki/ttf) - metryki natywnego BursztynUI.
 test-grajek-ui-ttf-host: $(GRAJEK_ZASOBY_DIR)/.gotowe
@@ -4374,6 +4390,59 @@ $(BRB_HOST_DIR)/test-bpr-natywny: $(BPR_NATYWNY_ZRODLA) jadro/gui/rozruch_natywn
 	@mkdir -p $(dir $@)
 	$(HOST_CXX) -std=gnu++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -I. -DBRB_TEST_HOSTA -DBURSZTYN_PSF_HOST_TEST \
 		-fsanitize=address,undefined -fno-sanitize-recover=undefined $(BPR_NATYWNY_ZRODLA) -o $@
+# Aktualizacje A/B na dysku BPR: produkcyjne aktualizacja.cpp + PSF + ESP na dysku z ulotna pamiecia podreczna i usterkami
+# przy kazdym zapisie i FLUSH. AB_KROK=1: kazde zdarzenie (ok. 10 min); domyslnie co 12. AB_TRYBY: rodzaje usterek.
+# Czesci "sterta": Sprawdz/Pobierz/Zainstaluj przez BWS na prawdziwym heap.cpp (16 MiB) i podpisany pakiet wielkosci
+# prawdziwego. AB_PODPISANY: katalog z bursztyn-X.akt i X.wykaz (klucz testowy), np. katalog proby proba_ab.py.
+BPR_AB_DIR := $(BRB_HOST_DIR)/ab
+BPR_AB_FLAGI := -O2 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+	-ffunction-sections -fdata-sections -Ibiblioteki/mbedtls/include -Itesty/tozsamosc_produktu -DMBEDTLS_CONFIG_FILE='"host_config.h"'
+BPR_AB_C := rsa rsa_internal bignum sha256 md oid platform_util constant_time
+BPR_AB_CPP := testy/test_bpr_ab_host jadro/aktualizacja/aktualizacja jadro/fs/storage_format jadro/fs/psf \
+	sterowniki/magazyn/blokowy rozruch/brb/wspolne/zainstalowany rozruch/brb/wspolne/pamiec_podstawowa jadro/mm/heap
+AB_PODPISANY ?= $(BPR_AB_DIR)/podpisany
+AB_PODPISANY_WERSJA ?= 1.0.2
+AB_KROK_STERTY ?= 4000
+AB_KROK ?= 12
+AB_TRYBY ?= 1 2 3 4 5 6
+$(BPR_AB_DIR)/%.c.o: biblioteki/mbedtls/library/%.c Makefile
+	@mkdir -p $(dir $@)
+	gcc-13 -std=c99 $(BPR_AB_FLAGI) -include limits.h -c $< -o $@
+# Klucz testowy tylko w tym tescie: kopia zrodla obok wlasnego naglowka klucza (dyrektywa z cudzyslowem bierze sasiada).
+$(BPR_AB_DIR)/klucz/aktualizacja.cpp: jadro/aktualizacja/aktualizacja.cpp narzedzia/aktualizacje/generuj_naglowek_klucza.py Makefile
+	@mkdir -p $(dir $@)
+	$(PYTHON) narzedzia/aktualizacje/generuj_naglowek_klucza.py --tryb test --wyjscie $(dir $@)aktualizacja_klucz.h
+	cp $< $@
+$(BPR_AB_DIR)/jadro/aktualizacja/aktualizacja.cpp.o: $(BPR_AB_DIR)/klucz/aktualizacja.cpp
+$(BPR_AB_DIR)/jadro/aktualizacja/aktualizacja.cpp.o: AB_ZRODLO = $(BPR_AB_DIR)/klucz/aktualizacja.cpp
+$(BPR_AB_DIR)/jadro/mm/heap.cpp.o: BPR_AB_FLAGI += -DBURSZTYN_LOCK_HOST_TEST -Dkmalloc=sterta_kmalloc -Dkfree=sterta_kfree
+$(BPR_AB_DIR)/podpisany/1.0.2.wykaz: narzedzia/aktualizacje/podpisz_aktualizacje.py Makefile
+	rm -rf $(BPR_AB_DIR)/podpisany && mkdir -p $(BPR_AB_DIR)/podpisany/tresc/jadro $(BPR_AB_DIR)/podpisany/tresc/konfig
+	$(PYTHON) -c "import random,struct,sys; n=9908288; d=bytearray(random.Random(1).randbytes(n)); d[:120]=bytes(120); d[:7]=b'\x7fELF\2\1\1'; struct.pack_into('<Q',d,32,64); struct.pack_into('<HH',d,54,56,1); struct.pack_into('<IIQQQQQ',d,64,1,5,4096,0,0,n-4096,n-4096); open(sys.argv[1],'wb').write(d)" $(BPR_AB_DIR)/podpisany/tresc/jadro/system_operacyjny.bin
+	echo 'Proba A/B' > $(BPR_AB_DIR)/podpisany/tresc/konfig/proba-ab.txt
+	$(PYTHON) $< zbuduj-pakiet --zrodlo $(BPR_AB_DIR)/podpisany/tresc --wyjscie $(BPR_AB_DIR)/podpisany/bursztyn-1.0.2.akt
+	$(PYTHON) $< podpisz-wykaz --pakiet $(BPR_AB_DIR)/podpisany/bursztyn-1.0.2.akt --wersja 1.0.2 --minimalna 0.1.0 --kanal stabilny \
+		--prywatny narzedzia/aktualizacje/klucz-testowy-prywatny.pem --wyjscie $@
+$(BPR_AB_DIR)/podpisany/za-stary.wykaz: $(BPR_AB_DIR)/podpisany/1.0.2.wykaz
+	$(PYTHON) narzedzia/aktualizacje/podpisz_aktualizacje.py podpisz-wykaz --pakiet $(BPR_AB_DIR)/podpisany/bursztyn-1.0.2.akt --wersja 1.0.2 --minimalna 1.0.2 \
+		--kanal stabilny --prywatny narzedzia/aktualizacje/klucz-testowy-prywatny.pem --wyjscie $@
+$(BPR_AB_DIR)/%.cpp.o: %.cpp $(wildcard jadro/aktualizacja/*.h jadro/bws/bws_ota.h jadro/fs/*.h jadro/fs/*.inc jadro/gui/rozruch_natywny.h jadro/gui/cel_instalacji.h jadro/mm/heap.h) $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(HOST_CXX) -std=gnu++17 -Wall -Wextra $(BPR_AB_FLAGI) $(HOST_INCLUDES) -Ijadro/aktualizacja \
+		-DBURSZTYN_PSF_HOST_TEST -DBURSZTYN_AKT_TEST_HOSTA -DBRB_TEST_HOSTA -c $(or $(AB_ZRODLO),$<) -o $@
+$(BPR_AB_DIR)/test-bpr-ab: $(BPR_AB_C:%=$(BPR_AB_DIR)/%.c.o) $(BPR_AB_CPP:%=$(BPR_AB_DIR)/%.cpp.o)
+	$(HOST_CXX) -fsanitize=address,undefined -Wl,--gc-sections $^ -o $@
+.PHONY: test-bpr-ab-host
+test-bpr-ab-host: $(BPR_AB_DIR)/test-bpr-ab $(BPR_AB_DIR)/podpisany/za-stary.wykaz $(if $(filter $(BPR_AB_DIR)/podpisany,$(AB_PODPISANY)),$(BPR_AB_DIR)/podpisany/1.0.2.wykaz)
+	ASAN_OPTIONS=detect_leaks=0 $< przebieg
+	ASAN_OPTIONS=detect_leaks=0 $< pelne
+	ASAN_OPTIONS=detect_leaks=0 $< usterki
+	ASAN_OPTIONS=detect_leaks=0 $< start
+	AB_PODPISANY=$(AB_PODPISANY) AB_PODPISANY_WERSJA=$(AB_PODPISANY_WERSJA) ASAN_OPTIONS=detect_leaks=0 $< sterta
+	AB_ZA_STARY=$(BPR_AB_DIR)/podpisany/za-stary.wykaz AB_PODPISANY=$(AB_PODPISANY) AB_PODPISANY_WERSJA=$(AB_PODPISANY_WERSJA) ASAN_OPTIONS=detect_leaks=0 $< diagnostyka
+	AB_ZA_STARY=$(BPR_AB_DIR)/podpisany/za-stary.wykaz AB_PODPISANY=$(AB_PODPISANY) AB_PODPISANY_WERSJA=$(AB_PODPISANY_WERSJA) ASAN_OPTIONS=detect_leaks=0 $< diagnostyka-nosnik
+	AB_PODPISANY=$(AB_PODPISANY) AB_PODPISANY_WERSJA=$(AB_PODPISANY_WERSJA) ASAN_OPTIONS=detect_leaks=0 $< sterta-usterki $(AB_KROK_STERTY)
+	for t in $(AB_TRYBY); do ASAN_OPTIONS=detect_leaks=0 $< zasilanie $(AB_KROK) $$t || exit 1; done
 .PHONY: test-brb-zainstalowany-host test-bpr-natywny-host
 test-brb-zainstalowany-host: $(BRB_HOST_DIR)/test-brb-zainstalowany
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-zainstalowany $(BRB_FUZZ_8R0)

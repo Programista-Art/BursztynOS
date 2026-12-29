@@ -116,6 +116,8 @@ void kfree(void* wskaznik);
 
 // Diagnostyka bez alokacji; UINT64_MAX oznacza niepoprawna sterte.
 uint64_t heap_zajete_bajty();
+// Najwiekszy przydzial, ktory moze sie teraz udac (jeden ciagly wolny blok). 0 takze dla niepoprawnej sterty.
+uint64_t heap_najwiekszy_wolny();
 
 /* =========================================================================
  * GLOBALNE OPERATORY C++

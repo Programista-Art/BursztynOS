@@ -462,6 +462,43 @@ void menu_wpisow(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_LOADED_I
     (void)k.wy->OutputString(k.wy, l.b);
 }
 
+#if !defined(BRB_ZAINSTALOWANY_8R0)
+// Kontrola slotu oczekujacego PRZED zuzyciem proby: plik, SHA-256 z rekordu stanu, ELF i metadane wejscia. nullptr = sprawny.
+// Wlasciwy start czyta plik jeszcze raz i powtarza te same kontrole.
+const char* wada_slotu(EFI_BOOT_SERVICES* bs, EFI_HANDLE esp, uint8_t slot, const uint8_t* oczekiwany, LogSzeregowy& log) {
+    if (!oczekiwany) return "brak skrotu jadra w rekordzie stanu";
+    BuforJadra bufor{0, 0, 0};
+    const WynikPliku wp = wczytaj_plik_jadra(bs, esp, reinterpret_cast<const CHAR16*>(slot ? u"\\boot\\jadro_b.bin" : u"\\boot\\jadro_a.bin"),
+                                             ELF_MAKS_ROZMIAR_PLIKU, &bufor, log, 0,
+                                             slot ? "\\boot\\jadro_b.bin" : "\\boot\\jadro_a.bin");
+    if (wp.blad != BladPliku::Brak) return opis_bledu_pliku(wp.blad, RodzajPliku::Jadro);
+    const char* wada = nullptr;
+    uint8_t skrot[SHA256_ROZMIAR];
+    sha256(bufor.dane(), bufor.rozmiar, skrot);
+    PlanLadowania plan;
+    MetadaneWejscia meta;
+    if (!sha256_rowne(skrot, oczekiwany)) {
+        wada = "SHA-256 jadra niezgodny z rekordem stanu";
+    } else {
+        const WynikElf we = zbuduj_plan_ladowania(bufor.dane(), bufor.rozmiar, POLITYKA_JADRA_BURSZTYN, &plan);
+        if (we.blad != BladElf::Brak) {
+            wada = opis_bledu_elf(we.blad);
+        } else {
+            const BladMetadanych bm = znajdz_metadane_wejscia(bufor.dane(), bufor.rozmiar, plan, &meta);
+            if (bm != BladMetadanych::Brak) wada = opis_bledu_metadanych(bm);
+        }
+    }
+    zwolnij_bufor_jadra(bs, &bufor);
+    return wada;
+}
+
+struct KontekstWady { EFI_BOOT_SERVICES* bs; EFI_HANDLE esp; LogSzeregowy* log; };
+const char* wada_slotu_ctx(void* ctx, uint8_t slot, const uint8_t* oczekiwany) {
+    auto* c = static_cast<KontekstWady*>(ctx);
+    return wada_slotu(c->bs, c->esp, slot, oczekiwany, *c->log);
+}
+#endif
+
 // Fazy 3 i 4A: odczyt i walidacja jadra, plan ladowania, przydzial stron, ladowanie i weryfikacja obrazu.
 // Zwraca blad KONSOLI (przerywa program); wynik dotyczacy jadra trafia do stan.status_jadra.
 // Wlasnosc bufora pliku: zweryfikowane bajty zyja do konca ladowania i weryfikacji Fazy 4A (plik NIE jest
@@ -482,8 +519,8 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
                           "Oprogramowanie układowe nie wykonało polecenia. Użyj przycisku zasilania.");
     }
     EFI_HANDLE urzadzenie_jadra = zaladowany->DeviceHandle;
-    // System zainstalowany. Cel i stan TYLKO DO ODCZYTU; jadro z ESP celu (SFS, tryb
-    // READ), skrot calego pliku sprawdzany przed ELF. Kazda niezgodnosc = odmowa, bez wyboru domyslnego.
+    // System zainstalowany. Cel tylko do odczytu (zapis wylacznie stanu A/B, wybierz_slot_ab); jadro z ESP celu (SFS,
+    // tryb READ), skrot calego pliku sprawdzany przed ELF. Kazda niezgodnosc = odmowa, bez wyboru domyslnego.
     const uint8_t* oczekiwany_skrot = nullptr;
     if (cfg.rodzaj == RodzajWpisu::Zainstalowany) {
         const WpisKonfiguracji& e = cfg.wpisy[cfg.wybrany];
@@ -492,7 +529,7 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         brb_memcpy(ge.b, e.cel_esp, 16);
         brb_memcpy(gb.b, e.cel_bsp, 16);
         static CelZainstalowany cel;
-        const BladCelu bc = znajdz_cel_zainstalowany(bs, zaladowany->DeviceHandle, gd, ge, gb, log, &cel);
+        const BladCelu bc = znajdz_cel_zainstalowany(bs, zaladowany->DeviceHandle, gd, ge, gb, log, &cel, e.skroty_ze_stanu);
         Tekst l8;
         if (bc != BladCelu::Brak) {
             stan.status_jadra = EFI_NOT_FOUND;
@@ -501,11 +538,29 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
             if (EFI_ERROR(sc)) return sc;
             return wypisz(k, "Jądro nie zostało uruchomione.");
         }
-        const uint8_t slot = cel.stan.slot;
+        uint8_t slot = cel.stan.slot;
         const int w_linii = slot_w_linii(cfg.linia);
         const char* odmowa = nullptr;
-        if (slot > 1 || !e.sha256_jest[slot]) odmowa = "brak przypietego skrotu SHA-256 dla slotu ze stanu";
-        else if (w_linii >= 0 && w_linii != slot) odmowa = "bursztyn.slot niezgodny ze stanem LBA 2046/2047";
+        const uint8_t* skrot_slotu = slot <= 1 && e.sha256_jest[slot] ? e.sha256_slotu[slot] : nullptr;
+#if !defined(BRB_ZAINSTALOWANY_8R0)
+        if (e.skroty_ze_stanu) {
+            if (w_linii >= 0) {
+                odmowa = "bursztyn.slot niedozwolony przy wyborze slotu ze stanu";
+            } else {
+                KontekstWady kontekst{bs, cel.esp_sfs, &log};
+                const WyborSlotu wybor = wybierz_slot_ab(&cel, wada_slotu_ctx, &kontekst, log);
+                slot = wybor.slot;
+                stan.proba_slotu = wybor.proba;
+                if (wybor.proba) (void)wypisz(k, "Pierwsze uruchomienie po aktualizacji systemu.");
+                else if (wybor.odrzucony)
+                    (void)wypisz(k, "Aktualizacja nie uruchomiła się poprawnie. Uruchamianie poprzedniej wersji systemu.");
+                skrot_slotu = rozruch_skrot_slotu(&cel.ab.stan, slot);
+                if (!skrot_slotu) odmowa = "brak skrotu SHA-256 slotu w rekordzie stanu LBA 2046/2047";
+            }
+        }
+#endif
+        if (!odmowa && !skrot_slotu) odmowa = "brak przypietego skrotu SHA-256 dla slotu ze stanu";
+        else if (!odmowa && w_linii >= 0 && w_linii != slot) odmowa = "bursztyn.slot niezgodny ze stanem LBA 2046/2047";
         if (!odmowa && w_linii < 0) {
             uint32_t n = 0;
             while (n <= CFG_MAKS_PARAMETRY_B && cfg.linia[n]) ++n;
@@ -551,7 +606,7 @@ EFI_STATUS sprawdz_jadro(EFI_BOOT_SERVICES* bs, EFI_SYSTEM_TABLE* st, const EFI_
         cfg.jadro[q] = 0;
         cfg.jadro16[q] = 0;
         cfg.zrodlo_iso = false;
-        oczekiwany_skrot = e.sha256_slotu[slot];
+        oczekiwany_skrot = skrot_slotu;
         urzadzenie_jadra = cel.esp_sfs;
         log.tekst(ZAINST_LOG "slot=");
         log.znak(slot ? 'B' : 'A');
@@ -1042,6 +1097,14 @@ EFI_STATUS uruchom(EFI_HANDLE obraz, EFI_SYSTEM_TABLE* st, LogSzeregowy& log, co
 
     s = sprawdz_jadro(bs, st, zaladowany, pamiec, k, log, stan, obraz, u.przejscie);
     if (stan.watchdog_uzbrojony) wylacz_watchdog_menu(bs, log);   // system nie wystartowal: BRB wraca do firmware
+    if (stan.proba_slotu) {
+        // Slot oczekujacy nie wystartowal, a proba jest juz zapisana: ponowny start uruchomi slot potwierdzony.
+        log.linia(ZAINST_LOG "slot oczekujacy nie wystartowal - ponowne uruchomienie do slotu potwierdzonego");
+        (void)wypisz(k, "Komputer uruchomi się ponownie z poprzednią wersją systemu.");
+        for (UINT32 i = 0; i < 30; ++i) bs->Stall(100000);   // 3 s na odczytanie komunikatu bledu
+        auto* rt = static_cast<EFI_RUNTIME_SERVICES_RESET*>(st->RuntimeServices);
+        if (rt && rt->ResetSystem) rt->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, nullptr);
+    }
     if (EFI_ERROR(s)) return blad_kontrolowany(nullptr, log, "", "konsola: OutputString", s);
     s = ekran_stopka(k, u, EFI_ERROR(stan.status_jadra));
     if (EFI_ERROR(s)) return blad_kontrolowany(nullptr, log, "", "konsola: OutputString", s);

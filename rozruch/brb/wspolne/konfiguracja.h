@@ -137,6 +137,7 @@ struct WpisKonfiguracji {
     uint8_t cel_bsp[16];
     uint8_t sha256_slotu[2][32];
     bool sha256_jest[2];
+    bool skroty_ze_stanu;   // skroty = stan: skroty i wybor slotu z rekordu LBA 2046/2047 (aktualizacje A/B)
 };
 
 // Struktura zawiera wskazniki do wlasnych pol (opisy[]) - nie kopiowac; po przeniesieniu: uzupelnij_opisy().

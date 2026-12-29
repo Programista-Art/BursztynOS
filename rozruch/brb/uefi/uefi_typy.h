@@ -264,7 +264,8 @@ typedef struct {
 typedef EFI_STATUS (EFIAPI *EFI_LOCATE_DEVICE_PATH)(const EFI_GUID* Protocol, EFI_DEVICE_PATH_PROTOCOL** DevicePath,
                                                     EFI_HANDLE* Device);
 
-/* ---- 13.9 Block I/O Protocol (Faza 6): WYLACZNIE ReadBlocks (WriteBlocks/FlushBlocks nigdy nie sa wolane). ---- */
+/* ---- 13.9 Block I/O Protocol (Faza 6): ReadBlocks. WriteBlocks/FlushBlocks nie maja typu w tablicy: jedyne
+ * miejsce, ktore ich uzywa, to zapisz_stan() w cel_zainstalowany.cpp (dwa sektory stanu rozruchu). ---- */
 typedef UINT64 EFI_LBA;
 #define EFI_BLOCK_IO_PROTOCOL_GUID \
     { 0x964E5B21u, 0x6459u, 0x11D2u, { 0x8E, 0x39, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B } }
@@ -282,6 +283,9 @@ typedef struct {
 struct EFI_BLOCK_IO_PROTOCOL;
 typedef EFI_STATUS (EFIAPI *EFI_BLOCK_READ)(EFI_BLOCK_IO_PROTOCOL* This, UINT32 MediaId, EFI_LBA Lba, UINTN BufferSize,
                                             VOID* Buffer);
+typedef EFI_STATUS (EFIAPI *EFI_BLOCK_WRITE)(EFI_BLOCK_IO_PROTOCOL* This, UINT32 MediaId, EFI_LBA Lba, UINTN BufferSize,
+                                             VOID* Buffer);
+typedef EFI_STATUS (EFIAPI *EFI_BLOCK_FLUSH)(EFI_BLOCK_IO_PROTOCOL* This);
 struct EFI_BLOCK_IO_PROTOCOL {
     UINT64              Revision;
     EFI_BLOCK_IO_MEDIA* Media;

@@ -90,6 +90,7 @@ struct StanProgramu {                       // do diagnostyki i testow
     UINT64 baza_r2 = 0;
     UINT32 bledy_sprzatania_r2 = 0;
     bool watchdog_uzbrojony = false;          // menu ustawilo watchdog; wylaczany przed powrotem do firmware
+    bool proba_slotu = false;                 // start slotu oczekujacego, proba juz zapisana na dysku
     BladF4b blad_4b = BladF4b::Brak;          // Faza 4B (kontynuacja R2)
     EtapF4b etap_4b = EtapF4b::Start;
 };

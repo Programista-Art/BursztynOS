@@ -440,6 +440,17 @@ static void test_konfiguracja() {
         {"skrot krotki", zamien(WPIS_OK, "681afb9\n", "681afb\n"), BladKonfiguracji::SkrotNiepoprawny},
         {"skrot zerowy", zamien(WPIS_OK, "75668e080b40f4a435529800273ad4aeeb4a2548f60ef552c792a5f06681afb9", std::string(64, '0')),
          BladKonfiguracji::SkrotNiepoprawny},
+#if defined(BRB_ZAINSTALOWANY_8R0)
+        {"skroty = stan w wariancie 8-R0", zamien(WPIS_OK, "skrot_a = 75668e080b40f4a435529800273ad4aeeb4a2548f60ef552c792a5f06681afb9\n", "skroty = stan\n"),
+         BladKonfiguracji::NieznanyKlucz},
+#else
+        {"skroty = stan i skrot_a", WPIS_OK + "skroty = stan\n", BladKonfiguracji::PoleZakazane},
+        {"skroty = inne", zamien(WPIS_OK, "skrot_a = 75668e080b40f4a435529800273ad4aeeb4a2548f60ef552c792a5f06681afb9\n", "skroty = inne\n"),
+         BladKonfiguracji::SkrotNiepoprawny},
+        {"powtorzone skroty", zamien(WPIS_OK, "skrot_a = 75668e080b40f4a435529800273ad4aeeb4a2548f60ef552c792a5f06681afb9\n", "skroty = stan\nskroty = stan\n"),
+         BladKonfiguracji::PowtorzonyKlucz},
+        {"system ze skroty", zamien(sys_live, "rodzaj = system\n", "rodzaj = system\nskroty = stan\n"), BladKonfiguracji::PoleZakazane},
+#endif
         {"klucz jadro", WPIS_OK + "jadro = /BOOT/JADRO_A.BIN\n", BladKonfiguracji::PoleZakazane},
         {"modul", WPIS_OK + "modul = /BOOT/TAPETY.PAK tapety.pak\n", BladKonfiguracji::PoleZakazane},
         {"bez bursztyn.installed=1", zamien(WPIS_OK, "\"bursztyn.installed=1\"", "\"bursztyn.refresh=60\""),
@@ -667,6 +678,23 @@ static EFI_BOOT_SERVICES g_bs;
 static std::vector<AtrapaDysku*> g_wlasne;
 static const int H_BRB = 10;
 
+#if !defined(BRB_ZAINSTALOWANY_8R0)
+// Dysk zapisywalny tylko w sektorach stanu; kazdy inny zapis to blad testu (g_zapis).
+static int g_zdarzenie = 0, g_awaria_od = -1, g_awaria_do = -1; static bool g_gubi = false; static std::vector<int> g_kolejnosc;
+static bool awaria() { const int n = g_zdarzenie++; return n >= g_awaria_od && n < g_awaria_do; }
+extern "C" EFI_STATUS EFIAPI f_pisz_stan(EFI_BLOCK_IO_PROTOCOL* t, UINT32 media, EFI_LBA lba, UINTN rozmiar, VOID* buf) {
+    for (AtrapaDysku* d : g_dyski) if (&d->bio == t) {
+        if (media != d->media.MediaId) return EFI_MEDIA_CHANGED;
+        if (rozmiar != 512 || (lba != 2046 && lba != 2047)) { g_zapis = true; return EFI_DEVICE_ERROR; }
+        g_kolejnosc.push_back(int(lba - 2046));
+        if (awaria()) return g_gubi ? EFI_SUCCESS : EFI_DEVICE_ERROR;
+        std::memcpy(d->gpt.stan[lba - 2046], buf, 512); return EFI_SUCCESS;
+    }
+    g_zapis = true; return EFI_DEVICE_ERROR;
+}
+extern "C" EFI_STATUS EFIAPI f_flush_stan(EFI_BLOCK_IO_PROTOCOL*) { g_kolejnosc.push_back(9); return awaria() ? EFI_DEVICE_ERROR : EFI_SUCCESS; }
+#endif
+
 static AtrapaDysku* nowy_dysk(int id, uint8_t pci, std::function<void(AtrapaDysku&)> f = nullptr, bool partycje = true) {
     AtrapaDysku* d = new AtrapaDysku();
     g_wlasne.push_back(d);
@@ -779,7 +807,57 @@ static void test_cel_uefi() {
     }
     reset_atrapy();
 }
+
+// Aktualizacje A/B: wybor slotu, zuzycie jednej proby, powrot i usterki zapisu na prawdziwej funkcji wybierz_slot_ab().
+static const char* g_wada = nullptr; static int g_kontrole = 0;
+static const char* kontrola(void*, uint8_t slot, const uint8_t* skrot) { ++g_kontrole; return !skrot ? "brak skrotu" : skrot[0] == 0x50 + slot ? g_wada : "zly skrot"; }
+static void test_ab() {
+    struct Start { WyborSlotu w; BladCelu blad; bursztyn_rozruch_stan s; };
+    AtrapaDysku* d = nullptr;
+    auto przygotuj = [&](uint8_t potw, bool aktualizacja) {
+        reset_atrapy(); d = nowy_dysk(40, 4); g_wada = nullptr; g_kontrole = 0; g_awaria_od = g_awaria_do = -1; g_gubi = false;
+        d->bio.WriteBlocks = reinterpret_cast<EFI_NIEUZYWANE>(f_pisz_stan); d->bio.FlushBlocks = reinterpret_cast<EFI_NIEUZYWANE>(f_flush_stan);
+        bursztyn_rozruch_stan s{}; rozruch_stan_poczatkowy(&s, 0, 1, 0); s.slot_potwierdzony = potw; uint8_t nowy[32]{};
+        for (int i = 0; i < 32; ++i) (potw ? s.sha256_jadro_b : s.sha256_jadro_a)[i] = uint8_t(0x50 + potw);
+        nowy[0] = uint8_t(0x50 + (potw ^ 1));
+        rozruch_podpisz_rekord(&s); if (aktualizacja) SPRAWDZ(rozruch_ustaw_oczekujacy(&s, bursztyn_slot_t(potw ^ 1), 1, 0, 0, nowy));
+        std::memcpy(d->gpt.stan[0], &s, 512); std::memcpy(d->gpt.stan[1], &s, 512); };
+    auto start = [&] {
+        Start r{}; CelZainstalowany c{}; LogSzeregowy log; g_zdarzenie = 0; g_kolejnosc.clear();
+        r.blad = znajdz_cel_zainstalowany(&g_bs, uch(401), G(T_DYSK), G(T_ESP), G(T_BSP), log, &c, true);
+        if (r.blad == BladCelu::Brak) { r.w = wybierz_slot_ab(&c, kontrola, nullptr, log); r.s = c.ab.stan; }
+        SPRAWDZ(!g_zapis); return r; };
+    for (uint8_t p = 0; p < 2; ++p) {
+        const uint8_t n = p ^ 1;
+        przygotuj(p, false); Start r = start(); SPRAWDZ(r.w.slot == p && !r.w.proba && !r.w.odrzucony && g_kolejnosc.empty() && !g_kontrole);
+        // Pierwszy start: proba trwale zapisana, w obu kopiach, z FLUSH po kazdej. Drugi bez potwierdzenia: powrot. Trzeci: bez zapisow.
+        przygotuj(p, true); r = start(); SPRAWDZ(r.w.slot == n && r.w.proba && r.s.licznik_prob == 1 && g_kolejnosc.size() == 4 && g_kolejnosc[1] == 9 && g_kolejnosc[3] == 9);
+        SPRAWDZ(!std::memcmp(d->gpt.stan[0], d->gpt.stan[1], 512));
+        r = start(); SPRAWDZ(r.w.slot == p && !r.w.proba && r.w.odrzucony && r.s.stan_oczekujacego == BURSZTYN_STAN_NIEUDANY && g_kontrole == 1);
+        r = start(); SPRAWDZ(r.w.slot == p && !r.w.odrzucony && g_kolejnosc.empty());
+        // Potwierdzenie przez jadro miedzy startami.
+        przygotuj(p, true); r = start(); { bursztyn_rozruch_stan s = r.s; SPRAWDZ(rozruch_potwierdz_sukces(&s, bursztyn_slot_t(n))); std::memcpy(d->gpt.stan[0], &s, 512); std::memcpy(d->gpt.stan[1], &s, 512); }
+        r = start(); SPRAWDZ(r.w.slot == n && !r.w.proba && g_kolejnosc.empty() && rozruch_skrot_slotu(&r.s, n)[0] == 0x50 + n);
+        // Uszkodzone jadro oczekujace: powrot od razu, bez zuzycia proby.
+        przygotuj(p, true); g_wada = "uszkodzone"; r = start(); SPRAWDZ(r.w.slot == p && !r.w.proba && r.s.stan_oczekujacego == BURSZTYN_STAN_NIEUDANY);
+        // Kazda usterka zapisu: slot potwierdzony, a nastepny start nadal rozstrzygalny.
+        for (int t = 0; t < 2; ++t) for (int i = 0; i < 4; ++i) for (int dl : {1, 99}) {
+            przygotuj(p, true); g_awaria_od = i; g_awaria_do = i + dl; g_gubi = t; r = start();
+            SPRAWDZ(r.w.slot == p && !r.w.proba && r.w.odrzucony);   // zapis zgubiony po cichu wykrywa odczyt kontrolny
+            g_awaria_od = g_awaria_do = -1; r = start(); SPRAWDZ(r.blad == BladCelu::Brak && (r.w.slot == p || (r.w.slot == n && r.w.proba)));
+            r = start(); SPRAWDZ(r.w.slot == p);
+        }
+        // Uszkodzona kopia jest nadpisywana jako pierwsza; druga pozostaje wazna.
+        for (int k = 0; k < 2; ++k) { przygotuj(p, true); d->gpt.stan[k][30] ^= 1; r = start(); SPRAWDZ(r.w.slot == n && g_kolejnosc[0] == k); }
+        przygotuj(p, true); d->gpt.stan[0][30] ^= 1; d->gpt.stan[1][30] ^= 1; SPRAWDZ(start().blad == BladCelu::Stan && g_kolejnosc.empty());
+        przygotuj(p, true); d->media.ReadOnly = 1; r = start(); SPRAWDZ(r.w.slot == p && !r.w.proba && g_kolejnosc.empty());
+    }
+    // Rozne tresci o tej samej generacji: odmowa.
+    przygotuj(0, false); { bursztyn_rozruch_stan s; std::memcpy(&s, d->gpt.stan[1], 512); s.slot_potwierdzony = 1; rozruch_podpisz_rekord(&s); std::memcpy(d->gpt.stan[1], &s, 512); } SPRAWDZ(start().blad == BladCelu::Stan);
+    reset_atrapy();
+}
 #else
+static void test_ab() {}
 static void test_cel_uefi() {
     CelZainstalowany c{};
     {   // poprawny: nosnik BRB + sentinel (losowe dane) + dysk 4K + dysk celu
@@ -942,7 +1020,7 @@ static void fuzz(long n) {
                 if (g_k.rodzaj == RodzajWpisu::Zainstalowany) {
                     const WpisKonfiguracji& e2 = g_k.wpisy[g_k.wybrany];
                     std::string l(g_k.linia);
-                    SPRAWDZ(e2.liczba_modulow == 0 && (e2.sha256_jest[0] || e2.sha256_jest[1]) &&
+                    SPRAWDZ(e2.liczba_modulow == 0 && (e2.sha256_jest[0] || e2.sha256_jest[1] || e2.skroty_ze_stanu) &&
                             (" " + l + " ").find(" bursztyn.installed=1 ") != std::string::npos &&
                             std::memcmp(e2.cel_esp, e2.cel_bsp, 16) != 0);
                 }
@@ -961,6 +1039,7 @@ int main(int argc, char** argv) {
     test_konfiguracja();
     test_sciezki();
     test_cel_uefi();
+    test_ab();
     fuzz(n);
     if (argc > 3 && argv[3][0]) {   // konfiguracja nosnika eksperymentalnego: musi byc poprawna, 1 wpis zainstalowany
         std::FILE* f = std::fopen(argv[3], "rb");

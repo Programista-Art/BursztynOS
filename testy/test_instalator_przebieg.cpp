@@ -1,7 +1,7 @@
 // Host: pelny przebieg instalatora na produkcyjnym kodzie: instalator.cpp (maszyna stanow), blokowy.cpp (filtr zapisu),
 // tapety.cpp, psf.cpp, storage_format.cpp oraz fragmenty kernel.cpp wyciagniete przez test_instalator_przebieg.py.
 // Sprzet to jednorazowy plik; kazdy scenariusz dziala w osobnym procesie. To test hosta, a nie instalacja w maszynie.
-//   test_instalator_przebieg <manifest.tsv> <isodir> <program.bin.bz> <katalog> <czesc 0..8> <brb-x64.efi>
+//   test_instalator_przebieg <manifest.tsv> <isodir> <program.bin.bz> <katalog> <czesc 0..9> <brb-x64.efi>
 // Ladunek rozruchowy: natywny BPR (installer.brb + installer.manifest); czesc 7 - starszy ladunek GRUB (installer.efi).
 #include "jadro/gui/plan_instalacji.h"
 #include "jadro/gui/cel_instalacji.h"
@@ -269,10 +269,11 @@ static void nieukonczone(const char* fragment) {
 static const uint8_t* uuid_dysku() { static Storage::Table t; CHECK(Storage::gpt_read(blokowy_dysk(0), &t)); return t.uuid; }
 static void przewroc_bajt(uint64_t bajt) { uint8_t b; CHECK(pread(g_s.fd, &b, 1, off_t(bajt)) == 1); b ^= 1; CHECK(pwrite(g_s.fd, &b, 1, off_t(bajt)) == 1); }
 static void usterki_esp() {
-    const uint32_t kl_bpr = 7, kl_jadro = kl_bpr + (znajdz("installer.brb").n + 4095) / 4096, kl_cfg = kl_jadro + (znajdz("installer.kernel").n + 4095) / 4096;
+    const uint32_t kl_bpr = 7, kl_cfg = kl_bpr + (znajdz("installer.brb").n + 4095) / 4096;   // BRB.CFG tuz za BPR
+    const uint32_t kl_jadro = Storage::EspObszarA, kl_koniec = kl_jadro + (znajdz("installer.kernel").n + 4095) / 4096 - 1;          // staly obszar slotu A
     struct Miejsce { const char* opis; uint64_t lba; };
-    const std::vector<Miejsce> miejsca = {{"sektor startowy", 2048}, {"FAT", 2048 + 32}, {"druga kopia FAT", 2048 + 32 + 1024}, {"katalog EFI/BOOT", esp_klaster(4)}, {"katalog EFI/BURSZTYN", esp_klaster(6)},
-                                           {"BPR", esp_klaster(kl_bpr + 3)}, {"jadro", esp_klaster(kl_jadro + 900)}, {"koniec jadra", esp_klaster(kl_cfg - 1)}, {"BRB.CFG", esp_klaster(kl_cfg)}};
+    const std::vector<Miejsce> miejsca = {{"sektor startowy", 2048}, {"FAT", 2048 + 32}, {"druga kopia FAT", 2048 + 32 + 1024}, {"FAT jadra", 2048 + 32 + kl_jadro / 128}, {"katalog EFI/BOOT", esp_klaster(4)}, {"katalog EFI/BURSZTYN", esp_klaster(6)},
+                                           {"BPR", esp_klaster(kl_bpr + 3)}, {"jadro", esp_klaster(kl_jadro + 900)}, {"koniec jadra", esp_klaster(kl_koniec)}, {"BRB.CFG", esp_klaster(kl_cfg)}};
     auto start = [] { podglad_ok(130); CHECK(!op(INST_POTWIERDZ) && do_kontroli()); };
     for (const auto& m : miejsca) {
         scenariusz(std::string("blad zapisu: ") + m.opis, [&] { start(); g_blad_zapisu = [&](uint64_t s, uint32_t n) { return s <= m.lba && m.lba < s + n; }; nieukonczone("ESP"); });
@@ -364,5 +365,7 @@ int main(int c, char** v) {
             char a[4]{}, b[16]{}; uint32_t n = 9; CHECK(!log_ma("VERIFY ESP OK") && !Storage::esp_natywny(esp) && Storage::esp_odczytaj_uklad(esp, &l) && Storage::esp_odczytaj_grubenv(esp, a, b, &n) && a[0] == 'A' && !n); });
     }
     if (czesc == 8) usterki_esp();
+    if (czesc == 9) scenariusz("instalacja dla proby A/B", [&] { manifest(); modul("zdjecia.pak", wczytaj(iso + "/boot/zdjecia.pak")); const Bajty g = wczytaj(iso + "/boot/zdjecia.pak");
+        zainstaluj(3582, "zostanie zainstalowana", "Zainstalowane zdjęcia galerii", GaleriaPak::le32(g.data() + 8)); });   // ok. 4 GiB, jak dysk proby
     std::printf("test_instalator_przebieg czesc %d: PASS\n", czesc);
 }

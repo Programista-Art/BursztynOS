@@ -189,7 +189,7 @@ bool payloads(){
 uint32_t zbuduj_config(const uint8_t dysk[16],char*out){
     uint8_t esp[16],bsp[16];
     Storage::gpt_guid_partycji(dysk,0,esp);Storage::gpt_guid_partycji(dysk,1,bsp);
-    return RozruchNatywny::konfiguracja(dysk,esp,bsp,manifest.jadro.skrot,out,RozruchNatywny::KONFIGURACJA_MAKS);
+    return RozruchNatywny::konfiguracja(dysk,esp,bsp,out,RozruchNatywny::KONFIGURACJA_MAKS);
 }
 bool esp_start(){
     if(!natywny())return Storage::fat_install_start(layout.esp,boot_efi,boot_kernel,{(const uint8_t*)config,sizeof(config)-1},&fat_state);
@@ -214,7 +214,7 @@ bool esp_kontrola_start(){
     if(!Storage::equal(e.type,Storage::EspType,16)||!Storage::equal(b.type,Storage::BspType,16)||
        e.start!=layout.esp.start||e.count!=layout.esp.count||b.start!=layout.bsp.start||b.count!=layout.bsp.count)return false;
     static char zdysku[RozruchNatywny::KONFIGURACJA_MAKS];
-    if(!natywny_config_size||RozruchNatywny::konfiguracja(table.uuid,e.uuid,b.uuid,manifest.jadro.skrot,zdysku,sizeof(zdysku))!=
+    if(!natywny_config_size||RozruchNatywny::konfiguracja(table.uuid,e.uuid,b.uuid,zdysku,sizeof(zdysku))!=
        natywny_config_size||!Storage::equal(zdysku,natywny_config,natywny_config_size))return false;
     return Storage::esp_kontrola_start(layout.esp,boot_bpr,boot_kernel,
         {(const uint8_t*)natywny_config,natywny_config_size},&esp_kontrola);
@@ -453,13 +453,17 @@ void perform(){
 
         struct bursztyn_rozruch_stan stan_poczatkowy{};
         rozruch_stan_poczatkowy(&stan_poczatkowy, 0, 1, 0);
+        if (natywny()) {   // BPR bierze skrot jadra z rekordu stanu; GRUB go nie sprawdza
+            for (unsigned i = 0; i < 32; ++i) stan_poczatkowy.sha256_jadro_a[i] = manifest.jadro.skrot[i];
+            rozruch_podpisz_rekord(&stan_poczatkowy);
+        }
 
         if (!Storage::rozruch_zapisz_sektory(layout.bsp.device, &stan_poczatkowy)) {
             fail(INST_IO, "Zapis sektorów stanu rozruchu (LBA 2046/2047) nie powiódł się."); return;
         }
         bursztyn_rozruch_stan stan_odczyt{};
         if (!Storage::rozruch_odczytaj_sektory(layout.bsp.device, &stan_odczyt) ||
-            stan_odczyt.slot_potwierdzony != BURSZTYN_SLOT_A) {
+            !Storage::equal(&stan_odczyt, &stan_poczatkowy, sizeof(stan_odczyt))) {
             fail(INST_IO, "Weryfikacja sektorów stanu rozruchu nie powiodła się."); return;
         }
 

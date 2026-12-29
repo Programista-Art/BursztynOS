@@ -629,6 +629,14 @@ uint64_t heap_zajete_bajty() {
         if (!b->czy_wolny) suma += b->rozmiar;
     return suma;
 }
+uint64_t heap_najwiekszy_wolny() {
+    BlokadaSterty blokada;
+    if (!lista_sterty_poprawna()) return 0;
+    uint64_t najwiekszy = 0;
+    for (BlokSterty* b = pierwszy_blok; b; b = b->nastepny)
+        if (b->czy_wolny && b->rozmiar > najwiekszy) najwiekszy = b->rozmiar;
+    return najwiekszy;
+}
 
 void* kmalloc(uint64_t rozmiar) {
     if (rozmiar == 0) {

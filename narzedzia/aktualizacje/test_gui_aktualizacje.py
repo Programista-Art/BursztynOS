@@ -68,13 +68,31 @@ def test_bws_ota_abi() -> None:
         "BWS_OTA_BLAD_SHA256",
         "BWS_OTA_BLAD_WERSJI",
         "BWS_OTA_BLAD_SIECI",
+        "BWS_OTA_BLAD_ODCZYTU",
+        "BWS_OTA_BLAD_PAMIECI",
+        "BWS_OTA_BLAD_SCIEZKI",
     ):
         raport("ota_blad_%s" % blad.lower(), blad in ota)
 
 
 def test_aplikacja_ring3() -> None:
-    src = read("programy/aktualizacje/aktualizacje.cpp")
-    raport("aktualizacje_include_bws_ota", '#include "jadro/bws/bws_ota.h"' in src or '#include "../../bws_ota.h"' in src)
+    # Punkt wejscia i okno sa w osobnych plikach; naglowek ABI jest wlaczany przez sciezke -Ijadro/bws.
+    wejscie = read("programy/aktualizacje/aktualizacje.cpp")
+    src = read("programy/aktualizacje/okno.h")
+    raport("aktualizacje_wejscie_uzywa_okna", '#include "okno.h"' in wejscie and "Aktualizacje::OknoAktualizacji" in wejscie)
+    raport("aktualizacje_include_bws_ota", re.search(r'^#include "(?:[\w./]*/)?bws_ota\.h"$', src, re.M) is not None)
+    raport("aktualizacje_bez_metod_czysto_wirtualnych", re.search(r"\bvirtual\b[^;{]*=\s*0\s*;", src) is None)
+    raport("aktualizacje_bez_stalych_kolorow", re.search(r"0x00[0-9A-Fa-f]{6}\b", src) is None)
+    raport("aktualizacje_bez_wymyslonego_postepu", re.search(r"ustaw_wartosc\(\s*[1-9]", src) is None)
+    # Okno sklada sie z gotowych kontrolek BursztynUI: jedyne klasy to panel z ukladem aplikacji i samo okno.
+    kod = re.sub(r"//[^\n]*", "", src)
+    raport("aktualizacje_bez_wlasnych_kontrolek",
+           sorted(re.findall(r"(?<!enum )\b(?:class|struct)\s+(\w+)[^;{(]*:\s*(?:public\s+)?(\w+)\s*\{", kod)) == [("OknoAktualizacji", "Okno"), ("PanelAktualizacji", "Panel")])
+    raport("aktualizacje_bez_wlasnego_rysowania", re.search(r"KontekstRysowania|rysuj_\w+|gui_(?:wypelnij|rysuj|blit)\w*|PowierzchniaRysunkowa|przy_wlasnym_rysowaniu", kod) is None)
+    raport("aktualizacje_bez_wlasnej_obslugi_myszy", re.search(r"obsluz_\w*myszy|sprawdz_trafienie|przy_\w*myszy", kod) is None)
+    raport("aktualizacje_bez_sztucznego_opoznienia", re.search(r"ZWLOKA|gui_czekaj|usypiaj|sleep", kod) is None)
+    for kontrolka in ("Panel", "Etykieta", "Przycisk", "PasekPostepu", "WidokPrzewijany"):
+        raport("aktualizacje_uzywa_%s" % kontrolka.lower(), "dodaj<%s>" % kontrolka in kod)
     raport("aktualizacje_pobierz_status", "bws_ota_pobierz_status" in src)
     raport("aktualizacje_wykonaj_polecenie", "bws_ota_wykonaj_polecenie" in src)
     for cmd in (

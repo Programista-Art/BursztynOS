@@ -75,7 +75,7 @@ BladCelu porazka(LogSzeregowy& log, BladCelu b, const char* szczegol = nullptr) 
 }  // namespace
 
 BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, const Guid& g_dysk, const Guid& g_esp,
-                                  const Guid& g_bsp, LogSzeregowy& log, CelZainstalowany* wy) {
+                                  const Guid& g_bsp, LogSzeregowy& log, CelZainstalowany* wy, bool ab) {
     brb_memset(wy, 0, sizeof(*wy));
     if (!bs || !bs->HandleProtocol || !bs->LocateHandleBuffer || !bs->FreePool || !urz_brb)
         return porazka(log, BladCelu::Firmware);
@@ -85,7 +85,7 @@ BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, con
     log_guid(log, g_esp);
     log.tekst(" bsp=");
     log_guid(log, g_bsp);
-    log.linia(" (tylko odczyt)");
+    log.linia(ab ? " (A/B: stan rozruchu LBA 2046/2047)" : " (tylko odczyt)");
     SciezkaUrzadzenia sb;
     if (!sciezka(bs, urz_brb, g_sciezka_brb, &sb)) return porazka(log, BladCelu::SciezkaBrb);
 
@@ -156,6 +156,13 @@ BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, con
     if (!czytaj(bio_celu, media, LBA_STANU_0, 1, g_stan[0]) || !czytaj(bio_celu, media, LBA_STANU_1, 1, g_stan[1]))
         return porazka(log, BladCelu::Odczyt, "sektory stanu LBA 2046/2047");
     wy->stan = rozstrzygnij_stan(g_stan[0], g_stan[1]);
+    wy->bio = bio_celu;
+    wy->media = media;
+    if (ab) {
+        wy->ab = rozstrzygnij_ab(g_stan[0], g_stan[1]);
+        wy->stan.blad = wy->ab.blad;
+        if (wy->ab.blad == BladStanu::Brak) wy->stan.slot = wy->ab.stan.slot_potwierdzony;
+    }
     log.tekst(ZAINST_LOG "stan kopie_poprawne=");
     log.dziesietnie(wy->stan.kopie_poprawne);
     log.tekst(" generacja=");
@@ -204,6 +211,65 @@ BladCelu znajdz_cel_zainstalowany(EFI_BOOT_SERVICES* bs, EFI_HANDLE urz_brb, con
     log.linia(ZAINST_LOG "cel zidentyfikowany jednoznacznie (dysk, ESP przez SFS, BSP2 na tym samym dysku)");
     return BladCelu::Brak;
 }
+
+#if !defined(BRB_ZAINSTALOWANY_8R0)
+bool zapisz_stan(CelZainstalowany* cel, const bursztyn_rozruch_stan& nowy, LogSzeregowy& log) {
+    auto porazka_zapisu = [&](const char* co) {
+        log.tekst(ZAINST_LOG "stan rozruchu NIE zapisany - ");
+        log.linia(co);
+        return false;
+    };
+    EFI_BLOCK_IO_PROTOCOL* bio = cel->bio;
+    const auto pisz = reinterpret_cast<EFI_BLOCK_WRITE>(bio->WriteBlocks);
+    const auto oproznij = reinterpret_cast<EFI_BLOCK_FLUSH>(bio->FlushBlocks);
+    if (!pisz || !oproznij || bio->Media->ReadOnly) return porazka_zapisu("nosnik tylko do odczytu");
+    // Partycje nie obejmuja LBA 2046/2047 (znajdz_partycje_celu); tablica GPT tez musi konczyc sie przed nimi.
+    if (cel->gpt.lba_wpisow + cel->gpt.bloki_tablicy > LBA_STANU_0) return porazka_zapisu("tablica GPT na sektorach stanu");
+    if (!rozruch_waliduj_rekord(&nowy)) return porazka_zapisu("niepoprawny rekord");
+    for (uint32_t i = 0; i < 2; ++i) {
+        const UINT64 lba = LBA_STANU_0 + ((cel->ab.pierwsza_kopia + i) & 1);
+        // Te same warunki nosnika co przy odczycie; g_blok to bufor wyrownany do strony.
+        if (!czytaj(bio, cel->media, lba, 1, g_blok)) return porazka_zapisu("nosnik niedostepny");
+        brb_memcpy(g_blok, &nowy, GPT_BLOK);
+        if (EFI_ERROR(pisz(bio, cel->media, lba, GPT_BLOK, g_blok))) return porazka_zapisu("WriteBlocks");
+        if (EFI_ERROR(oproznij(bio))) return porazka_zapisu("FlushBlocks");
+        brb_memset(g_blok, 0, GPT_BLOK);
+        if (!czytaj(bio, cel->media, lba, 1, g_blok) || brb_memcmp(g_blok, &nowy, GPT_BLOK) != 0)
+            return porazka_zapisu("odczyt kontrolny");
+    }
+    cel->ab.stan = nowy;
+    log.tekst(ZAINST_LOG "stan rozruchu zapisany, generacja=");
+    log.dziesietnie(nowy.generacja);
+    log.znak('\n');
+    return true;
+}
+
+WyborSlotu wybierz_slot_ab(CelZainstalowany* cel, KontrolaSlotu kontrola, void* ctx, LogSzeregowy& log) {
+    WyborSlotu w{cel->ab.stan.slot_potwierdzony, false, nullptr};
+    const uint8_t kandydat = cel->ab.kandydat;
+    if (kandydat > 1 && !cel->ab.wyczerpany) return w;
+    bursztyn_rozruch_stan nowy = cel->ab.stan;
+    w.odrzucony = cel->ab.wyczerpany ? "poprzednia proba nie zostala potwierdzona"
+                                     : kontrola(ctx, kandydat, rozruch_skrot_slotu(&nowy, kandydat));
+    if (!w.odrzucony) {
+        if (rozruch_zuzyj_probe(&nowy) && zapisz_stan(cel, nowy, log)) {
+            w.slot = kandydat;
+            w.proba = true;
+            log.tekst(ZAINST_LOG "proba uruchomienia slotu ");
+            log.znak(kandydat ? 'B' : 'A');
+            log.linia(" odnotowana na dysku");
+            return w;
+        }
+        w.odrzucony = "nie zapisano proby na dysku";
+    } else if (rozruch_wykonaj_rollback(&nowy)) {
+        (void)zapisz_stan(cel, nowy, log);   // nieudany zapis nie blokuje slotu potwierdzonego
+    }
+    log.tekst(ZAINST_LOG "slot oczekujacy odrzucony - ");
+    log.tekst(w.odrzucony);
+    log.linia("; start slotu potwierdzonego");
+    return w;
+}
+#endif
 
 const char* opis_bledu_celu(BladCelu b) {
     switch (b) {

@@ -22,6 +22,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../../../jadro/aktualizacja/aktualizacja_rozruch.h"
+
 namespace brb {
 
 constexpr uint32_t GUID_B = 16;
@@ -120,6 +122,17 @@ struct WynikStanu {
 
 WynikStanu rozstrzygnij_stan(const uint8_t k0[512], const uint8_t k1[512]);
 const char* opis_bledu_stanu(BladStanu b);
+
+// Wybor slotu przy aktualizacjach A/B (docs/brb/bpr-native-ab-updates.md). Ta sama walidacja i ten sam wybor kopii.
+struct StanAb {
+    BladStanu blad;               // Brak, ObieKopieUszkodzone albo Niejednoznaczny
+    uint8_t kopie_poprawne;       // jak w WynikStanu
+    uint8_t pierwsza_kopia;       // ktora kopie nadpisac najpierw: uszkodzona albo starsza (0 / 1)
+    uint8_t kandydat;             // slot oczekujacy z niewykorzystana proba, inaczej BURSZTYN_SLOT_NIEZNANY
+    bool wyczerpany;              // slot oczekujacy zuzyl probe i nie zostal potwierdzony
+    bursztyn_rozruch_stan stan;   // wybrana kopia
+};
+StanAb rozstrzygnij_ab(const uint8_t k0[512], const uint8_t k1[512]);
 
 // ---- Sciezka urzadzenia ---------------------------------------------------------------------------------------
 constexpr uint32_t DP_MAKS_WEZLOW = 32;

@@ -70,8 +70,7 @@ constexpr uint32_t KONFIGURACJA_MAKS = 1024;
 // BRB.CFG na ESP zainstalowanego systemu. Tylko pozycje, ktore dzialaja z samego dysku: system, restart, wylaczenie
 // (bez instalatora i systemu Live, bo ich zasoby sa wylacznie na ISO). Zwraca rozmiar pliku albo 0, gdy bufor za maly.
 inline uint32_t konfiguracja(const uint8_t dysk[16], const uint8_t esp[16], const uint8_t bsp[16],
-                             const uint8_t skrot_jadra[32], char* wy, uint32_t pojemnosc) {
-    static const char hex[] = "0123456789abcdef";
+                             char* wy, uint32_t pojemnosc) {
     uint32_t p = 0;
     bool miesci = true;
     auto znak = [&](char c) { if (p < pojemnosc) wy[p++] = c; else miesci = false; };
@@ -84,16 +83,15 @@ inline uint32_t konfiguracja(const uint8_t dysk[16], const uint8_t esp[16], cons
         znak('\n');
     };
     tekst("# Bursztynowy Program Rozruchowy - system zainstalowany na tym dysku.\n"
-          "# Zapisal instalator Bursztyn OS. Identyfikatory i skrot musza zgadzac sie z dyskiem.\n"
+          "# Zapisal instalator Bursztyn OS. Identyfikatory musza zgadzac sie z dyskiem.\n"
+          "# Skroty jader i wybor slotu sa w rekordzie stanu rozruchu (LBA 2046/2047), nie w tym pliku.\n"
           "[globalne]\nwersja_formatu = 1\ndomyslny = 1\nlimit_czasu = 3\ngrafika = 1280x720\nport_szeregowy = tak\n"
           "interfejs = auto\n\n"
           "[wpis]\nnazwa = \"Uruchom Bursztyn OS\"\nrodzaj = zainstalowany\n");
     guid("dysk_guid = ", dysk);
     guid("esp_guid = ", esp);
     guid("bsp_guid = ", bsp);
-    tekst("skrot_a = ");
-    for (unsigned i = 0; i < 32; ++i) { znak(hex[skrot_jadra[i] >> 4]); znak(hex[skrot_jadra[i] & 15]); }
-    tekst("\nparametry = \"bursztyn.installed=1\"\n\n"
+    tekst("skroty = stan\nparametry = \"bursztyn.installed=1\"\n\n"
           "[wpis]\nnazwa = \"Uruchom ponownie\"\nrodzaj = uruchom_ponownie\n\n"
           "[wpis]\nnazwa = \"Wyłącz komputer\"\nrodzaj = wylacz\n");
     return miesci ? p : 0;

@@ -2,6 +2,7 @@
 """Pełny przebieg instalatora na hoście: produkcyjny instalator.cpp, blokowy.cpp, tapety.cpp i psf.cpp na jednorazowym pliku.
 
 Użycie: test_instalator_przebieg.py MANIFEST.tsv ISODIR BRB-X64.EFI [CZĘŚĆ...]
+Część 9 (tylko na żądanie, dla proba_ab.py przecwicz) zostawia zainstalowany dysk w pliku z PRZEBIEG_ZACHOWAJ.
 Nie uruchamia QEMU i nie dotyka istniejących dysków; obrazy testowe są usuwane zaraz po otwarciu.
 """
 import hashlib
@@ -24,7 +25,7 @@ import proba_natywna as N  # noqa: E402
 OUT = ROOT / '.installertest/przebieg'
 CZESCI = {0: 'błędne źródła', 1: 'zmiana dysku', 2: 'manifest produkcyjny i galeria', 3: 'galeria bez miejsca',
           4: 'galeria bez węzłów i 640 plików', 5: 'galeria: 256 zdjęć i uszkodzenia', 6: 'obraz dla narzędzia próby',
-          7: 'starszy ładunek GRUB', 8: 'usterki zapisu i odczytu ESP'}
+          7: 'starszy ładunek GRUB', 8: 'usterki zapisu i odczytu ESP', 9: 'instalacja dla próby A/B'}
 
 
 def bzp3(pliki):
@@ -82,7 +83,7 @@ def main():
     if len(sys.argv) < 4:
         raise SystemExit(__doc__)
     manifest, isodir, bpr = (Path(x).resolve() for x in sys.argv[1:4])
-    czesci = [int(x) for x in sys.argv[4:]] or list(CZESCI)
+    czesci = [int(x) for x in sys.argv[4:]] or [n for n in CZESCI if n != 9]
     kernel = (ROOT / 'jadro/rdzen/kernel.cpp').read_text(encoding='utf-8')
     for d in (OUT, OUT.parent / 'pakiety'):
         d.mkdir(parents=True, exist_ok=True)
@@ -120,7 +121,7 @@ def main():
     obraz = OUT / 'cel-testowy.img'
     obraz.unlink(missing_ok=True)
     zle = uruchom_po_kolei([(opis, OUT / f'log-{nr}.txt', [prog, manifest, isodir, ROOT / 'kalkulator.bin.bz', OUT, str(nr), bpr],
-                             {'PRZEBIEG_OBRAZ': str(obraz)} if nr == 6 else {}) for nr, opis in CZESCI.items() if nr in czesci], env)
+                             {'PRZEBIEG_OBRAZ': os.environ['PRZEBIEG_ZACHOWAJ'] if nr == 9 else str(obraz)} if nr in (6, 9) else {}) for nr, opis in CZESCI.items() if nr in czesci], env)
     if not zle and 6 in czesci:
         for w in N.sprawdz_dysk(obraz, OUT, bpr, isodir / 'boot/system_operacyjny.bin'):
             print('--- ' + w, flush=True)

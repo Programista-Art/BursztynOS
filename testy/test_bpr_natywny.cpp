@@ -32,22 +32,21 @@ static void test_konfiguracja(int n) {
     std::mt19937 los(20261226);
     static brb::KonfiguracjaBrb k;
     for (int i = 0; i < n; ++i) {
-        uint8_t dysk[16], esp[16], bsp[16], skrot[32];
+        uint8_t dysk[16], esp[16], bsp[16];
         for (auto& b : dysk) b = uint8_t(los());
-        for (auto& b : skrot) b = uint8_t(los());
         dysk[7] = uint8_t((dysk[7] & 15) | 0x40); dysk[8] = uint8_t((dysk[8] & 63) | 0x80);
         Storage::gpt_guid_partycji(dysk, 0, esp); Storage::gpt_guid_partycji(dysk, 1, bsp);
         char t[RN::KONFIGURACJA_MAKS];
-        const uint32_t dl = RN::konfiguracja(dysk, esp, bsp, skrot, t, sizeof(t));
+        const uint32_t dl = RN::konfiguracja(dysk, esp, bsp, t, sizeof(t));
         CHECK(dl && dl < sizeof(t) && dl < brb::CFG_MAKS_ROZMIAR_PLIKU);
-        CHECK(!RN::konfiguracja(dysk, esp, bsp, skrot, t, dl - 1) && RN::konfiguracja(dysk, esp, bsp, skrot, t, dl) == dl);
+        CHECK(!RN::konfiguracja(dysk, esp, bsp, t, dl - 1) && RN::konfiguracja(dysk, esp, bsp, t, dl) == dl);
         const auto w = brb::parsuj_konfiguracje(reinterpret_cast<const uint8_t*>(t), dl, &k);
         CHECK(w.blad == brb::BladKonfiguracji::Brak && !k.wbudowana && k.liczba_wpisow == 3 && k.domyslny == 0 && k.limit_czasu == 3);
         CHECK(k.rodzaj == brb::RodzajWpisu::Zainstalowany && k.interfejs == brb::InterfejsMenu::Auto && k.liczba_modulow == 0);
         CHECK(k.wpisy[1].rodzaj == brb::RodzajWpisu::UruchomPonownie && k.wpisy[2].rodzaj == brb::RodzajWpisu::Wylacz);
         const auto& e = k.wpisy[0];
         CHECK(!std::memcmp(e.cel_dysk, dysk, 16) && !std::memcmp(e.cel_esp, esp, 16) && !std::memcmp(e.cel_bsp, bsp, 16));
-        CHECK(e.sha256_jest[0] && !e.sha256_jest[1] && !std::memcmp(e.sha256_slotu[0], skrot, 32) && std::string(e.linia) == "bursztyn.installed=1");
+        CHECK(e.skroty_ze_stanu && !e.sha256_jest[0] && !e.sha256_jest[1] && std::string(e.linia) == "bursztyn.installed=1");
         // Ten sam zapis GUID w jadrze i w BPR (parametr bursztyn.bsp).
         brb::Guid g; std::memcpy(g.b, bsp, 16);
         char bpr[brb::GUID_TEKST + 1], jadro[RN::GUID_ZNAKI]; uint8_t z[16];
@@ -116,11 +115,49 @@ static void test_esp() {
     g_zapisy = 0; CHECK(zapisz()); const uint64_t wszystkie = g_zapisy; CHECK(wszystkie > 300);
     for (bool gubi : {false, true}) for (uint64_t i = 0; i < wszystkie; i += i < 40 || i + 30 > wszystkie ? 1 : 29) {
         std::memset(&g_dysk[esp * 512], 0xEE, 4u << 20);
+        std::memset(&g_dysk[klaster(EspObszarA)], 0xEE, b.size() + 4096);         // jadro A lezy w osobnym obszarze
         g_zapisy = 0; g_blad_zapisu = i; g_gubi = gubi;
         const bool ok = zapisz(); g_blad_zapisu = UINT64_MAX;
         CHECK(g_zapisy > i && !ok && s.failed && !s.complete && !fat_install_step(&s));
     }
     g_blad_flush = true; CHECK(!zapisz()); g_blad_flush = false; CHECK(zapisz() && sprawdz());
+
+    // Sloty jader: zapis B nie dotyka sektorow A, uszkodzenie B nie wplywa na A, starszy uklad jest odrzucany.
+    CHECK(esp_natywny_ab(p, 0) && !esp_natywny_ab(p, 1) && !esp_natywny_ab(p, 2) && s.file_start[1] == EspObszarA);
+    std::vector<uint8_t> o(65u << 20); uint32_t n = 0;
+    CHECK(esp_odczytaj_jadro_slotu(p, 0, o.data(), uint32_t(o.size()), &n) && n == b.size() && !std::memcmp(o.data(), b.data(), n));
+    CHECK(!esp_odczytaj_jadro_slotu(p, 1, o.data(), uint32_t(o.size()), &n));
+    const uint64_t pocz_b = klaster(EspObszarB), kon_b = klaster(EspObszarB + EspObszarKlastry), fat_b = EspObszarB / 128, fat_n = EspObszarKlastry / 128;
+    auto obce = [&](const std::vector<uint8_t>& stary) {   // zmienione sektory spoza slotu B
+        unsigned r = 0;
+        for (uint64_t q = 0; q < g_dysk.size() / 512; ++q) {
+            if (q * 512 >= pocz_b && q * 512 < kon_b) continue;
+            if (!std::memcmp(&stary[q * 512], &g_dysk[q * 512], 512)) continue;
+            const uint64_t w = q - esp;
+            if ((w >= 32 + fat_b && w < 32 + fat_b + fat_n) || (w >= 32 + fat + fat_b && w < 32 + fat + fat_b + fat_n) || w == 1 || w == 7 || q == klaster(5) / 512 + 1) continue;
+            ++r;
+        }
+        return r; };
+    for (size_t dl : {size_t(1), size_t(4096), size_t(4096 * 128), size_t(4096 * 300 + 5), size_t(64) << 20}) {
+        const auto stary = g_dysk; const auto j = wzor(dl, unsigned(dl));
+        CHECK(esp_zapisz_jadro_slotu(p, 1, j.data(), uint32_t(dl)) && obce(stary) == 0);
+        CHECK(esp_odczytaj_jadro_slotu(p, 1, o.data(), uint32_t(o.size()), &n) && n == dl && !std::memcmp(o.data(), j.data(), n));
+        CHECK(esp_natywny_ab(p, 0) && esp_natywny_ab(p, 1) && esp_odczytaj_jadro_slotu(p, 0, o.data(), uint32_t(o.size()), &n) && n == b.size() && !std::memcmp(o.data(), b.data(), n));
+    }
+    CHECK(!esp_zapisz_jadro_slotu(p, 1, o.data(), (64u << 20) + 1) && !esp_odczytaj_jadro_slotu(p, 1, o.data(), 4096, &n));
+    const auto j = wzor(4096 * 40, 9); g_zapisy = 0; CHECK(esp_zapisz_jadro_slotu(p, 1, j.data(), uint32_t(j.size()))); const uint64_t zap = g_zapisy;
+    const auto stary = g_dysk; const auto j2 = wzor(4096 * 41, 10);
+    for (bool gubi : {false, true}) for (uint64_t i = 0; i < zap; ++i) {
+        g_dysk = stary; g_zapisy = 0; g_blad_zapisu = i; g_gubi = gubi;
+        const bool ok = esp_zapisz_jadro_slotu(p, 1, j2.data(), uint32_t(j2.size())); g_blad_zapisu = UINT64_MAX;
+        CHECK(!ok || !gubi || g_dysk != stary); if (!gubi) CHECK(!ok);
+        CHECK(obce(stary) == 0 && esp_odczytaj_jadro_slotu(p, 0, o.data(), uint32_t(o.size()), &n) && !std::memcmp(o.data(), b.data(), n));
+    }
+    g_dysk = stary; g_blad_flush = true; CHECK(!esp_zapisz_jadro_slotu(p, 1, j2.data(), uint32_t(j2.size()))); g_blad_flush = false; g_dysk = stary;
+    for (uint64_t m : std::vector<uint64_t>{(esp + 32) * 512 + (EspObszarB + 3) * 4ull, (esp + 32 + fat) * 512 + (EspObszarB + 3) * 4ull, klaster(5) + 512 + 26, klaster(5) + 512 + 31}) {
+        g_dysk[m] ^= 1; CHECK(!esp_odczytaj_jadro_slotu(p, 1, o.data(), uint32_t(o.size()), &n)); g_dysk[m] ^= 1; }
+    // Starsza instalacja natywna: jadro A tuz za BPR, katalog bez wpisu slotu B.
+    const uint8_t start_a[2] = {81, 0}; std::memcpy(&g_dysk[klaster(5) + 64 + 26], start_a, 2); CHECK(!esp_natywny_ab(p, 0) && esp_natywny(p)); g_dysk = stary; CHECK(esp_natywny_ab(p, 0));
 }
 
 int main() {

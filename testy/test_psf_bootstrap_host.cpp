@@ -15,6 +15,12 @@ static unsigned checks=0, scenarios=0, boot_device_lookups=0;
 static bool installed=false;
 static std::vector<std::string> logs;
 void* kmalloc(size_t n){return std::malloc(n);}
+void kfree(void* p){std::free(p);}
+// Sciezka A/B dysku BPR (aktualizacja.cpp) jest tu tylko dolinkowana; bada ja test_bpr_ab_host.
+const uint8_t* instalator_bsp_wymagany(){return nullptr;}
+bool blokowy_znajdz_bsp_guid(const uint8_t*,Storage::Partition*,uint32_t*){return false;}
+extern "C" void* identity_test_calloc(size_t n,size_t s){return std::calloc(n,s);}
+extern "C" void identity_test_free(void* p){std::free(p);}
 void wypisz_log(const char* s){logs.emplace_back(s);}
 bool pobierz_czas_rtc_bezpiecznie(czas_rtc*){return false;}
 bool blokowy_zapis_instalatora(){return false;}
@@ -207,11 +213,13 @@ static void disks(){
     for(unsigned fault=0;fault<3;++fault){Ram ram;Disk d;d.mount(ram);
         d.fail_block=fault==0?dysk_superblok->start_danych:dysk_superblok->start_wezlow+1;
         if(fault==2){d.fail_block=UINT64_MAX;d.fail_flush=true;}
-        PsfStanStartu s{};CHECK(!step("/failed-write",s));CHECK(s.blad==(fault==2?PsfBladStartu::Flush:PsfBladStartu::Zapis));
+        const unsigned przed=d.flushes;PsfStanStartu s{};CHECK(!step("/failed-write",s));CHECK(s.blad==(fault==2?PsfBladStartu::Flush:PsfBladStartu::Zapis));
         CHECK(s.tworzenie==PsfEtapStartu::Ok);CHECK(s.alokacjaWezla==PsfEtapStartu::Ok);CHECK(s.wpis==PsfEtapStartu::Ok);
         CHECK(s.trwaly);CHECK(s.backend==BlockDeviceType::VirtIO);
-        if(fault==2){CHECK(s.flush==PsfEtapStartu::Blad);CHECK(s.zapis==PsfEtapStartu::Ok);CHECK(s.bladBlokowy==BlockError::Timeout);CHECK(d.flushes==2);}
-        else{CHECK(s.zapis==PsfEtapStartu::Blad);CHECK(s.blokZapisu==d.fail_block);CHECK(s.flush==PsfEtapStartu::NieProbowano);CHECK(s.bladBlokowy==BlockError::IOError);CHECK(d.flushes==1);}
+        if(fault==2){CHECK(s.flush==PsfEtapStartu::Blad);CHECK(s.zapis==PsfEtapStartu::Ok);CHECK(s.bladBlokowy==BlockError::Timeout);CHECK(d.flushes==przed+1);}
+        else{CHECK(s.zapis==PsfEtapStartu::Blad);CHECK(s.blokZapisu==d.fail_block);CHECK(s.flush==PsfEtapStartu::NieProbowano);CHECK(s.bladBlokowy==BlockError::IOError);
+            // Kolejnosc trwalych zapisow: FLUSH rezerwacji przed danymi, FLUSH danych przed wezlami.
+            CHECK(d.flushes==przed+(fault==0?1U:2U));}
         // Generic PSF commits memory and retains dirty state on write failure.
         CHECK(czy_katalog_istnieje("/failed-write"));CHECK(!zapis_trwaly_dozwolony);CHECK(liczba_brudnych_blokow>0);d.sentinels();
     }

@@ -71,13 +71,14 @@ inline uint64_t le(const uint8_t* p, unsigned n) {
     for (unsigned i = 0; i < n; ++i) v |= uint64_t(p[i]) << (8 * i);
     return v;
 }
-inline bool elf_poprawny(const Storage::BootFile& f) {
+// `w_pamieci`: ile poczatkowych bajtow pliku jest pod f.data; tablica segmentow musi sie w nich miescic.
+inline bool elf_poprawny(const Storage::BootFile& f, uint64_t w_pamieci = UINT64_MAX) {
     const uint8_t* p = f.data;
-    if (!p || f.size <= 64 || !Storage::equal(p, "\177ELF", 4) || p[5] != 1 || (p[4] != 1 && p[4] != 2)) return false;
+    if (!p || f.size <= 64 || w_pamieci < 64 || !Storage::equal(p, "\177ELF", 4) || p[5] != 1 || (p[4] != 1 && p[4] != 2)) return false;
     const bool e64 = p[4] == 2;
     const uint64_t phoff = e64 ? le(p + 32, 8) : le(p + 28, 4);
     const uint64_t wpis = le(p + (e64 ? 54 : 42), 2), liczba = le(p + (e64 ? 56 : 44), 2);
-    if (wpis != (e64 ? 56u : 32u) || !liczba || phoff > f.size || liczba * wpis > f.size - phoff) return false;
+    if (wpis != (e64 ? 56u : 32u) || !liczba || phoff > f.size || liczba * wpis > f.size - phoff || phoff + liczba * wpis > w_pamieci) return false;
     bool ladowany = false;
     for (uint64_t i = 0; i < liczba; ++i) {
         const uint8_t* h = p + phoff + i * wpis;

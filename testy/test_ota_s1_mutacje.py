@@ -84,12 +84,18 @@ def main():
         ('esp digest mismatch ignored', 'aktualizacja.cpp',
          'if (diff != 0 || any == 0) {',
          'if (false) {'),
-        ('fallback kmalloc unchecked', 'aktualizacja.cpp',
-         'if (!cur_k) {\n            akt_log("[AKTUALIZACJA] BLAD alokacji odczytu jadra w docelowym slocie ESP.");\n            return false;\n        }\n        uint32_t g = 0;\n        if (!Storage::esp_odczytaj_jadro_slotu(esp, cel_slot, cur_k, target_ksize, &g) || g != target_ksize) {\n            kfree(cur_k);\n            akt_log("[AKTUALIZACJA] BLAD odczytu jadra z docelowego slotu ESP.");\n            return false;\n        }\n        uint8_t h_cur[32]{};\n        bool hok = aktualizacja_sha256(cur_k, target_ksize, h_cur);\n        kfree(cur_k);',
-         'uint8_t h_cur[32]{}; bool hok = false; if (!cur_k) { h_cur[0] = 1; hok = true; } else { uint32_t g = 0; if (!Storage::esp_odczytaj_jadro_slotu(esp, cel_slot, cur_k, target_ksize, &g) || g != target_ksize) { kfree(cur_k); return false; } hok = aktualizacja_sha256(cur_k, target_ksize, h_cur); kfree(cur_k); }'),
+        ('fallback partial read accepted', 'aktualizacja.cpp',
+         'if (wynik_esp == SkrotJadra::BladOdczytu || (hok && g != target_ksize)) {',
+         'if (wynik_esp == SkrotJadra::BladOdczytu) {'),
         ('fallback read unchecked', 'aktualizacja.cpp',
-         'if (!Storage::esp_odczytaj_jadro_slotu(esp, cel_slot, cur_k, target_ksize, &g) || g != target_ksize) {',
-         'if (false) {'),
+         'if (wynik_esp == SkrotJadra::BladOdczytu || (hok && g != target_ksize)) {',
+         'h_cur[0] |= 1; if (false) {'),
+        ('package digest not compared with the signed manifest', 'aktualizacja.cpp',
+         '}, &p) || !akt_rowne_skroty(h, wykaz->sumasha256))',
+         '}, &p))'),
+        ('package changed after verification accepted', 'aktualizacja.cpp',
+         'return akt_przejdz_plik(p.sciezka, w.off, w.roz, p.porcja, h, odbior, ctx) && akt_rowne_skroty(h, w.sha);',
+         'return akt_przejdz_plik(p.sciezka, w.off, w.roz, p.porcja, h, odbior, ctx);'),
         ('fallback sha return unchecked', 'aktualizacja.cpp',
          'if (!hok || any == 0) {',
          'if (false) {'),
@@ -112,11 +118,16 @@ def main():
         with tempfile.TemporaryDirectory(prefix='ota-s1-mut-') as td:
             d = Path(td)
             for src in ['aktualizacja.cpp', 'aktualizacja.h', 'aktualizacja_format.h',
-                        'aktualizacja_klucz.h', 'aktualizacja_rozruch.h']:
+                        'aktualizacja_klucz.h', 'aktualizacja_rozruch.h', 'wykaz_slotu.h']:
                 txt = (ROOT / 'jadro/aktualizacja' / src).read_text()
                 if src == fname:
                     assert txt.count(old) == 1, (name, txt.count(old))
                     txt = txt.replace(old, new)
+                    if name == 'package changed after verification accepted':   # bez kontroli zapisanego pliku i jadra na ESP
+                        for a, b in (('akt_przejdz_plik(cel, 0, w.roz, p.porcja, h) && akt_rowne_skroty(h, w.sha);', 'akt_przejdz_plik(cel, 0, w.roz, p.porcja, h);'),
+                                     ('if (diff != 0 || any == 0) {', 'if (any == 0) {')):
+                            assert txt.count(a) == 1, (name, a)
+                            txt = txt.replace(a, b)
                     if name == 'rozruch zero/invalid record accepted':
                         txt = txt.replace('if (!rozruch_waliduj_rekord(&nowy)) return false;', 'if (false) return false;')
                 (d / src).write_text(txt)

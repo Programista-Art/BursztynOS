@@ -122,10 +122,13 @@ struct Disk {
 };
 const BlockOperations Disk::ops={Disk::rd,Disk::wr,Disk::fl,nullptr};
 static void io(){
-    for(int fault:{0,1,2}) {
+    unsigned wszystkie=0;                              // usuniecie pliku i katalogu to dwa trwale zapisy po kilka FLUSH
+    {Ram ram;Disk disk;disk.mount(ram);auto p=caller();CHECK(utworz_katalog("/tree"));CHECK(utworz_plik("/tree/a"));
+        const unsigned przed=disk.flushes;CHECK(remove(p,"/tree")==WynikPlikowy::Ok);wszystkie=disk.flushes-przed;CHECK(wszystkie>=2);}
+    for(int fault:{0,1,2}) {                           // blad zapisu, pierwszy FLUSH, ostatni FLUSH
         Ram ram;Disk disk;disk.mount(ram);auto p=caller();CHECK(utworz_katalog("/tree"));CHECK(utworz_plik("/tree/a"));
         if(fault==0)disk.fail_block=dysk_superblok->start_wezlow+(rozwiaz_sciezke("/tree/a",nullptr,false)-1)/wezlow_na_blok();
-        else disk.fail_flush=disk.flushes+(fault==1?1:2);
+        else disk.fail_flush=disk.flushes+(fault==1?1:wszystkie);
         notifications=0;CHECK(remove(p,"/tree")==WynikPlikowy::Czesciowo);CHECK(notifications==1);
         CHECK(!exists("/tree/a"));CHECK(fault==2?!exists("/tree"):exists("/tree"));
     }

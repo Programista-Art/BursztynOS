@@ -60,7 +60,10 @@ enum BwsOtaBlad : uint32_t {
     BWS_OTA_BLAD_SHA256            = 9,  /* Blad sumy kontrolnej SHA-256 */
     BWS_OTA_BLAD_INSTALACJI        = 10, /* Blad zapisu na dysk / do slotu docelowego */
     BWS_OTA_BLAD_UKLADU_DYSKU      = 11, /* Uklad dysku narusza sektory LBA 2046/2047 */
-    BWS_OTA_BLAD_STANU_ROZRUCHU    = 12  /* Blad aktualizacji sektorow stanu rozruchu */
+    BWS_OTA_BLAD_STANU_ROZRUCHU    = 12, /* Blad aktualizacji sektorow stanu rozruchu */
+    BWS_OTA_BLAD_ODCZYTU           = 13, /* System plikow nie odczytal wykazu lub pakietu */
+    BWS_OTA_BLAD_PAMIECI           = 14, /* Brak pamieci jadra */
+    BWS_OTA_BLAD_SCIEZKI           = 15  /* Brak katalogu aktualizacji albo pod sciezka wykazu/pakietu nie ma pliku */
 };
 
 /*
@@ -91,7 +94,8 @@ struct BwsOtaStatus {
     char     plik_pakietu[64];       /* Nazwa pliku .akt, np. "bursztyn-0.2.0.akt" */
     char     komunikat[128];         /* Komunikat dla uzytkownika w jezyku polskim */
     uint32_t dostepnosc;             /* BwsOtaDostepnosc (OTA_AVAILABLE, ...) */
-    uint8_t  padding[52];            /* Rezerwa na przyszle pola ABI */
+    uint8_t  slot_potwierdzony;      /* 0=nieznany (starsze jadro), 1=Slot A, 2=Slot B */
+    uint8_t  padding[51];            /* Rezerwa na przyszle pola ABI */
 };
 
 #ifdef __cplusplus

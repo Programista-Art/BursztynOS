@@ -352,6 +352,28 @@ static inline bool rozruch_odnotuj_probe(struct bursztyn_rozruch_stan* s) {
 }
 
 /*
+ * BPR: zuzywa probe PRZED startem slotu oczekujacego. Slot pozostaje OCZEKUJACY, wiec jadro moze go potwierdzic, ale
+ * kolejny start widzi wyczerpany licznik i wraca do slotu potwierdzonego.
+ */
+static inline bool rozruch_zuzyj_probe(struct bursztyn_rozruch_stan* s) {
+    if (!s || !rozruch_waliduj_rekord(s)) return false;
+    if (s->stan_oczekujacego != BURSZTYN_STAN_OCZEKUJACY || s->licznik_prob >= s->maks_prob) return false;
+    s->generacja += 1;
+    s->licznik_prob += 1;
+    rozruch_podpisz_rekord(s);
+    return true;
+}
+
+/* Skrot jadra slotu z rekordu; NULL, gdy nie byl zapisany (same zera). */
+static inline const uint8_t* rozruch_skrot_slotu(const struct bursztyn_rozruch_stan* s, uint8_t slot) {
+    if (!s || slot > 1) return NULL;
+    const uint8_t* h = slot ? s->sha256_jadro_b : s->sha256_jadro_a;
+    uint8_t lub = 0;
+    for (int i = 0; i < 32; ++i) lub |= h[i];
+    return lub ? h : NULL;
+}
+
+/*
  * Potwierdza pomyslne uruchomienie nowego slotu po przejsciu punktu kontrolnego.
  * Nowy slot staje sie slotem potwierdzonym, a dawny przechodzi w stan nieaktywny.
  */

@@ -332,9 +332,14 @@ static bool fat_plan(const Partition&p,const BootFile*files,uint32_t count,FatIn
     for(unsigned i=0;i<count;++i)if(!files[i].data||!files[i].size)return false;
     const uint32_t total=uint32_t(p.count),fat=(total/8*4+511)/512;
     const uint32_t data_start=32+2*fat,clusters=(total-data_start)/8;
+    const bool natywny=count==3;const uint32_t granica=natywny?EspObszarA:clusters+2;
     uint32_t start[5],length[5],next=7,total_file_clusters=0;
-    for(unsigned i=0;i<count;++i){length[i]=(uint64_t(files[i].size)+4095)/4096;start[i]=next;
-        if(length[i]>clusters||next>clusters+2-length[i]||total_file_clusters>UINT32_MAX-length[i])return false;
+    for(unsigned i=0;i<count;++i){length[i]=(uint64_t(files[i].size)+4095)/4096;
+        if(natywny&&i==1){                             // jadro A w stalym obszarze, BPR i BRB.CFG przed nim
+            if(length[i]>EspObszarKlastry||EspObszarB+EspObszarKlastry>clusters+2)return false;
+            start[i]=EspObszarA;total_file_clusters+=length[i];continue;}
+        start[i]=next;
+        if(length[i]>clusters||length[i]>granica||next>granica-length[i]||total_file_clusters>UINT32_MAX-length[i])return false;
         total_file_clusters+=length[i];next+=length[i];}
     if(clusters<65525||uint64_t(clusters+2)*4>uint64_t(fat)*512)return false;
     state->partition=p;state->file_count=count;
@@ -392,7 +397,8 @@ bool fat_install_step(FatInstallState*s){
         copy(b+71,"BURSZTYNESP",11);copy(b+82,"FAT32   ",8);b[510]=0x55;b[511]=0xAA;
         ok=write_verify(p,0,1,b)&&write_verify(p,6,1,b);s->phase=3;
     }else if(s->phase==3){
-        p32(b,0x41615252);p32(b+484,0x61417272);p32(b+488,clusters-(next-2));p32(b+492,next);p32(b+508,0xAA550000);
+        p32(b,0x41615252);p32(b+484,0x61417272);uint32_t zajete=5;for(unsigned f=0;f<count;++f)zajete+=length[f];
+        p32(b+488,clusters-zajete);p32(b+492,next);p32(b+508,0xAA550000);
         ok=write_verify(p,1,1,b)&&write_verify(p,7,1,b);s->phase=4;s->index=0;
     }else if(s->phase==4){
         const uint32_t off=s->index;
@@ -413,7 +419,8 @@ bool fat_install_step(FatInstallState*s){
             dirent(0,".          ",cl,0,true);dirent(1,"..         ",cl==4?3:(cl==6?(natywny?3:5):0),0,true);
             if(cl==3){dirent(2,"BOOT       ",4,0,true);if(natywny)dirent(3,"BURSZTYN   ",6,0,true);}
             if(cl==4)dirent(2,"BOOTX64 EFI",start[0],files[0].size,false);
-            if(cl==5&&natywny)dirent(2,"JADRO_A BIN",start[1],files[1].size,false);
+            // Wpisy 3-15 usuniete (0xE5), nie koncowe: JADRO_B.BIN trafi pod indeks 16, do osobnego sektora katalogu.
+            if(cl==5&&natywny){dirent(2,"JADRO_A BIN",start[1],files[1].size,false);for(unsigned i=3;i<16;++i)b[32*i]=0xE5;}
             else if(cl==5){
                 dirent(2,"GRUB       ",6,0,true);
                 const char*name="system_operacyjny.bin";const char*alias="SYSTEM~1BIN";
@@ -486,6 +493,134 @@ bool esp_natywny(const Partition&p){
     return esp_wpis(p,data,clusters,2,"EFI        ",true,b,&kl,&n)&&
            esp_wpis(p,data,clusters,kl,"BURSZTYN   ",true,b,&kl,&n)&&
            esp_wpis(p,data,clusters,kl,"BRB     CFG",false,b,&kl,&n);
+}
+
+// --- Sloty jader na natywnej ESP ---
+struct SlotNatywny{uint32_t fat,data,clusters,start,rozmiar,wpis;bool jest;};   // wpis: sektor katalogu BOOT na partycji
+static bool esp_slot_natywny(const Partition&p,uint8_t slot,SlotNatywny*s){
+    if(slot>1||!esp_natywny(p)||!esp_wolumin(p,&s->fat,&s->data,&s->clusters)||EspObszarB+EspObszarKlastry>s->clusters+2)return false;
+    GuardStorageFormatter guard(__func__);
+    uint8_t*b=g_workspace.esp_slot_boot_dir;uint32_t boot=0,n=0;
+    if(!esp_wpis(p,s->data,s->clusters,2,"BOOT       ",true,b,&boot,&n)||!read(p,s->data+uint64_t(boot-2)*8,8,b))return false;
+    // Wpis slotu tylko w swoim miejscu i dokladnie raz; konczacy wpis zerowy nie moze go zaslaniac.
+    const char*nazwa=slot?"JADRO_B BIN":"JADRO_A BIN";const unsigned moj=slot?16:2;
+    s->jest=false;
+    for(unsigned i=0;i<128;++i){const uint8_t*e=b+32*i;
+        if(i<moj&&!e[0])return false;
+        if(e[0]==0xE5||!equal(e,nazwa,11))continue;
+        if(i!=moj||(e[11]&0x18))return false;
+        s->jest=true;}
+    if(!s->jest&&b[32*moj]&&b[32*moj]!=0xE5)return false;
+    const uint8_t*e=b+32*moj;
+    s->start=slot?EspObszarB:EspObszarA;s->wpis=s->data+(boot-2)*8+(slot?1:0);s->rozmiar=s->jest?u32(e+28):0;
+    return !s->jest||((uint32_t(u16(e+20))<<16|u16(e+26))==s->start&&s->rozmiar&&s->rozmiar<=EspObszarKlastry*4096U);
+}
+bool esp_natywny_ab(const Partition&p,uint8_t aktywny){
+    SlotNatywny a{},b{};
+    return aktywny<=1&&esp_slot_natywny(p,aktywny,&a)&&a.jest&&esp_slot_natywny(p,aktywny^1,&b);
+}
+// Sektor FAT obszaru slotu: ciagly lancuch `ile` klastrow, reszta obszaru wolna.
+static void fat_obszaru(uint8_t*b,uint32_t start,uint32_t ile,uint32_t sektor){
+    for(unsigned j=0;j<128;++j){const uint32_t k=sektor*128+j;p32(b+4*j,k>=ile?0:k+1==ile?0x0FFFFFFF:start+k+1);}
+}
+// Jeden klaster (4 KiB) danych jadra z g_workspace.esp_slot_blk.
+static bool esp_zapis_klastra(EspZapisSlotu*s){
+    GuardStorageFormatter guard(__func__);
+    const uint32_t n=s->rozmiar-s->zapisano>4096?4096:s->rozmiar-s->zapisano;
+    zero(g_workspace.esp_slot_blk+n,4096-n);
+    // Natywna ESP: zawsze pelny klaster. Uklad GRUB: tylko sektory z danymi.
+    if(!write_verify(s->esp,s->dane_lba+s->zapisano/512,s->natywna?8:(n+511)/512,g_workspace.esp_slot_blk))return false;
+    s->zapisano+=n;return true;
+}
+bool esp_zapis_start(const Partition&p,uint8_t slot,uint32_t rozmiar,EspZapisSlotu*s){
+    if(!s||slot>1||!rozmiar)return false;
+    *s={};s->esp=p;s->slot=slot;s->rozmiar=rozmiar;s->natywna=esp_natywny(p);
+    if(s->natywna){
+        SlotNatywny n{};
+        if(rozmiar>EspObszarKlastry*4096U||!esp_slot_natywny(p,slot,&n))return false;
+        s->fat=n.fat;s->klastry=n.clusters;s->start=n.start;s->dane_lba=n.data+uint64_t(n.start-2)*8;s->wpis=n.wpis;s->wpis_poz=slot?0:64;
+        return s->otwarty=true;
+    }
+    EspLayout l{};
+    if(!esp_odczytaj_uklad(p,&l)||rozmiar>(slot?l.jadro_b_max_bytes:l.jadro_a_max_bytes))return false;
+    s->dane_lba=slot?l.jadro_b_lba:l.jadro_a_lba;s->wpis=l.dirent_boot_lba;s->wpis_poz=slot?l.dirent_jadro_b_offset:l.dirent_jadro_a_offset;
+    return s->otwarty=true;
+}
+bool esp_zapis_porcja(EspZapisSlotu*s,const uint8_t*dane,uint32_t ile){
+    if(!s||!s->otwarty||!dane||!ile||ile>s->rozmiar-s->zapisano||(ile%4096&&ile!=s->rozmiar-s->zapisano))return false;
+    GuardStorageFormatter guard(__func__);
+    for(uint32_t i=0;i<ile;i+=4096){
+        copy(g_workspace.esp_slot_blk,dane+i,ile-i>4096?4096:ile-i);
+        if(!esp_zapis_klastra(s))return s->otwarty=false;}
+    return true;
+}
+// Kolejnosc trwalych zapisow: dane, obie kopie FAT, wpis katalogu, FSInfo; FLUSH po kazdej grupie.
+bool esp_zapis_koniec(EspZapisSlotu*s){
+    if(!s||!s->otwarty||s->zapisano!=s->rozmiar)return false;
+    s->otwarty=false;
+    const Partition&p=s->esp;
+    GuardStorageFormatter guard(__func__);
+    if(!flush(p))return false;
+    if(!s->natywna){                                   // lancuch FAT jest staly, zmienia sie tylko rozmiar
+        uint8_t*k=g_workspace.esp_slot_boot_dir;
+        if(!read(p,s->wpis,8,k))return false;
+        p32(k+s->wpis_poz+28,s->rozmiar);
+        return write_verify(p,s->wpis,8,k)&&flush(p);}
+    uint8_t*b=g_workspace.esp_slot_blk;const uint32_t ile=(s->rozmiar+4095)/4096;
+    for(uint32_t kopia=0;kopia<2;++kopia){
+        for(uint32_t i=0;i<EspObszarKlastry/128;i+=8){
+            for(unsigned j=0;j<8;++j)fat_obszaru(b+512*j,s->start,ile,i+j);
+            if(!write_verify(p,32+kopia*s->fat+s->start/128+i,8,b))return false;}
+        if(!flush(p))return false;}
+    if(!read(p,s->wpis,1,b))return false;
+    uint8_t*e=b+s->wpis_poz;                           // indeks 16 = poczatek drugiego sektora, indeks 2 = pierwszy
+    zero(e,32);copy(e,s->slot?"JADRO_B BIN":"JADRO_A BIN",11);e[11]=0x20;p16(e+20,s->start>>16);p16(e+26,s->start);p32(e+28,s->rozmiar);p16(e+24,0x5821);
+    if(!write_verify(p,s->wpis,1,b)||!flush(p))return false;
+    uint32_t wolne=0;                                  // FSInfo jest tylko podpowiedzia, ale ma zgadzac sie z FAT
+    for(uint32_t i=0;i<s->fat;i+=8){const uint32_t n=s->fat-i<8?s->fat-i:8;
+        if(!read(p,32+i,n,b))return false;
+        for(uint32_t j=0;j<n*128;++j)if(i*128+j>=2&&i*128+j<s->klastry+2&&!(u32(b+4*j)&0x0FFFFFFF))++wolne;}
+    for(uint32_t sektor=1;sektor<=7;sektor+=6){        // FSInfo i jego kopia zapasowa
+        if(!read(p,sektor,1,b)||u32(b)!=0x41615252||u32(b+484)!=0x61417272)return false;
+        p32(b+488,wolne);if(!write_verify(p,sektor,1,b))return false;}
+    return flush(p);
+}
+// Odczyt tak, jak zobaczy plik firmware: wpis katalogu, ciagly lancuch w obu kopiach FAT, dane.
+bool esp_przejdz_jadro_slotu(const Partition&p,uint8_t slot,uint32_t*rozmiar,OdbiorPorcji odbior,void*ctx){
+    if(!odbior||slot>1)return false;
+    if(!esp_natywny(p)){
+        EspLayout l{};
+        if(!esp_odczytaj_uklad(p,&l))return false;
+        const uint32_t n=slot?l.jadro_b_size:l.jadro_a_size;const uint64_t lba=slot?l.jadro_b_lba:l.jadro_a_lba;
+        if(n>(slot?l.jadro_b_max_bytes:l.jadro_a_max_bytes))return false;
+        GuardStorageFormatter guard(__func__);
+        uint8_t*b=g_workspace.esp_slot_blk;
+        for(uint32_t i=0;i<n;i+=4096){const uint32_t k=n-i>4096?4096:n-i;
+            if(!read(p,lba+i/512,(k+511)/512,b)||!odbior(ctx,b,k))return false;}
+        if(rozmiar)*rozmiar=n;
+        return true;}
+    SlotNatywny s{};
+    if(!esp_slot_natywny(p,slot,&s)||!s.jest)return false;
+    GuardStorageFormatter guard(__func__);
+    uint8_t*b=g_workspace.esp_slot_blk;const uint32_t ile=(s.rozmiar+4095)/4096;
+    for(uint32_t kopia=0;kopia<2;++kopia)for(uint32_t i=0;i*128<ile;++i){
+        if(!read(p,32+kopia*s.fat+s.start/128+i,1,b))return false;
+        fat_obszaru(b+512,s.start,ile,i);
+        for(unsigned j=0;j<128&&i*128+j<ile;++j)
+            if((u32(b+4*j)&0x0FFFFFFF)!=u32(b+512+4*j))return false;}
+    for(uint32_t i=0;i<ile;++i){const uint32_t n=s.rozmiar-i*4096>4096?4096:s.rozmiar-i*4096;
+        if(!read(p,s.data+uint64_t(s.start-2+i)*8,8,b))return false;
+        if(!odbior(ctx,b,n))return false;}
+    if(rozmiar)*rozmiar=s.rozmiar;
+    return true;
+}
+bool esp_kopiuj_jadro_slotu(const Partition&p,uint8_t cel){
+    SlotNatywny z{};EspZapisSlotu s{};
+    if(cel>1||!esp_slot_natywny(p,cel^1,&z)||!z.jest||!esp_zapis_start(p,cel,z.rozmiar,&s))return false;
+    GuardStorageFormatter guard(__func__);
+    while(s.zapisano<s.rozmiar)
+        if(!read(p,z.data+uint64_t(z.start-2)*8+s.zapisano/512,8,g_workspace.esp_slot_blk)||!esp_zapis_klastra(&s))return false;
+    return esp_zapis_koniec(&s);
 }
 bool esp_kontrola_start(const Partition&p,BootFile bpr,BootFile kernel,BootFile config,EspKontrola*s){
     if(!s)return false;
@@ -601,58 +736,18 @@ bool esp_odczytaj_uklad(const Partition& esp, EspLayout* out) {
 }
 
 bool esp_zapisz_jadro_slotu(const Partition& esp, uint8_t slot, const uint8_t* dane, uint32_t rozmiar) {
-    if (!dane || rozmiar == 0) return false;
-    EspLayout l{};
-    if (!esp_odczytaj_uklad(esp, &l)) return false;
-
-    uint64_t target_lba = (slot == 0) ? l.jadro_a_lba : l.jadro_b_lba;
-    uint32_t max_bytes  = (slot == 0) ? l.jadro_a_max_bytes : l.jadro_b_max_bytes;
-    uint32_t dirent_off = (slot == 0) ? l.dirent_jadro_a_offset : l.dirent_jadro_b_offset;
-
-    if (rozmiar > max_bytes) return false;
-
-    GuardStorageFormatter guard(__func__);
-    uint8_t* blk = g_workspace.esp_slot_blk;
-    uint32_t zapisano = 0;
-    while (zapisano < rozmiar) {
-        uint32_t porcja = (rozmiar - zapisano > 4096) ? 4096 : (rozmiar - zapisano);
-        copy(blk, dane + zapisano, porcja);
-        if (porcja < 4096) zero(blk + porcja, 4096 - porcja);
-        uint32_t sektory = (porcja + 511) / 512;
-        uint64_t lba = target_lba + uint64_t(zapisano / 512);
-        if (!write_verify(esp, lba, sektory, blk)) return false;
-        zapisano += porcja;
-    }
-
-    if (!flush(esp)) return false;
-
-    uint8_t* s_boot_dir = g_workspace.esp_slot_boot_dir;
-    if (!read(esp, l.dirent_boot_lba, 8, s_boot_dir)) return false;
-    p32(s_boot_dir + dirent_off + 28, rozmiar);
-    if (!write_verify(esp, l.dirent_boot_lba, 8, s_boot_dir)) return false;
-    return flush(esp);
+    EspZapisSlotu s{};
+    return dane && esp_zapis_start(esp, slot, rozmiar, &s) && esp_zapis_porcja(&s, dane, rozmiar) && esp_zapis_koniec(&s);
 }
 
 bool esp_odczytaj_jadro_slotu(const Partition& esp, uint8_t slot, uint8_t* bufor, uint32_t maks_rozmiar, uint32_t* odczytano) {
     if (!bufor || maks_rozmiar == 0) return false;
-    EspLayout l{};
-    if (!esp_odczytaj_uklad(esp, &l)) return false;
-
-    uint64_t target_lba = (slot == 0) ? l.jadro_a_lba : l.jadro_b_lba;
-    uint32_t target_size = (slot == 0) ? l.jadro_a_size : l.jadro_b_size;
-    if (target_size > maks_rozmiar) return false;
-
-    uint8_t sec[512];
-    uint32_t przeczytano = 0;
-    while (przeczytano < target_size) {
-        uint64_t lba = target_lba + (przeczytano / 512);
-        if (!read(esp, lba, 1, sec)) return false;
-        uint32_t porcja = (target_size - przeczytano > 512) ? 512 : (target_size - przeczytano);
-        copy(bufor + przeczytano, sec, porcja);
-        przeczytano += porcja;
-    }
-    if (odczytano) *odczytano = target_size;
-    return true;
+    struct Bufor { uint8_t* b; uint32_t maks, ile; } c{bufor, maks_rozmiar, 0};
+    return esp_przejdz_jadro_slotu(esp, slot, odczytano, [](void* v, const uint8_t* d, uint32_t n) {
+        auto& x = *static_cast<Bufor*>(v);
+        if (n > x.maks - x.ile) return false;
+        copy(x.b + x.ile, d, n); x.ile += n; return true;
+    }, &c);
 }
 
 bool esp_zapisz_grubenv(const Partition& esp, const char* potwierdzony, const char* oczekujacy, uint32_t proby) {

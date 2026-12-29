@@ -1,7 +1,8 @@
 // Host: czy BPR z ESP tego dysku uruchomi zainstalowany system? Bez QEMU, produkcyjnym kodem BPR: parser BRB.CFG,
 // identyfikacja dysku startowego (cel_zainstalowany.cpp na modelu Block I/O), SHA-256 jadra i kontrola ELF.
 // Obraz dysku jest otwierany tylko do odczytu. BRB.CFG i jadro wyjmuje z ESP wolajacy niezaleznym czytnikiem FAT (mtools).
-//   sprawdz_dysk_bpr <obraz.img> <BRB.CFG z ESP> <JADRO_A.BIN z ESP>
+//   sprawdz_dysk_bpr <obraz.img> <BRB.CFG z ESP> <JADRO_A.BIN z ESP> [JADRO_B.BIN z ESP]
+// Dyski z aktualizacjami A/B (skroty = stan): slot i skrot z rekordu stanu; wypisuje tez slot oczekujacy i jego kontrole.
 // Nie obejmuje firmware, przydzialu pamieci ani samego jadra.
 #include "rozruch/brb/uefi/cel_zainstalowany.h"
 #include "rozruch/brb/wspolne/elf64.h"
@@ -54,8 +55,8 @@ static int blad(const std::string& co) { std::printf("BLAD %s\n", co.c_str()); r
 static Bajty plik(const char* s) { std::ifstream f(s, std::ios::binary); return Bajty((std::istreambuf_iterator<char>(f)), {}); }
 
 int main(int c, char** v) {
-    if (c != 4) return blad("uzycie: <obraz.img> <BRB.CFG> <JADRO_A.BIN>");
-    const Bajty cfg = plik(v[2]), jadro = plik(v[3]);
+    if (c != 4 && c != 5) return blad("uzycie: <obraz.img> <BRB.CFG> <JADRO_A.BIN> [JADRO_B.BIN]");
+    const Bajty cfg = plik(v[2]), sloty[2] = {plik(v[3]), c == 5 ? plik(v[4]) : Bajty()};
     static KonfiguracjaBrb k;
     if (cfg.size() > CFG_MAKS_ROZMIAR_PLIKU) return blad("BRB.CFG ponad limit");
     const WynikKonfiguracji w = parsuj_konfiguracje(cfg.data(), cfg.size(), &k);
@@ -110,18 +111,32 @@ int main(int c, char** v) {
     std::memcpy(gd.b, e.cel_dysk, 16); std::memcpy(ge.b, e.cel_esp, 16); std::memcpy(gb.b, e.cel_bsp, 16);
     LogSzeregowy log;
     CelZainstalowany cel{};
-    const BladCelu bc = znajdz_cel_zainstalowany(&bs, uchwyt(startowa), gd, ge, gb, log, &cel);
+    const BladCelu bc = znajdz_cel_zainstalowany(&bs, uchwyt(startowa), gd, ge, gb, log, &cel, e.skroty_ze_stanu);
     if (bc != BladCelu::Brak) return blad(std::string("identyfikacja dysku: ") + opis_bledu_celu(bc));
-    if (cel.stan.slot != 0 || !e.sha256_jest[0]) return blad("slot startowy inny niz A albo bez skrotu");
-    uint8_t h[32];
-    sha256(jadro.data(), jadro.size(), h);
-    if (!sha256_rowne(h, e.sha256_slotu[0])) return blad("SHA-256 jadra na ESP inny niz w BRB.CFG");
+    const uint8_t slot = cel.stan.slot;
+    if (slot > 1) return blad("nieznany slot startowy");
+    auto zgodne = [&](uint8_t s) {
+        const uint8_t* wzor = e.skroty_ze_stanu ? rozruch_skrot_slotu(&cel.ab.stan, s) : e.sha256_jest[s] ? e.sha256_slotu[s] : nullptr;
+        uint8_t h[32];
+        sha256(sloty[s].data(), sloty[s].size(), h);
+        return wzor && !sloty[s].empty() && sha256_rowne(h, wzor);
+    };
+    if (!zgodne(slot)) return blad(e.skroty_ze_stanu ? "SHA-256 jadra na ESP inny niz w stanie rozruchu" : "SHA-256 jadra na ESP inny niz w BRB.CFG");
+    const Bajty& jadro = sloty[slot];
     static PlanLadowania plan;
     const WynikElf we = zbuduj_plan_ladowania(jadro.data(), jadro.size(), POLITYKA_JADRA_BURSZTYN, &plan);
     if (we.blad != BladElf::Brak) return blad(std::string("jadro: ") + opis_bledu_elf(we.blad));
     char t[GUID_TEKST + 1];
     guid_na_tekst(cel.bsp_partycja.unikalny, t);
-    std::printf("OK dysk startowy, ESP i BSP2 wskazane jednoznacznie; bsp=%s\nOK jadro %zu B: SHA-256 zgodny z BRB.CFG, ELF poprawny\n"
-                "OK BRB.CFG %zu B: wpisy %u, zaden nie wymaga plikow z ISO\n", t, jadro.size(), cfg.size(), k.liczba_wpisow);
+    std::printf("OK dysk startowy, ESP i BSP2 wskazane jednoznacznie; bsp=%s\nOK jadro %zu B: SHA-256 zgodny z %s, ELF poprawny\n"
+                "OK BRB.CFG %zu B: wpisy %u, zaden nie wymaga plikow z ISO\n", t, jadro.size(), e.skroty_ze_stanu ? "rekordem stanu" : "BRB.CFG", cfg.size(), k.liczba_wpisow);
+    if (e.skroty_ze_stanu) {
+        const bursztyn_rozruch_stan& s = cel.ab.stan;
+        static const char* stany[] = {"brak", "aktywny", "oczekujacy", "potwierdzony", "nieudany"};
+        std::printf("STAN potwierdzony=%c wersja=%u.%u.%u oczekujacy=%s stan=%s proby=%u/%u generacja=%llu", 'A' + slot, unsigned(s.potwierdzona_major),
+                    unsigned(s.potwierdzona_minor), unsigned(s.potwierdzona_patch), s.slot_oczekujacy == 0 ? "A" : s.slot_oczekujacy == 1 ? "B" : "-",
+                    s.stan_oczekujacego < 5 ? stany[s.stan_oczekujacego] : "?", unsigned(s.licznik_prob), unsigned(s.maks_prob), (unsigned long long)s.generacja);
+        std::printf(" jadro_oczekujace=%s\n", s.slot_oczekujacy > 1 ? "-" : zgodne(s.slot_oczekujacy) ? "zgodne" : "NIEZGODNE");
+    }
     return 0;
 }

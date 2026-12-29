@@ -63,11 +63,6 @@ bool aktualizacja_weryfikuj_podpis(const uint8_t* dane, size_t len,
 /* Weryfikacja wykazu: parser + podpis. */
 bool aktualizacja_weryfikuj_wykaz(const char* dane, size_t len, akt_wykaz_t* wykaz_out);
 
-/* Weryfikacja pakietu w pamieci wobec zweryfikowanego wykazu
- * (struktura, rozmiar, SHA-256 calosci, per-file SHA-256). */
-bool aktualizacja_weryfikuj_pakiet(const uint8_t* dane, size_t len,
-                                   const akt_wykaz_t* wykaz);
-
 /* Biezaca wersja systemu (z /system/wersja albo wbudowana). */
 bool aktualizacja_biezaca_wersja(akt_wersja_t* out);
 
@@ -86,10 +81,9 @@ void aktualizacja_przygotuj_system_plikow(void);
 bool aktualizacja_pobierz_do_tmp(const char* domena, const char* sciezka_http,
                                  bool https, uint64_t maks_rozmiar);
 
-/* Instalacja wczesniej zweryfikowanego pakietu (staging -> commit).
- * Nigdy nie wywolywac bez pelnej weryfikacji. */
-bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
-                                           const akt_wykaz_t* wykaz);
+/* Instalacja pakietu z pliku (weryfikacja -> staging -> commit do nieaktywnego slotu) wobec wykazu, ktorego podpis
+ * zostal juz sprawdzony. Pakiet jest czytany porcjami i nigdy nie lezy w pamieci jadra w calosci. */
+bool aktualizacja_zainstaluj_plik(const char* sciezka, const akt_wykaz_t* wykaz);
 
 /* Rozruch i zarzadzanie slotami A/B */
 void aktualizacja_sprawdz_rozruch(uint64_t mbi);

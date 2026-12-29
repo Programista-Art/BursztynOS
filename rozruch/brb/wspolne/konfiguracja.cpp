@@ -482,7 +482,7 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
     char domyslny[CFG_MAKS_NAZWA_B + 1] = {0};
     uint32_t dl_domyslny = 0, wiersz_domyslny = 0;
     bool w_nazwa = false, w_rodzaj = false, w_jadro = false, w_param = false;
-    bool w_dysk = false, w_esp = false, w_bsp = false, w_sha[2] = {false, false};
+    bool w_dysk = false, w_esp = false, w_bsp = false, w_sha[2] = {false, false}, w_skroty = false;
     uint32_t i = 0;
     Wiersz w{0, 0, 0};
     bool za_dlugi;
@@ -491,13 +491,15 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
         if (!w_nazwa || !w_rodzaj) return WynikKonfiguracji{BladKonfiguracji::BrakWymaganegoPola, nr};
         const bool uruchamia = wpis_uruchamia_jadro(e.rodzaj);
         const bool zainst = e.rodzaj == RodzajWpisu::Zainstalowany;
-        if (!zainst && (w_dysk || w_esp || w_bsp || w_sha[0] || w_sha[1]))
+        if (!zainst && (w_dysk || w_esp || w_bsp || w_sha[0] || w_sha[1] || w_skroty))
             return WynikKonfiguracji{BladKonfiguracji::PoleZakazane, nr};
         if (zainst) {
             // Sciezki jader stale (\boot\jadro_a.bin / jadro_b.bin), zadnych modulow (system zainstalowany nie
             // potrzebuje zasobow Live), wymagane identyfikatory celu i co najmniej jeden przypiety skrot.
             if (w_jadro || e.liczba_modulow) return WynikKonfiguracji{BladKonfiguracji::PoleZakazane, nr};
-            if (!w_dysk || !w_esp || !w_bsp || (!w_sha[0] && !w_sha[1]) || !w_param)
+            // Jedno zrodlo skrotow: przypiete w pliku albo rekord stanu, nigdy oba.
+            if (w_skroty && (w_sha[0] || w_sha[1])) return WynikKonfiguracji{BladKonfiguracji::PoleZakazane, nr};
+            if (!w_dysk || !w_esp || !w_bsp || (!w_sha[0] && !w_sha[1] && !w_skroty) || !w_param)
                 return WynikKonfiguracji{BladKonfiguracji::BrakWymaganegoPola, nr};
             if (!brb_memcmp(e.cel_dysk, e.cel_esp, 16) || !brb_memcmp(e.cel_dysk, e.cel_bsp, 16) ||
                 !brb_memcmp(e.cel_esp, e.cel_bsp, 16))
@@ -551,7 +553,7 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
                 ++wy->liczba_wpisow;
                 sekcja = Sekcja::Wpis;
                 w_nazwa = w_rodzaj = w_jadro = w_param = false;
-                w_dysk = w_esp = w_bsp = w_sha[0] = w_sha[1] = false;
+                w_dysk = w_esp = w_bsp = w_sha[0] = w_sha[1] = w_skroty = false;
             } else {
                 return porazka(wy, BladKonfiguracji::SekcjaNiepoprawna, nr);
             }
@@ -709,6 +711,12 @@ WynikKonfiguracji parsuj_pelny(const char* t, uint32_t n, KonfiguracjaBrb* wy) {
             if (!skrot_z_tekstu(wart, nw, e.sha256_slotu[s])) return porazka(wy, BladKonfiguracji::SkrotNiepoprawny, nr);
             e.sha256_jest[s] = true;
             w_sha[s] = true;
+#if !defined(BRB_ZAINSTALOWANY_8R0)
+        } else if (rowne(klucz, nk, "skroty")) {
+            if (w_skroty) return porazka(wy, BladKonfiguracji::PowtorzonyKlucz, nr);
+            if (!rowne(wart, nw, "stan")) return porazka(wy, BladKonfiguracji::SkrotNiepoprawny, nr);
+            e.skroty_ze_stanu = w_skroty = true;
+#endif
         } else if (rowne(klucz, nk, "slot")) {
             return porazka(wy, BladKonfiguracji::RodzajNieobslugiwany, nr);       // system zainstalowany: Faza 8
         } else {

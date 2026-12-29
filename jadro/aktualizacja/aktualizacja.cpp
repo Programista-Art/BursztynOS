@@ -17,6 +17,9 @@
 #include "mbedtls/sha256.h"
 #include "krypto_weryfikacja.h"
 #include "mbedtls/md.h"
+#include "wykaz_slotu.h"
+#include "../gui/cel_instalacji.h"
+#include "../bws/bws_ota.h"
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -214,55 +217,126 @@ bool aktualizacja_weryfikuj_podpis(const uint8_t* dane, size_t len,
 }
 
 /* ---- wykaz ---- */
-bool aktualizacja_weryfikuj_wykaz(const char* dane, size_t len, akt_wykaz_t* wykaz_out) {
-    if (!dane || len == 0 || len > AKT_WYKAZ_MAKS_ROZMIAR) return false;
+static BwsOtaBlad akt_sprawdz_wykaz(const char* dane, size_t len, akt_wykaz_t* wykaz_out) {
+    if (!dane || len == 0 || len > AKT_WYKAZ_MAKS_ROZMIAR) return BWS_OTA_BLAD_FORMATU_WYKAZU;
     akt_wykaz_t w = {};
     /* Kopia do bufora parsujacego (parser wymaga dostepu liniowego). */
     for (size_t i = 0; i < len; ++i) {
-        if (dane[i] == '\0' && i + 1 < len) return false;
+        if (dane[i] == '\0' && i + 1 < len) return BWS_OTA_BLAD_FORMATU_WYKAZU;
     }
-    if (akt_parsuj_wykaz(dane, len, &w) != AKT_OK) return false;
+    if (akt_parsuj_wykaz(dane, len, &w) != AKT_OK) return BWS_OTA_BLAD_FORMATU_WYKAZU;
     char kanoniczne[1024];
     size_t klen = akt_buduj_kanoniczne(&w, kanoniczne, sizeof(kanoniczne));
-    if (klen == 0) return false;
-    if (!aktualizacja_weryfikuj_podpis((const uint8_t*)kanoniczne, klen, w.podpis)) return false;
+    if (klen == 0) return BWS_OTA_BLAD_FORMATU_WYKAZU;
+    if (!aktualizacja_weryfikuj_podpis((const uint8_t*)kanoniczne, klen, w.podpis)) return BWS_OTA_BLAD_PODPISU;
     if (wykaz_out) *wykaz_out = w;
-    return true;
+    return BWS_OTA_BLAD_BRAK;
+}
+bool aktualizacja_weryfikuj_wykaz(const char* dane, size_t len, akt_wykaz_t* wykaz_out) {
+    return akt_sprawdz_wykaz(dane, len, wykaz_out) == BWS_OTA_BLAD_BRAK;
 }
 
-bool aktualizacja_weryfikuj_pakiet(const uint8_t* dane, size_t len,
-                                   const akt_wykaz_t* wykaz) {
-    if (!dane || !wykaz) return false;
-    if (len == 0 || len > AKT_MAKS_ROZMIAR_PAKIETU) return false;
-    if ((uint64_t)len != wykaz->rozmiar) return false;
-    if (akt_sprawdz_pakiet(dane, len, nullptr) != AKT_OK) return false;
-    uint8_t hash[32];
-    if (!aktualizacja_sha256(dane, len, hash)) return false;
-    for (int i = 0; i < 32; ++i) {
-        if (hash[i] != wykaz->sumasha256[i]) {
-            for (int k = 0; k < 32; ++k) hash[k] = 0;
-            return false;
+/* ---- pakiet na dysku ---- */
+/* Pakiet jest wielokrotnie wiekszy od wolnego miejsca na stercie jadra, wiec nigdy nie lezy w pamieci w calosci. Jadro
+ * trzyma tylko te strukture: naglowek z tabela wpisow oraz jedna porcje danych.
+ * Plik zrodlowy moze sie zmienic miedzy odczytami, dlatego nie jest zaufany:
+ *   - tabela pochodzi z tych samych bajtow, z ktorych policzono SHA-256 zgodny z podpisanym wykazem, i nie jest czytana drugi raz,
+ *   - kazdy pozniejszy odczyt wpisu jest liczony od nowa i porownywany z SHA-256 z tej tabeli. */
+constexpr uint32_t AKT_PORCJA = 65536;
+struct PakietPliku {
+    const char* sciezka;
+    uint64_t rozmiar;
+    uint32_t liczba;
+    uint32_t jadra;             /* wpisy bedace jadrem */
+    bool jadra_poprawne;        /* wszystkie: ELF, najwyzej 16 MiB */
+    uint8_t glowa[AKT_NAGLOWEK_ROZMIAR + AKT_MAKS_LICZBA_WPISOW * AKT_WPIS_ROZMIAR];
+    uint8_t porcja[AKT_PORCJA];
+};
+struct WpisPakietu {
+    const uint8_t* wpis;        /* kategoria (32 B, zakonczona NUL) */
+    const uint8_t* sciezka;     /* 128 B, zakonczona NUL */
+    const uint8_t* sha;
+    uint64_t off, roz;
+};
+static WpisPakietu akt_wpis(const PakietPliku& p, uint32_t e) {
+    const uint8_t* w = p.glowa + AKT_NAGLOWEK_ROZMIAR + (size_t)e * AKT_WPIS_ROZMIAR;
+    const uint8_t* zakres = w + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL;
+    return {w, w + AKT_WPIS_KATEGORIA_DL, zakres + 16, akt_wczytaj_u64le(zakres), akt_wczytaj_u64le(zakres + 8)};
+}
+static bool akt_rowne_skroty(const uint8_t* a, const uint8_t* b) {
+    uint8_t r = 0;
+    for (int i = 0; i < 32; ++i) r |= (uint8_t)(a[i] ^ b[i]);
+    return r == 0;
+}
+
+/* Czyta [off, off+ile) pliku porcjami do `bufor` (AKT_PORCJA bajtow), liczy SHA-256 i podaje kazda porcje odbiorcy.
+ * Odbiorca moze byc pusty. Blad odczytu, odbiorcy i skrotu daje false i wyzerowany wynik. */
+typedef bool (*AktOdbiorca)(void* ctx, uint64_t poz, const uint8_t* dane, uint32_t ile);
+static bool g_akt_blad_odczytu = false;    /* system plikow nie oddal danych: to nie to samo co zla suma */
+__attribute__((noinline)) static bool akt_przejdz_plik(const char* sciezka, uint64_t off, uint64_t ile, uint8_t* bufor,
+                                                       uint8_t sha[32], AktOdbiorca odbior = nullptr, void* ctx = nullptr) {
+    for (int i = 0; i < 32; ++i) sha[i] = 0;
+    mbedtls_sha256_context c;
+    mbedtls_sha256_init(&c);
+    bool ok = mbedtls_sha256_starts_ret(&c, 0) == 0;
+    for (uint64_t p = 0; ok && p < ile;) {
+        const uint32_t n = ile - p > AKT_PORCJA ? AKT_PORCJA : (uint32_t)(ile - p);
+        uint32_t got = 0;
+        if (!czytaj_fragment_pliku(sciezka, off + p, (char*)bufor, n, &got) || got != n) {
+            g_akt_blad_odczytu = true;
+            ok = false;
+            break;
         }
+        ok = mbedtls_sha256_update_ret(&c, bufor, n) == 0 && (!odbior || odbior(ctx, p, bufor, n));
+        p += n;
     }
-    for (int k = 0; k < 32; ++k) hash[k] = 0;
-    /* Per-file SHA-256: kazdy wpis ma wlasny hash w tabeli. */
-    uint32_t liczba = 0;
-    if (akt_sprawdz_pakiet(dane, len, &liczba) != AKT_OK) return false;
-    for (uint32_t e = 0; e < liczba; ++e) {
-        size_t baza = (size_t)AKT_NAGLOWEK_ROZMIAR + (size_t)e * (size_t)AKT_WPIS_ROZMIAR;
-        const uint8_t* wpis = dane + baza;
-        uint64_t off = akt_wczytaj_u64le(wpis + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL);
-        uint64_t roz = akt_wczytaj_u64le(wpis + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL + 8);
-        const uint8_t* oczekiwany = wpis + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL + 8 + 8;
-        uint8_t h[32];
-        if (!aktualizacja_sha256(dane + (size_t)off, (size_t)roz, h)) return false;
-        for (int i = 0; i < 32; ++i) {
-            if (h[i] != oczekiwany[i]) {
-                for (int k = 0; k < 32; ++k) h[k] = 0;
-                return false;
-            }
+    uint8_t wynik[32]{};
+    ok = ok && mbedtls_sha256_finish_ret(&c, wynik) == 0;
+    mbedtls_sha256_free(&c);
+    if (ok) for (int i = 0; i < 32; ++i) sha[i] = wynik[i];
+    return ok;
+}
+/* Tresc wpisu od nowa z pliku pakietu; true tylko wtedy, gdy podane bajty zgadzaja sie z uwierzytelniona tabela. */
+static bool akt_przejdz_wpis(PakietPliku& p, const WpisPakietu& w, AktOdbiorca odbior = nullptr, void* ctx = nullptr) {
+    uint8_t h[32];
+    return akt_przejdz_plik(p.sciezka, w.off, w.roz, p.porcja, h, odbior, ctx) && akt_rowne_skroty(h, w.sha);
+}
+
+static bool akt_jest_jadrem(const uint8_t* wpis, size_t kat_len, const uint8_t* sc);
+
+/* Struktura, rozmiar, SHA-256 calosci wobec podpisanego wykazu i SHA-256 kazdego wpisu. Bez zapisu na dysk. */
+__attribute__((noinline)) static bool akt_otworz_pakiet(PakietPliku& p, const char* sciezka, const akt_wykaz_t* wykaz) {
+    p.sciezka = sciezka;
+    p.rozmiar = wykaz->rozmiar;
+    p.liczba = p.jadra = 0;
+    p.jadra_poprawne = true;
+    g_akt_blad_odczytu = false;
+    if (p.rozmiar == 0 || p.rozmiar > AKT_MAKS_ROZMIAR_PAKIETU || rozmiar_pliku(sciezka) != p.rozmiar) return false;
+    for (size_t i = 0; i < sizeof(p.glowa); ++i) p.glowa[i] = 0;
+    uint8_t h[32];
+    if (!akt_przejdz_plik(sciezka, 0, p.rozmiar, p.porcja, h, [](void* v, uint64_t poz, const uint8_t* d, uint32_t n) {
+            auto& x = *static_cast<PakietPliku*>(v);
+            for (uint32_t i = 0; i < n && poz + i < sizeof(x.glowa); ++i) x.glowa[poz + i] = d[i];
+            return true;
+        }, &p) || !akt_rowne_skroty(h, wykaz->sumasha256))
+        return false;
+    /* Walidator czyta tylko naglowek i tabele (najwyzej sizeof(glowa)); `rozmiar` sluzy mu do kontroli zakresow. */
+    if (akt_sprawdz_pakiet(p.glowa, (size_t)p.rozmiar, &p.liczba) != AKT_OK) return false;
+    for (uint32_t e = 0; e < p.liczba; ++e) {
+        const WpisPakietu w = akt_wpis(p, e);
+        struct Elf { uint64_t roz; bool ok; } elf{w.roz, false};
+        if (!akt_przejdz_wpis(p, w, [](void* v, uint64_t poz, const uint8_t* d, uint32_t n) {
+                auto& x = *static_cast<Elf*>(v);
+                if (poz == 0) x.ok = x.roz <= 16ULL * 1024ULL * 1024ULL && InstalacjaCel::elf_poprawny({d, (uint32_t)x.roz}, n);
+                return true;
+            }, &elf))
+            return false;
+        size_t kat_len = 0;
+        while (kat_len < AKT_WPIS_KATEGORIA_DL && w.wpis[kat_len] != 0) ++kat_len;
+        if (akt_jest_jadrem(w.wpis, kat_len, w.sciezka)) {
+            ++p.jadra;
+            p.jadra_poprawne = p.jadra_poprawne && elf.ok;
         }
-        for (int k = 0; k < 32; ++k) h[k] = 0;
     }
     return true;
 }
@@ -457,6 +531,252 @@ uint8_t aktualizacja_nieaktywny_slot(void) {
     return (psf_pobierz_aktywny_slot() == 0) ? 1 : 0;
 }
 
+/* =========================================================================
+ * Dysk uruchamiany przez BPR (docs/brb/bpr-native-ab-updates.md): stan wylacznie w LBA 2046/2047, bez grubenv.
+ * ========================================================================= */
+
+/* Wariant kontrolowanej nieudanej aktualizacji (tylko obrazy testowe): slot oczekujacy restartuje sie bez potwierdzenia. */
+#ifndef BURSZTYN_TEST_AWARIA_SLOTU
+#define BURSZTYN_TEST_AWARIA_SLOTU 0
+#endif
+
+#ifdef BURSZTYN_AKT_TEST_HOSTA
+[[noreturn]] void akt_test_restart();
+[[noreturn]] static void akt_restart_natychmiast() { akt_test_restart(); }
+#else
+[[noreturn]] static void akt_restart_natychmiast() {
+    asm volatile("cli");
+    for (;;) {
+        asm volatile("outb %0, $0x64" : : "a"((uint8_t)0xFE));
+        asm volatile("hlt");
+    }
+}
+#endif
+
+/* Powod odmowy pokazywany w aplikacji Aktualizacje. */
+static const char* g_akt_powod = nullptr;
+static BwsOtaBlad g_akt_kod = BWS_OTA_BLAD_INSTALACJI;
+static bool g_akt_zly_pakiet = false;      /* ostatnia instalacja: pakiet nie przeszedl weryfikacji */
+static bool akt_odmowa(const char* log, const char* powod, BwsOtaBlad kod = BWS_OTA_BLAD_INSTALACJI) {
+    akt_log(log);
+    g_akt_powod = powod;
+    g_akt_kod = kod;
+    return false;
+}
+
+/* ESP i sektory stanu tego samego dysku, z ktorego dziala system. BPR podal GUID partycji systemowej; inny dysk albo
+ * kopia dysku nie sa brane pod uwage. */
+static Storage::Device* natywny_dysk(Storage::Partition* esp) {
+    const uint8_t* bsp = instalator_bsp_wymagany();
+    Storage::Device* dev = blokowy_dysk_systemowy();
+    Storage::Partition wskazana{};
+    uint32_t ile = 0;
+    if (!bsp || !dev || psf_urzadzenie_trwale() != dev || !blokowy_znajdz_bsp_guid(bsp, &wskazana, &ile) || ile != 1 ||
+        wskazana.device != dev || !blokowy_esp_systemowy(esp) || esp->device != dev ||
+        !Storage::rozruch_weryfikuj_uklad_dysku(dev)) return nullptr;
+    return dev;
+}
+
+static bool natywny_wycofaj(Storage::Device* dev, bursztyn_rozruch_stan* stan) {
+    return rozruch_wykonaj_rollback(stan) && Storage::rozruch_zapisz_sektory(dev, stan);
+}
+
+static WykazSlotu::Wersja wersja_oczekujaca(const bursztyn_rozruch_stan& s) {
+    return {s.oczekujaca_major, s.oczekujaca_minor, s.oczekujaca_patch};
+}
+
+/* Przed jakimkolwiek zapisem na BSP2. Slot oczekujacy dziala dalej tylko wtedy, gdy BPR odnotowal probe, a pliki slotu
+ * naleza do tego jadra i sa nienaruszone. */
+__attribute__((noinline)) static void natywny_sprawdz_rozruch(uint8_t slot) {
+    Storage::Partition esp{};
+    Storage::Device* dev = natywny_dysk(&esp);
+    bursztyn_rozruch_stan stan{};
+    if (!dev || !Storage::rozruch_odczytaj_sektory(dev, &stan)) {
+        akt_log("[ROZRUCH] BLAD: stan rozruchu niedostepny. Uruchomiony slot nie zostanie potwierdzony.");
+        return;
+    }
+#ifdef BURSZTYN_TEST_JADRO
+    akt_log("[TEST] Jadro proby A/B: " BURSZTYN_TEST_JADRO);
+#endif
+    if (slot == stan.slot_potwierdzony) {
+        akt_log("[ROZRUCH] Slot potwierdzony, rozruch przez BPR.");
+        if (stan.stan_oczekujacego == BURSZTYN_STAN_OCZEKUJACY) {
+            akt_log("[ROZRUCH] Slot oczekujacy nie zostal uruchomiony. Oznaczony jako nieudany.");
+            if (!natywny_wycofaj(dev, &stan)) akt_log("[ROZRUCH] BLAD zapisu stanu rozruchu.");
+        } else if (stan.stan_oczekujacego == BURSZTYN_STAN_NIEUDANY) {
+            akt_log("[ROZRUCH] Ostatnia aktualizacja nieudana. Dziala poprzedni slot.");
+        }
+        return;
+    }
+    const char* wada = "BPR nie odnotowal proby uruchomienia";
+    if (stan.slot_oczekujacy == slot && stan.stan_oczekujacego == BURSZTYN_STAN_OCZEKUJACY && stan.licznik_prob == stan.maks_prob) {
+        akt_log(slot ? "[ROZRUCH] Proba uruchomienia slotu B." : "[ROZRUCH] Proba uruchomienia slotu A.");
+#if BURSZTYN_TEST_AWARIA_SLOTU
+        akt_log("[TEST] Kontrolowana awaria przed potwierdzeniem slotu.");
+        akt_restart_natychmiast();
+#endif
+        const uint8_t* jadro = rozruch_skrot_slotu(&stan, slot);
+        auto* r = static_cast<WykazSlotu::Robocze*>(kmalloc(sizeof(WykazSlotu::Robocze)));
+        wada = !r || !jadro ? "brak pamieci albo skrotu jadra" : WykazSlotu::wada(*r, slot, wersja_oczekujaca(stan), jadro);
+        if (r) kfree(r);
+        if (!wada) {
+            akt_log("[ROZRUCH] Pliki slotu zgodne z wykazem.");
+            return;
+        }
+    }
+    akt_log("[ROZRUCH] Slot odrzucony, powrot do potwierdzonego. Przyczyna:");
+    akt_log(wada);
+    if (stan.stan_oczekujacego == BURSZTYN_STAN_OCZEKUJACY && !natywny_wycofaj(dev, &stan))
+        akt_log("[ROZRUCH] BLAD zapisu stanu rozruchu.");
+    akt_restart_natychmiast();
+}
+
+/* true tylko wtedy, gdy potwierdzenie jest na dysku (albo nie bylo czego potwierdzac). */
+__attribute__((noinline)) static bool natywny_potwierdz(uint8_t slot) {
+    Storage::Partition esp{};
+    Storage::Device* dev = natywny_dysk(&esp);
+    bursztyn_rozruch_stan stan{};
+    if (!dev || !Storage::rozruch_odczytaj_sektory(dev, &stan)) {
+        akt_log("[ROZRUCH] BLAD: stan rozruchu niedostepny. Slot niepotwierdzony.");
+        return false;
+    }
+    if (stan.slot_oczekujacy != slot || stan.stan_oczekujacego != BURSZTYN_STAN_OCZEKUJACY) return slot == stan.slot_potwierdzony;
+    if (!rozruch_potwierdz_sukces(&stan, (bursztyn_slot_t)slot) || !psf_flush_cache() || !Storage::rozruch_zapisz_sektory(dev, &stan)) {
+        akt_log("[ROZRUCH] BLAD zapisu potwierdzenia. Nastepny start moze wrocic do poprzedniego slotu.");
+        return false;
+    }
+    akt_log(slot ? "[ROZRUCH] Slot B potwierdzony." : "[ROZRUCH] Slot A potwierdzony.");
+    return true;
+}
+
+static bool akt_jest_jadrem(const uint8_t* wpis, size_t kat_len, const uint8_t* sc) {
+    if (kat_len == 4 && akt_porownaj_bajty(wpis, "boot", 4) == 0) return true;
+    return kat_len == 5 && akt_porownaj_bajty(wpis, "jadro", 5) == 0 &&
+           (akt_tekst_zawiera((const char*)sc, "system_operacyjny") || akt_tekst_zawiera((const char*)sc, "jadro") ||
+            akt_tekst_zawiera((const char*)sc, "kernel"));
+}
+
+/* Wszystko, co da sie sprawdzic bez zapisu. Po sukcesie *stan to biezacy rekord, a *r nalezy do wolajacego. */
+__attribute__((noinline)) static bool natywny_przygotuj(const PakietPliku& p, const akt_wykaz_t* wykaz, uint8_t aktywny,
+                                                        Storage::Partition* esp, Storage::Device** dev, bursztyn_rozruch_stan* stan,
+                                                        WykazSlotu::Robocze** r) {
+    const uint8_t cel = aktywny ? 0 : 1;
+    if (!(*dev = natywny_dysk(esp)))
+        return akt_odmowa("[AKTUALIZACJA] Odmowa: dysk systemowy nie jest jednoznaczny. System bez zmian.",
+                          "Nie można jednoznacznie wskazać dysku systemowego. System bez zmian.");
+    if (!Storage::esp_natywny_ab(*esp, aktywny))
+        return akt_odmowa("[AKTUALIZACJA] Odmowa: aktualizacje A/B wymagaja nowszego ukladu ESP. System bez zmian.",
+                          "Ten system zainstalowano starszą wersją. Aktualizacje wymagają migracji dysku. System bez zmian.");
+    if (!Storage::rozruch_odczytaj_sektory(*dev, stan) || stan->slot_potwierdzony != aktywny || !rozruch_skrot_slotu(stan, aktywny))
+        return akt_odmowa("[AKTUALIZACJA] Odmowa: dzialajacy slot nie jest potwierdzony w stanie rozruchu. System bez zmian.",
+                          "Działający system nie jest potwierdzony w stanie rozruchu. System bez zmian.");
+    bursztyn_rozruch_stan proba = *stan;
+    if (!rozruch_ustaw_oczekujacy(&proba, (bursztyn_slot_t)cel, wykaz->wersjasystemu.major, wykaz->wersjasystemu.minor,
+                                  wykaz->wersjasystemu.patch, rozruch_skrot_slotu(stan, aktywny)))
+        return akt_odmowa("[AKTUALIZACJA] Odmowa: wersja nie jest nowsza od potwierdzonej. System bez zmian.",
+                          "Wersja aktualizacji nie jest nowsza od działającej. System bez zmian.");
+    uint64_t pakiet = 0;
+    for (uint32_t e = 0; e < p.liczba; ++e) pakiet += WykazSlotu::na_dysku(akt_wpis(p, e).roz);
+    if (p.jadra > 1 || !p.jadra_poprawne)
+        return akt_odmowa("[AKTUALIZACJA] Odmowa: jadro w pakiecie jest niepoprawne albo jest ich kilka. System bez zmian.",
+                          "Jądro w pakiecie aktualizacji jest niepoprawne. System bez zmian.");
+    *r = static_cast<WykazSlotu::Robocze*>(kmalloc(sizeof(WykazSlotu::Robocze)));
+    if (!*r) return akt_odmowa("[AKTUALIZACJA] Odmowa: brak pamieci. System bez zmian.", "Brak pamięci jądra na aktualizację. System bez zmian.", BWS_OTA_BLAD_PAMIECI);
+    WykazSlotu::Miejsce kopia{}, stare{};
+    PsfStatystyki s{};
+    if (!WykazSlotu::zajmuje(**r, aktywny, true, &kopia) || !WykazSlotu::zajmuje(**r, cel, false, &stare) || !psf_statystyki(&s))
+        return akt_odmowa("[AKTUALIZACJA] Odmowa: nie mozna odczytac plikow slotow. System bez zmian.",
+                          "Nie można odczytać plików systemowych. System bez zmian.");
+    /* Pakiet lezy na dysku dwa razy (przygotowanie i slot). Zwalniane miejsce starego slotu liczy sie dopiero po
+     * przygotowaniu, wiec obie granice sa sprawdzane osobno. */
+    constexpr uint64_t ZAPAS = 4ULL * 1024ULL * 1024ULL;
+    if (s.wolne_bajty < pakiet + ZAPAS || s.wolne_bajty + stare.bajty < 2 * pakiet + kopia.bajty + ZAPAS ||
+        s.wolne_wezly + stare.wezly < 2ULL * p.liczba + kopia.wezly + 64)
+        return akt_odmowa("[AKTUALIZACJA] Odmowa: za malo miejsca na partycji systemowej. System bez zmian.",
+                          "Za mało miejsca na partycji systemowej. System bez zmian.");
+    return true;
+}
+
+/* Slot docelowy: niedokonczona aktualizacja uniewazniona, stare pliki usuniete, pliki aktywnego slotu skopiowane. */
+__attribute__((noinline)) static bool natywny_otworz_slot(Storage::Device* dev, bursztyn_rozruch_stan* stan, uint8_t aktywny, WykazSlotu::Robocze& r) {
+    if (stan->stan_oczekujacego == BURSZTYN_STAN_OCZEKUJACY && !natywny_wycofaj(dev, stan)) {
+        akt_log("[AKTUALIZACJA] BLAD uniewaznienia poprzedniej aktualizacji.");
+        return false;
+    }
+    const uint8_t cel = aktywny ? 0 : 1;
+    if (!WykazSlotu::wyczysc(r, cel) || !WykazSlotu::uzupelnij(r, aktywny, cel)) {
+        akt_log("[AKTUALIZACJA] BLAD przygotowania plikow slotu docelowego.");
+        return false;
+    }
+    return true;
+}
+
+/* SHA-256 jadra slotu liczony w trakcie odczytu z ESP, bez bufora na cale jadro. */
+enum class SkrotJadra { Ok, BladOdczytu, BladSkrotu };
+__attribute__((noinline)) static SkrotJadra akt_skrot_jadra_esp(const Storage::Partition& esp, uint8_t slot, uint32_t* ile, uint8_t sha[32]) {
+    struct Stan { mbedtls_sha256_context c; bool ok; } s{};
+    for (int i = 0; i < 32; ++i) sha[i] = 0;
+    mbedtls_sha256_init(&s.c);
+    s.ok = mbedtls_sha256_starts_ret(&s.c, 0) == 0;
+    const bool odczyt = s.ok && Storage::esp_przejdz_jadro_slotu(esp, slot, ile, [](void* v, const uint8_t* d, uint32_t n) {
+        auto& x = *static_cast<Stan*>(v);
+        return x.ok = mbedtls_sha256_update_ret(&x.c, d, n) == 0;
+    }, &s);
+    uint8_t wynik[32]{};
+    if (odczyt) s.ok = mbedtls_sha256_finish_ret(&s.c, wynik) == 0;
+    mbedtls_sha256_free(&s.c);
+    if (!s.ok) return SkrotJadra::BladSkrotu;
+    if (!odczyt) return SkrotJadra::BladOdczytu;
+    for (int i = 0; i < 32; ++i) sha[i] = wynik[i];
+    return SkrotJadra::Ok;
+}
+
+/* Pakiet bez jadra: jadro aktywnego slotu, zgodne z potwierdzonym skrotem. */
+__attribute__((noinline)) static bool natywny_kopiuj_jadro(const Storage::Partition& esp, const bursztyn_rozruch_stan& stan, uint8_t aktywny, uint8_t sha[32]) {
+    const uint8_t* wzor = rozruch_skrot_slotu(&stan, aktywny);
+    const uint8_t cel = aktywny ? 0 : 1;
+    uint32_t n = 0, m = 0;
+    const bool ok = wzor && akt_skrot_jadra_esp(esp, aktywny, &n, sha) == SkrotJadra::Ok && WykazSlotu::rowne(sha, wzor, 32) &&
+                    Storage::esp_kopiuj_jadro_slotu(esp, cel) && akt_skrot_jadra_esp(esp, cel, &m, sha) == SkrotJadra::Ok && m == n &&
+                    WykazSlotu::rowne(sha, wzor, 32);
+    if (!ok) akt_log("[AKTUALIZACJA] BLAD kopiowania jadra aktywnego slotu na ESP.");
+    return ok;
+}
+
+/* Wykaz slotu, trwaly zapis BSP2, pelna kontrola odczytem z dysku i dopiero potem aktywacja jednym rekordem stanu. */
+__attribute__((noinline)) static bool natywny_aktywuj(Storage::Device* dev, bursztyn_rozruch_stan* stan, uint8_t cel, const akt_wersja_t& w,
+                                                      const uint8_t sha[32], WykazSlotu::Robocze& r) {
+    const WykazSlotu::Wersja wersja{w.major, w.minor, w.patch};
+    if (!WykazSlotu::zapisz(r, cel, wersja, sha) || !psf_flush_cache() || !psf_porzuc_czyste_bloki_cache()) {
+        akt_log("[AKTUALIZACJA] BLAD trwalego zapisu slotu. Slot nieaktywowany.");
+        return false;
+    }
+    if (const char* wada = WykazSlotu::wada(r, cel, wersja, sha)) {
+        akt_log("[AKTUALIZACJA] BLAD kontroli slotu odczytem z dysku. Slot nieaktywowany.");
+        akt_log(wada);
+        return false;
+    }
+    akt_log(cel ? "[AKTUALIZACJA] Weryfikacja slotu B zakonczona." : "[AKTUALIZACJA] Weryfikacja slotu A zakonczona.");
+    if (!rozruch_ustaw_oczekujacy(stan, (bursztyn_slot_t)cel, w.major, w.minor, w.patch, sha)) {
+        akt_log("[AKTUALIZACJA] BLAD aktualizacji stanu rozruchu.");
+        return false;
+    }
+    if (!Storage::rozruch_zapisz_sektory(dev, stan)) {
+        akt_log("[AKTUALIZACJA] BLAD zapisu sektorow stanu rozruchu.");
+        (void)natywny_wycofaj(dev, stan);              // jedna z kopii mogla juz aktywowac slot
+        return false;
+    }
+    /* Kopie robocze nie sa potrzebne; niepowodzenie nie wplywa na slot. */
+    (void)WykazSlotu::przejdz(r, AKT_SCIEZKA_PRZYGOTOWANIE, [](WykazSlotu::Co co, const char* s) {
+        if (co == WykazSlotu::Co::Plik) (void)usun_twor(s);
+        return true;
+    });
+    (void)psf_flush_cache();
+    akt_log(cel ? "[AKTUALIZACJA] Slot B oczekuje na uruchomienie." : "[AKTUALIZACJA] Slot A oczekuje na uruchomienie.");
+    akt_log("[AKTUALIZACJA] Wymagane ponowne uruchomienie.");
+    return true;
+}
+
 void aktualizacja_sprawdz_rozruch(uint64_t mbi) {
     uint8_t uruchomiony_slot = 0; // 0 = A, 1 = B
     bool awaria_testowa = false;
@@ -499,6 +819,10 @@ void aktualizacja_sprawdz_rozruch(uint64_t mbi) {
     bool jest_zainstalowany = instalator_system_zainstalowany() || wymus_zainstalowany;
     if (!jest_zainstalowany) {
         akt_log("[ROZRUCH] Srodowisko instalacyjne / Live ISO. Pominiecie walidacji partycji A/B LBA 2046/2047.");
+        return;
+    }
+    if (instalator_bsp_wymagany()) {                   // parametr dodaje tylko BPR uruchomiony z dysku systemu
+        natywny_sprawdz_rozruch(uruchomiony_slot);
         return;
     }
 
@@ -562,7 +886,7 @@ void aktualizacja_sprawdz_rozruch(uint64_t mbi) {
                     Storage::esp_zapisz_grubenv(esp, ten_str, "BRAK", 0);
                 }
             } else if (esp_jest && Storage::esp_natywny(esp)) {
-                /* Rozruch przez BPR: stan jest wylacznie w LBA 2046/2047, na ESP nie ma grubenv. */
+                /* BPR bez parametru bursztyn.bsp (wariant 8-R0): na ESP nie ma grubenv do naprawy. */
                 akt_log("[ROZRUCH] Slot potwierdzony, rozruch przez BPR.");
             } else if (!grub_ok || akt_porownaj_bajty(grub_potw, ten_str, 1) != 0) {
                 /* Samonaprawa grubenv ze stanu autorytatywnego LBA */
@@ -622,6 +946,7 @@ bool aktualizacja_potwierdz_rozruch(void) {
         return true;
     }
     uint8_t running_slot = psf_pobierz_aktywny_slot();
+    if (instalator_bsp_wymagany()) return natywny_potwierdz(running_slot);
     bursztyn_rozruch_stan stan{};
     bool stan_odczytany = false;
     Storage::Device* dev = blokowy_dysk_systemowy();
@@ -674,60 +999,78 @@ bool aktualizacja_potwierdz_rozruch(void) {
 }
 
 /* ---- instalacja ---- */
-static bool akt_zapisz_kawalki(const char* sciezka, const uint8_t* dane, size_t len) {
-    if (!sciezka || (!dane && len != 0)) return false;
-    if (len == 0 || len > (size_t)AKT_MAKS_ROZMIAR_PLIKU_WPISU) return false;
-    (void)usun_twor(sciezka);
-    if (!utworz_plik(sciezka)) return false;
-    size_t off = 0;
-    while (off < len) {
-        size_t kawa = len - off > 4096 ? 4096 : len - off;
-        if (!zapisz_fragment_pliku(sciezka, off, (const char*)dane + off, (uint32_t)kawa)) {
-            (void)usun_twor(sciezka);
-            return false;
-        }
-        off += kawa;
-    }
-    return true;
+/* Zapis wpisu pakietu do pliku i odczyt kontrolny z tego pliku. Zapisane bajty musza zgadzac sie z tabela pakietu. */
+__attribute__((noinline)) static bool akt_wypakuj(PakietPliku& p, const WpisPakietu& w, const char* cel) {
+    (void)usun_twor(cel);
+    if (!utworz_plik(cel)) return false;
+    uint8_t h[32];
+    const bool ok = akt_przejdz_wpis(p, w, [](void* v, uint64_t poz, const uint8_t* d, uint32_t n) {
+        for (uint32_t i = 0; i < n; i += 4096)
+            if (!zapisz_fragment_pliku(static_cast<const char*>(v), poz + i, (const char*)d + i, n - i > 4096 ? 4096 : n - i)) return false;
+        return true;
+    }, const_cast<char*>(cel)) && rozmiar_pliku(cel) == w.roz && akt_przejdz_plik(cel, 0, w.roz, p.porcja, h) && akt_rowne_skroty(h, w.sha);
+    if (!ok) (void)usun_twor(cel);
+    return ok;
+}
+/* Jadro z pakietu na ESP. Wpis katalogu slotu zmienia sie dopiero, gdy wszystkie bajty zgodzily sie z tabela. */
+__attribute__((noinline)) static bool akt_zapisz_jadro_esp(PakietPliku& p, const WpisPakietu& w, const Storage::Partition& esp, uint8_t slot) {
+    Storage::EspZapisSlotu z{};
+    return Storage::esp_zapis_start(esp, slot, (uint32_t)w.roz, &z) &&
+           akt_przejdz_wpis(p, w, [](void* v, uint64_t, const uint8_t* d, uint32_t n) {
+               return Storage::esp_zapis_porcja(static_cast<Storage::EspZapisSlotu*>(v), d, n);
+           }, &z) && Storage::esp_zapis_koniec(&z);
 }
 
-bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
-                                           const akt_wykaz_t* wykaz) {
-    if (!dane || !wykaz) return false;
-    if (!aktualizacja_weryfikuj_pakiet(dane, len, wykaz)) {
-        akt_log("[AKTUALIZACJA] BLAD weryfikacji pakietu.");
-        return false;
-    }
+static bool akt_zainstaluj_pakiet(PakietPliku& pak, const akt_wykaz_t* wykaz);
+
+bool aktualizacja_zainstaluj_plik(const char* sciezka, const akt_wykaz_t* wykaz) {
+    if (!sciezka || !wykaz) return false;
+    g_akt_powod = nullptr;
+    g_akt_kod = BWS_OTA_BLAD_INSTALACJI;
+    g_akt_zly_pakiet = false;
+    auto* p = static_cast<PakietPliku*>(kmalloc(sizeof(PakietPliku)));
+    if (!p) return akt_odmowa("[AKTUALIZACJA] Odmowa: brak pamieci. System bez zmian.", "Brak pamięci jądra na aktualizację. System bez zmian.", BWS_OTA_BLAD_PAMIECI);
+    bool ok = akt_otworz_pakiet(*p, sciezka, wykaz);
+    g_akt_zly_pakiet = !ok;
+    if (!ok && g_akt_blad_odczytu) akt_odmowa("[AKTUALIZACJA] BLAD odczytu pakietu.", "Nie udało się odczytać pakietu aktualizacji z dysku. System bez zmian.", BWS_OTA_BLAD_ODCZYTU);
+    else if (!ok) akt_odmowa("[AKTUALIZACJA] BLAD weryfikacji pakietu.", "Pakiet nie zgadza się z podpisanym wykazem (SHA-256). System bez zmian.", BWS_OTA_BLAD_SHA256);
+    else ok = akt_zainstaluj_pakiet(*p, wykaz);
+    kfree(p);
+    return ok;
+}
+
+__attribute__((noinline)) static bool akt_zainstaluj_pakiet(PakietPliku& pak, const akt_wykaz_t* wykaz) {
     /* Ochrona przed downgrade / reinstalacja. */
     akt_wersja_t biezaca;
     aktualizacja_biezaca_wersja(&biezaca);
     akt_wersja_t docel = wykaz->wersjasystemu;
     akt_wersja_t mini = wykaz->minimalnawersja;
     if (!akt_czy_dozwolona_aktualizacja(&biezaca, &docel, &mini)) {
-        akt_log("[AKTUALIZACJA] BLAD wersji (downgrade lub ta sama wersja).");
-        return false;
+        return akt_odmowa("[AKTUALIZACJA] BLAD wersji (downgrade lub ta sama wersja).",
+                          "Tej wersji nie można zainstalować na obecnym systemie. System bez zmian.", BWS_OTA_BLAD_WERSJI);
     }
 
     /* Sprawdz uklad A/B: czy katalog /sloty istnieje */
     if (!czy_katalog_istnieje("/sloty")) {
-        akt_log("[AKTUALIZACJA] BLAD: Wykryto starszy uklad partycji bez obslugi A/B. Aktualizacja wstrzymana.");
-        return false;
+        return akt_odmowa("[AKTUALIZACJA] BLAD: Wykryto starszy uklad partycji bez obslugi A/B. Aktualizacja wstrzymana.",
+                          "Ta instalacja nie ma slotów A/B. System bez zmian.", BWS_OTA_BLAD_UKLADU_DYSKU);
     }
 
     Storage::Partition esp{};
     if (!blokowy_esp_systemowy(&esp)) {
-        akt_log("[AKTUALIZACJA] BLAD: Brak partycji ESP dla rozruchu A/B.");
-        return false;
+        return akt_odmowa("[AKTUALIZACJA] BLAD: Brak partycji ESP dla rozruchu A/B.",
+                          "Nie znaleziono partycji rozruchowej ESP. System bez zmian.", BWS_OTA_BLAD_UKLADU_DYSKU);
     }
-    /* BPR odrzuca slot oczekujacy i jadro o innym skrocie niz w BRB.CFG: taka aktualizacja zablokowalaby start systemu.
-     * Odmowa przed pierwszym zapisem. Opis: docs/brb/bpr-native-uefi-installation.md. */
-    if (Storage::esp_natywny(esp)) {
-        akt_log("[AKTUALIZACJA] Odmowa: aktualizacje A/B nie sa jeszcze obslugiwane na dysku uruchamianym przez BPR. System bez zmian.");
-        return false;
-    }
-
     uint8_t aktywny = psf_pobierz_aktywny_slot();
     uint8_t cel_slot = (aktywny == 0) ? 1 : 0;
+    const uint32_t liczba = pak.liczba;
+
+    /* Dysk uruchamiany przez BPR: te same kroki, a dodatkowo kontrole przed pierwszym zapisem i wykaz slotu. */
+    const bool natywny = Storage::esp_natywny(esp);
+    struct Zwolnij { WykazSlotu::Robocze* r = nullptr; ~Zwolnij() { if (r) kfree(r); } } robocze;
+    Storage::Device* dev_natywny = nullptr;
+    bursztyn_rozruch_stan stan_natywny{};
+    if (natywny && !natywny_przygotuj(pak, wykaz, aktywny, &esp, &dev_natywny, &stan_natywny, &robocze.r)) return false;
 
     if (aktywny == 0) {
         akt_log("[AKTUALIZACJA] Aktywny slot A.");
@@ -738,20 +1081,16 @@ bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
     }
 
     (void)zapewnij_katalog(AKT_SCIEZKA_PRZYGOTOWANIE);
-    uint32_t liczba = 0;
-    if (akt_sprawdz_pakiet(dane, len, &liczba) != AKT_OK) return false;
 
     /* Faza 1: staging wszystkich plikow do /aktualizacje/przygotowanie/. */
     for (uint32_t e = 0; e < liczba; ++e) {
-        size_t baza = (size_t)AKT_NAGLOWEK_ROZMIAR + (size_t)e * (size_t)AKT_WPIS_ROZMIAR;
-        const uint8_t* wpis = dane + baza;
+        const WpisPakietu w = akt_wpis(pak, e);
+        const uint8_t* wpis = w.wpis;
         size_t kat_len = 0;
         while (kat_len < AKT_WPIS_KATEGORIA_DL && wpis[kat_len] != 0) ++kat_len;
-        const uint8_t* sc = wpis + AKT_WPIS_KATEGORIA_DL;
+        const uint8_t* sc = w.sciezka;
         size_t sc_len = 0;
         while (sc_len < AKT_WPIS_SCIEZKA_DL && sc[sc_len] != 0) ++sc_len;
-        uint64_t off = akt_wczytaj_u64le(wpis + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL);
-        uint64_t roz = akt_wczytaj_u64le(wpis + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL + 8);
 
         char stage[160] = {0};
         {
@@ -768,49 +1107,13 @@ bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
             if (p == 0 || p >= sizeof(stage) - 1) return false;
         }
 
-        if (!akt_zapisz_kawalki(stage, dane + (size_t)off, (size_t)roz)) {
+        if (!akt_wypakuj(pak, w, stage)) {
             akt_log("[AKTUALIZACJA] BLAD przygotowania (staging).");
             return false;
         }
-
-        /* Weryfikacja staged: odczyt + per-file hash. */
-        {
-            const uint8_t* oczekiwany = wpis + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL + 8 + 8;
-            uint8_t* tmp = (uint8_t*)kmalloc(roz);
-            if (!tmp) {
-                (void)usun_twor(stage);
-                return false;
-            }
-            uint32_t got = 0;
-            size_t roff = 0;
-            bool rok = true;
-            while (roff < (size_t)roz) {
-                size_t kawa = (size_t)roz - roff > 4096 ? 4096 : (size_t)roz - roff;
-                uint32_t g = 0;
-                if (!czytaj_fragment_pliku(stage, roff, (char*)tmp + roff, (uint32_t)kawa, &g) || g != kawa) {
-                    rok = false;
-                    break;
-                }
-                got += g;
-                roff += kawa;
-            }
-            uint8_t h[32];
-            bool hok = rok && aktualizacja_sha256(tmp, (size_t)roz, h);
-            for (size_t i = 0; i < (size_t)roz; ++i) tmp[i] = 0;
-            kfree(tmp);
-            if (!hok) {
-                (void)usun_twor(stage);
-                return false;
-            }
-            for (int i = 0; i < 32; ++i) {
-                if (h[i] != oczekiwany[i]) {
-                    (void)usun_twor(stage);
-                    akt_log("[AKTUALIZACJA] BLAD weryfikacji pliku staged.");
-                    return false;
-                }
-            }
-        }
     }
+
+    if (natywny && !natywny_otworz_slot(dev_natywny, &stan_natywny, aktywny, *robocze.r)) return false;
 
     /* Faza 2: commit do docelowego NIEAKTYWNEGO slotu */
     const char* pref_slotu = (cel_slot == 1) ? "/sloty/b" : "/sloty/a";
@@ -819,51 +1122,41 @@ bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
     bool sha_jadra_ok = false;
 
     for (uint32_t e = 0; e < liczba; ++e) {
-        size_t baza = (size_t)AKT_NAGLOWEK_ROZMIAR + (size_t)e * (size_t)AKT_WPIS_ROZMIAR;
-        const uint8_t* wpis = dane + baza;
+        const WpisPakietu w = akt_wpis(pak, e);
+        const uint8_t* wpis = w.wpis;
         size_t kat_len = 0;
         while (kat_len < AKT_WPIS_KATEGORIA_DL && wpis[kat_len] != 0) ++kat_len;
-        const uint8_t* sc = wpis + AKT_WPIS_KATEGORIA_DL;
+        const uint8_t* sc = w.sciezka;
         size_t sc_len = 0;
         while (sc_len < AKT_WPIS_SCIEZKA_DL && sc[sc_len] != 0) ++sc_len;
-        uint64_t off = akt_wczytaj_u64le(wpis + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL);
-        uint64_t roz = akt_wczytaj_u64le(wpis + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL + 8);
 
         bool jest_jadro = (kat_len == 5 && akt_porownaj_bajty(wpis, "jadro", 5) == 0);
         bool jest_boot  = (kat_len == 4 && akt_porownaj_bajty(wpis, "boot", 4) == 0);
 
-        if (jest_boot || (jest_jadro && (akt_tekst_zawiera((const char*)sc, "system_operacyjny") ||
-                                         akt_tekst_zawiera((const char*)sc, "jadro") ||
-                                         akt_tekst_zawiera((const char*)sc, "kernel")))) {
-            if (roz == 0 || roz > 16ULL * 1024ULL * 1024ULL) {
+        if (akt_jest_jadrem(wpis, kat_len, sc)) {
+            if (w.roz == 0 || w.roz > 16ULL * 1024ULL * 1024ULL) {
                 akt_log("[AKTUALIZACJA] BLAD rozmiaru jadra dla ESP.");
                 return false;
             }
-            if (!Storage::esp_zapisz_jadro_slotu(esp, cel_slot, dane + (size_t)off, (uint32_t)roz)) {
+            if (!akt_zapisz_jadro_esp(pak, w, esp, cel_slot)) {
                 akt_log("[AKTUALIZACJA] BLAD zapisu jadra na ESP.");
                 return false;
             }
-            uint8_t* check_esp = (uint8_t*)kmalloc((size_t)roz);
-            if (!check_esp) {
-                akt_log("[AKTUALIZACJA] BLAD alokacji weryfikacji jadra na ESP.");
-                return false;
-            }
+            uint8_t h_esp[32]{};
             uint32_t esp_got = 0;
-            if (!Storage::esp_odczytaj_jadro_slotu(esp, cel_slot, check_esp, (uint32_t)roz, &esp_got) || esp_got != roz) {
-                kfree(check_esp);
+            const SkrotJadra wynik_esp = akt_skrot_jadra_esp(esp, cel_slot, &esp_got, h_esp);
+            const bool hok = wynik_esp != SkrotJadra::BladSkrotu;
+            if (wynik_esp == SkrotJadra::BladOdczytu || (hok && esp_got != w.roz)) {
                 akt_log("[AKTUALIZACJA] BLAD weryfikacji jadra na ESP.");
                 return false;
             }
-            uint8_t h_esp[32]{};
-            bool hok = aktualizacja_sha256(check_esp, (size_t)roz, h_esp);
-            kfree(check_esp);
             if (!hok) {
                 for (int i = 0; i < 32; ++i) { h_esp[i] = 0; sha_jadra[i] = 0; }
                 sha_jadra_ok = false;
                 akt_log("[AKTUALIZACJA] BLAD obliczania SHA-256 jadra na ESP.");
                 return false;
             }
-            const uint8_t* oczekiwany = wpis + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL + 8 + 8;
+            const uint8_t* oczekiwany = w.sha;
             uint8_t diff = 0;
             uint8_t any = 0;
             for (int i = 0; i < 32; ++i) {
@@ -924,42 +1217,16 @@ bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
             }
         }
 
-        if (!akt_zapisz_kawalki(cel, dane + (size_t)off, (size_t)roz)) {
+        if (!akt_wypakuj(pak, w, cel)) {
             akt_log("[AKTUALIZACJA] BLAD instalacji (commit).");
             return false;
         }
-
-        {
-            const uint8_t* oczekiwany = wpis + AKT_WPIS_KATEGORIA_DL + AKT_WPIS_SCIEZKA_DL + 8 + 8;
-            uint8_t* tmp = (uint8_t*)kmalloc(roz);
-            if (!tmp) return false;
-            uint32_t got = 0;
-            size_t roff = 0;
-            bool rok = true;
-            while (roff < (size_t)roz) {
-                size_t kawa = (size_t)roz - roff > 4096 ? 4096 : (size_t)roz - roff;
-                uint32_t g = 0;
-                if (!czytaj_fragment_pliku(cel, roff, (char*)tmp + roff, (uint32_t)kawa, &g) || g != kawa) {
-                    rok = false;
-                    break;
-                }
-                got += g;
-                roff += kawa;
-            }
-            uint8_t h[32];
-            bool hok = rok && aktualizacja_sha256(tmp, (size_t)roz, h);
-            for (size_t i = 0; i < (size_t)roz; ++i) tmp[i] = 0;
-            kfree(tmp);
-            if (!hok) return false;
-            for (int i = 0; i < 32; ++i) {
-                if (h[i] != oczekiwany[i]) {
-                    akt_log("[AKTUALIZACJA] BLAD weryfikacji pliku po zapisie.");
-                    return false;
-                }
-            }
-        }
     }
 
+    if (natywny && !jadro_zapisane_esp) {
+        if (!natywny_kopiuj_jadro(esp, stan_natywny, aktywny, sha_jadra)) return false;
+        jadro_zapisane_esp = sha_jadra_ok = true;
+    }
     if (!jadro_zapisane_esp) {
         Storage::EspLayout lay{};
         if (!Storage::esp_odczytaj_uklad(esp, &lay)) {
@@ -971,20 +1238,14 @@ bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
             akt_log("[AKTUALIZACJA] BLAD: Brak poprawnego jadra w docelowym slocie ESP.");
             return false;
         }
-        uint8_t* cur_k = (uint8_t*)kmalloc(target_ksize);
-        if (!cur_k) {
-            akt_log("[AKTUALIZACJA] BLAD alokacji odczytu jadra w docelowym slocie ESP.");
-            return false;
-        }
         uint32_t g = 0;
-        if (!Storage::esp_odczytaj_jadro_slotu(esp, cel_slot, cur_k, target_ksize, &g) || g != target_ksize) {
-            kfree(cur_k);
+        uint8_t h_cur[32]{};
+        const SkrotJadra wynik_esp = akt_skrot_jadra_esp(esp, cel_slot, &g, h_cur);
+        const bool hok = wynik_esp != SkrotJadra::BladSkrotu;
+        if (wynik_esp == SkrotJadra::BladOdczytu || (hok && g != target_ksize)) {
             akt_log("[AKTUALIZACJA] BLAD odczytu jadra z docelowego slotu ESP.");
             return false;
         }
-        uint8_t h_cur[32]{};
-        bool hok = aktualizacja_sha256(cur_k, target_ksize, h_cur);
-        kfree(cur_k);
         uint8_t any = 0;
         if (hok) {
             for (int i = 0; i < 32; ++i) any |= h_cur[i];
@@ -1029,8 +1290,13 @@ bool aktualizacja_zainstaluj_zweryfikowany(const uint8_t* dane, size_t len,
         }
         if (p < sizeof(tekst) - 1) tekst[p++] = '\n';
         tekst[p] = '\0';
-        (void)akt_napisz_tekst(sciezka_wersji, tekst, p);
+        const bool wersja_ok = akt_napisz_tekst(sciezka_wersji, tekst, p);
+        if (natywny && !wersja_ok) {
+            akt_log("[AKTUALIZACJA] BLAD zapisu wersji slotu.");
+            return false;
+        }
     }
+    if (natywny) return natywny_aktywuj(dev_natywny, &stan_natywny, cel_slot, docel, sha_jadra, *robocze.r);
 
     (void)psf_flush_cache();
 
@@ -1287,6 +1553,128 @@ void aktualizacja_samotest_automatyczny(void) {
  * ========================================================================= */
 
 static BwsOtaStatus g_ota_stan{};
+/* SHA-256 pakietu, ktorego tresc jadro rzeczywiscie sprawdzilo od startu systemu. Zgodnosc samego rozmiaru to za malo. */
+static uint8_t s_sprawdzony_pakiet[32]{};
+static bool s_pakiet_sprawdzony = false;
+
+/* Pakiet w pobieranie.tmp: juz gotowy albo skopiowany z `zrodlo`; zawsze zweryfikowany z odczytu dysku. */
+__attribute__((noinline)) static BwsOtaBlad akt_przygotuj_pobrany(const char* zrodlo, const akt_wykaz_t& wykaz) {
+    s_pakiet_sprawdzony = false;
+    auto* p = static_cast<PakietPliku*>(kmalloc(sizeof(PakietPliku)));
+    if (!p) return BWS_OTA_BLAD_PAMIECI;
+    BwsOtaBlad wynik = BWS_OTA_BLAD_BRAK;
+    if (!akt_otworz_pakiet(*p, AKT_SCIEZKA_POBIERANIE_TMP, &wykaz)) {
+        const auto powod = [] { return g_akt_blad_odczytu ? BWS_OTA_BLAD_ODCZYTU : BWS_OTA_BLAD_SHA256; };
+        if (rozmiar_pliku(zrodlo) != wykaz.rozmiar) {
+            wynik = powod();
+        } else if (!akt_otworz_pakiet(*p, zrodlo, &wykaz)) {
+            wynik = powod();
+        } else {
+            WpisPakietu calosc{nullptr, nullptr, wykaz.sumasha256, 0, wykaz.rozmiar};
+            if (!akt_wypakuj(*p, calosc, AKT_SCIEZKA_POBIERANIE_TMP)) wynik = BWS_OTA_BLAD_INSTALACJI;
+        }
+    }
+    kfree(p);
+    if (wynik == BWS_OTA_BLAD_BRAK) {
+        for (int i = 0; i < 32; ++i) s_sprawdzony_pakiet[i] = wykaz.sumasha256[i];
+        s_pakiet_sprawdzony = true;
+    }
+    return wynik;
+}
+/* Zajetosc sterty jadra w logu: brak pamieci bez tych liczb nie daje sie wyjasnic po fakcie. */
+static void akt_log_sterta(const char* etap) {
+    char b[192]{};
+    size_t n = 0;
+    auto tekst = [&](const char* s) { while (*s && n + 1 < sizeof(b)) b[n++] = *s++; };
+    auto liczba = [&](uint64_t v) {
+        char c[20];
+        int k = 0;
+        do { c[k++] = (char)('0' + v % 10); v /= 10; } while (v);
+        while (k && n + 1 < sizeof(b)) b[n++] = c[--k];
+    };
+    tekst("[AKTUALIZACJA] Sterta jadra (");
+    tekst(etap);
+    tekst("): zajete ");
+    liczba(heap_zajete_bajty());
+    tekst(" B, najwiekszy wolny blok ");
+    liczba(heap_najwiekszy_wolny());
+    tekst(" B.");
+    akt_log(b);
+}
+/* Kazda odmowa zostaje w stanie (aplikacja pokazuje stan, a nie kod zwrocony przez polecenie) i w logu szeregowym. Postep
+ * wraca do zera: nieudana operacja nie jest ukonczona w zadnej czesci. */
+static BwsOtaBlad ota_blad(BwsOtaBlad kod, const char* komunikat) {
+    static const char* const opisy[] = {"brak", "brak uprawnien", "zly argument", "brak pliku wykazu", "wykaz nieczytelny", "zly podpis wykazu",
+        "niedozwolona wersja", "siec", "brak pliku pakietu", "pakiet niezgodny z wykazem", "zapis lub instalacja", "uklad dysku",
+        "stan rozruchu", "blad odczytu systemu plikow", "brak pamieci jadra", "brak katalogu lub sciezka nie jest plikiem"};
+    char b[128]{};
+    size_t n = 0;
+    auto tekst = [&](const char* s) { while (*s && n + 1 < sizeof(b)) b[n++] = *s++; };
+    tekst("[AKTUALIZACJA] Odmowa, kod ");
+    if (kod >= 10) b[n++] = (char)('0' + kod / 10);
+    b[n++] = (char)('0' + kod % 10);
+    tekst(": ");
+    tekst(kod < sizeof(opisy) / sizeof(opisy[0]) ? opisy[kod] : "nieznany");
+    tekst(".");
+    akt_log(b);
+    g_ota_stan.stan = BWS_OTA_STAN_BLAD;
+    g_ota_stan.kod_bledu = kod;
+    g_ota_stan.postep_procent = 0;
+    akt_kopiuj_tekst(g_ota_stan.komunikat, komunikat, sizeof(g_ota_stan.komunikat));
+    return kod;
+}
+/* rozmiar_pliku() daje 0 dla braku pliku, katalogu i pliku pustego. Tu te przypadki sa rozdzielone. */
+static BwsOtaBlad akt_szukaj_pliku(const char* sciezka, BwsOtaBlad brak, uint64_t* rozmiar) {
+    psf_metadane m{};
+    *rozmiar = 0;
+    if (!psf_czy_gotowy()) return BWS_OTA_BLAD_ODCZYTU;
+    if (pobierz_metadane_tworu(sciezka, &m)) {
+        *rozmiar = m.rozmiar;
+        return m.typ == TYP_PLIK ? BWS_OTA_BLAD_BRAK : BWS_OTA_BLAD_SCIEZKI;
+    }
+    return czy_katalog_istnieje(AKT_SCIEZKA_KATALOG) ? brak : BWS_OTA_BLAD_SCIEZKI;
+}
+/* Jedyna droga odczytu wykazu dla polecen BWS. Przyczyna odmowy jest zgloszona przez ota_blad(). */
+__attribute__((noinline)) static BwsOtaBlad ota_wczytaj_wykaz(akt_wykaz_t* w) {
+    uint64_t rozmiar = 0;
+    switch (akt_szukaj_pliku(AKT_SCIEZKA_WYKAZ, BWS_OTA_BLAD_BRAK_WYKAZU, &rozmiar)) {
+        case BWS_OTA_BLAD_BRAK: break;
+        case BWS_OTA_BLAD_BRAK_WYKAZU: return ota_blad(BWS_OTA_BLAD_BRAK_WYKAZU, "Na dysku nie ma pliku wykazu aktualizacji.");
+        case BWS_OTA_BLAD_ODCZYTU: return ota_blad(BWS_OTA_BLAD_ODCZYTU, "System plików nie jest gotowy do odczytu wykazu aktualizacji.");
+        default: return ota_blad(BWS_OTA_BLAD_SCIEZKI, "Brak katalogu aktualizacji albo w miejscu wykazu nie ma zwykłego pliku.");
+    }
+    if (rozmiar == 0 || rozmiar > 4096) return ota_blad(BWS_OTA_BLAD_FORMATU_WYKAZU, "Plik wykazu aktualizacji jest pusty albo za duży.");
+    const uint32_t n = (uint32_t)rozmiar;
+    char* b = static_cast<char*>(kmalloc(n + 1));
+    if (!b) return ota_blad(BWS_OTA_BLAD_PAMIECI, "Brak pamięci jądra na odczyt wykazu aktualizacji. System bez zmian.");
+    uint32_t got = 0;
+    BwsOtaBlad kod = BWS_OTA_BLAD_ODCZYTU;
+    if (czytaj_fragment_pliku(AKT_SCIEZKA_WYKAZ, 0, b, n, &got) && got == n) {
+        b[n] = '\0';
+        kod = akt_sprawdz_wykaz(b, n, w);
+    }
+    kfree(b);
+    if (kod == BWS_OTA_BLAD_ODCZYTU) return ota_blad(kod, "Nie udało się odczytać pliku wykazu aktualizacji z dysku.");
+    if (kod == BWS_OTA_BLAD_FORMATU_WYKAZU) return ota_blad(kod, "Plik wykazu aktualizacji jest uszkodzony albo ma nieznany format.");
+    if (kod == BWS_OTA_BLAD_PODPISU) return ota_blad(kod, "Podpis cyfrowy wykazu aktualizacji jest niepoprawny.");
+    return BWS_OTA_BLAD_BRAK;
+}
+/* Po bledzie nosnika PSF przestaje zapisywac na dysk do ponownego uruchomienia (kopia robocza zyje tylko w RAM).
+ * Pobieranie i instalacja nie maja wtedy sensu, a "blad zapisu" ukrywalby prawdziwa przyczyne. */
+static BwsOtaBlad ota_zapis_mozliwy() {
+    if (psf_zapis_trwaly_aktywny()) return BWS_OTA_BLAD_BRAK;
+    return ota_blad(BWS_OTA_BLAD_ODCZYTU, "Po błędzie dysku zapis jest wyłączony. Uruchom system ponownie i spróbuj jeszcze raz.");
+}
+/* Pakiet wskazany przez wykaz: sam plik i jego rozmiar. SHA-256 sprawdza sie dopiero przy odczycie tresci. */
+static BwsOtaBlad ota_szukaj_pakietu(const char* sciezka, const akt_wykaz_t& w) {
+    uint64_t rozmiar = 0;
+    const BwsOtaBlad kod = akt_szukaj_pliku(sciezka, BWS_OTA_BLAD_BRAK_PAKIETU, &rozmiar);
+    if (kod == BWS_OTA_BLAD_BRAK_PAKIETU) return ota_blad(kod, "Wykaz jest poprawny, ale na dysku nie ma pliku pakietu aktualizacji.");
+    if (kod == BWS_OTA_BLAD_ODCZYTU) return ota_blad(kod, "System plików nie jest gotowy do odczytu pakietu aktualizacji.");
+    if (kod != BWS_OTA_BLAD_BRAK) return ota_blad(kod, "Brak katalogu aktualizacji albo w miejscu pakietu nie ma zwykłego pliku.");
+    if (rozmiar != w.rozmiar) return ota_blad(BWS_OTA_BLAD_SHA256, "Rozmiar pakietu aktualizacji nie zgadza się z podpisanym wykazem.");
+    return BWS_OTA_BLAD_BRAK;
+}
 static uint32_t s_ota_lock = 0;
 static uint32_t s_ota_depth = 0;
 static int s_ota_owner = -1;
@@ -1472,6 +1860,7 @@ uint64_t aktualizacja_bws_status(const proces_t* proces, uint64_t uzytkownik_buf
         if (rstan_ok) {
             out.slot_oczekujacy = rstan.slot_oczekujacy;
             out.stan_oczekujacego = rstan.stan_oczekujacego;
+            out.slot_potwierdzony = rstan.slot_potwierdzony == BURSZTYN_SLOT_A ? 1 : rstan.slot_potwierdzony == BURSZTYN_SLOT_B ? 2 : 0;
             if (rstan.stan_oczekujacego == BURSZTYN_STAN_NIEUDANY) {
                 out.rollback_wykryty = 1;
             }
@@ -1505,7 +1894,7 @@ uint64_t aktualizacja_bws_status(const proces_t* proces, uint64_t uzytkownik_buf
                         if (psize == 0) psize = rozmiar_pliku(sciezka_pak);
                         if (psize > 0) {
                             out.pobrano_bajtow = psize;
-                            if (psize == wstruktura.rozmiar) {
+                            if (psize == wstruktura.rozmiar && s_pakiet_sprawdzony && akt_rowne_skroty(s_sprawdzony_pakiet, wstruktura.sumasha256)) {
                                 out.sha256_ok = 1;
                             }
                         }
@@ -1599,47 +1988,18 @@ uint64_t aktualizacja_bws_polecenie(const proces_t* proces, uint32_t cmd, uint64
                 }
             }
 
-            uint32_t wsize = rozmiar_pliku(AKT_SCIEZKA_WYKAZ);
-            if (wsize == 0 || wsize > 4096) {
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_BRAK_WYKAZU;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Brak pliku wykazu aktualizacji.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_BRAK_WYKAZU;
-            }
-
-            char* wbuf = static_cast<char*>(kmalloc(wsize + 1));
-            if (!wbuf) {
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_BRAK_WYKAZU;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Brak pamięci jądra.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_BRAK_WYKAZU;
-            }
-
-            uint32_t wgot = 0;
-            if (!czytaj_fragment_pliku(AKT_SCIEZKA_WYKAZ, 0, wbuf, wsize, &wgot) || wgot != wsize) {
-                kfree(wbuf);
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_BRAK_WYKAZU;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Błąd odczytu pliku wykazu.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_BRAK_WYKAZU;
-            }
-            wbuf[wsize] = '\0';
-
             akt_wykaz_t wstruktura{};
-            if (!aktualizacja_weryfikuj_wykaz(wbuf, wsize, &wstruktura)) {
-                kfree(wbuf);
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_PODPISU;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Błąd weryfikacji podpisu cyfrowego wykazu.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_PODPISU;
-            }
-            kfree(wbuf);
+            if (const BwsOtaBlad blad = ota_wczytaj_wykaz(&wstruktura); blad != BWS_OTA_BLAD_BRAK) return blad;
 
             akt_wersja_t cur_ver{};
             (void)aktualizacja_biezaca_wersja(&cur_ver);
 
             int comp = akt_porownaj_wersje(&wstruktura.wersjasystemu, &cur_ver);
+            if (comp > 0 && !akt_czy_dozwolona_aktualizacja(&cur_ver, &wstruktura.wersjasystemu, &wstruktura.minimalnawersja))
+                return ota_blad(BWS_OTA_BLAD_WERSJI, "Zainstalowany system jest za stary na bezpośrednią aktualizację do tej wersji.");
+            g_ota_stan.postep_procent = 0;
             if (comp > 0) {
+                akt_log("[AKTUALIZACJA] Sprawdzanie: podpisany wykaz poprawny, dostepna nowsza wersja.");
                 g_ota_stan.stan = BWS_OTA_STAN_DOSTEPNA;
                 g_ota_stan.kod_bledu = BWS_OTA_BLAD_BRAK;
                 g_ota_stan.podpis_ok = 1;
@@ -1649,6 +2009,7 @@ uint64_t aktualizacja_bws_polecenie(const proces_t* proces, uint32_t cmd, uint64
                 g_ota_stan.rozmiar_pakietu = wstruktura.rozmiar;
                 akt_kopiuj_tekst(g_ota_stan.komunikat, "Dostępna nowa wersja systemu Bursztyn OS.", sizeof(g_ota_stan.komunikat));
             } else {
+                akt_log("[AKTUALIZACJA] Sprawdzanie: podpisany wykaz poprawny, brak nowszej wersji.");
                 g_ota_stan.stan = BWS_OTA_STAN_BEZCZYNNA;
                 g_ota_stan.kod_bledu = BWS_OTA_BLAD_BRAK;
                 akt_kopiuj_tekst(g_ota_stan.komunikat, "System jest w pełni zaktualizowany.", sizeof(g_ota_stan.komunikat));
@@ -1661,58 +2022,26 @@ uint64_t aktualizacja_bws_polecenie(const proces_t* proces, uint32_t cmd, uint64
                 return BWS_OTA_BLAD_BRAK_UPRAWNIEN;
             }
 
-            uint32_t wsize = rozmiar_pliku(AKT_SCIEZKA_WYKAZ);
-            if (wsize == 0 || wsize > 4096) {
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_BRAK_WYKAZU;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Brak zweryfikowanego wykazu.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_BRAK_WYKAZU;
-            }
-
-            char* wbuf = static_cast<char*>(kmalloc(wsize + 1));
-            if (!wbuf) return BWS_OTA_BLAD_BRAK_WYKAZU;
-            uint32_t wgot = 0;
-            if (!czytaj_fragment_pliku(AKT_SCIEZKA_WYKAZ, 0, wbuf, wsize, &wgot) || wgot != wsize) {
-                kfree(wbuf);
-                return BWS_OTA_BLAD_BRAK_WYKAZU;
-            }
-            wbuf[wsize] = '\0';
             akt_wykaz_t wstruktura{};
-            if (!aktualizacja_weryfikuj_wykaz(wbuf, wsize, &wstruktura)) {
-                kfree(wbuf);
-                return BWS_OTA_BLAD_PODPISU;
-            }
-            kfree(wbuf);
+            if (const BwsOtaBlad blad = ota_wczytaj_wykaz(&wstruktura); blad != BWS_OTA_BLAD_BRAK) return blad;
+            if (const BwsOtaBlad blad = ota_zapis_mozliwy(); blad != BWS_OTA_BLAD_BRAK) return blad;
 
             char sciezka_pak[128] = {0};
             akt_zlacz_sciezke(AKT_SCIEZKA_KATALOG, wstruktura.plik, sciezka_pak, sizeof(sciezka_pak));
 
-            /* Jesli pakiet jest juz w katalogu aktualizacji, kopiujemy do pobieranie.tmp */
-            uint32_t psize = rozmiar_pliku(sciezka_pak);
-            if (psize == 0) psize = rozmiar_pliku(AKT_SCIEZKA_POBIERANIE_TMP);
+            /* Pelna kopia moze juz czekac w pobieranie.tmp, wtedy zrodlo nie jest potrzebne. */
+            if (rozmiar_pliku(AKT_SCIEZKA_POBIERANIE_TMP) != wstruktura.rozmiar)
+                if (const BwsOtaBlad blad = ota_szukaj_pakietu(sciezka_pak, wstruktura); blad != BWS_OTA_BLAD_BRAK) return blad;
 
-            if (psize == 0 || psize != wstruktura.rozmiar) {
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_BRAK_PAKIETU;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Nie znaleziono poprawnego pliku pakietu aktualizacji.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_BRAK_PAKIETU;
+            akt_log_sterta("pobieranie");
+            if (const BwsOtaBlad blad = akt_przygotuj_pobrany(sciezka_pak, wstruktura); blad != BWS_OTA_BLAD_BRAK) {
+                return ota_blad(blad, blad == BWS_OTA_BLAD_SHA256 ? "Pakiet aktualizacji nie zgadza się z podpisanym wykazem (SHA-256)."
+                                      : blad == BWS_OTA_BLAD_PAMIECI ? "Brak pamięci jądra na sprawdzenie pakietu aktualizacji."
+                                      : blad == BWS_OTA_BLAD_ODCZYTU ? "Nie udało się odczytać pakietu aktualizacji z dysku."
+                                      : "Nie udało się zapisać pakietu aktualizacji na dysku.");
             }
 
-            /* Jezeli pakiet byl w sciezka_pak a nie w pobieranie.tmp, przepisz do pobieranie.tmp */
-            if (rozmiar_pliku(AKT_SCIEZKA_POBIERANIE_TMP) != wstruktura.rozmiar) {
-                uint8_t* pbuf = static_cast<uint8_t*>(kmalloc(psize));
-                if (pbuf) {
-                    uint32_t got = 0;
-                    if (czytaj_fragment_pliku(sciezka_pak, 0, reinterpret_cast<char*>(pbuf), psize, &got) && got == psize) {
-                        (void)usun_twor(AKT_SCIEZKA_POBIERANIE_TMP);
-                        if (utworz_plik(AKT_SCIEZKA_POBIERANIE_TMP)) {
-                            (void)zapisz_fragment_pliku(AKT_SCIEZKA_POBIERANIE_TMP, 0, reinterpret_cast<const char*>(pbuf), psize);
-                        }
-                    }
-                    kfree(pbuf);
-                }
-            }
-
+            akt_log("[AKTUALIZACJA] Pakiet zgodny z podpisanym wykazem, gotowy do instalacji.");
             g_ota_stan.stan = BWS_OTA_STAN_POBRANA;
             g_ota_stan.postep_procent = 100;
             g_ota_stan.pobrano_bajtow = wstruktura.rozmiar;
@@ -1727,78 +2056,26 @@ uint64_t aktualizacja_bws_polecenie(const proces_t* proces, uint32_t cmd, uint64
                 return BWS_OTA_BLAD_BRAK_UPRAWNIEN;
             }
 
-            uint32_t wsize = rozmiar_pliku(AKT_SCIEZKA_WYKAZ);
-            if (wsize == 0 || wsize > 4096) {
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_BRAK_WYKAZU;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Brak wykazu aktualizacji.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_BRAK_WYKAZU;
-            }
-
-            char* wbuf = static_cast<char*>(kmalloc(wsize + 1));
-            if (!wbuf) return BWS_OTA_BLAD_INSTALACJI;
-            uint32_t wgot = 0;
-            if (!czytaj_fragment_pliku(AKT_SCIEZKA_WYKAZ, 0, wbuf, wsize, &wgot) || wgot != wsize) {
-                kfree(wbuf);
-                return BWS_OTA_BLAD_BRAK_WYKAZU;
-            }
-            wbuf[wsize] = '\0';
             akt_wykaz_t wstruktura{};
-            if (!aktualizacja_weryfikuj_wykaz(wbuf, wsize, &wstruktura)) {
-                kfree(wbuf);
-                return BWS_OTA_BLAD_PODPISU;
-            }
-            kfree(wbuf);
+            if (const BwsOtaBlad blad = ota_wczytaj_wykaz(&wstruktura); blad != BWS_OTA_BLAD_BRAK) return blad;
+            if (const BwsOtaBlad blad = ota_zapis_mozliwy(); blad != BWS_OTA_BLAD_BRAK) return blad;
 
             char sciezka_pak[128] = {0};
             akt_zlacz_sciezke(AKT_SCIEZKA_KATALOG, wstruktura.plik, sciezka_pak, sizeof(sciezka_pak));
             const char* uzywana_sciezka = AKT_SCIEZKA_POBIERANIE_TMP;
-            uint32_t plen = rozmiar_pliku(uzywana_sciezka);
-            if (plen == 0 || plen != wstruktura.rozmiar) {
+            if (rozmiar_pliku(uzywana_sciezka) != wstruktura.rozmiar) {
                 uzywana_sciezka = sciezka_pak;
-                plen = rozmiar_pliku(uzywana_sciezka);
+                if (const BwsOtaBlad blad = ota_szukaj_pakietu(sciezka_pak, wstruktura); blad != BWS_OTA_BLAD_BRAK) return blad;
             }
+            if (wstruktura.rozmiar > 16 * 1024 * 1024) return ota_blad(BWS_OTA_BLAD_BRAK_PAKIETU, "Pakiet aktualizacji przekracza 16 MiB.");
 
-            if (plen == 0 || plen != wstruktura.rozmiar || plen > 16 * 1024 * 1024) {
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_BRAK_PAKIETU;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Nie odnaleziono poprawnego pakietu aktualizacji.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_BRAK_PAKIETU;
-            }
-
-            uint8_t* pbuf = static_cast<uint8_t*>(kmalloc(plen));
-            if (!pbuf) {
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_INSTALACJI;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Brak pamięci jądra do instalacji pakietu.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_INSTALACJI;
-            }
-
-            uint32_t pgot = 0;
-            if (!czytaj_fragment_pliku(uzywana_sciezka, 0, reinterpret_cast<char*>(pbuf), plen, &pgot) || pgot != plen) {
-                kfree(pbuf);
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_BRAK_PAKIETU;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Błąd odczytu pakietu z dysku.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_BRAK_PAKIETU;
-            }
-
-            if (!aktualizacja_weryfikuj_pakiet(pbuf, plen, &wstruktura)) {
-                kfree(pbuf);
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_SHA256;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Błąd integralności (SHA-256) pakietu aktualizacji.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_SHA256;
-            }
-
-            bool zainstalowano = aktualizacja_zainstaluj_zweryfikowany(pbuf, plen, &wstruktura);
-            kfree(pbuf);
+            akt_log_sterta("instalacja");
+            const bool zainstalowano = aktualizacja_zainstaluj_plik(uzywana_sciezka, &wstruktura);
 
             if (!zainstalowano) {
-                g_ota_stan.stan = BWS_OTA_STAN_BLAD;
-                g_ota_stan.kod_bledu = BWS_OTA_BLAD_INSTALACJI;
-                akt_kopiuj_tekst(g_ota_stan.komunikat, "Błąd zapisu plików do slotu docelowego lub błąd stanu rozruchu.", sizeof(g_ota_stan.komunikat));
-                return BWS_OTA_BLAD_INSTALACJI;
+                if (g_akt_zly_pakiet) s_pakiet_sprawdzony = false;
+                return ota_blad(g_akt_kod,
+                                g_akt_powod ? g_akt_powod : "Błąd zapisu plików do slotu docelowego lub błąd stanu rozruchu.");
             }
 
             g_ota_stan.stan = BWS_OTA_STAN_WYMAGA_RESTARTU;
@@ -1821,7 +2098,7 @@ uint64_t aktualizacja_bws_polecenie(const proces_t* proces, uint32_t cmd, uint64
             if (!aktualizacja_czy_moze_instalowac(proces)) {
                 return BWS_OTA_BLAD_BRAK_UPRAWNIEN;
             }
-            aktualizacja_potwierdz_rozruch();
+            if (!aktualizacja_potwierdz_rozruch()) return BWS_OTA_BLAD_STANU_ROZRUCHU;
             g_ota_stan = BwsOtaStatus{};
             g_ota_stan.stan = BWS_OTA_STAN_BEZCZYNNA;
             akt_kopiuj_tekst(g_ota_stan.komunikat, "Rozruch nowego slotu został pomyślnie potwierdzony.", sizeof(g_ota_stan.komunikat));

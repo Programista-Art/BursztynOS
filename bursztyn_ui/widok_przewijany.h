@@ -36,12 +36,13 @@ public:
         pasek_poziomy_->pokaz_strzalki(true);
         dodaj_kontrolke(pasek_poziomy_);
 
-        pasek_pionowy_->model().przy_zmianie([](ModelPrzewijania*, int64_t, void* dane) {
+        // Zdarzenie paska, nie jego modelu: model ma jedna funkcje zwrotna i pasek uzywa jej do uniewaznienia przesunietego uchwytu.
+        pasek_pionowy_->przy_przewijaniu([](PasekPrzewijania*, int64_t, void* dane) {
             WidokPrzewijany* w = static_cast<WidokPrzewijany*>(dane);
             if (w) w->zaktualizuj_pozycje_zawartosci();
         }, this);
 
-        pasek_poziomy_->model().przy_zmianie([](ModelPrzewijania*, int64_t, void* dane) {
+        pasek_poziomy_->przy_przewijaniu([](PasekPrzewijania*, int64_t, void* dane) {
             WidokPrzewijany* w = static_cast<WidokPrzewijany*>(dane);
             if (w) w->zaktualizuj_pozycje_zawartosci();
         }, this);

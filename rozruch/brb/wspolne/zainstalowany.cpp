@@ -225,6 +225,26 @@ WynikStanu rozstrzygnij_stan(const uint8_t k0b[512], const uint8_t k1b[512]) {
     return w;
 }
 
+StanAb rozstrzygnij_ab(const uint8_t k0b[512], const uint8_t k1b[512]) {
+    StanAb w;
+    brb_memset(&w, 0, sizeof(w));
+    w.kandydat = BURSZTYN_SLOT_NIEZNANY;
+    const WynikStanu s = rozstrzygnij_stan(k0b, k1b);
+    w.kopie_poprawne = s.kopie_poprawne;
+    w.blad = s.blad == BladStanu::SlotOczekujacy ? BladStanu::Brak : s.blad;
+    if (w.blad != BladStanu::Brak) return w;
+    bursztyn_rozruch_stan k0, k1;
+    brb_memcpy(&k0, k0b, sizeof(k0));
+    brb_memcpy(&k1, k1b, sizeof(k1));
+    (void)rozruch_wybierz_poprawna_kopie(&k0, &k1, &w.stan);
+    w.pierwsza_kopia = s.kopie_poprawne == 1 || (s.kopie_poprawne == 3 && int64_t(k0.generacja - k1.generacja) > 0) ? 1 : 0;
+    if (w.stan.stan_oczekujacego == BURSZTYN_STAN_OCZEKUJACY) {
+        if (w.stan.licznik_prob < w.stan.maks_prob) w.kandydat = w.stan.slot_oczekujacy;
+        else w.wyczerpany = true;
+    }
+    return w;
+}
+
 const char* opis_bledu_stanu(BladStanu b) {
     switch (b) {
         case BladStanu::Brak: return "brak bledu";

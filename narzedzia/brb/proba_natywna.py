@@ -33,10 +33,11 @@ ETAPY = (('live', 'Start systemu Live z ISO przez BPR, bez żadnego dysku'),
 PLIKI_ESP = {'/EFI/BOOT/BOOTX64.EFI', '/EFI/BURSZTYN/BRB.CFG', '/BOOT/JADRO_A.BIN'}
 
 
-def sprawdz_dysk(obraz, kat, bpr, jadro):
-    """Zainstalowany dysk bez QEMU: ESP czytana przez fsck.fat i mtools (kod niezależny od instalatora), a potem produkcyjny kod
+def sprawdz_dysk(obraz, kat, bpr, jadro, jadro_b=None):
+    """Zainstalowany dysk bez QEMU (`jadro_b`: oczekiwane jądro slotu B po aktualizacji A/B): ESP czytana przez fsck.fat i mtools (kod niezależny od instalatora), a potem produkcyjny kod
     BPR na modelu firmware. Obraz jest otwierany tylko do odczytu. Zwraca opisy wyników albo zgłasza RuntimeError."""
     env = dict(os.environ, MTOOLS_SKIP_CHECK='1', LC_ALL='C')
+    oczekiwane = PLIKI_ESP | ({'/BOOT/JADRO_B.BIN'} if jadro_b else set())
 
     def wymagaj(warunek, opis):
         if not warunek:
@@ -49,21 +50,23 @@ def sprawdz_dysk(obraz, kat, bpr, jadro):
         wymagaj(f.returncode == 0 and 'there is no' not in f.stdout, f'fsck.fat: {f.stdout}{f.stderr}')
         lista = subprocess.run(['mdir', '-/', '-b', '-i', esp, '::/'], capture_output=True, text=True, check=True, env=env).stdout
         pliki = {x[2:].upper() for x in lista.split() if not x.endswith('/')}
-        wymagaj(pliki == PLIKI_ESP, f'pliki na ESP: {sorted(pliki)}')
-        for sc in PLIKI_ESP:
+        wymagaj(pliki == oczekiwane, f'pliki na ESP: {sorted(pliki)}')
+        for sc in oczekiwane:
             subprocess.run(['mcopy', '-n', '-i', esp, f'::{sc}', t / Path(sc).name], check=True, env=env, capture_output=True)
         program, cfg = (t / 'BOOTX64.EFI').read_bytes(), (t / 'BRB.CFG').read_bytes()
         wymagaj(program == Path(bpr).read_bytes(), 'BPR na dysku różni się od BPR z ISO')
         wymagaj((t / 'JADRO_A.BIN').read_bytes() == Path(jadro).read_bytes(), 'jądro na dysku różni się od jądra z ISO')
+        wymagaj(not jadro_b or (t / 'JADRO_B.BIN').read_bytes() == Path(jadro_b).read_bytes(), 'jądro slotu B inne niż w pakiecie aktualizacji')
         wymagaj(b'GRUB' not in program and b'grub' not in cfg.lower(), 'ślad GRUB w plikach rozruchowych')
         prog = t / 'sprawdz'
         subprocess.run([os.environ.get('HOST_CXX', 'g++-13'), '-std=c++17', '-O1', '-Wall', '-Wextra', '-DBRB_TEST_HOSTA', '-I.',
                         'narzedzia/brb/sprawdz_dysk_bpr.cpp', 'rozruch/brb/uefi/cel_zainstalowany.cpp',
                         *(f'rozruch/brb/wspolne/{m}.cpp' for m in ('konfiguracja', 'zainstalowany', 'sha256', 'iso9660', 'elf64',
                           'moduly_rozruchu', 'pamiec_podstawowa', 'log_szeregowy')), '-o', prog], cwd=W.ROOT, check=True)
-        w = subprocess.run([prog, obraz, t / 'BRB.CFG', t / 'JADRO_A.BIN'], capture_output=True, text=True)
+        w = subprocess.run([prog, obraz, t / 'BRB.CFG', t / 'JADRO_A.BIN', *([t / 'JADRO_B.BIN'] if jadro_b else [])], capture_output=True, text=True)
         wymagaj(w.returncode == 0, w.stdout.strip() or w.stderr.strip())
-    return ['OK ESP: fsck.fat bez uwag, dokładnie 3 pliki (BPR, BRB.CFG, jądro), zgodne z ISO, bez GRUB', *w.stdout.strip().splitlines()]
+    return ['OK ESP: fsck.fat bez uwag, dokładnie ' + ('4 pliki (BPR, BRB.CFG, jądra A i B), zgodne z ISO i pakietem'
+            if jadro_b else '3 pliki (BPR, BRB.CFG, jądro), zgodne z ISO') + ', bez GRUB', *w.stdout.strip().splitlines()]
 
 
 def sumy_iso(iso):
@@ -171,7 +174,7 @@ def z_dysku(t, bsp):
     return {
         'BPR uruchomiony z dysku, wpis systemu zainstalowanego': '[BRB] etap 1' in t and 'rodzaj=zainstalowany' in t,
         'BPR jednoznacznie rozpoznał dysk startowy, ESP i BSP2': '[BRB] zainstalowany: cel zidentyfikowany jednoznacznie' in t,
-        'jądro z ESP zgodne ze skrótem w BRB.CFG': '[BRB] zainstalowany: skrot jadra zgodny' in t,
+        'jądro z ESP zgodne z przypiętym skrótem': '[BRB] zainstalowany: skrot jadra zgodny' in t,
         'jądro zamontowało BSP2 wskazaną przez BPR': bool(bsp) and f'bursztyn.bsp={bsp}' in t and '[BSP] Wybrano wolumin wskazany przez BPR' in t,
         'pulpit zainstalowanego systemu gotowy': all(z in t for z in W.PULPIT),
         'GRUB nie był uruchomiony': bool(t) and 'GRUB' not in t,
