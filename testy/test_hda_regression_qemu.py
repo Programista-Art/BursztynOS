@@ -19,6 +19,8 @@ import tempfile
 import time
 import wave
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import zbuduj  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / ".hda-test" / "regression-qemu"
@@ -66,22 +68,9 @@ def capture_failure(socket_path: Path, backend: str) -> None:
 
 def make_iso(kernel: Path, wallpapers: Path, destination: Path, staging: Path, timeout: float,
              *, boot_args: str = "bursztyn.test=hda-tone", log_dir: Path = OUT) -> None:
-    boot = staging / "boot"
-    (boot / "grub").mkdir(parents=True)
-    shutil.copy2(kernel, boot / "system_operacyjny.bin")
-    shutil.copy2(wallpapers, boot / "tapety.pak")
-    (boot / "grub" / "grub.cfg").write_text(
-        'set timeout=0\nset default=0\n'
-        'menuentry "Bursztyn OS explicit HDA regression" {\n'
-        '    insmod all_video\n'
-        '    set gfxmode=1920x1080x32,1280x720x32,1024x768x32,auto\n'
-        '    set gfxpayload=keep\n'
-        f'    multiboot2 /boot/system_operacyjny.bin {boot_args}\n'
-        '    module2 /boot/tapety.pak tapety.pak\n'
-        '    boot\n}\n', encoding="ascii")
-    with (log_dir / "iso-build.log").open("w") as log:
-        subprocess.run(["grub-mkrescue", "-o", str(destination), str(staging)],
-                       cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, timeout=min(45, timeout), check=True)
+    del staging, timeout
+    zbuduj(destination, kernel, [(wallpapers, "tapety.pak")], boot_args)
+    (log_dir / "iso-build.log").write_text(f"BPR (wariant testowy), parametry: {boot_args}\n")
 
 
 def validate_pcm(path: Path) -> dict:
@@ -108,7 +97,7 @@ def validate_pcm(path: Path) -> dict:
             "active_seconds": active_seconds, "peak": max(abs(s) for s in pcm)}
 
 
-def run_vm(iso: Path, backend: str, timeout: float, firmware: list[str], boot_medium: str) -> dict:
+def run_vm(iso: Path, backend: str, timeout: float, firmware: list[str]) -> dict:
     serial, errors = OUT / f"{backend}-serial.log", OUT / f"{backend}-qemu.log"
     audio = OUT / "tone.wav"
     debugcon, firmware_debug = OUT / f"{backend}-debugcon.log", OUT / f"{backend}-firmware.log"
@@ -134,11 +123,7 @@ def run_vm(iso: Path, backend: str, timeout: float, firmware: list[str], boot_me
                "-device", "virtio-keyboard-pci", "-device", "virtio-mouse-pci",
                "-no-reboot",
                "-qmp", f"unix:{qmp_path},server=on,wait=off"] + firmware
-    if boot_medium == "virtio":
-        command += ["-drive", f"id=hdaboot,file={iso},format=raw,if=none,readonly=on",
-                    "-device", "virtio-blk-pci,drive=hdaboot,disable-legacy=on,bootindex=1"]
-    else:
-        command += ["-cdrom", str(iso), "-boot", "d"]
+    command += ["-cdrom", str(iso), "-boot", "d"]
     (OUT / f"{backend}-argv.json").write_text(json.dumps(command, indent=2) + "\n")
     deadline = time.monotonic() + timeout
     evidence = ""
@@ -195,54 +180,50 @@ def main() -> int:
     parser.add_argument("--wallpapers", type=Path, default=ROOT / "tapety.pak")
     parser.add_argument("--timeout", type=float, default=120, help="Total ISO/VM wall-clock budget in seconds")
     parser.add_argument("--also-none", action="store_true", help="Repeat actual controller test with null audio backend")
-    parser.add_argument("--bios", action="store_true", help="Use legacy BIOS instead of the default production UEFI/OVMF path")
     parser.add_argument("--ovmf-mono", type=Path, help="Optional monolithic OVMF firmware override (production launcher preference)")
     parser.add_argument("--ovmf-code", type=Path, help="Optional OVMF CODE firmware override")
     parser.add_argument("--ovmf-vars", type=Path, help="Optional OVMF VARS template override; only a temporary copy is written")
-    parser.add_argument("--boot-medium", choices=("cdrom", "virtio"), default="cdrom",
-                        help="Boot temporary hybrid ISO from CD or a read-only production modern VirtIO-BLK device")
     args = parser.parse_args()
     if args.timeout < 5:
         parser.error("--timeout must allow at least 5 seconds")
-    for tool in ("qemu-system-x86_64", "grub-mkrescue"):
+    for tool in ("qemu-system-x86_64", "xorriso", "mkfs.fat", "mcopy"):
         if not shutil.which(tool):
             parser.error(f"Required executable unavailable: {tool}")
     for path in (args.kernel, args.wallpapers):
         if not path.is_file():
             parser.error(f"Build production kernel/wallpaper first; unavailable: {path}")
     code, variables, mono = None, None, args.ovmf_mono
-    if not args.bios:
-        code = args.ovmf_code
-        variables = args.ovmf_vars
-        candidates = [(Path("/usr/share/OVMF/OVMF_CODE_4M.fd"), Path("/usr/share/OVMF/OVMF_VARS_4M.fd")),
-                      (Path("/usr/share/OVMF/OVMF_CODE.fd"), Path("/usr/share/OVMF/OVMF_VARS.fd")),
-                      (Path("/usr/share/edk2/x64/OVMF_CODE.fd"), Path("/usr/share/edk2/x64/OVMF_VARS.fd"))]
-        if bool(code) != bool(variables):
-            parser.error("Provide both --ovmf-code and --ovmf-vars together")
-        if mono and code:
-            parser.error("Use either monolithic OVMF or separate CODE/VARS firmware")
-        if not mono and not code:
-            for candidate in (Path("/usr/share/ovmf/OVMF.fd"), Path("/usr/share/OVMF/OVMF.fd"), Path("/usr/share/qemu/OVMF.fd")):
-                if candidate.is_file():
-                    mono = candidate
-                    break
-        if not mono and not code:
-            for candidate_code, candidate_vars in candidates:
-                if candidate_code.is_file() and candidate_vars.is_file():
-                    code, variables = candidate_code, candidate_vars
-                    break
-        if mono and not mono.is_file():
-            parser.error(f"Monolithic OVMF firmware unavailable: {mono}")
-        if not mono and (not code or not variables or not code.is_file() or not variables.is_file()):
-            parser.error("Complete OVMF CODE/VARS firmware unavailable; supply overrides or use --bios")
+    code = args.ovmf_code
+    variables = args.ovmf_vars
+    candidates = [(Path("/usr/share/OVMF/OVMF_CODE_4M.fd"), Path("/usr/share/OVMF/OVMF_VARS_4M.fd")),
+                  (Path("/usr/share/OVMF/OVMF_CODE.fd"), Path("/usr/share/OVMF/OVMF_VARS.fd")),
+                  (Path("/usr/share/edk2/x64/OVMF_CODE.fd"), Path("/usr/share/edk2/x64/OVMF_VARS.fd"))]
+    if bool(code) != bool(variables):
+        parser.error("Provide both --ovmf-code and --ovmf-vars together")
+    if mono and code:
+        parser.error("Use either monolithic OVMF or separate CODE/VARS firmware")
+    if not mono and not code:
+        for candidate in (Path("/usr/share/ovmf/OVMF.fd"), Path("/usr/share/OVMF/OVMF.fd"), Path("/usr/share/qemu/OVMF.fd")):
+            if candidate.is_file():
+                mono = candidate
+                break
+    if not mono and not code:
+        for candidate_code, candidate_vars in candidates:
+            if candidate_code.is_file() and candidate_vars.is_file():
+                code, variables = candidate_code, candidate_vars
+                break
+    if mono and not mono.is_file():
+        parser.error(f"Monolithic OVMF firmware unavailable: {mono}")
+    if not mono and (not code or not variables or not code.is_file() or not variables.is_file()):
+        parser.error("Complete OVMF CODE/VARS firmware unavailable; supply overrides")
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "result.json").unlink(missing_ok=True)
     (OUT / "last-error.txt").unlink(missing_ok=True)
     metadata = {"kernel": str(args.kernel.resolve()),
                 "kernel_sha256": hashlib.sha256(args.kernel.read_bytes()).hexdigest(),
                 "qemu": subprocess.check_output(["qemu-system-x86_64", "--version"], text=True).splitlines()[0],
-                "firmware": "BIOS" if args.bios else str(mono or code),
-                "boot_medium": args.boot_medium,
+                "firmware": str(mono or code),
+                "boot_medium": "cdrom",
                 "disk_attached": False, "results": []}
     (OUT / "launch.json").write_text(json.dumps(metadata, indent=2) + "\n")
     finish_by = time.monotonic() + args.timeout
@@ -251,18 +232,18 @@ def main() -> int:
         iso = temp / "hda-regression.iso"
         make_iso(args.kernel, args.wallpapers, iso, temp / "staging", args.timeout)
         firmware = []
-        if not args.bios and mono:
+        if mono:
             firmware = ["-bios", str(mono)]
-        elif not args.bios:
+        else:
             runtime_vars = temp / "OVMF_VARS.fd"
             shutil.copy2(variables, runtime_vars)
             firmware = ["-drive", f"if=pflash,format=raw,readonly=on,file={code}",
                         "-drive", f"if=pflash,format=raw,file={runtime_vars}"]
-        metadata["results"].append(run_vm(iso, "wav", max(0, finish_by - time.monotonic()), firmware, args.boot_medium))
+        metadata["results"].append(run_vm(iso, "wav", max(0, finish_by - time.monotonic()), firmware))
         if args.also_none:
-            if not args.bios and not mono:
+            if not mono:
                 shutil.copy2(variables, runtime_vars)
-            metadata["results"].append(run_vm(iso, "none", max(0, finish_by - time.monotonic()), firmware, args.boot_medium))
+            metadata["results"].append(run_vm(iso, "none", max(0, finish_by - time.monotonic()), firmware))
     (OUT / "result.json").write_text(json.dumps(metadata, indent=2) + "\n")
     return 0
 

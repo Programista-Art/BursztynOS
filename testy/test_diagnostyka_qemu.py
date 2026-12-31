@@ -6,6 +6,7 @@ QMP supplies real input; memory observations are read-only test evidence.
 import argparse,hashlib,json,re,shutil,struct,subprocess,tempfile,time
 from pathlib import Path
 from test_hda_regression_qemu import Qmp
+from iso_testowe import przesuniecie_jadra, zbuduj  # test_hda_regression_qemu dodaje narzedzia/brb do sys.path
 ROOT=Path(__file__).resolve().parents[1]
 def read_psf_file(image,path):
  """Read-only test observer for bounded direct-block diagnostic files."""
@@ -63,13 +64,8 @@ def main():
   return int(match[1],16)
  xaddr,yaddr=symbol('mysz_x'),symbol('mysz_y')
  with tempfile.TemporaryDirectory(prefix='bursztyn-diag-') as temp:
-  temp=Path(temp);boot=temp/'staging/boot';(boot/'grub').mkdir(parents=True)
-  shutil.copy2(kernel,boot/'system_operacyjny.bin')
-  if not args.no_wallpapers:shutil.copy2(ROOT/'tapety.pak',boot/'tapety.pak')
-  extra=' bursztyn.installed=1 bursztyn.slot=A' if args.installed_fixture else ''
-  (boot/'grub/grub.cfg').write_text('set timeout=0\nset default=0\nmenuentry "Diagnostics regression" {\ninsmod all_video\nset gfxmode=1920x1080x32,1280x720x32,auto\nset gfxpayload=keep\nmultiboot2 /boot/system_operacyjny.bin'+extra+'\n'+('' if args.no_wallpapers else 'module2 /boot/tapety.pak tapety.pak\n')+'boot\n}\n')
-  iso=temp/'diag.iso'
-  with (out/'iso-build.log').open('w') as log:subprocess.run(['grub-mkrescue','-o',str(iso),str(boot.parent)],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=45)
+  temp=Path(temp);iso=temp/'diag.iso'
+  zbuduj(iso,kernel,[] if args.no_wallpapers else [(ROOT/'tapety.pak','tapety.pak')],'bursztyn.installed=1 bursztyn.slot=A' if args.installed_fixture else '')
   disk=None
   if args.installed_fixture:
    source=args.installed_fixture.resolve()
@@ -82,7 +78,7 @@ def main():
   cmd=['qemu-system-x86_64','-machine',machine,'-accel','tcg','-cpu','max','-smp','1','-m','2048',
    '-bios','/usr/share/ovmf/OVMF.fd','-display','none','-serial','file:'+str(serial),'-no-reboot',
    '-qmp',f'unix:{sock},server=on,wait=off','-vga','none','-device','virtio-vga,disable-legacy=on,xres=1280,yres=720',
-   '-drive',f'file={iso},id=boot,if=none,format=raw,readonly=on','-device','virtio-blk-pci,drive=boot,disable-legacy=on,bootindex=1',
+   '-cdrom',str(iso),'-boot','d',
    '-device','qemu-xhci,id=usb0','-device','qemu-xhci,id=usb1','-device','usb-kbd,bus=usb0.0','-device','usb-mouse,bus=usb1.0',
    '-audiodev','none,id=snd','-device','intel-hda','-device','hda-output,audiodev=snd',
    '-netdev','user,id=n1','-device','virtio-net-pci,netdev=n1,disable-legacy=on']
@@ -112,9 +108,10 @@ def main():
     mice=q.call('query-mice')['return'];mouse=next(m for m in mice if 'USB' in m['name'] or 'HID' in m['name'])
     q.call('human-monitor-command',{'command-line':f'mouse_set {mouse["index"]}'})
     def hmp(cmd):return q.call('human-monitor-command',{'command-line':cmd}).get('return','')
+    delta=przesuniecie_jadra(text())
     def position():
      values=[]
-     for a in (xaddr,yaddr):
+     for a in (xaddr+delta,yaddr+delta):
       m=re.search(r':\s*0x([0-9a-fA-F]+)',hmp(f'xp /1wx 0x{a:x}'))
       if not m:raise RuntimeError('Cannot observe cursor')
       values.append(int(m[1],16))

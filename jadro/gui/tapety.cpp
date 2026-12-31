@@ -105,7 +105,7 @@ bool znajdz_modul_tapet(uint64_t mbi, ModulMB2* wynik) {
             const uint32_t mod_start = *reinterpret_cast<const uint32_t*>(mbi + off + 8);
             const uint32_t mod_end   = *reinterpret_cast<const uint32_t*>(mbi + off + 12);
             const char* cmdline = reinterpret_cast<const char*>(mbi + off + 16);
-            // Multiboot2 nie wymaga adresu >= 1 MiB. Maly pakiet GRUB moze
+            // Multiboot2 nie wymaga adresu >= 1 MiB. Maly pakiet program rozruchowy moze
             // legalnie umiescic w niskiej pamieci; PMM rezerwuje zakres z tagu.
             if (mod_start != 0 && mod_end > mod_start) {
                 const uint64_t start64 = static_cast<uint64_t>(mod_start);

@@ -101,7 +101,7 @@ def przygotuj(_):
     import zbuduj_iso_brb6 as Z
     os.environ.update(MUZYKA_W_ISO='0', BURSZTYN_SETTINGS_BINARY=str(W.WORK / 'ustawienia.bin'))
     sys.argv = ['zbuduj_iso_brb6.py', '--brb', str(W.EFI), '--jadro', str(JADRA / f'{BAZA}.bin'), '--tapety', str(W.WORK / 'tapety.pak'),
-                '--instalator-natywny', '--katalog', str(p), '--iso', str(p / ISO),
+                '--katalog', str(p), '--iso', str(p / ISO),
                 '--epoka', str(json.loads(W.MANIFEST.read_text())['epoka']), '--cfg-dodatkowe=--interfejs=auto']
     Z.main()
     opis = P.wymagaj_rozruchu(p / ISO, p)
@@ -296,7 +296,6 @@ def kolejno(t, *znaczniki):
     return True
 
 
-BEZ_GRUB = '[INSTALL] BOOT PAYLOAD: BPR (natywny, bez GRUB), SHA-256 BPR i jadra zgodne z manifestem.'   # jedyne zdanie systemu z tym słowem
 AWARIA = '[TEST] Kontrolowana awaria przed potwierdzeniem slotu.'
 SKOK, KONTRAKT = '[BRB] 4C skok: wejscie_jadra64', '[ROZRUCH] Wejscie natywne 64-bit: kontrakt przyjety.'
 Z_JADRA = ('[WEJSCIE64]', '[ROZRUCH]', '[VMM]', '[SYSTEM]', SRODKI)
@@ -315,7 +314,7 @@ def ocen_starty(t):
     for i, s in enumerate(starty, 1):
         wiersze = [re.sub(r'\x1b\[[0-9;=]*[A-Za-z]', '', x).strip() for x in s.splitlines()]
         w = lambda x: wady.append(f'start {i}: {x}')
-        obce = [x for x in wiersze if 'grub' in x.lower() and x != BEZ_GRUB]
+        obce = [x for x in wiersze if 'grub' in x.lower()]
         if obce:
             w(f'ślad GRUB: {obce[0][:120]}')
         for x in wiersze:

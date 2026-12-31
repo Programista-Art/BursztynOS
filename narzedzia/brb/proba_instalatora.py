@@ -36,7 +36,9 @@ if os.environ.get('BURSZTYN_ETAP_PLIKI_TESTOWE'):      # krok pakowania w stagin
         nazwa = f'PLAN_TEST_{i + 1:02}.TXT'
         (cel / nazwa).write_text(tresc(i))
         moduly += f'    module2 /czcionki/ttf/{nazwa} bsf/{nazwa}\n'
-    cfg = Path(sys.argv[1]) / 'boot/grub/grub.cfg'
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from inwentarz_modulow import INWENTARZ
+    cfg = Path(sys.argv[1]) / INWENTARZ
     live, znacznik, instalator = cfg.read_text().partition('menuentry "Bursztyn OS Instalator"')
     instalator, n = re.subn(r'(?m)^([ \t]*)boot[ \t]*$', lambda m: moduly + m.group(1) + 'boot', instalator)
     if n != 1:
@@ -119,7 +121,7 @@ def przygotuj(o):
     epoka = json.loads(W.MANIFEST.read_text())['epoka']
     iso = proba / 'BursztynOS-TEST-INSTALATORA.iso'
     sys.argv = ['zbuduj_iso_brb6.py', '--brb', str(W.EFI), '--jadro', str(W.PUBLIC), '--tapety', str(W.WORK / 'tapety.pak'),
-                '--instalator-natywny', '--katalog', str(proba), '--iso', str(iso),
+                '--katalog', str(proba), '--iso', str(iso),
                 '--epoka', str(epoka), '--cfg-dodatkowe=--interfejs=auto']   # menu jak w głównym ISO
     Z.main()
     os.environ.pop('BURSZTYN_ETAP_PLIKI_TESTOWE')

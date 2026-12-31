@@ -24,8 +24,8 @@
  * Polityka: parametry z listy dozwolonych (nazwa i wartosc dokladnie, wg rodzaju wpisu); bursztyn.install=1 wymagany
  * w instalatorze i zakazany gdzie indziej; moduly opcjonalne wylacznie zdjecia.pak / muzyka.pak / test8k.bmp; wpisy
  * system/instalator musza zawierac wymagane zasoby Live (tapety.pak, bsf-settings, >= 1 czcionka bsf/), instalator
- * dodatkowo installer.kernel oraz installer.efi (starszy ladunek GRUB) ALBO installer.brb i installer.manifest
- * (instalacja natywna BPR) - poprawna skladniowo konfiguracja nie moze ich pominac ani oslabic.
+ * dodatkowo installer.kernel, installer.brb i installer.manifest (instalacja natywna BPR); inny ladunek rozruchowy (installer.efi)
+ * jest odrzucany - poprawna skladniowo konfiguracja nie moze ich pominac ani oslabic.
  */
 #ifndef BRB_KONFIGURACJA_H
 #define BRB_KONFIGURACJA_H

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Native mouse-pipeline verification on the real Bursztyn OS ISO.
 
-Boots the exact `make runuefi` argv (taken from `make -s runuefi-argv`), with
+Boots the exact `make runuefi` argv (taken from `make -s runuefi-virtio-argv`), with
 only host-side substitutions: `-display none` (or --display), serial to a
 file, a local QMP socket, `-snapshot` (the virtual disk is never written) and
 `-audiodev none`. Pointer input is injected at QEMU's input layer through QMP
@@ -42,7 +42,7 @@ ABS_MAX = 0x7FFF  # QEMU INPUT_EVENT_ABS_MAX (virtio-tablet / usb-tablet)
 
 
 def runuefi_argv(root):
-    data = json.loads(subprocess.check_output(['make', '-s', 'runuefi-argv'], cwd=root, text=True))
+    data = json.loads(subprocess.check_output(['make', '-s', 'runuefi-virtio-argv'], cwd=root, text=True))
     return data['argv']
 
 

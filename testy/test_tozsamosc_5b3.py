@@ -21,7 +21,7 @@ def test_packaging_guard():
     guard = ROOT / 'narzedzia/sprawdz_zaufanie_tozsamosci.py'
     # 1. Positive: real ordinary kernel + dev ISO MUST pass
     r = run([sys.executable, guard, '--kernel', ROOT / 'system_operacyjny.bin',
-             '--iso', ROOT / 'BursztynOS-dev.iso'], capture_output=True, text=True)
+             '--iso', ROOT / 'BursztynOS-BRB-Live-DEV.iso'], capture_output=True, text=True)
     assert '[TRUST GUARD PASS]' in r.stdout, r.stdout
     # 2. Negative: synthetic kernel containing historical test RSA modulus N MUST fail
     pub = serialization.load_pem_public_key((ROOT / 'narzedzia/aktualizacje/klucz-testowy-publiczny.pem').read_bytes())

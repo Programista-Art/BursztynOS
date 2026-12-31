@@ -3,8 +3,9 @@
 Wersja dokumentu: 1.0 (Faza 1, szkic do zatwierdzenia). Status: **[PROJEKT]**, oparty na audycie
 `audyt-rozruchu.md` (commit `99046a7`, gałąź `feature/bootloader`).
 
-> **BRB nie jest zaimplementowany.** Ten dokument i pozostałe pliki `docs/brb/` opisują projekt.
-> Produkcyjny rozruch nadal korzysta z GNU GRUB i pozostanie bez zmian do jawnej decyzji o migracji.
+> **Stan od 2026-12-29:** ścieżka UEFI jest zaimplementowana i jest jedynym rozruchem produkcyjnym; GRUB wycofano
+> (`bpr-grub-decommission.md`). Ścieżka Legacy BIOS nie istnieje. Poniższy tekst to projekt z Fazy 1: zdania o GRUB, `BursztynOS.iso`
+> i N-07 opisują stan sprzed wycofania.
 
 ## Spis dokumentów
 

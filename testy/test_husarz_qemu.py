@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 from PIL import Image, ImageChops
 from test_hda_regression_qemu import Qmp
+from iso_testowe import przesuniecie_jadra, z_drzewa, zbuduj  # test_hda_regression_qemu dodaje narzedzia/brb do sys.path
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'narzedzia/fixtures/husarz'
@@ -34,8 +35,7 @@ FIXTURES = ROOT / 'narzedzia/fixtures/husarz'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--bios',action='store_true',help='Boot the production ISO through SeaBIOS and its CD boot path')
-    parser.add_argument('--iso', type=Path, default=ROOT / 'BursztynOS.iso')
+    parser.add_argument('--iso', type=Path, default=ROOT / 'BursztynOS-BRB-Live-DEV.iso')
     parser.add_argument('--kernel', type=Path, default=ROOT / 'system_operacyjny.bin', help='Matching unmodified kernel ELF for symbol observation and artifact hashing')
     parser.add_argument('--installed-disk',type=Path,help='Private disposable .bsf-test/*.img; disk-only font persistence test')
     parser.add_argument('--expected-font-size',type=int,help='Assert restored native config before changing anything')
@@ -169,31 +169,24 @@ def main():
     kernel = args.fault_probe.resolve() if args.fault_probe else args.kernel.resolve()
     if args.fault_probe:
         temporary_iso = tempfile.TemporaryDirectory(prefix='husarz-user-fault-')
-        staging = Path(temporary_iso.name) / 'staging'
-        boot = staging / 'boot'
-        (boot / 'grub').mkdir(parents=True)
-        shutil.copy2(kernel, boot / 'system_operacyjny.bin')
-        (boot/'grub/grub.cfg').write_text('set timeout=0\nset default=0\nmenuentry "User fault isolation" {\ninsmod all_video\nset gfxmode=1920x1080x32,1280x720x32,auto\nset gfxpayload=keep\nmultiboot2 /boot/system_operacyjny.bin\nboot\n}\n')
         args.iso = Path(temporary_iso.name)/'probe.iso'
-        with (out/'iso-build.log').open('w') as iso_log:
-            subprocess.run(['grub-mkrescue','-o',str(args.iso),str(staging)],stdout=iso_log,stderr=subprocess.STDOUT,check=True,timeout=45)
+        zbuduj(args.iso, kernel)
     elif args.font_fallback_only:
         temporary_iso=tempfile.TemporaryDirectory(prefix='bsf-corrupt-fonts-')
         staging=Path(temporary_iso.name)/'staging'
         shutil.copytree(ROOT/'isodir',staging)
-        shutil.copy2(kernel,staging/'boot/system_operacyjny.bin')
         for font in (staging/'czcionki/ttf').iterdir():
             if font.suffix.lower()=='.ttf':font.write_bytes(b'INVALID-TRUETYPE'*3)
         args.iso=Path(temporary_iso.name)/'fallback.iso'
-        with (out/'iso-build.log').open('w') as iso_log:
-            subprocess.run(['grub-mkrescue','-o',str(args.iso),str(staging)],stdout=iso_log,stderr=subprocess.STDOUT,check=True,timeout=45)
+        z_drzewa(args.iso,staging,jadro=kernel)
     symbols = subprocess.check_output(['nm', '-C', str(kernel)], text=True)
+    kernel_shift = 0  # set from the BPR serial log once the desktop is ready
 
     def symbol(name):
         m = re.search(r'^([0-9a-f]+) [bBdD] ' + re.escape(name) + r'$', symbols, re.M)
         if not m:
             raise RuntimeError('Missing cursor observer ' + name)
-        return int(m[1], 16)
+        return int(m[1], 16) + kernel_shift
 
     cursor_addresses = [symbol('mysz_x'), symbol('mysz_y')]
     tick_address = symbol('licznik_tykniec_zegara')
@@ -203,20 +196,11 @@ def main():
            '-smp', '1', '-m', '2048', '-bios', '/usr/share/ovmf/OVMF.fd', '-display', 'none',
            '-serial', 'file:' + str(serial), '-no-reboot', '-qmp', f'unix:{sock},server=on,wait=off',
            '-vga', 'none', '-device', 'virtio-vga,disable-legacy=on,xres=1280,yres=720',
-           '-drive', f'file={args.iso.resolve()},id=boot,if=none,format=raw,readonly=on',
-           '-device', 'virtio-blk-pci,drive=boot,disable-legacy=on,bootindex=1',
+           '-drive', f'file={args.iso.resolve()},id=boot,if=none,media=cdrom,format=raw,readonly=on',
+           '-device', 'ide-cd,drive=boot,bus=ide.0,bootindex=1',
            '-device', 'qemu-xhci,id=usb', '-device', 'usb-kbd,bus=usb.0', '-device', 'usb-mouse,bus=usb.0',
            '-audiodev', 'none,id=snd', '-device', 'intel-hda', '-device', 'hda-output,audiodev=snd',
            '-netdev', 'user,id=n1,guestfwd=tcp:10.0.2.100:80-cmd:' + bridge_command + ',guestfwd=tcp:10.0.2.101:80-cmd:' + bridge_command, '-device', 'virtio-net-pci,netdev=n1,disable-legacy=on']
-    if args.bios:
-        if args.installed_disk:raise RuntimeError('Installed fixture uses the UEFI installer')
-        index=cmd.index('-bios');del cmd[index:index+2]
-        index=cmd.index(f'file={args.iso.resolve()},id=boot,if=none,format=raw,readonly=on')
-        del cmd[index-1:index+1]
-        index=cmd.index('virtio-blk-pci,drive=boot,disable-legacy=on,bootindex=1');del cmd[index-1:index+1]
-        index=cmd.index('virtio-vga,disable-legacy=on,xres=1280,yres=720');del cmd[index-1:index+1]
-        cmd[cmd.index('none',cmd.index('-vga'))]='std'
-        cmd+=['-global','VGA.vgamem_mb=64','-cdrom',str(args.iso.resolve()),'-boot','d']
     if args.display_geometry_only and args.display_input!='usb':
         device_index=cmd.index('usb-mouse,bus=usb.0')
         if args.display_input=='virtio':cmd[device_index]='virtio-mouse-pci,disable-legacy=on'
@@ -227,13 +211,14 @@ def main():
         disk=args.installed_disk.resolve()
         if not disk.is_relative_to((ROOT/'.bsf-test').resolve()) or disk.suffix!='.img' or not disk.is_file():
             raise RuntimeError('Installed font test requires a disposable .bsf-test/*.img')
-        index=cmd.index(f'file={args.iso.resolve()},id=boot,if=none,format=raw,readonly=on')
+        index=cmd.index(f'file={args.iso.resolve()},id=boot,if=none,media=cdrom,format=raw,readonly=on')
         cmd[index]=f'file={disk},id=boot,if=none,format=raw'
+        cmd[cmd.index('ide-cd,drive=boot,bus=ide.0,bootindex=1')]='virtio-blk-pci,drive=boot,disable-legacy=on,bootindex=1'
     q = None
     vm = None
     deadline = time.monotonic() + args.timeout
     frame = {'x': 100, 'y': 100, 'w': 800, 'h': 550}
-    result = {'boot_environment':'BIOS' if args.bios else 'UEFI'}
+    result = {'boot_environment':'UEFI'}
     with (out / 'qemu.log').open('w') as log:
         try:
             vm = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
@@ -268,6 +253,9 @@ def main():
             wait(lambda: all('role=' + role + ' result=interrupt IN armed' in health()
                              for role in (('boot-keyboard',) if args.display_geometry_only and args.display_input!='usb' else ('boot-keyboard', 'boot-mouse'))),
                  'USB keyboard and mouse interrupt endpoints ready')
+            kernel_shift = przesuniecie_jadra(health())
+            cursor_addresses = [symbol('mysz_x'), symbol('mysz_y')]
+            tick_address = symbol('licznik_tykniec_zegara')
             q = Qmp(sock)
             # TCG screenshot encoding can exceed the shared client's 3s default.
             q.socket.settimeout(15)

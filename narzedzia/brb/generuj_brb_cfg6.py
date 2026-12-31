@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Faza 6: deterministyczny generator BRB.CFG w PELNYM formacie ([globalne] + [wpis]) z inwentarza modulow.
 
-Inwentarz: plik grub.cfg ze stagingu wytworzonego przez PRODUKCYJNE skrypty pakujace (package_bsf.py,
+Inwentarz: plik boot/moduly.cfg ze stagingu wytworzonego przez PRODUKCYJNE skrypty pakujace (package_bsf.py,
 package_desktop_images.py, package_galeria.py, package_muzyka.py) na szablonie dwoch wpisow (Live, Instalator) -
 czyli dokladnie ta sama lista module2 co w produkcyjnym ISO (bez zgadywania nazw). Generator:
   - zamienia sciezki ISO na nazwy przestrzeni podstawowej ISO 9660 (d-znaki: wielkie litery, '-' -> '_'),
@@ -9,7 +9,7 @@ czyli dokladnie ta sama lista module2 co w produkcyjnym ISO (bez zgadywania nazw
   - oznacza jako opcjonalne WYLACZNIE zdjecia.pak / muzyka.pak / test8k.bmp (polityka BRB),
   - generuje parametry z listy dozwolonych (refresh/video; instalator: bursztyn.install=1),
   - zapisuje tez mape sciezek (zrodlo stagingu -> sciezka ISO) dla buildera ISO.
-Uzycie: generuj_brb_cfg6.py --inwentarz STAGE/boot/grub/grub.cfg --wyjscie BRB.CFG --mapa MAPA.tsv [--wideo ... --odswiezanie ...]
+Uzycie: generuj_brb_cfg6.py --inwentarz STAGE/boot/moduly.cfg --wyjscie BRB.CFG --mapa MAPA.tsv [--wideo ... --odswiezanie ...]
 """
 import argparse
 import re

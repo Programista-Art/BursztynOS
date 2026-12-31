@@ -36,7 +36,7 @@ struct TrybGop {
 };
 
 struct PreferencjeGrafiki {
-    uint32_t szerokosc;       // 1280 (gfxmode produkcyjnego grub.cfg)
+    uint32_t szerokosc;       // 1280 (domyslny tryb ISO)
     uint32_t wysokosc;        // 720
     uint32_t maks_szerokosc;  // 1920
     uint32_t maks_wysokosc;   // 1080

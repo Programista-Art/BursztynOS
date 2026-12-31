@@ -10,7 +10,7 @@
 
 namespace obrazy_startowe {
 
-// Exact module labels (GRUB `module2 <path> <label>`); compared exactly.
+// Exact module labels (Multiboot2 module tag string); compared exactly.
 constexpr const char* EtykietaTest = "pulpit/test.bmp";
 constexpr const char* EtykietaTest1 = "pulpit/test1.bmp";
 constexpr const char* SciezkaTest = "/uzytkownicy/Pulpit/test.bmp";
@@ -38,7 +38,7 @@ inline uint16_t le16(const uint8_t* p) {
     return uint16_t(p[0] | (p[1] << 8));
 }
 
-// `start`/`koniec` are the module's physical bounds as reported by GRUB;
+// `start`/`koniec` are the module's physical bounds as reported by the boot loader;
 // `dane` points at the (identity-mapped) bytes and is only dereferenced
 // after the range and minimum size are proven.
 inline Wynik sprawdz_bmp(const uint8_t* dane, uint64_t start, uint64_t koniec) {

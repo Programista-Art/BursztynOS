@@ -14,10 +14,13 @@ import shutil
 import struct
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "narzedzia/brb"))
+from iso_testowe import przesuniecie_jadra, z_drzewa  # noqa: E402
 
 def sha(path):
     h = hashlib.sha256()
@@ -198,13 +201,18 @@ class Guest:
         if self.qmp_path.exists(): self.qmp_path.unlink()
 
 def installer_iso(d, source_tree=None):
+    # Jeden wpis: Instalator z drzewa plikow ISO (make drzewo-testowe), produkcyjny ladunek BPR.
     tree=d/'iso';shutil.copytree(source_tree or ROOT/'isodir',tree)
-    cfg=tree/'boot/grub/grub.cfg';text=cfg.read_text()
-    text=text.replace('set default=0','set default=3').replace('set timeout=3','set timeout=0')
-    cfg.write_text(text)
     iso=d/'installer.iso'
-    with (d/'mkrescue.log').open('wb') as log:subprocess.run(['grub-mkrescue','-o',str(iso),str(tree)],stdout=log,stderr=log,check=True)
+    z_drzewa(iso,tree,rodzaj='instalator')
     return iso
+
+def przelicz_symbole(g):
+    """BPR umieszcza jadro w wolnym miejscu pamieci; Qmp czyta symbole poleceniem xp, wiec potrzebuje adresow fizycznych."""
+    delta=przesuniecie_jadra(g.wait('[INSTALL] Installer mode ready'))
+    symbol=g.q.symbol
+    g.q.symbol=lambda name:symbol(name)+delta
+    g.q.tick_address+=delta
 
 def install(g,target,sentinel,before_target,before_sentinel):
     # Czysty start TCG obejmuje przygotowanie zasobow live w RAM i na
@@ -236,7 +244,7 @@ def install(g,target,sentinel,before_target,before_sentinel):
         if wizard is None:time.sleep(.1)
     if wizard is None:raise RuntimeError('Native installer Wizard not found')
     # The wizard window is centred; coordinates below are for 1280x720. OVMF
-    # may hand GRUB a different GOP mode (e.g. 1920x1080 despite gfxmode), so
+    # may hand BPR a different GOP mode (e.g. 1920x1080 despite gfxmode), so
     # shift every click by the centring offset of the actual boot mode.
     mode=re.search(r'\[EKRAN INIT\] boot=(\d+)x(\d+)',(g.dir/'serial.log').read_text(errors='replace'))
     ox,oy=((int(mode.group(1))-1280)//2,(int(mode.group(2))-720)//2) if mode else (0,0)
@@ -313,7 +321,9 @@ def main():
         return
     for name in ['blank','reinstall']:
         g=Guest(d/name,target,sentinel,iso)
-        try:install(g,target,sentinel,target_hash,sentinel_hash)
+        try:
+            przelicz_symbole(g)
+            install(g,target,sentinel,target_hash,sentinel_hash)
         finally:g.close()
         assert sha(sentinel)==sentinel_hash,'Other disk changed'
         print(f'{name}: guest GUI install PASS; second-disk SHA256 unchanged',flush=True)
@@ -327,12 +337,9 @@ def main():
         target_hash=target_fingerprint(target)
         assert sha(sentinel)==sentinel_hash
         print(f'{name}: UEFI disk-only boot PASS (ISO removed)',flush=True)
-    g=Guest(d/'usb',target,sentinel,iso,usb=True)
-    try:g.wait('[INSTALL] Installer mode ready');time.sleep(2);g.q.screenshot(g.dir/'usb-installer.png')
-    finally:g.close()
-    assert sha(sentinel)==sentinel_hash and target_fingerprint(target)==target_hash
-    print('Hybrid ISO as USB mass-storage image: UEFI guest boot PASS; 0 target writes',flush=True)
-    (d/'result.json').write_text(json.dumps({'blank':True,'reinstall':True,'disk_only':True,'usb':True,'sentinel_sha256':sentinel_hash,'hardware':'NOT MANUALLY VERIFIED ON REAL HARDWARE'},indent=2))
+    # ISO z BPR nie jest hybrydowe (brak tablicy partycji): start jako obraz USB nie jest obslugiwany i nie jest sprawdzany.
+    print('USB image boot: NOT SUPPORTED by the BPR ISO, not tested',flush=True)
+    (d/'result.json').write_text(json.dumps({'blank':True,'reinstall':True,'disk_only':True,'usb':'NOT SUPPORTED','sentinel_sha256':sentinel_hash,'hardware':'NOT MANUALLY VERIFIED ON REAL HARDWARE'},indent=2))
     print('AUTOMATED GUEST INSTALL TEST PASS; NOT MANUALLY VERIFIED ON REAL HARDWARE',flush=True)
 
 if __name__=='__main__':main()

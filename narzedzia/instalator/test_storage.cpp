@@ -355,6 +355,13 @@ static void native_move_cases() {
     printf("Native directory/file move: %u assertions PASS (RAM)\n",checks-start);
 }
 
+// Caly zapis ESP naraz, tak jak robia to kroki instalatora.
+static bool zapisz_esp(const Partition& p, BootFile bpr, BootFile jadro, BootFile cfg) {
+    FatInstallState s{};
+    if (!fat_install_start_natywny(p, bpr, jadro, cfg, &s)) return false;
+    while (!s.complete) if (!fat_install_step(&s)) return false;
+    return true;
+}
 int main(){
     CHECK(!instalator_potwierdzenie_poprawne("",16));
     CHECK(!instalator_potwierdzenie_poprawne("B",16));
@@ -421,10 +428,10 @@ int main(){
     Partition overflow{&disk.dev,UINT64_MAX-5,16};CHECK(!write(overflow,0,1,buf));CHECK(disk.calls==before);
     Layout invalid=l;invalid.bsp.start=UINT64_MAX;CHECK(!gpt_write(&disk.dev,invalid,uuid));CHECK(disk.calls==before);
     BootFile f{buf,4096};Partition missing=l.esp;missing.count=8192;
-    CHECK(!fat_install(missing,f,f,f));CHECK(!fat_install(l.esp,{},f,f));CHECK(disk.calls==before);
-    disk.fail_after=disk.calls;CHECK(!fat_install(l.esp,f,f,f));disk.fail_after=UINT64_MAX;
+    CHECK(!zapisz_esp(missing,f,f,f));CHECK(!zapisz_esp(l.esp,{},f,f));CHECK(disk.calls==before);
+    disk.fail_after=disk.calls;CHECK(!zapisz_esp(l.esp,f,f,f));disk.fail_after=UINT64_MAX;
     FatInstallState fat_state{};
-    CHECK(fat_install_start(l.esp,f,f,f,&fat_state));CHECK(fat_state.total_units>100);
+    CHECK(fat_install_start_natywny(l.esp,f,f,f,&fat_state));CHECK(fat_state.total_units>100);
     uint32_t fat_poprzednio=0;
     while(!fat_state.complete){
         CHECK(fat_install_step(&fat_state));
@@ -433,7 +440,7 @@ int main(){
         fat_poprzednio=fat_state.completed_units;
     }
     CHECK(fat_state.completed_units==fat_state.total_units);
-    CHECK(fat_install(l.esp,f,f,f));CHECK(disk.data[l.esp.start][82]=='F');
+    CHECK(zapisz_esp(l.esp,f,f,f));CHECK(disk.data[l.esp.start][82]=='F');
     CHECK(gpt_write(&disk.dev,l,uuid));CHECK(gpt_read(&disk.dev,&t)); // reinstall GPT
     // Exact production BSP2 formatting, with sentinels immediately outside partition.
     auto&left=disk.data[l.bsp.start-1];left.fill(0xA7);auto&right=disk.data[l.bsp.start+l.bsp.count];right.fill(0x5D);
@@ -497,20 +504,9 @@ int main(){
     CHECK(rozmiar_pliku("/system")==0); // no stale metadata after reinstall
     CHECK(utworz_plik("/bad"));disk.fail_after=disk.calls;CHECK(!zapisz_do_pliku("/bad",bytes.data(),bytes.size()));disk.fail_after=UINT64_MAX;
 
-    // Testy A/B: uklad ESP, jadro B, grubenv i sektory stanu rozruchu
+    // Testy A/B: natywna ESP, jadro B i sektory stanu rozruchu
     disk.low=0; disk.high=UINT64_MAX;
-    EspLayout el{};
-    CHECK(esp_odczytaj_uklad(l.esp, &el));
-    CHECK(el.jadro_a_lba > l.esp.start && el.jadro_b_lba > el.jadro_a_lba);
-    CHECK(el.grubenv_lba > el.jadro_b_lba);
-
-    char potw[16]{}, oczek[16]{}; uint32_t proby = 99;
-    CHECK(esp_odczytaj_grubenv(l.esp, potw, oczek, &proby));
-    CHECK(potw[0] == 'A' && std::strcmp(oczek, "BRAK") == 0 && proby == 0);
-
-    CHECK(esp_zapisz_grubenv(l.esp, "A", "B", 1));
-    CHECK(esp_odczytaj_grubenv(l.esp, potw, oczek, &proby));
-    CHECK(potw[0] == 'A' && std::strcmp(oczek, "B") == 0 && proby == 1);
+    CHECK(esp_natywny(l.esp) && esp_natywny_ab(l.esp, 0) && !esp_natywny_ab(l.esp, 1));
 
     std::vector<uint8_t> new_kernel(4096, 0x5A);
     CHECK(esp_zapisz_jadro_slotu(l.esp, 1, new_kernel.data(), uint32_t(new_kernel.size())));

@@ -84,21 +84,24 @@ def main():
         ('esp digest mismatch ignored', 'aktualizacja.cpp',
          'if (diff != 0 || any == 0) {',
          'if (false) {'),
-        ('fallback partial read accepted', 'aktualizacja.cpp',
-         'if (wynik_esp == SkrotJadra::BladOdczytu || (hok && g != target_ksize)) {',
-         'if (wynik_esp == SkrotJadra::BladOdczytu) {'),
-        ('fallback read unchecked', 'aktualizacja.cpp',
-         'if (wynik_esp == SkrotJadra::BladOdczytu || (hok && g != target_ksize)) {',
-         'h_cur[0] |= 1; if (false) {'),
+        ('legacy disk layout accepted', 'aktualizacja.cpp',
+         'if (!Storage::esp_natywny(esp))\n        return akt_odmowa(',
+         'if (false)\n        return akt_odmowa('),
+        ('native disk without A/B areas accepted', 'aktualizacja.cpp',
+         'if (!Storage::esp_natywny_ab(*esp, aktywny))',
+         'if (false)'),
+        ('active slot kernel not compared with the boot record', 'aktualizacja.cpp',
+         'akt_skrot_jadra_esp(esp, aktywny, &n, sha) == SkrotJadra::Ok && WykazSlotu::rowne(sha, wzor, 32) &&',
+         'akt_skrot_jadra_esp(esp, aktywny, &n, sha) == SkrotJadra::Ok &&'),
         ('package digest not compared with the signed manifest', 'aktualizacja.cpp',
          '}, &p) || !akt_rowne_skroty(h, wykaz->sumasha256))',
          '}, &p))'),
         ('package changed after verification accepted', 'aktualizacja.cpp',
          'return akt_przejdz_plik(p.sciezka, w.off, w.roz, p.porcja, h, odbior, ctx) && akt_rowne_skroty(h, w.sha);',
          'return akt_przejdz_plik(p.sciezka, w.off, w.roz, p.porcja, h, odbior, ctx);'),
-        ('fallback sha return unchecked', 'aktualizacja.cpp',
-         'if (!hok || any == 0) {',
-         'if (false) {'),
+        ('start without BPR disk identity confirms the slot', 'aktualizacja.cpp',
+         'return instalator_bsp_wymagany() && natywny_potwierdz(psf_pobierz_aktywny_slot());',
+         'return !instalator_bsp_wymagany() || natywny_potwierdz(psf_pobierz_aktywny_slot());'),
         ('rozruch zero/invalid record accepted', 'aktualizacja_rozruch.h',
          'if (non_zero == 0) return false;',
          'if (false) return false;'),
@@ -128,6 +131,10 @@ def main():
                                      ('if (diff != 0 || any == 0) {', 'if (any == 0) {')):
                             assert txt.count(a) == 1, (name, a)
                             txt = txt.replace(a, b)
+                    if name == 'active slot kernel not compared with the boot record':   # bez drugiego porownania, po kopii
+                        a = 'SkrotJadra::Ok && m == n &&\n                    WykazSlotu::rowne(sha, wzor, 32);'
+                        assert txt.count(a) == 1, name
+                        txt = txt.replace(a, 'SkrotJadra::Ok && m == n;')
                     if name == 'rozruch zero/invalid record accepted':
                         txt = txt.replace('if (!rozruch_waliduj_rekord(&nowy)) return false;', 'if (false) return false;')
                 (d / src).write_text(txt)

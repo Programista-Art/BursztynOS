@@ -110,7 +110,7 @@ PHDRS
 SECTIONS
 {
     /*
-     * GRUB laduje jadro od 1 MiB.
+     * Program rozruchowy laduje jadro od 1 MiB.
      *
      * W bootstrapie VMA == LMA, poniewaz boot.S uruchamia sie jeszcze
      * z identity mappingiem.
@@ -461,7 +461,7 @@ SECTIONS
      * Rozmiar <= 0x7000 gwarantuje, ze .boot konczy sie najpozniej na
      * file offset 0x8000, czyli w wymaganych pierwszych 32 KiB.
      *
-     * Finalny build powinien nadal byc sprawdzany grub-file lub readelf,
+     * Finalny build powinien nadal byc sprawdzany (make check-kernel),
      * bo file offset jest cecha finalnego ELF, nie samego VMA.
      */
     ASSERT(

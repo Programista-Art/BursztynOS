@@ -1,5 +1,8 @@
 # BRB — architektura ścieżki Legacy BIOS (projekt, bez implementacji w Fazie 1)
 
+> **Bursztyn OS wymaga UEFI.** Ścieżki BIOS nie ma, a dotychczasowy start na BIOS zapewniał wyłącznie GRUB, wycofany 2026-12-29
+> (`bpr-grub-decommission.md`). Rozdział 1 opisuje stan sprzed wycofania.
+
 Status: **[PROJEKT]**. Implementacja należy do Fazy 9 (`plan-rozwoju.md`). Odwołania:
 
 - „El Torito Bootable CD-ROM Format Specification, Version 1.0” (Phoenix/IBM, 1995);

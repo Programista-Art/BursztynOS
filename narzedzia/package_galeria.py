@@ -11,10 +11,12 @@ CRC-32) i dane. Skaner wydania (verifyreleasemetadata.py) rozumie ten kontener: 
 i nazwy jako tekst oraz kazdy wpis wg jego rzeczywistego formatu (walidacja struktury JPEG/PNG/BTP/BMP, skan
 tekstowy segmentow metadanych APPn/COM/tEXt/iTXt/eXIf), a nie skanuje losowych bajtow skompresowanych
 pikseli jako tekstu. Pakiet nie omija skanera: nie ma kodowania dobranego pod wzorce.
-Uzycie: package_galeria.py <katalog-staging> [<grub.cfg>]
+Uzycie: package_galeria.py <katalog-staging> [<inwentarz modulow>]
 """
 import hashlib, re, struct, sys, zlib
 from pathlib import Path
+
+from inwentarz_modulow import INWENTARZ
 
 ROOT = Path(__file__).resolve().parents[1]
 ZRODLO = ROOT / 'dane' / 'zdjecia'
@@ -61,7 +63,7 @@ def zbuduj(pliki):
 
 def package(stage, cfg=None):
     stage = Path(stage)
-    cfg = Path(cfg) if cfg else stage / 'boot/grub/grub.cfg'
+    cfg = Path(cfg) if cfg else stage / INWENTARZ
     pliki = zbierz()
     blob = zbuduj(pliki)
     if len(blob) > MAKS_SUMA:

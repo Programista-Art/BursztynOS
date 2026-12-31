@@ -18,9 +18,11 @@ BPR (Bursztynowy Program Rozruchowy) to nazwa dla użytkownika. Wewnętrzne nazw
 - Launcher bez opcji otwiera menu. Enter uruchamia gotowe ISO BPR.
 - `--bpr-buduj` (Linux) wywołuje tylko `make iso-brb-live`.
 - Domyślny obraz to `BursztynOS-BRB-Live-DEV.iso` obok launchera.
-- Brak obrazu BPR to błąd z instrukcją. Launcher nie uruchamia zastępczo GRUB i sam nie buduje ISO.
-- Tryby GRUB (`--mode 1`–`18`, `-Mode 1`–`18`, `BursztynOS.iso`) działają jak dotąd. W menu są w osobnej części.
-- `rununix.sh` to starszy launcher wyłącznie dla GRUB. Nie został zmieniony i nie obsługuje BPR.
+- Brak obrazu BPR to błąd z instrukcją. Launcher sam nie buduje ISO.
+- Tryby numerowane (`--mode`, `-Mode`) używają tego samego ISO BPR i zawsze UEFI. Dawne tryby Legacy BIOS (Linux: 1, 3, 5, 7, 9, 11, 16;
+  Windows: 1, 3, 5, 7, 9, 16) kończą się kodem 2 i podają odpowiednik UEFI.
+- Tryby z dyskiem sprawdzają ISO, zanim utworzą nowy dysk.
+- `rununix.sh` tylko przekierowuje do `rununix_virtio_latest.sh`.
 
 ## 2. Windows
 
@@ -160,7 +162,7 @@ Oprócz sumy sprawdzane są podpis ISO, etykieta BPR i kompletność pliku. Peł
 | Komunikat | Co zrobić |
 |---|---|
 | Nie znaleziono obrazu BPR | skopiuj ISO obok launchera albo podaj `--iso` / `-Iso` |
-| To nie jest obraz BPR | to obraz GRUB; uruchamia go `--mode 2` / `-Mode 2` |
+| To nie jest obraz BPR | to inny albo dawny obraz (np. z GRUB); zbuduj nowy: `make iso` |
 | Obraz jest niepełny, suma się nie zgadza | skopiuj plik ponownie; po własnej budowie odśwież `.sha256` |
 | Brak programu, nie znaleziono QEMU | zainstaluj QEMU albo podaj `QEMU=` / `-QemuPath` |
 | Nie znaleziono firmware UEFI | zainstaluj OVMF albo podaj `OVMF_CODE` i `OVMF_VARS`, `OVMF_DIR`, na Windows `-FirmwarePath` |
@@ -175,7 +177,8 @@ Oprócz sumy sprawdzane są podpis ISO, etykieta BPR i kompletność pliku. Peł
 - Windows: testy wykonano w PowerShell 7 na Linuksie. Windows PowerShell 5.1, WHPX, okno i dźwięk są niesprawdzone.
 - macOS: system był symulowany w bash 5. Bash 3.2, HVF, Cocoa i CoreAudio są niesprawdzone.
 - RAM 1024 i 4096 MiB nadal nie ma potwierdzonego startu do pulpitu.
-- BPR uruchamia system Live bez dysku. Instalator startuje, ale nie ma dysku docelowego. Tryby GRUB z dyskiem pozostają dostępne.
+- `--bpr` uruchamia system Live bez dysku. Do instalacji służą tryby z dyskiem, np. `--mode 2` / `-Mode 2`.
+- Bursztyn OS wymaga UEFI; ISO nie startuje na Legacy BIOS. Launchery podłączają je jako płytę. Zapis na pendrive: `bpr-grub-decommission.md`, rozdział 4.
 - macOS porównuje wymagania z całkowitą pamięcią, nie z wolną.
 - Na Windows ISO spoza katalogu launchera ze znakami spoza ASCII w ścieżce może się nie otworzyć. Launcher ostrzega.
 - To nie jest certyfikacja wydania ani potwierdzenie zgodności ze sprzętem fizycznym. ZT-12 pozostaje otwarte, a Faza 6-S.5b nierozpoczęta.
@@ -192,7 +195,7 @@ Dla każdej próby zapisz: system i procesor hosta, `qemu-system-x86_64 --versio
 4. Pulpit: klawiatura z polskimi znakami, mysz, adres sieci, Grajek.
 5. Zamknij system z menu. Launcher ma wypisać „start do pulpitu potwierdzony” i zakończyć się kodem 0 (`echo $?`, w PowerShell `$LASTEXITCODE`).
 6. Powtórz z wyłączoną siecią i dźwiękiem.
-7. Zmień na chwilę nazwę ISO. Oczekiwany jest błąd z kodem 1, bez startu GRUB.
+7. Zmień na chwilę nazwę ISO. Oczekiwany jest błąd z kodem 1.
 
 **Dodatkowo**
 

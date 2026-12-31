@@ -53,6 +53,8 @@ import queue
 import tempfile
 import shutil
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import oprogramowanie_uefi, zbuduj  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -154,23 +156,12 @@ def qmp_screendump(qmp_sock_path, dump_output_path, timeout=5.0):
     return json.dumps(resp)
 
 def main():
-    ci_iso = ROOT / ".bursztyn_ci_test.iso"
-    if not ci_iso.exists():
-        subprocess.run(["make", ".bursztyn_ci_test.iso"], cwd=str(ROOT), check=True)
     # Dedicated opt-in image: other CI runners do not speak the capture ACK
     # protocol and must retain their usual modeset sequence.
     capture_dir = Path(tempfile.mkdtemp(prefix='bursztyn-gpu-capture-'))
-    stage = capture_dir / 'iso'
-    subprocess.run(['xorriso', '-osirrox', 'on', '-indev', str(ci_iso),
-                    '-extract', '/', str(stage)], stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL, check=True)
-    cfg = stage / 'boot/grub/grub.cfg'
-    cfg.chmod(0o600)
-    cfg.write_text(cfg.read_text().replace('bursztyn.test=automated',
-                   'bursztyn.test=automated bursztyn.test.gpu-capture=1'))
     iso = capture_dir / 'capture.iso'
-    subprocess.run(['grub-mkrescue', '-o', str(iso), str(stage)],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    zbuduj(iso, ROOT / 'system_operacyjny.bin', [(ROOT / 'tapety.pak', 'tapety.pak')],
+           'bursztyn.test=automated bursztyn.test.gpu-capture=1 bursztyn.refresh=60 bursztyn.video=1280x720')
 
     disk = ROOT / "wirtualny_dysk.img"
     if not disk.exists():
@@ -207,6 +198,7 @@ def main():
         "-m", "2G",
         "-display", "none",
         "-serial", "stdio",
+        *oprogramowanie_uefi(),
         "-cdrom", str(iso),
         "-qmp", f"unix:{qmp_sock},server,nowait"
     ]

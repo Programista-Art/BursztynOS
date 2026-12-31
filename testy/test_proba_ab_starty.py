@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ocena startów w narzędziu próby A/B: awaria kontrolowana 1.0.3 i zdanie "bez GRUB" instalatora są dozwolone, prawdziwa awaria,
+"""Ocena startów w narzędziu próby A/B: awaria kontrolowana 1.0.3 i zdanie instalatora o BPR są dozwolone, prawdziwa awaria,
 GRUB, cichy reset i start z pominięciem BPR - nie. Bez QEMU; działa na krótkich logach złożonych z prawdziwych wierszy konsoli."""
 from pathlib import Path
 import sys
@@ -22,12 +22,13 @@ def jadro(v, koniec, przed=''):
 DOBRY = jadro('1.0.2', PULPIT + KONIEC)
 ZLY = jadro('1.0.3', A.AWARIA + '\n', PROBA)
 POWROT = jadro('1.0.2', PULPIT + RESTART) + ZLY + DOBRY
-INSTALACJA = jadro('', PULPIT + A.BEZ_GRUB + '\n')
+LADUNEK = '[INSTALL] BOOT PAYLOAD: BPR (natywny), SHA-256 BPR i jadra zgodne z manifestem.'
+INSTALACJA = jadro('', PULPIT + LADUNEK + '\n')
 MENU = BPR + '[BRB] akcja: ponowne uruchomienie (ResetSystem Cold)\r\n'
 
 dobre = {
     'zwykły start': DOBRY,
-    'instalacja ze zdaniem "bez GRUB"': INSTALACJA,
+    'instalacja ze zdaniem o BPR': INSTALACJA,
     'aktualizacja nieudana i powrót': POWROT,
     'ponowne uruchomienie wybrane w menu BPR': jadro('1.0.2', PULPIT + RESTART) + ZLY + MENU + DOBRY,
     'zamknięte okno na końcu logu': jadro('1.0.2', PULPIT),
@@ -36,7 +37,7 @@ zle = {
     'pusty log': '',
     'nagłówek GRUB': DOBRY.replace('[BRB] etap 1', 'GNU GRUB  version 2.12\r\n[BRB] etap 1'),
     'GRUB zamiast BPR': FW + 'Welcome to GRUB!\r\n' + WEJSCIE + PULPIT,
-    'zdanie instalatora z dopiskiem': INSTALACJA.replace(A.BEZ_GRUB, A.BEZ_GRUB + ' GRUB uruchomiony'),
+    'zdanie instalatora z dopiskiem': INSTALACJA.replace(LADUNEK, LADUNEK + ' GRUB uruchomiony'),
     'jądro bez BPR': FW + WEJSCIE.split('\r\n')[1] + PULPIT,
     'jądro bez skoku z BPR': BPR + WEJSCIE.split('\r\n')[1] + PULPIT,
     'jądro spoza ścieżki natywnej': BPR + '[BRB] 4C skok: wejscie_jadra64 VA=0x1\r\n[VMM] start\n' + PULPIT,

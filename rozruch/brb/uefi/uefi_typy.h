@@ -250,6 +250,7 @@ typedef struct {
     UINT8 Length[2];
 } EFI_DEVICE_PATH_PROTOCOL;
 #define EFI_DP_TYP_MEDIA      0x04u
+#define EFI_DP_PODTYP_DYSK    0x01u
 #define EFI_DP_PODTYP_CDROM   0x02u
 #define EFI_DP_TYP_KONIEC     0x7Fu
 #define EFI_DP_PODTYP_KONIEC  0xFFu
@@ -260,6 +261,16 @@ typedef struct {
     UINT64 PartitionStart;
     UINT64 PartitionSize;
 } __attribute__((packed)) EFI_CDROM_DEVICE_PATH;
+/* 10.3.5.1 Hard Drive Media Device Path (42 B): partycja MBR albo GPT, poczatek i rozmiar w blokach nosnika. */
+typedef struct {
+    EFI_DEVICE_PATH_PROTOCOL Naglowek;
+    UINT32 PartitionNumber;
+    UINT64 PartitionStart;
+    UINT64 PartitionSize;
+    UINT8  Signature[16];
+    UINT8  MBRType;
+    UINT8  SignatureType;
+} __attribute__((packed)) EFI_HARDDRIVE_DEVICE_PATH;
 /* 7.3 LocateDevicePath: uchwyt z najdluzszym prefiksem sciezki obslugujacy protokol; *DevicePath -> reszta. */
 typedef EFI_STATUS (EFIAPI *EFI_LOCATE_DEVICE_PATH)(const EFI_GUID* Protocol, EFI_DEVICE_PATH_PROTOCOL** DevicePath,
                                                     EFI_HANDLE* Device);
@@ -572,6 +583,7 @@ static_assert(offsetof(EFI_RUNTIME_SERVICES_RESET, ResetSystem) == 0x68, "RT.Res
 static_assert(sizeof(EFI_RESET_TYPE) == 4, "EFI_RESET_TYPE = 32 bity");
 static_assert(sizeof(EFI_DEVICE_PATH_PROTOCOL) == 4, "EFI_DEVICE_PATH_PROTOCOL");
 static_assert(sizeof(EFI_CDROM_DEVICE_PATH) == 24, "EFI_CDROM_DEVICE_PATH");
+static_assert(sizeof(EFI_HARDDRIVE_DEVICE_PATH) == 42, "EFI_HARDDRIVE_DEVICE_PATH");
 static_assert(offsetof(EFI_BLOCK_IO_MEDIA, BlockSize) == 12, "BLOCK_IO_MEDIA.BlockSize");
 static_assert(offsetof(EFI_BLOCK_IO_MEDIA, IoAlign) == 16, "BLOCK_IO_MEDIA.IoAlign");
 static_assert(offsetof(EFI_BLOCK_IO_MEDIA, LastBlock) == 24, "BLOCK_IO_MEDIA.LastBlock");

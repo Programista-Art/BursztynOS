@@ -66,7 +66,7 @@ int main(int c, char** v) {
     partycje();
     bursztyn_rozruch_stan s{};
     if (!esp.device || !bsp.device || !complete(bsp, t.uuid) || !rozruch_weryfikuj_uklad_dysku(&d)) blad("to nie jest ukonczona instalacja Bursztyn OS");
-    if (!esp_natywny(esp)) blad("dysk nie jest uruchamiany przez BPR (instalacja GRUB pozostaje przy swoim sposobie aktualizacji)");
+    if (!esp_natywny(esp)) blad("dysk nie jest uruchamiany przez BPR: potrzebna instalacja od nowa z biezacego ISO");
     if (esp_natywny_ab(esp, 0) || esp_natywny_ab(esp, 1)) blad("dysk ma juz uklad A/B, migracja niepotrzebna");
     if (!rozruch_odczytaj_sektory(&d, &s) || s.slot_potwierdzony != BURSZTYN_SLOT_A || s.slot_oczekujacy != BURSZTYN_SLOT_NIEZNANY)
         blad("stan rozruchu inny niz potwierdzony slot A bez oczekujacej aktualizacji");

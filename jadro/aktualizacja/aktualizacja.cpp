@@ -532,7 +532,7 @@ uint8_t aktualizacja_nieaktywny_slot(void) {
 }
 
 /* =========================================================================
- * Dysk uruchamiany przez BPR (docs/brb/bpr-native-ab-updates.md): stan wylacznie w LBA 2046/2047, bez grubenv.
+ * Dysk uruchamiany przez BPR (docs/brb/bpr-native-ab-updates.md): stan wylacznie w LBA 2046/2047.
  * ========================================================================= */
 
 /* Wariant kontrolowanej nieudanej aktualizacji (tylko obrazy testowe): slot oczekujacy restartuje sie bez potwierdzenia. */
@@ -779,7 +779,6 @@ __attribute__((noinline)) static bool natywny_aktywuj(Storage::Device* dev, burs
 
 void aktualizacja_sprawdz_rozruch(uint64_t mbi) {
     uint8_t uruchomiony_slot = 0; // 0 = A, 1 = B
-    bool awaria_testowa = false;
     bool wymus_zainstalowany = false;
 
     if (mbi != 0) {
@@ -799,10 +798,6 @@ void aktualizacja_sprawdz_rozruch(uint64_t mbi) {
                     } else if (akt_tekst_zawiera(cmdline, "bursztyn.slot=A")) {
                         uruchomiony_slot = 0;
                     }
-                    if (akt_tekst_zawiera(cmdline, "bursztyn.awaria_slotu=B") ||
-                        akt_tekst_zawiera(cmdline, "bursztyn.test_rollback=1")) {
-                        awaria_testowa = true;
-                    }
                     if (akt_tekst_zawiera(cmdline, "bursztyn.installed=1")) {
                         wymus_zainstalowany = true;
                     }
@@ -821,181 +816,15 @@ void aktualizacja_sprawdz_rozruch(uint64_t mbi) {
         akt_log("[ROZRUCH] Srodowisko instalacyjne / Live ISO. Pominiecie walidacji partycji A/B LBA 2046/2047.");
         return;
     }
-    if (instalator_bsp_wymagany()) {                   // parametr dodaje tylko BPR uruchomiony z dysku systemu
-        natywny_sprawdz_rozruch(uruchomiony_slot);
-        return;
-    }
-
-    bursztyn_rozruch_stan stan{};
-    bool stan_odczytany = false;
-    Storage::Device* dev = blokowy_dysk_systemowy();
-    if (dev) {
-        if (Storage::rozruch_weryfikuj_uklad_dysku(dev)) {
-            stan_odczytany = Storage::rozruch_odczytaj_sektory(dev, &stan);
-        } else {
-            akt_log("[ROZRUCH] BLAD: Uklad dysku narusza zarezerwowane sektory stanu rozruchu LBA 2046/2047.");
-        }
-    }
-    if (!stan_odczytany) {
-        bursztyn_rozruch_stan k0{}, k1{};
-        uint32_t g0 = 0, g1 = 0;
-        bool r0 = czytaj_fragment_pliku("/aktualizacje/stan_rozruchu.k0", 0, (char*)&k0, sizeof(k0), &g0) && g0 == sizeof(k0);
-        bool r1 = czytaj_fragment_pliku("/aktualizacje/stan_rozruchu.k1", 0, (char*)&k1, sizeof(k1), &g1) && g1 == sizeof(k1);
-        if (r0 || r1) {
-            stan_odczytany = rozruch_wybierz_poprawna_kopie(r0 ? &k0 : nullptr, r1 ? &k1 : nullptr, &stan);
-        }
-    }
-
-    Storage::Partition esp{};
-    char grub_potw[4]{'A', 0};
-    char grub_oczek[16]{'B', 'R', 'A', 'K', 0};
-    uint32_t grub_proby = 0;
-    const bool esp_jest = blokowy_esp_systemowy(&esp);
-    bool grub_ok = esp_jest && Storage::esp_odczytaj_grubenv(esp, grub_potw, grub_oczek, &grub_proby);
-
-    if (stan_odczytany) {
-        akt_log("[ROZRUCH] Stan rozruchu odczytany pomyslnie.");
-        if (uruchomiony_slot == stan.slot_potwierdzony) {
-            /* Uruchomiony zostal slot potwierdzony */
-            uint8_t inny_slot = (uruchomiony_slot == 0) ? 1 : 0;
-            const char* inny_str = (inny_slot == 1) ? "B" : "A";
-            const char* ten_str  = (uruchomiony_slot == 0) ? "A" : "B";
-
-            bool rollback_wykryty = false;
-            if (grub_ok && (akt_porownaj_bajty(grub_oczek, "NIEUDANY", 8) == 0 ||
-                            (grub_oczek[0] == inny_str[0] && grub_proby >= 1))) {
-                rollback_wykryty = true;
-            } else if (stan.slot_oczekujacy == inny_slot &&
-                       (stan.stan_oczekujacego == BURSZTYN_STAN_NIEUDANY || stan.licznik_prob >= stan.maks_prob)) {
-                rollback_wykryty = true;
-            }
-
-            if (rollback_wykryty) {
-                if (inny_slot == 1) {
-                    akt_log("[ROZRUCH] Nieudane uruchomienie slotu B.");
-                    akt_log("[ROZRUCH] Powrot do slotu A.");
-                } else {
-                    akt_log("[ROZRUCH] Nieudane uruchomienie slotu A.");
-                    akt_log("[ROZRUCH] Powrot do slotu B.");
-                }
-                rozruch_wykonaj_rollback(&stan);
-                if (dev) Storage::rozruch_zapisz_sektory(dev, &stan);
-                (void)zapisz_do_pliku("/aktualizacje/stan_rozruchu.k0", (const char*)&stan, sizeof(stan));
-                (void)zapisz_do_pliku("/aktualizacje/stan_rozruchu.k1", (const char*)&stan, sizeof(stan));
-                if (blokowy_esp_systemowy(&esp)) {
-                    Storage::esp_zapisz_grubenv(esp, ten_str, "BRAK", 0);
-                }
-            } else if (esp_jest && Storage::esp_natywny(esp)) {
-                /* BPR bez parametru bursztyn.bsp (wariant 8-R0): na ESP nie ma grubenv do naprawy. */
-                akt_log("[ROZRUCH] Slot potwierdzony, rozruch przez BPR.");
-            } else if (!grub_ok || akt_porownaj_bajty(grub_potw, ten_str, 1) != 0) {
-                /* Samonaprawa grubenv ze stanu autorytatywnego LBA */
-                akt_log("[ROZRUCH] Samonaprawa grubenv rozpoczeta.");
-                if (blokowy_esp_systemowy(&esp)) {
-                    bool wr_ok = Storage::esp_zapisz_grubenv(esp, ten_str, "BRAK", 0);
-                    if (wr_ok) {
-                        akt_log("[ROZRUCH] Samonaprawa grubenv zakonczona sukcesem.");
-                    } else {
-                        akt_log("[ROZRUCH] Blad zapisu esp_zapisz_grubenv!");
-                    }
-                } else {
-                    akt_log("[ROZRUCH] Brak partycji ESP dla samonaprawy grubenv!");
-                }
-            }
-        } else if (stan.slot_oczekujacy == uruchomiony_slot &&
-                   stan.stan_oczekujacego == BURSZTYN_STAN_OCZEKUJACY &&
-                   stan.licznik_prob < stan.maks_prob) {
-            /* Uruchomiony zostal autoryzowany slot oczekujacy */
-            if (uruchomiony_slot == 1) {
-                akt_log("[ROZRUCH] Proba uruchomienia slotu B.");
-            } else {
-                akt_log("[ROZRUCH] Proba uruchomienia slotu A.");
-            }
-            if (awaria_testowa) {
-                if (uruchomiony_slot == 1) {
-                    akt_log("[TEST] Kontrolowana awaria przed potwierdzeniem slotu B.");
-                } else {
-                    akt_log("[TEST] Kontrolowana awaria przed potwierdzeniem slotu A.");
-                }
-                asm volatile("cli");
-                for (;;) {
-                    asm volatile("outb %0, $0x64" : : "a"((uint8_t)0xFE));
-                    asm volatile("hlt");
-                }
-            }
-        } else {
-            /* KRYTYCZNA NIEZGODNOSC: uruchomiony slot NIE JEST autoryzowany w sektorach LBA! */
-            const char* potw_str = (stan.slot_potwierdzony == 1) ? "B" : "A";
-            akt_log("[ROZRUCH] BLAD KRYTYCZNY: Nieautoryzowany rozruch slotu!");
-            akt_log("[ROZRUCH] Odrzucenie na podstawie kanonicznych sektorow stanu rozruchu.");
-            akt_log("[ROZRUCH] Natychmiastowy powrot do potwierdzonego slotu.");
-            if (blokowy_esp_systemowy(&esp)) {
-                Storage::esp_zapisz_grubenv(esp, potw_str, "NIEUDANY", 0);
-            }
-            asm volatile("cli");
-            for (;;) {
-                asm volatile("outb %0, $0x64" : : "a"((uint8_t)0xFE));
-                asm volatile("hlt");
-            }
-        }
-    }
+    /* Partycje systemowa wskazuje BPR uruchomiony z dysku. Bez tego nie wiadomo, ktory rekord stanu dotyczy tego startu. */
+    if (instalator_bsp_wymagany()) natywny_sprawdz_rozruch(uruchomiony_slot);
+    else akt_log("[ROZRUCH] Start bez dysku wskazanego przez BPR. Stan rozruchu bez zmian, slot nie zostanie potwierdzony. "
+                 "Starsza instalacja wymaga instalacji od nowa z biezacego ISO.");
 }
 
 bool aktualizacja_potwierdz_rozruch(void) {
-    if (!instalator_system_zainstalowany()) {
-        return true;
-    }
-    uint8_t running_slot = psf_pobierz_aktywny_slot();
-    if (instalator_bsp_wymagany()) return natywny_potwierdz(running_slot);
-    bursztyn_rozruch_stan stan{};
-    bool stan_odczytany = false;
-    Storage::Device* dev = blokowy_dysk_systemowy();
-    if (dev) {
-        if (Storage::rozruch_weryfikuj_uklad_dysku(dev)) {
-            stan_odczytany = Storage::rozruch_odczytaj_sektory(dev, &stan);
-        } else {
-            akt_log("[ROZRUCH] BLAD: Uklad dysku narusza zarezerwowane sektory stanu rozruchu LBA 2046/2047.");
-        }
-    }
-    if (!stan_odczytany) {
-        bursztyn_rozruch_stan k0{}, k1{};
-        uint32_t g0 = 0, g1 = 0;
-        bool r0 = czytaj_fragment_pliku("/aktualizacje/stan_rozruchu.k0", 0, (char*)&k0, sizeof(k0), &g0) && g0 == sizeof(k0);
-        bool r1 = czytaj_fragment_pliku("/aktualizacje/stan_rozruchu.k1", 0, (char*)&k1, sizeof(k1), &g1) && g1 == sizeof(k1);
-        if (r0 || r1) {
-            stan_odczytany = rozruch_wybierz_poprawna_kopie(r0 ? &k0 : nullptr, r1 ? &k1 : nullptr, &stan);
-        }
-    }
-
-    if (!stan_odczytany) {
-        return true;
-    }
-
-    if (stan.slot_oczekujacy == running_slot && stan.stan_oczekujacego == BURSZTYN_STAN_OCZEKUJACY) {
-        if (!rozruch_potwierdz_sukces(&stan, (bursztyn_slot_t)running_slot)) {
-            return false;
-        }
-        if (dev) {
-            if (Storage::rozruch_weryfikuj_uklad_dysku(dev)) {
-                Storage::rozruch_zapisz_sektory(dev, &stan);
-            }
-        }
-        (void)zapisz_do_pliku("/aktualizacje/stan_rozruchu.k0", (const char*)&stan, sizeof(stan));
-        (void)zapisz_do_pliku("/aktualizacje/stan_rozruchu.k1", (const char*)&stan, sizeof(stan));
-
-        Storage::Partition esp{};
-        if (blokowy_esp_systemowy(&esp)) {
-            const char* potw_str = (running_slot == 1) ? "B" : "A";
-            Storage::esp_zapisz_grubenv(esp, potw_str, "BRAK", 0);
-        }
-
-        if (running_slot == 1) {
-            akt_log("[ROZRUCH] Slot B potwierdzony.");
-        } else {
-            akt_log("[ROZRUCH] Slot A potwierdzony.");
-        }
-    }
-    return true;
+    if (!instalator_system_zainstalowany()) return true;
+    return instalator_bsp_wymagany() && natywny_potwierdz(psf_pobierz_aktywny_slot());
 }
 
 /* ---- instalacja ---- */
@@ -1061,16 +890,18 @@ __attribute__((noinline)) static bool akt_zainstaluj_pakiet(PakietPliku& pak, co
         return akt_odmowa("[AKTUALIZACJA] BLAD: Brak partycji ESP dla rozruchu A/B.",
                           "Nie znaleziono partycji rozruchowej ESP. System bez zmian.", BWS_OTA_BLAD_UKLADU_DYSKU);
     }
+    if (!Storage::esp_natywny(esp))
+        return akt_odmowa("[AKTUALIZACJA] Odmowa: dysk nie ma ukladu rozruchu BPR. Potrzebna instalacja od nowa. System bez zmian.",
+                          "Ta starsza instalacja nie obsługuje aktualizacji. Zainstaluj system od nowa z bieżącego ISO. System bez zmian.",
+                          BWS_OTA_BLAD_UKLADU_DYSKU);
     uint8_t aktywny = psf_pobierz_aktywny_slot();
     uint8_t cel_slot = (aktywny == 0) ? 1 : 0;
     const uint32_t liczba = pak.liczba;
 
-    /* Dysk uruchamiany przez BPR: te same kroki, a dodatkowo kontrole przed pierwszym zapisem i wykaz slotu. */
-    const bool natywny = Storage::esp_natywny(esp);
     struct Zwolnij { WykazSlotu::Robocze* r = nullptr; ~Zwolnij() { if (r) kfree(r); } } robocze;
     Storage::Device* dev_natywny = nullptr;
     bursztyn_rozruch_stan stan_natywny{};
-    if (natywny && !natywny_przygotuj(pak, wykaz, aktywny, &esp, &dev_natywny, &stan_natywny, &robocze.r)) return false;
+    if (!natywny_przygotuj(pak, wykaz, aktywny, &esp, &dev_natywny, &stan_natywny, &robocze.r)) return false;
 
     if (aktywny == 0) {
         akt_log("[AKTUALIZACJA] Aktywny slot A.");
@@ -1113,7 +944,7 @@ __attribute__((noinline)) static bool akt_zainstaluj_pakiet(PakietPliku& pak, co
         }
     }
 
-    if (natywny && !natywny_otworz_slot(dev_natywny, &stan_natywny, aktywny, *robocze.r)) return false;
+    if (!natywny_otworz_slot(dev_natywny, &stan_natywny, aktywny, *robocze.r)) return false;
 
     /* Faza 2: commit do docelowego NIEAKTYWNEGO slotu */
     const char* pref_slotu = (cel_slot == 1) ? "/sloty/b" : "/sloty/a";
@@ -1223,43 +1054,8 @@ __attribute__((noinline)) static bool akt_zainstaluj_pakiet(PakietPliku& pak, co
         }
     }
 
-    if (natywny && !jadro_zapisane_esp) {
-        if (!natywny_kopiuj_jadro(esp, stan_natywny, aktywny, sha_jadra)) return false;
-        jadro_zapisane_esp = sha_jadra_ok = true;
-    }
     if (!jadro_zapisane_esp) {
-        Storage::EspLayout lay{};
-        if (!Storage::esp_odczytaj_uklad(esp, &lay)) {
-            akt_log("[AKTUALIZACJA] BLAD odczytu ukladu ESP dla docelowego slotu.");
-            return false;
-        }
-        uint32_t target_ksize = (cel_slot == 0) ? lay.jadro_a_size : lay.jadro_b_size;
-        if (target_ksize == 0 || target_ksize > 16 * 1024 * 1024) {
-            akt_log("[AKTUALIZACJA] BLAD: Brak poprawnego jadra w docelowym slocie ESP.");
-            return false;
-        }
-        uint32_t g = 0;
-        uint8_t h_cur[32]{};
-        const SkrotJadra wynik_esp = akt_skrot_jadra_esp(esp, cel_slot, &g, h_cur);
-        const bool hok = wynik_esp != SkrotJadra::BladSkrotu;
-        if (wynik_esp == SkrotJadra::BladOdczytu || (hok && g != target_ksize)) {
-            akt_log("[AKTUALIZACJA] BLAD odczytu jadra z docelowego slotu ESP.");
-            return false;
-        }
-        uint8_t any = 0;
-        if (hok) {
-            for (int i = 0; i < 32; ++i) any |= h_cur[i];
-        }
-        if (!hok || any == 0) {
-            for (int i = 0; i < 32; ++i) { h_cur[i] = 0; sha_jadra[i] = 0; }
-            sha_jadra_ok = false;
-            akt_log("[AKTUALIZACJA] BLAD obliczania SHA-256 istniejacego jadra na ESP.");
-            return false;
-        }
-        for (int i = 0; i < 32; ++i) {
-            sha_jadra[i] = h_cur[i];
-            h_cur[i] = 0;
-        }
+        if (!natywny_kopiuj_jadro(esp, stan_natywny, aktywny, sha_jadra)) return false;
         sha_jadra_ok = true;
     }
 
@@ -1290,80 +1086,12 @@ __attribute__((noinline)) static bool akt_zainstaluj_pakiet(PakietPliku& pak, co
         }
         if (p < sizeof(tekst) - 1) tekst[p++] = '\n';
         tekst[p] = '\0';
-        const bool wersja_ok = akt_napisz_tekst(sciezka_wersji, tekst, p);
-        if (natywny && !wersja_ok) {
+        if (!akt_napisz_tekst(sciezka_wersji, tekst, p)) {
             akt_log("[AKTUALIZACJA] BLAD zapisu wersji slotu.");
             return false;
         }
     }
-    if (natywny) return natywny_aktywuj(dev_natywny, &stan_natywny, cel_slot, docel, sha_jadra, *robocze.r);
-
-    (void)psf_flush_cache();
-
-    if (cel_slot == 1) {
-        akt_log("[AKTUALIZACJA] Weryfikacja slotu B zakonczona.");
-    } else {
-        akt_log("[AKTUALIZACJA] Weryfikacja slotu A zakonczona.");
-    }
-
-    bursztyn_rozruch_stan stan{};
-    bool stan_ok = false;
-    Storage::Device* dev = blokowy_dysk_systemowy();
-    if (dev) {
-        if (!Storage::rozruch_weryfikuj_uklad_dysku(dev)) {
-            akt_log("[AKTUALIZACJA] BLAD: Uklad dysku niezgodny z zarezerwowanymi sektorami stanu rozruchu LBA 2046/2047!");
-            return false;
-        }
-        stan_ok = Storage::rozruch_odczytaj_sektory(dev, &stan);
-    }
-    if (!stan_ok) {
-        bursztyn_rozruch_stan k0{}, k1{};
-        uint32_t g0 = 0, g1 = 0;
-        bool r0 = czytaj_fragment_pliku("/aktualizacje/stan_rozruchu.k0", 0, (char*)&k0, sizeof(k0), &g0) && g0 == sizeof(k0);
-        bool r1 = czytaj_fragment_pliku("/aktualizacje/stan_rozruchu.k1", 0, (char*)&k1, sizeof(k1), &g1) && g1 == sizeof(k1);
-        if (r0 || r1) {
-            stan_ok = rozruch_wybierz_poprawna_kopie(r0 ? &k0 : nullptr, r1 ? &k1 : nullptr, &stan);
-        }
-    }
-    if (!stan_ok) {
-        rozruch_stan_poczatkowy(&stan, biezaca.major, biezaca.minor, biezaca.patch);
-    }
-
-    if (!rozruch_ustaw_oczekujacy(&stan, (bursztyn_slot_t)cel_slot, docel.major, docel.minor, docel.patch, sha_jadra)) {
-        akt_log("[AKTUALIZACJA] BLAD aktualizacji stanu rozruchu.");
-        return false;
-    }
-
-    if (dev) {
-        if (!Storage::rozruch_weryfikuj_uklad_dysku(dev)) {
-            akt_log("[AKTUALIZACJA] BLAD: Uklad dysku narusza zarezerwowane sektory LBA 2046/2047!");
-            return false;
-        }
-        if (!Storage::rozruch_zapisz_sektory(dev, &stan)) {
-            akt_log("[AKTUALIZACJA] BLAD zapisu sektorow stanu rozruchu.");
-            return false;
-        }
-    }
-
-    (void)zapisz_do_pliku("/aktualizacje/stan_rozruchu.k0", (const char*)&stan, sizeof(stan));
-    (void)zapisz_do_pliku("/aktualizacje/stan_rozruchu.k1", (const char*)&stan, sizeof(stan));
-
-    const char* potw_str = (aktywny == 0) ? "A" : "B";
-    const char* oczek_str = (cel_slot == 1) ? "B" : "A";
-    if (!Storage::esp_zapisz_grubenv(esp, potw_str, oczek_str, 0)) {
-        akt_log("[AKTUALIZACJA] BLAD zapisu grubenv.");
-        return false;
-    }
-
-    (void)psf_flush_cache();
-
-    if (cel_slot == 1) {
-        akt_log("[AKTUALIZACJA] Slot B oczekuje na uruchomienie.");
-    } else {
-        akt_log("[AKTUALIZACJA] Slot A oczekuje na uruchomienie.");
-    }
-    akt_log("[AKTUALIZACJA] Wymagane ponowne uruchomienie.");
-    return true;
+    return natywny_aktywuj(dev_natywny, &stan_natywny, cel_slot, docel, sha_jadra, *robocze.r);
 }
 
 /* ---- samotest ---- */
@@ -1772,6 +1500,10 @@ BwsOtaDostepnosc aktualizacja_okresl_dostepnosc(void) {
         return OTA_INVALID_DISK_LAYOUT;
     }
 
+    Storage::Partition esp{};
+    if (!blokowy_esp_systemowy(&esp)) return OTA_BACKEND_ERROR;
+    if (!Storage::esp_natywny(esp)) return OTA_UNAVAILABLE_LEGACY_LAYOUT;
+
     return OTA_AVAILABLE;
 }
 
@@ -1816,7 +1548,7 @@ uint64_t aktualizacja_bws_status(const proces_t* proces, uint64_t uzytkownik_buf
         out.stan = BWS_OTA_STAN_BEZCZYNNA;
         out.kod_bledu = BWS_OTA_BLAD_BRAK;
         akt_kopiuj_tekst(out.komunikat,
-            "Ta instalacja Bursztyn OS nie obsługuje bezpiecznych aktualizacji A/B.",
+            "Ta starsza instalacja nie obsługuje aktualizacji A/B. Zainstaluj system od nowa z bieżącego ISO.",
             sizeof(out.komunikat));
     } else if (dost == OTA_INVALID_DISK_LAYOUT) {
         out.stan = BWS_OTA_STAN_BLAD;
@@ -1832,30 +1564,13 @@ uint64_t aktualizacja_bws_status(const proces_t* proces, uint64_t uzytkownik_buf
             sizeof(out.komunikat));
     } else {
         /* dost == OTA_AVAILABLE: normalny odczyt */
-        /* Stan rozruchu ze stabilnych sektorow lub kopii zapasowych */
+        /* Stan rozruchu z sektorow LBA 2046/2047 */
         akt_trace_log("[OTA TRACE] Reading bootstate / GPT");
         bursztyn_rozruch_stan rstan{};
         bool rstan_ok = false;
         Storage::Device* dev = blokowy_dysk_systemowy();
         if (dev && Storage::rozruch_weryfikuj_uklad_dysku(dev)) {
             rstan_ok = Storage::rozruch_odczytaj_sektory(dev, &rstan);
-        }
-        akt_trace_log("[OTA TRACE] Reading grubenv");
-        Storage::Partition esp_part{};
-        char g_potw[4]{'A', 0};
-        char g_oczek[16]{'B', 'R', 'A', 'K', 0};
-        uint32_t g_proby = 0;
-        if (blokowy_esp_systemowy(&esp_part)) {
-            Storage::esp_odczytaj_grubenv(esp_part, g_potw, g_oczek, &g_proby);
-        }
-        if (!rstan_ok) {
-            bursztyn_rozruch_stan k0{}, k1{};
-            uint32_t g0 = 0, g1 = 0;
-            bool r0 = czytaj_fragment_pliku("/aktualizacje/stan_rozruchu.k0", 0, (char*)&k0, sizeof(k0), &g0) && g0 == sizeof(k0);
-            bool r1 = czytaj_fragment_pliku("/aktualizacje/stan_rozruchu.k1", 0, (char*)&k1, sizeof(k1), &g1) && g1 == sizeof(k1);
-            if (r0 || r1) {
-                rstan_ok = rozruch_wybierz_poprawna_kopie(r0 ? &k0 : nullptr, r1 ? &k1 : nullptr, &rstan);
-            }
         }
         if (rstan_ok) {
             out.slot_oczekujacy = rstan.slot_oczekujacy;

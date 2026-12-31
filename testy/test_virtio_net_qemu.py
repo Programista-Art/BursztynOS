@@ -24,6 +24,8 @@ import subprocess
 import threading
 import queue
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import oprogramowanie_uefi  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,9 +33,9 @@ GLOBAL_TIMEOUT = 240      # Maksymalny globalny limit czasu w sekundach (dla TCG
 INACTIVITY_TIMEOUT = 60  # Limit braku nowych linii na porcie szeregowym w sekundach
 
 def main():
-    iso = ROOT / "BursztynOS.iso"
+    iso = ROOT / "BursztynOS-BRB-Live-DEV.iso"
     if not iso.exists():
-        print("[BLAD] Brak BursztynOS.iso. Uruchom 'make iso'.", file=sys.stderr)
+        print("[BLAD] Brak BursztynOS-BRB-Live-DEV.iso. Uruchom 'make iso'.", file=sys.stderr)
         sys.exit(1)
 
     disk = ROOT / "wirtualny_dysk.img"
@@ -62,6 +64,7 @@ def main():
         "-vga", "std",
         "-display", "none",
         "-serial", "stdio",
+        *oprogramowanie_uefi(),
         "-cdrom", str(iso)
     ]
 

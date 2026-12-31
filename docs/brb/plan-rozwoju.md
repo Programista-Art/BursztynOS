@@ -209,6 +209,9 @@ W^X jądra nadal blokadą produkcyjną.
 
 ### Faza 15 — Usunięcie produkcyjnej zależności od GRUB
 
+> Wykonane na zlecenie właściciela dla UEFI, bez wcześniejszej ścieżki BIOS (Faza 9) i macierzy sprzętowej (Faza 14); czeka na ręczną
+> walidację. Zapis: `bpr-grub-decommission.md`.
+
 | | |
 |---|---|
 | Wymagania | Faza 14; decyzja P-11 |

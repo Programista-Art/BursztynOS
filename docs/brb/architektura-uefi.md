@@ -25,7 +25,7 @@ BRB nie implementuje sterowników sprzętu, jeśli istnieje udokumentowany proto
 ### 2.1. Ścieżka domyślna nośnika wymiennego
 
 UEFI 2.10, rozdz. 3.5.1.1 (*Removable Media Boot Behavior*): na x64 domyślną ścieżką jest
-`\EFI\BOOT\BOOTX64.EFI` na partycji systemowej EFI (FAT). **[FAKT]** Obecny instalator zapisuje tam GRUB
+`\EFI\BOOT\BOOTX64.EFI` na partycji systemowej EFI (FAT). **[FAKT, stan z Fazy 1]** Instalator zapisywał tam GRUB; dziś zapisuje BPR
 (`storage_format.cpp:400`). Jądro nie wywołuje żadnych usług UEFI (Z-12), więc instalator nie tworzy zmiennych
 `Boot####` — firmware uruchamia plik jako domyślny program nośnika. **[WNIOSEK]** BRB może przejąć dokładnie tę
 ścieżkę bez zmiany układu ESP.

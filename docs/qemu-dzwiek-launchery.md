@@ -5,10 +5,10 @@ Gość Bursztyn OS ma **zawsze** to samo urządzenie: Intel HDA
 Launcher wybiera wyłącznie **wyjście dźwięku hosta** – jeden `-audiodev <backend>,id=snd`. Topologia PCI,
 dyski, sieć, ekran i wejście nie zależą od wyboru dźwięku.
 
-> **BPR.** Ten dokument opisuje wyjścia dźwięku, wspólne dla BPR i trybów GRUB. Uruchamianie BPR opisuje
+> **BPR.** Ten dokument opisuje wyjścia dźwięku, wspólne dla `--bpr` i trybów numerowanych. Uruchamianie BPR opisuje
 > `docs/brb/bpr-cross-platform-launchers.md`. W trybie BPR bez jawnego `--audio` / `-AudioMode` wyjście jest wybierane
 > automatycznie: Linux – PipeWire, PulseAudio, ALSA; macOS – CoreAudio; Windows – SDL, potem DirectSound. Podane niżej
-> wartości domyślne (ALSA, DirectSound) dotyczą trybów GRUB (`--mode`, `-Mode`).
+> wartości domyślne (ALSA, DirectSound) dotyczą trybów numerowanych (`--mode`, `-Mode`), które także uruchamiają BPR.
 
 ## Tryby
 

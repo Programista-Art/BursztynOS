@@ -59,6 +59,10 @@ def write_exec(path, text):
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_bpr_launchers import ISO_BPR, obraz  # noqa: E402  (ISO z poprawnym naglowkiem i etykieta BPR)
+
+
 class Env:
     """Kopia launchera + atrapy w krotkiej sciezce /tmp (limit dlugosci sciezki gniazd Unix)."""
     def __init__(self):
@@ -67,7 +71,9 @@ class Env:
         self.dir.mkdir()
         self.script = self.dir / UNIX.name
         shutil.copy2(UNIX, self.script)
-        (self.dir / 'BursztynOS.iso').write_bytes(b'')
+        obraz(self.dir / ISO_BPR)
+        self.ovmf = self.tmp / 'OVMF.fd'
+        self.ovmf.write_bytes(b'')
         (self.dir / 'wirtualny_dysk.img').write_bytes(b'')
         self.bin = self.tmp / 'bin'
         self.bin.mkdir()
@@ -89,7 +95,7 @@ class Env:
         e = {k: v for k, v in os.environ.items() if k not in ('PULSE_SERVER', 'PIPEWIRE_RUNTIME_DIR', 'PIPEWIRE_REMOTE', 'AUDIO_BACKEND', 'AUDIO_WAV_PATH')}
         e.update(PATH=f'{self.bin}:/usr/bin:/bin', QEMU=str(self.bin / 'qemu-system-x86_64'), XDG_RUNTIME_DIR=str(self.run_dir),
                  BURSZTYN_ASOUND_CARDS=str(self.cards), MOCK_LOG=str(self.log),
-                 MOCK_BACKENDS='none alsa dbus jack oss pa pipewire sdl spice wav', QEMU_DISPLAY_ARGS='-display none')
+                 MOCK_BACKENDS='none alsa dbus jack oss pa pipewire sdl spice wav', QEMU_DISPLAY_ARGS='-display none', OVMF_MONO=str(self.ovmf))
         e.update({k: str(v) for k, v in extra.items()})
         return e
 
@@ -137,7 +143,7 @@ e = Env()
 try:
     # --- domyslnie ALSA (jak Makefile), topologia PCI bez zmian dla kazdego jawnego trybu
     e.cards.write_text(' 0 [Intel          ]: HDA-Intel - HDA Intel\n')
-    base = e.run('--dry-run', '--mode', '1')
+    base = e.run('--dry-run', '--mode', '2')
     check(base.returncode == 0, base.stderr)
     arg, base_devices = check_hda(argv_of(base), 'domyslny')
     check(arg == 'alsa,id=snd', f'domyslnie ALSA: {arg}')
@@ -145,24 +151,24 @@ try:
     e.sock('pipewire-0'); e.sock('pulse/native')
     for mode, expected in [('pipewire', 'pipewire,id=snd'), ('pa', 'pa,id=snd'), ('pulseaudio', 'pa,id=snd'), ('alsa', 'alsa,id=snd'),
                            ('sdl', 'sdl,id=snd'), ('none', 'none,id=snd'), ('off', 'none,id=snd')]:
-        p = e.run('--dry-run', '--mode', '1', '--audio', mode, MOCK_PA_OK=1, MOCK_PW_OK=1)
+        p = e.run('--dry-run', '--mode', '2', '--audio', mode, MOCK_PA_OK=1, MOCK_PW_OK=1)
         check(p.returncode == 0, f'{mode}: {p.stderr}')
         a, devices = check_hda(argv_of(p), mode)
         check(a == expected, f'{mode}: {a}')
         check(devices == base_devices, f'{mode}: topologia PCI bez zmian')
     # AUDIO_BACKEND (dotychczasowy interfejs) nadal dziala; --audio ma pierwszenstwo
-    p = e.run('--dry-run', '--mode', '1', AUDIO_BACKEND='none')
+    p = e.run('--dry-run', '--mode', '2', AUDIO_BACKEND='none')
     check(check_hda(argv_of(p), 'AUDIO_BACKEND')[0] == 'none,id=snd', 'AUDIO_BACKEND=none')
-    p = e.run('--dry-run', '--mode', '1', '--audio', 'sdl', AUDIO_BACKEND='none', MOCK_PA_OK=1, MOCK_PW_OK=1)
+    p = e.run('--dry-run', '--mode', '2', '--audio', 'sdl', AUDIO_BACKEND='none', MOCK_PA_OK=1, MOCK_PW_OK=1)
     check(check_hda(argv_of(p), 'pierwszenstwo')[0] == 'sdl,id=snd', '--audio > AUDIO_BACKEND')
     # wszystkie tryby uruchomieniowe dzialaja z wyborem dzwieku (istniejace profile)
-    for mode in (1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18):
+    for mode in (2, 8, 10, 14, 15, 17, 18):
         p = e.run('--dry-run', '--mode', str(mode), '--audio', 'none')
         check(p.returncode == 0 and check_hda(argv_of(p), f'tryb {mode}')[0] == 'none,id=snd', f'tryb {mode}: {p.stderr}')
 
     # --- wykrywanie i tryb automatyczny: PipeWire > PulseAudio > ALSA; bez cichego "none"
     def auto(**kw):
-        p = e.run('--dry-run', '--mode', '1', '--audio', 'auto', **kw)
+        p = e.run('--dry-run', '--mode', '2', '--audio', 'auto', **kw)
         return p, (check_hda(argv_of(p), 'auto')[0] if p.returncode == 0 else None)
     p, a = auto(MOCK_PA_OK=1, MOCK_PW_OK=1)
     check(a == 'pipewire,id=snd' and 'automatycznie: PipeWire' in p.stderr, f'auto -> pipewire: {a}')
@@ -195,96 +201,96 @@ try:
 
     # --- jawny wybor niedostepny: blad, QEMU nieuruchomione, bez zamiany backendu
     e.cards.write_text(' 0 [Intel          ]: HDA-Intel - HDA Intel\n')
-    p = e.run('--mode', '1', '--audio', 'pa', MOCK_PA_OK=0, MOCK_PW_OK=1)
+    p = e.run('--mode', '2', '--audio', 'pa', MOCK_PA_OK=0, MOCK_PW_OK=1)
     check(p.returncode == 3 and 'PulseAudio jest niedostępny' in p.stderr and not e.log.exists(), f'pa niedostepny:\n{p.stderr}')
-    p = e.run('--mode', '1', '--audio', 'sdl', MOCK_BACKENDS='none alsa wav')
+    p = e.run('--mode', '2', '--audio', 'sdl', MOCK_BACKENDS='none alsa wav')
     check(p.returncode == 3 and "nie ma backendu 'sdl'" in p.stderr and not e.log.exists(), 'backend nieobslugiwany')
-    p = e.run('--dry-run', '--mode', '1', '--audio', 'pa', MOCK_PA_OK=0)
+    p = e.run('--dry-run', '--mode', '2', '--audio', 'pa', MOCK_PA_OK=0)
     check(p.returncode == 0 and 'dry-run - tylko ostrzeżenie' in p.stderr and check_hda(argv_of(p), 'dry pa')[0] == 'pa,id=snd', 'dry-run: ostrzezenie')
     # --- kontroler dzwieku GOSCIA: AC97 tylko jawnie (--guest-audio ac97), w miejscu HDA (ten sam slot 00:02.0)
     for args, kw in ((('--guest-audio', 'ac97'), {}), (('--guest-audio=ac97',), {}), ((), {'GUEST_AUDIO': 'ac97'})):
-        p = e.run('--dry-run', '--mode', '1', *args, **kw)
+        p = e.run('--dry-run', '--mode', '2', *args, **kw)
         check(p.returncode == 0, f'ac97 {args}: {p.stderr}')
         audiodevs, devices = audio_and_devices(argv_of(p))
         check(audiodevs == ['alsa,id=snd'] and devices[0] == 'AC97,audiodev=snd', f'ac97: {devices}')
         check('intel-hda' not in devices and 'hda-output,audiodev=snd' not in devices, 'ac97: bez HDA (jedno urzadzenie)')
         check(devices[1:] == base_devices[2:], 'ac97: pozostala topologia PCI bez zmian')
         check('Intel ICH AC97' in p.stderr and 'tryb deweloperski' in p.stderr, 'ac97: podsumowanie')
-    p = e.run('--dry-run', '--mode', '1', '--guest-audio', 'hda')
+    p = e.run('--dry-run', '--mode', '2', '--guest-audio', 'hda')
     check(p.returncode == 0 and check_hda(argv_of(p), 'guest hda')[1] == base_devices, 'jawne hda = domyslne')
     for bad in (['--guest-audio', 'sb16'], ['--guest-audio']):
-        p = e.run('--dry-run', '--mode', '1', *bad)
+        p = e.run('--dry-run', '--mode', '2', *bad)
         check(p.returncode == 2, f'{bad}: kod 2')
-    p = e.run('--mode', '1', '--guest-audio', 'ac97', '--audio', 'none')       # atrapa QEMU nie ma AC97
+    p = e.run('--mode', '2', '--guest-audio', 'ac97', '--audio', 'none')       # atrapa QEMU nie ma AC97
     check(p.returncode == 3 and 'nie ma urzadzenia AC97' in p.stderr and not e.log.exists(), f'ac97 bez urzadzenia:\n{p.stderr}')
     for bad in (['--audio', 'dsound'], ['--audio', 'directsound'], ['--audio', 'coreaudio'], ['--audio', 'xyz'], ['--audio']):
-        p = e.run('--dry-run', '--mode', '1', *bad)
+        p = e.run('--dry-run', '--mode', '2', *bad)
         check(p.returncode == 2, f'{bad}: kod 2')
-    p = e.run('--dry-run', '--mode', '1', '--audio', 'alsa', '--audio-wav', 'x.wav')
+    p = e.run('--dry-run', '--mode', '2', '--audio', 'alsa', '--audio-wav', 'x.wav')
     check(p.returncode == 2 and 'tylko z --audio wav' in p.stderr, '--audio-wav z innym trybem')
 
     # --- WAV: jeden argument, przecinek podwojony, spacje/UTF-8, brak nadpisywania
     rec = e.dir / 'nagrania' / 'próba ź, 1 [x].wav'
-    p = e.run('--dry-run', '--mode', '1', '--audio', 'wav', '--audio-wav', str(rec))
+    p = e.run('--dry-run', '--mode', '2', '--audio', 'wav', '--audio-wav', str(rec))
     a, _ = check_hda(argv_of(p), 'wav')
     check(a == 'wav,id=snd,path=' + str(rec).replace(',', ',,'), f'wav: {a}')
     check(f'Ścieżka nagrania: {rec}' in p.stderr and not rec.parent.exists(), 'dry-run nie tworzy katalogu')
-    p = e.run('--dry-run', '--mode', '1', '--audio-wav', 'wzgl/plik.wav', cwd=e.tmp)
+    p = e.run('--dry-run', '--mode', '2', '--audio-wav', 'wzgl/plik.wav', cwd=e.tmp)
     check(check_hda(argv_of(p), 'wzgl')[0] == 'wav,id=snd,path=' + str(e.tmp / 'wzgl' / 'plik.wav').replace(',', ',,'),
           'sciezka wzgledna wzgledem katalogu wywolania; --audio-wav bez --audio = wav')
-    p = e.run('--dry-run', '--mode', '1', '--audio', 'wav')
+    p = e.run('--dry-run', '--mode', '2', '--audio', 'wav')
     a = check_hda(argv_of(p), 'wav domyslny')[0]
     check('/logi_qemu/nagrania_audio/bursztyn-hda-' in a and a.endswith('.wav'), f'domyslna sciezka: {a}')
     # rzeczywiste "uruchomienie" atrapy: katalog tworzony, plik zgloszony po zakonczeniu
-    p = e.run('--mode', '1', '--audio', 'wav', '--audio-wav', str(rec))
+    p = e.run('--mode', '2', '--audio', 'wav', '--audio-wav', str(rec))
     check(p.returncode == 0 and rec.read_bytes() == b'RIFF', f'wav: plik\n{p.stdout}\n{p.stderr}')
     check(f'Nagranie WAV: {rec} (4 B' in p.stdout, 'raport lokalizacji nagrania')
     # istniejacy plik: odmowa bez --audio-overwrite (nieinteraktywnie), tresc nienaruszona
     rec.write_bytes(b'stare nagranie')
-    p = e.run('--mode', '1', '--audio', 'wav', '--audio-wav', str(rec))
+    p = e.run('--mode', '2', '--audio', 'wav', '--audio-wav', str(rec))
     check(p.returncode == 3 and 'nie nadpisuję bez --audio-overwrite' in p.stderr and rec.read_bytes() == b'stare nagranie' and not e.log.exists(), 'bez nadpisania')
-    p = e.run('--mode', '1', '--audio', 'wav', '--audio-wav', str(rec), '--audio-overwrite')
+    p = e.run('--mode', '2', '--audio', 'wav', '--audio-wav', str(rec), '--audio-overwrite')
     check(p.returncode == 0 and rec.read_bytes() == b'RIFF', '--audio-overwrite')
     # katalog jako sciezka: unikalna nazwa domyslna w nim; dowiazanie odrzucane
-    p = e.run('--dry-run', '--mode', '1', '--audio', 'wav', '--audio-wav', str(rec.parent))
+    p = e.run('--dry-run', '--mode', '2', '--audio', 'wav', '--audio-wav', str(rec.parent))
     check(check_hda(argv_of(p), 'katalog')[0].startswith('wav,id=snd,path=' + str(rec.parent).replace(',', ',,') + '/bursztyn-hda-'), 'katalog')
     link = e.dir / 'link.wav'
     os.symlink(rec, link)
-    p = e.run('--mode', '1', '--audio', 'wav', '--audio-wav', str(link))
+    p = e.run('--mode', '2', '--audio', 'wav', '--audio-wav', str(link))
     check(p.returncode == 3 and 'dowiązaniem' in p.stderr, 'dowiazanie')
     # dwa nagrania domyslne w tej samej sekundzie: unikalne nazwy
     d = e.dir / 'logi_qemu' / 'nagrania_audio'
-    p1 = e.run('--mode', '1', '--audio', 'wav'); p2 = e.run('--mode', '1', '--audio', 'wav')
+    p1 = e.run('--mode', '2', '--audio', 'wav'); p2 = e.run('--mode', '2', '--audio', 'wav')
     check(p1.returncode == 0 and p2.returncode == 0 and len(list(d.glob('bursztyn-hda-*.wav'))) == 2, 'unikalne nazwy domyslne')
 
     # --- klasyfikacja bledow po zakonczeniu QEMU (stderr widoczny, bez falszywego "dziala")
-    p = e.run('--mode', '1', '--audio', 'pa', MOCK_PA_OK=1, MOCK_EXIT=1,
+    p = e.run('--mode', '2', '--audio', 'pa', MOCK_PA_OK=1, MOCK_EXIT=1,
               MOCK_STDERR="pulseaudio: pa_context_connect() failed\npulseaudio: Reason: Connection refused\naudio: Could not init `pa' audio driver")
     check(p.returncode == 1 and 'serwer dźwięku (pa) jest niedostępny' in p.stdout and 'pa_context_connect' in p.stderr, f'serwer:\n{p.stdout}')
     check("launcher nie przełącza go samodzielnie" in p.stdout, 'bez automatycznej zmiany')
-    p = e.run('--mode', '1', '--audio', 'alsa', MOCK_EXIT=1,
+    p = e.run('--mode', '2', '--audio', 'alsa', MOCK_EXIT=1,
               MOCK_STDERR="alsa: Could not initialize DAC\nalsa: Failed to open `default':\nalsa: Reason: No such device")
     check('brak urządzenia wyjściowego hosta (alsa)' in p.stdout, 'urzadzenie')
-    p = e.run('--mode', '1', '--audio', 'sdl', MOCK_PA_OK=1, MOCK_EXIT=1, MOCK_STDERR='sdl: SDL_OpenAudio failed\naudio: Could not init `sdl\' audio driver')
+    p = e.run('--mode', '2', '--audio', 'sdl', MOCK_PA_OK=1, MOCK_EXIT=1, MOCK_STDERR='sdl: SDL_OpenAudio failed\naudio: Could not init `sdl\' audio driver')
     check("inicjalizacja backendu 'sdl' nie powiodła się" in p.stdout, f'init:\n{p.stdout}')
-    p = e.run('--mode', '1', '--audio', 'none', MOCK_EXIT=1,
+    p = e.run('--mode', '2', '--audio', 'none', MOCK_EXIT=1,
               MOCK_STDERR="qemu-system-x86_64: -audiodev foo,id=snd: Parameter 'driver' does not accept value 'foo'")
     check('nie jest obsługiwany przez to QEMU' in p.stdout, 'nieobslugiwany (komunikat QEMU)')
-    p = e.run('--mode', '1', '--audio', 'alsa', MOCK_EXIT=1, MOCK_STDERR='qemu-system-x86_64: Could not open option rom', MOCK_STDOUT='[HDA] audio init failed (linia goscia)')
+    p = e.run('--mode', '2', '--audio', 'alsa', MOCK_EXIT=1, MOCK_STDERR='qemu-system-x86_64: Could not open option rom', MOCK_STDOUT='[HDA] audio init failed (linia goscia)')
     check(p.returncode == 1 and 'przyczyna niezwiązana z wyborem dźwięku' in p.stdout and 'Błąd uruchomienia dźwięku' not in p.stdout,
           f'blad niezwiazany; linia portu szeregowego goscia nie jest bledem dzwieku\n{p.stdout}')
-    p = e.run('--mode', '1', '--audio', 'alsa')
+    p = e.run('--mode', '2', '--audio', 'alsa')
     check(p.returncode == 0 and 'to nie potwierdza słyszalnego odtwarzania' in p.stdout, 'sukces bez falszywego potwierdzenia')
-    # log COM1 (tryb 3): klasyfikacja z pliku logu
-    p = e.run('--mode', '3', '--audio', 'alsa', MOCK_EXIT=1, MOCK_STDERR='alsa: Could not initialize DAC')
+    # log COM1 (tryb 8): klasyfikacja z pliku logu
+    p = e.run('--mode', '8', '--audio', 'alsa', MOCK_EXIT=1, MOCK_STDERR='alsa: Could not initialize DAC')
     check('brak urządzenia wyjściowego hosta (alsa)' in p.stdout and list((e.dir / 'logi_qemu').glob('*.log')), 'log COM1')
 
     # --- brak QEMU; tryb nieinteraktywny nie czeka na menu
-    p = e.run('--mode', '1', QEMU='/nie/ma/qemu')
+    p = e.run('--mode', '2', QEMU='/nie/ma/qemu')
     check(p.returncode == 1 and 'Brak programu' in p.stderr, 'brak QEMU')
-    p = e.run('--dry-run', '--mode', '1', '--audio', 'auto', QEMU='/nie/ma/qemu')
+    p = e.run('--dry-run', '--mode', '2', '--audio', 'auto', QEMU='/nie/ma/qemu')
     check(p.returncode == 3, 'auto bez QEMU')
-    p = e.run('--dry-run', '--mode', '1', '--audio', 'alsa', QEMU='/nie/ma/qemu')
+    p = e.run('--dry-run', '--mode', '2', '--audio', 'alsa', QEMU='/nie/ma/qemu')
     check(p.returncode == 0 and 'nie można sprawdzić' in p.stderr, 'jawny wybor bez QEMU w dry-run: ostrzezenie')
     # menu interaktywne: A -> wybor SDL -> powrot; wyjscie 0
     p = e.run(inp='A\n5\n0\n', MOCK_PA_OK=1, MOCK_PW_OK=1)
@@ -333,7 +339,7 @@ _wzor = re.compile(_m.group(1))
 for _l in ("dsound: Could not initialize DirectSoundCapture", "qemu-system-x86_64.exe: dsound: Could not initialize DirectSoundCapture"):
     check(bool(_wzor.search(_l)) and bool(re.search(r"(?i)DirectSoundCapture", _l)), f'rozpoznana linia QEMU: {_l}')
 check(not _wzor.search("Grajek: Could not initialize DirectSoundCapture"), 'linia goscia (port szeregowy) nie jest komunikatem QEMU')
-check('"A" { Show-AudioMenu }' in w and '0-18, A, B]' in w, 'menu A')
+check('"A" { Show-AudioMenu }' in w and 'numer, A, B]' in w, 'menu A')
 check(w.index('$audio = Resolve-AudioConfig') < w.index('{ Prepare-Disk }'), 'dzwiek sprawdzany przed dyskiem')
 check('-ReadOnly:($PrintArgv -or $Audit)' in w, '-PrintArgv/-Audit bez tworzenia katalogow i sond')
 check('[ValidateSet("hda", "ac97", "")]' in w and '[string]$GuestAudio = ""' in w, 'parametr -GuestAudio')

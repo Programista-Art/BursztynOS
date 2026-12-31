@@ -11,7 +11,7 @@
  * WAZNE:
  * Tagi w strukturze informacji Multiboot2 NIE maja formatu
  * uint16_t type + uint16_t flags. Taki uklad wystepuje w naglowku
- * Multiboot2 zapisanym w obrazie jadra. Tagi przekazane przez GRUB
+ * Multiboot2 zapisanym w obrazie jadra. Tagi przekazane
  * do jadra maja:
  *
  *     uint32_t type;

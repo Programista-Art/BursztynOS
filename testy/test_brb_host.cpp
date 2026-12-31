@@ -1647,7 +1647,7 @@ const char CFG_MENU[] =
     "modul = /BOOT/T.PAK tapety.pak\nmodul = /BOOT/U.BUR bsf-settings\nmodul = /C/F.TTF bsf/F.ttf\n"
     "[wpis]\nnazwa = \"Instalator Bursztyn OS\"\nrodzaj = instalator\njadro = /BOOT/B.BIN\nparametry = \"bursztyn.install=1\"\n"
     "modul = /BOOT/T.PAK tapety.pak\nmodul = /BOOT/U.BUR bsf-settings\nmodul = /C/F.TTF bsf/F.ttf\n"
-    "modul = /BOOT/I.EFI installer.efi\nmodul = /BOOT/B.BIN installer.kernel\n"
+    "modul = /BOOT/I.EFI installer.brb\nmodul = /BOOT/M.TXT installer.manifest\nmodul = /BOOT/B.BIN installer.kernel\n"
     "[wpis]\nnazwa = \"Uruchom ponownie\"\nrodzaj = uruchom_ponownie\n";
 
 EFI_STATUS EFIAPI m_locate_device_path(const EFI_GUID*, EFI_DEVICE_PATH_PROTOCOL**, EFI_HANDLE*) {

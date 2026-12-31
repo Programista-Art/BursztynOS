@@ -25,7 +25,7 @@ import proba_natywna as N  # noqa: E402
 OUT = ROOT / '.installertest/przebieg'
 CZESCI = {0: 'błędne źródła', 1: 'zmiana dysku', 2: 'manifest produkcyjny i galeria', 3: 'galeria bez miejsca',
           4: 'galeria bez węzłów i 640 plików', 5: 'galeria: 256 zdjęć i uszkodzenia', 6: 'obraz dla narzędzia próby',
-          7: 'starszy ładunek GRUB', 8: 'usterki zapisu i odczytu ESP', 9: 'instalacja dla próby A/B'}
+          7: 'nośnik z innym ładunkiem rozruchowym', 8: 'usterki zapisu i odczytu ESP', 9: 'instalacja dla próby A/B'}
 
 
 def bzp3(pliki):

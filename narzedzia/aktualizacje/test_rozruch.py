@@ -318,75 +318,39 @@ def main():
     # AUDYT PERSYSTENCJI, SPÓJNOŚCI I BEZPIECZEŃSTWA AWARII (TESTY 27 - 52)
     # =========================================================================
 
-    def symuluj_rozruch(k0_dane, k1_dane, env_dane, k_a_ok=True, k_b_ok=True):
-        potw = env_dane.get("bursztyn_potwierdzony", "A")
-        if potw not in ("A", "B"):
-            potw = "A"
-        oczek = env_dane.get("bursztyn_oczekujacy", "BRAK")
-        try:
-            proby = int(env_dane.get("bursztyn_proby", "0"))
-        except ValueError:
-            proby = 0
+    def symuluj_rozruch(k0_dane, k1_dane, jadro_ok=True):
+        """Wybor slotu przez BPR i kontrola jadra (docs/brb/bpr-native-ab-updates.md). Jedyny stan to rekord w LBA 2046/2047:
+        BPR zapisuje probe przed startem, a potwierdzony slot uruchomiony mimo oczekujacego oznacza nieudana aktualizacje."""
+        s = wybierz_najlepsza_kopie(k0_dane, k1_dane)
+        oczekuje = s.stan_oczekujacego == STAN_OCZEKUJACY
+        if oczekuje and s.licznik_prob < s.maks_prob and jadro_ok:
+            s.licznik_prob += 1
+            s.generacja += 1
+            return "PENDING_TRIAL", "AB"[s.slot_oczekujacy], s.pack(), s.pack()
+        if oczekuje:
+            s.stan_oczekujacego = STAN_NIEUDANY
+            s.licznik_prob = s.maks_prob
+            s.generacja += 1
+            return "ROLLBACK_SUCCESS", "AB"[s.slot_potwierdzony], s.pack(), s.pack()
+        return "CONFIRMED_BOOT", "AB"[s.slot_potwierdzony], k0_dane, k1_dane
 
-        wybrany = potw
-        if oczek in ("A", "B"):
-            if proby == 0:
-                wybrany = oczek
-                env_dane["bursztyn_proby"] = "1"
-            else:
-                wybrany = potw
-                env_dane["bursztyn_oczekujacy"] = "NIEUDANY"
-
-        if wybrany == "B" and not k_b_ok:
-            wybrany = "A"
-
-        stan_lba = wybierz_najlepsza_kopie(k0_dane, k1_dane)
-        uruchomiony = 1 if wybrany == "B" else 0
-
-        if uruchomiony == stan_lba.slot_potwierdzony:
-            inny_str = "B" if uruchomiony == 0 else "A"
-            ten_str = "A" if uruchomiony == 0 else "B"
-            if env_dane.get("bursztyn_oczekujacy") == "NIEUDANY" or (env_dane.get("bursztyn_oczekujacy") == inny_str and int(env_dane.get("bursztyn_proby", 0)) >= 1):
-                stan_lba.stan_oczekujacego = STAN_NIEUDANY
-                stan_lba.licznik_prob = stan_lba.maks_prob
-                stan_lba.generacja += 1
-                k0_dane = stan_lba.pack()
-                k1_dane = stan_lba.pack()
-                env_dane["bursztyn_oczekujacy"] = "BRAK"
-                env_dane["bursztyn_proby"] = "0"
-                env_dane["bursztyn_potwierdzony"] = ten_str
-                return "ROLLBACK_SUCCESS", wybrany, k0_dane, k1_dane, env_dane
-            else:
-                return "CONFIRMED_BOOT", wybrany, k0_dane, k1_dane, env_dane
-        elif stan_lba.slot_oczekujacy == uruchomiony and stan_lba.stan_oczekujacego == STAN_OCZEKUJACY:
-            return "PENDING_TRIAL", wybrany, k0_dane, k1_dane, env_dane
-        else:
-            potw_str = "A" if stan_lba.slot_potwierdzony == 0 else "B"
-            env_dane["bursztyn_potwierdzony"] = potw_str
-            env_dane["bursztyn_oczekujacy"] = "NIEUDANY"
-            env_dane["bursztyn_proby"] = "0"
-            return "UNAUTHORIZED_REJECTED", potw_str, k0_dane, k1_dane, env_dane
-
-    # 27. LBA update succeeds but grubenv write fails
+    # 27. activated update is tried once, then confirmed or rolled back
     s_lba_ok = RozruchStan(slot_potwierdzony=SLOT_A, slot_oczekujacy=SLOT_B,
                            stan_oczekujacego=STAN_OCZEKUJACY, generacja=2,
                            potwierdzona=(0, 1, 0), oczekujaca=(0, 2, 0), sha_b=b'\xbb'*32)
-    k0_27 = s_lba_ok.pack()
-    k1_27 = s_lba_ok.pack()
-    env_27 = {"bursztyn_potwierdzony": "A", "bursztyn_oczekujacy": "BRAK", "bursztyn_proby": "0"}
-    st27, slot27, _, _, _ = symuluj_rozruch(k0_27, k1_27, env_27)
-    testuj("27. LBA update succeeds but grubenv write fails",
-           st27 == "CONFIRMED_BOOT" and slot27 == "A")
+    st27, slot27, k0_27, k1_27 = symuluj_rozruch(s_lba_ok.pack(), s_lba_ok.pack())
+    st27b, slot27b, k0_27b, k1_27b = symuluj_rozruch(k0_27, k1_27)
+    testuj("27. pending slot is tried exactly once",
+           (st27, slot27) == ("PENDING_TRIAL", "B") and (st27b, slot27b) == ("ROLLBACK_SUCCESS", "A") and
+           symuluj_rozruch(k0_27b, k1_27b)[:2] == ("CONFIRMED_BOOT", "A"))
 
-    # 28. grubenv update succeeds but LBA write fails
+    # 28. activation record never reached the disk
     s_lba_old = RozruchStan(slot_potwierdzony=SLOT_A, slot_oczekujacy=SLOT_NIEZNANY,
                             stan_oczekujacego=STAN_NIEAKTYWNY, generacja=1)
     k0_28 = s_lba_old.pack()
     k1_28 = s_lba_old.pack()
-    env_28 = {"bursztyn_potwierdzony": "A", "bursztyn_oczekujacy": "B", "bursztyn_proby": "0"}
-    st28, slot28, _, _, env28_post = symuluj_rozruch(k0_28, k1_28, env_28)
-    testuj("28. grubenv update succeeds but LBA write fails",
-           st28 == "UNAUTHORIZED_REJECTED" and slot28 == "A" and env28_post["bursztyn_oczekujacy"] == "NIEUDANY")
+    testuj("28. activation record not written keeps the confirmed slot",
+           symuluj_rozruch(k0_28, k1_28)[:2] == ("CONFIRMED_BOOT", "A"))
 
     # 29. LBA 2046 updated but power is lost before LBA 2047
     k0_29 = s_lba_ok.pack() # gen 2
@@ -434,23 +398,23 @@ def main():
     testuj("34. counter wrap",
            s_recov34.slot_potwierdzony == SLOT_B and s_recov34.generacja == 1)
 
-    # 35. grubenv is missing
-    st35, slot35, _, _, _ = symuluj_rozruch(k0_28, k1_28, {})
-    testuj("35. grubenv is missing", st35 == "CONFIRMED_BOOT" and slot35 == "A")
+    # 35. first copy destroyed
+    zepsuta = bytes(512)
+    testuj("35. first boot-state copy destroyed", symuluj_rozruch(zepsuta, k1_28)[:2] == ("CONFIRMED_BOOT", "A"))
 
-    # 36. grubenv is truncated
-    st36, slot36, _, _, _ = symuluj_rozruch(k0_28, k1_28, {"bursztyn_potwierdzony": "A"})
-    testuj("36. grubenv is truncated", st36 == "CONFIRMED_BOOT" and slot36 == "A")
+    # 36. second copy destroyed
+    testuj("36. second boot-state copy destroyed", symuluj_rozruch(k0_28, zepsuta)[:2] == ("CONFIRMED_BOOT", "A"))
 
-    # 37. grubenv is corrupted
-    st37, slot37, _, _, _ = symuluj_rozruch(k0_28, k1_28, {"bursztyn_potwierdzony": "CORRUPT", "bursztyn_oczekujacy": "\xff\xfe"})
-    testuj("37. grubenv is corrupted", st37 == "CONFIRMED_BOOT" and slot37 == "A")
+    # 37. pending kernel does not match its digest
+    st37, slot37, k0_37, k1_37 = symuluj_rozruch(s_lba_ok.pack(), s_lba_ok.pack(), jadro_ok=False)
+    testuj("37. damaged pending kernel is not started",
+           (st37, slot37) == ("ROLLBACK_SUCCESS", "A") and
+           wybierz_najlepsza_kopie(k0_37, k1_37).stan_oczekujacego == STAN_NIEUDANY)
 
-    # 38. grubenv contains stale state
-    env_38 = {"bursztyn_potwierdzony": "B", "bursztyn_oczekujacy": "BRAK"}
-    st38, slot38, _, _, env38_post = symuluj_rozruch(k0_28, k1_28, env_38)
-    testuj("38. grubenv contains stale state",
-           st38 == "UNAUTHORIZED_REJECTED" and slot38 == "A")
+    # 38. stale copy next to a newer one
+    testuj("38. stale boot-state copy is ignored",
+           symuluj_rozruch(k0_28, k1_27b)[:2] == ("CONFIRMED_BOOT", "A") and
+           wybierz_najlepsza_kopie(k0_28, k1_27b).stan_oczekujacego == STAN_NIEUDANY)
 
     # 39. valid CRC over semantically invalid slot value
     def test_semantic_reject(modify_fn):
@@ -506,48 +470,30 @@ def main():
            )))
 
     # 47. power loss during pending-slot activation
-    # Faza 1: pliki skopiowane, LBA jeszcze nie zapisane -> rozruch z dysku bootuje A
-    st47_1, slot47_1, _, _, _ = symuluj_rozruch(k0_28, k1_28, env_27)
-    # Faza 2: LBA 2046 zapisane, LBA 2047 stare -> rozruch z dysku bootuje A (grubenv jeszcze nie zaktualizowany)
-    st47_2, slot47_2, _, _, _ = symuluj_rozruch(k0_29, k1_29, env_27)
-    # Faza 3: LBA 2047 zapisane, grubenv jeszcze stare -> rozruch z dysku bootuje A
-    st47_3, slot47_3, _, _, _ = symuluj_rozruch(k0_27, k1_27, env_27)
-    # Faza 4: grubenv zaktualizowany -> nastepny rozruch uruchamia B (PENDING_TRIAL)
-    env_47_4 = {"bursztyn_potwierdzony": "A", "bursztyn_oczekujacy": "B", "bursztyn_proby": "0"}
-    st47_4, slot47_4, _, _, _ = symuluj_rozruch(k0_27, k1_27, env_47_4)
+    # Faza 1: rekord jeszcze nie zapisany -> A. Faza 2: zapisana jedna kopia -> aktywacja juz wazna. Faza 3: obie kopie.
     testuj("47. power loss during pending-slot activation",
-           slot47_1 == "A" and slot47_2 == "A" and slot47_3 == "A" and
-           st47_4 == "PENDING_TRIAL" and slot47_4 == "B")
+           symuluj_rozruch(k0_28, k1_28)[:2] == ("CONFIRMED_BOOT", "A") and
+           symuluj_rozruch(k0_29, k1_29)[:2] == ("PENDING_TRIAL", "B") and
+           symuluj_rozruch(k0_30, k1_30)[:2] == ("PENDING_TRIAL", "B"))
 
-    # 48. power loss while incrementing boot attempt count
-    # Przed zapisem: proby=0. Po zapisie: proby=1.
-    env_48 = {"bursztyn_potwierdzony": "A", "bursztyn_oczekujacy": "B", "bursztyn_proby": "1"}
-    # Jesli nastapi awaria i reboot:
-    st48, slot48, _, _, _ = symuluj_rozruch(k0_27, k1_27, env_48)
-    testuj("48. power loss while incrementing boot attempt count",
-           st48 == "ROLLBACK_SUCCESS" and slot48 == "A")
+    # 48. power loss while recording the boot attempt
+    # Proba zapisana w jednej kopii wystarcza, zeby po awarii nie ponowic startu slotu.
+    testuj("48. power loss while recording the boot attempt",
+           symuluj_rozruch(k0_27, s_lba_ok.pack())[:2] == ("ROLLBACK_SUCCESS", "A") and
+           symuluj_rozruch(s_lba_ok.pack(), k1_27)[:2] == ("ROLLBACK_SUCCESS", "A"))
 
     # 49. power loss while confirming the new slot
     s_conf49 = RozruchStan(slot_potwierdzony=SLOT_B, slot_oczekujacy=SLOT_NIEZNANY,
-                           stan_oczekujacego=STAN_POTWIERDZONY, generacja=3,
+                           stan_oczekujacego=STAN_POTWIERDZONY, generacja=4,
                            potwierdzona=(0, 2, 0))
-    # Faza 1: LBA 2046 zapisane (potwierdzone B), LBA 2047 stare (oczekujace B)
-    recov49_1 = wybierz_najlepsza_kopie(s_conf49.pack(), s_lba_ok.pack())
-    # Faza 2: LBA 2047 zapisane, grubenv jeszcze stare
-    env_49_stale = {"bursztyn_potwierdzony": "A", "bursztyn_oczekujacy": "BRAK"}
-    st49_2, slot49_2, _, _, _ = symuluj_rozruch(s_conf49.pack(), s_conf49.pack(), env_49_stale)
     testuj("49. power loss while confirming the new slot",
-           recov49_1.slot_potwierdzony == SLOT_B and recov49_1.generacja == 3 and
-           st49_2 == "UNAUTHORIZED_REJECTED" and slot49_2 == "B")
+           symuluj_rozruch(s_conf49.pack(), k1_27)[:2] == ("CONFIRMED_BOOT", "B") and
+           symuluj_rozruch(k0_27, k1_27)[:2] == ("ROLLBACK_SUCCESS", "A"))
 
     # 50. power loss during rollback
-    # Faza 1: GRUB zapisal NIEUDANY
-    env_50_1 = {"bursztyn_potwierdzony": "A", "bursztyn_oczekujacy": "NIEUDANY", "bursztyn_proby": "1"}
-    st50_1, slot50_1, k0_50_1, k1_50_1, env50_post = symuluj_rozruch(k0_27, k1_27, env_50_1)
-    # Faza 2: jadro A przetworzylo rollback i zsynchronizowalo stan
     testuj("50. power loss during rollback",
-           st50_1 == "ROLLBACK_SUCCESS" and slot50_1 == "A" and
-           env50_post["bursztyn_potwierdzony"] == "A" and env50_post["bursztyn_oczekujacy"] == "BRAK")
+           symuluj_rozruch(k0_27b, k1_27)[:2] == ("CONFIRMED_BOOT", "A") and
+           symuluj_rozruch(k0_27, k1_27b)[:2] == ("CONFIRMED_BOOT", "A"))
 
     # 51. user data untouched
     user_data_sim = b"USER_DOCUMENTS_AND_SETTINGS_PRESERVED"

@@ -4,7 +4,7 @@ Status: próba w maszynie wirtualnej `proba-20261229-103348` przeszła w całoś
 przebudowane na standardowe kontrolki BursztynUI i czeka na ręczne potwierdzenie wyglądu (rozdz. 10). Sprzęt fizyczny nie był
 sprawdzany. Rozdziały 1-8 to projekt zapisany przed zmianą kodu, uzupełniony o narzędzie migracji.
 
-## 1. Dotychczasowa architektura
+## 1. Architektura przed zmianą (historyczna)
 
 | Element | Miejsce | Zależność od GRUB |
 |---|---|---|
@@ -115,7 +115,8 @@ musi pasować do plików w slocie A, czyli pochodzić z tego samego wydania co i
 
 ## 8. Starsze instalacje GRUB
 
-Ścieżka GRUB (układ ESP, `GRUBENV`, licznik prób) pozostaje bez zmian. Nowe kroki działają tylko na natywnym dysku.
+Od 2026-12-30 jądro ich nie obsługuje. Aktualizacja jest odrzucana przed pierwszym zapisem, a system trzeba zainstalować od nowa z
+bieżącego ISO (`bpr-grub-decommission.md`, rozdział 5).
 
 ## 9. Przerwane aktualizacje i kolejność zapisów BSP2
 
@@ -172,7 +173,6 @@ i jedną porcję danych (65 536 B).
 3. Każde późniejsze użycie wpisu czyta go z dysku od nowa i porównuje z SHA-256 z tabeli w pamięci jądra. Zmiana pliku
    między weryfikacją a instalacją kończy się odmową.
 4. Jądro trafia na ESP porcjami, a wpis katalogu slotu zmienia się dopiero, gdy wszystkie bajty zgodziły się z tabelą.
-   Tak samo działa ścieżka GRUB, która wcześniej trzymała w pamięci drugą kopię jądra.
 5. "Pobierz" kopiuje porcjami, sprawdza kopię odczytem z dysku, a po błędzie ją usuwa i zgłasza przyczynę.
 6. Aplikacja widzi zgodność SHA-256 tylko wtedy, gdy jądro naprawdę sprawdziło treść po starcie systemu.
 7. Przed sprawdzeniem i instalacją jądro zapisuje w logu zajętość sterty i największy wolny blok.
@@ -356,7 +356,7 @@ i bez awarii jądra". Zawinił warunek narzędzia, nie system: szukał gołego s
 `instalacja` (wiersz 347):
 
 ```
-[INSTALL] BOOT PAYLOAD: BPR (natywny, bez GRUB), SHA-256 BPR i jadra zgodne z manifestem.
+[INSTALL] BOOT PAYLOAD: BPR (natywny), SHA-256 BPR i jadra zgodne z manifestem.
 ```
 
 Kontrolowana awaria 1.0.3 nie miała z tym związku. Stary warunek miał też lukę: nie zauważał restartu bez zapowiedzi. Teraz `ocen_starty()`

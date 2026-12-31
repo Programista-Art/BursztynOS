@@ -227,7 +227,7 @@ extern "C" void r1b_uprzaz_testowa(uint64_t magic, uint64_t mbi) {
     const uint64_t z_pliku = reinterpret_cast<uint64_t>(__data_end) - sym.kernel_start;
     kopiuj_bajty(reinterpret_cast<void*>(baza), __kernel_start, z_pliku);
     zeruj(reinterpret_cast<void*>(baza + z_pliku), rozmiar - z_pliku);
-    // 2. Kopia MBI (oryginal lezy w cieniu okna VA obrazu: GRUB BIOS kladzie go pod 0x100080).
+    // 2. Kopia MBI (oryginal lezy w cieniu okna VA obrazu).
     kopiuj_bajty(reinterpret_cast<void*>(mbi_kopia), reinterpret_cast<const void*>(mbi), m.informacje_rozmiar);
 
     // 3. Kontrakt natywny.

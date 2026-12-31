@@ -84,7 +84,12 @@ const char* const W_ODSW[] = {"60", "120", "144", "165", "240"};   // kernel.cpp
 const char* const W_WIDEO[] = {"800x600",   "1024x768",  "1280x720",  "1280x800",  "1366x768",   // startup_modes
                                "1600x900",  "1920x1080", "2560x1440", "3440x1440", "3840x2160"};
 const char* const W_JEDEN[] = {"1"};
-const char* const W_TEST[] = {"automated"};
+const char* const W_TEST[] = {
+    "automated",
+#if defined(BRB_KONFIGURACJA_DIAGNOSTYCZNA)   // testy QEMU (narzedzia/brb/iso_testowe.py); produkcyjny BPR nie zna rodzaju diagnostyczny
+    "stack_guard", "hda-tone", "hda-ring3", "hda-pcm",
+#endif
+};
 const char* const W_EKRAN[] = {"host", "observe"};
 const char* const W_ZERO[] = {"0"};
 struct Dozwolony {
@@ -97,7 +102,13 @@ const Dozwolony DOZWOLONE[] = {
     {"bursztyn.refresh", W_ODSW, 5, R_SYSTEM | R_INSTALATOR | R_DIAG | R_ZAINST},
     {"bursztyn.video", W_WIDEO, 10, R_SYSTEM | R_INSTALATOR | R_DIAG | R_ZAINST},
     {"bursztyn.install", W_JEDEN, 1, R_INSTALATOR},
-    {"bursztyn.test", W_TEST, 1, R_DIAG},          // wylacznie wariant diagnostyczny BRB
+    {"bursztyn.test", W_TEST, sizeof(W_TEST) / sizeof(W_TEST[0]), R_DIAG},   // wylacznie wariant diagnostyczny BRB
+#if defined(BRB_KONFIGURACJA_DIAGNOSTYCZNA)
+    {"bursztyn.test.diskdestructive", W_JEDEN, 1, R_DIAG},
+    {"bursztyn.test.gpu-capture", W_JEDEN, 1, R_DIAG},
+    {"bursztyn.installed", W_JEDEN, 1, R_DIAG},
+    {"bursztyn.slot", W_SLOT, 2, R_DIAG},
+#endif
     {"bursztyn.display", W_EKRAN, 2, R_DIAG},
     {"bursztyn.splash", W_ZERO, 1, R_DIAG},
     {"bursztyn.installed", W_JEDEN, 1, R_ZAINST},   // wymagany w zainstalowany, niedozwolony gdzie indziej
@@ -199,17 +210,17 @@ bool opcjonalny_dozwolony(const char* e) {
 
 // Polityka modulow wpisu: opcjonalne tylko z listy; wymagane zasoby Live obecne i wymagane.
 BladKonfiguracji polityka_modulow(const WpisKonfiguracji& w, bool faza5) {
-    bool tapety = false, ustawienia = false, czcionka = false, inst_efi = false, inst_jadro = false,
+    bool tapety = false, ustawienia = false, czcionka = false, inst_stary = false, inst_jadro = false,
          inst_brb = false, inst_manifest = false;
     for (uint32_t i = 0; i < w.liczba_modulow; ++i) {
         const ModulKonfiguracji& m = w.moduly[i];
         const uint32_t n = dlugosc(m.etykieta, MODUL_MAKS_ETYKIETA + 1);
         if (!m.wymagany && !opcjonalny_dozwolony(m.etykieta)) return BladKonfiguracji::ModulPolityka;
+        inst_stary |= rowne(m.etykieta, n, "installer.efi");
         if (!m.wymagany) continue;
         tapety |= rowne(m.etykieta, n, "tapety.pak");
         ustawienia |= rowne(m.etykieta, n, "bsf-settings");
         czcionka |= zaczyna(m.etykieta, n, "bsf/") && n > 4;
-        inst_efi |= rowne(m.etykieta, n, "installer.efi");
         inst_jadro |= rowne(m.etykieta, n, "installer.kernel");
         inst_brb |= rowne(m.etykieta, n, "installer.brb");
         inst_manifest |= rowne(m.etykieta, n, "installer.manifest");
@@ -218,8 +229,8 @@ BladKonfiguracji polityka_modulow(const WpisKonfiguracji& w, bool faza5) {
     if (!tapety) return BladKonfiguracji::ModulPolityka;
     if (faza5) return BladKonfiguracji::Brak;        // Faza 5: wymagany wylacznie tapety.pak (profil Fazy 5)
     if (!ustawienia || !czcionka) return BladKonfiguracji::ModulPolityka;
-    // Dokladnie jeden komplet: natywny (installer.brb + installer.manifest) albo starszy GRUB (installer.efi).
-    if (w.rodzaj == RodzajWpisu::Instalator && (!inst_jadro || inst_brb != inst_manifest || inst_efi == inst_brb))
+    // Jedyny ladunek instalatora: jadro + BPR + manifest. Inny ladunek (installer.efi) jest odrzucany.
+    if (w.rodzaj == RodzajWpisu::Instalator && (!inst_jadro || !inst_brb || !inst_manifest || inst_stary))
         return BladKonfiguracji::ModulPolityka;
     return BladKonfiguracji::Brak;
 }

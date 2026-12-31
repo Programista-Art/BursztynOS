@@ -62,11 +62,18 @@ class WindowsLauncherConfig(unittest.TestCase):
         self.assertIn('AvailableFreeSpace -lt $need',test_part)
         # trwaly dysk bez -TestDisk bez zmian
         self.assertIn('$Disk = Join-Path $ScriptDir "wirtualny_dysk.img"',code)
-        self.assertIn('Get-FileHash -LiteralPath $IsoPath -Algorithm SHA256',code)
+        self.assertIn('Get-FileHash -LiteralPath $Path -Algorithm SHA256',code)
         self.assertIn('if ($PointerDiagnostics -or $SerialLog) { $SaveLog = $true }',code)
         self.assertIn("'(TESTOWY, jednorazowy - -TestDisk)'",code)
-        # suma ISO sprawdzana przed utworzeniem dysku testowego
-        self.assertLess(code.index('Get-FileHash -LiteralPath $IsoPath -Algorithm SHA256'),code.index('{ Prepare-Disk }'))
+        # etykieta i suma ISO sprawdzane przed utworzeniem dysku testowego
+        self.assertLess(code.index('else { Assert-BprIso -Path $IsoPath }'),code.index('{ Prepare-Disk }'))
+    def test_bios_modes_are_rejected_and_every_start_uses_uefi(self):
+        code=self.launcher
+        for mode,uefi in (('1','2'),('3','4'),('5','6'),('7','8'),('9','10'),('16','17')):
+            self.assertIn(f'"{mode}"'+' '*(3-len(mode))+f'{{ Stop-BiosMode -Choice "{mode}" -Uefi "{uefi}" }}',code)
+        self.assertNotIn('-Firmware "BIOS"',code)
+        self.assertNotIn('BursztynOS.iso',code)
+        self.assertIn('Join-Path $ScriptDir "BursztynOS-BRB-Live-DEV.iso"',code)
     def test_legacy_usb_profile(self):
         self.assertIn('"usb-kbd,id=usbkbd,bus=xhci.0"',self.launcher)
         self.assertIn('"usb-mouse,id=usbmouse,bus=xhci.0"',self.launcher)
@@ -100,7 +107,7 @@ class WindowsLauncherConfig(unittest.TestCase):
         self.assertIn('[switch]$PrintArgv',self.launcher)
         self.assertIn('if ($PrintArgv -or $Audit) { $report | ConvertTo-Json -Depth 8; return }',self.launcher)
         self.assertIn('Get-UefiFirmware -ReadOnly',self.launcher)
-        self.assertIn('runuefi-argv:',self.makefile)
+        self.assertIn('runuefi-virtio-argv:',self.makefile)
 
     # Audyt 2026-11-17: bezpieczne wywolania natywne, sciezki, kod wyjscia, dysk.
     def test_native_calls_do_not_abort_on_stderr(self):

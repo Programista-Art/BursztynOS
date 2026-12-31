@@ -17,7 +17,7 @@
 /*.bin.bz
 /*.pak
 
-# --- ISO i staging GRUB ---
+# --- ISO i staging ---
 *.iso
 # Wyjatek: publikowany obraz startowy jest wersjonowany celowo.
 !/BursztynOS.iso

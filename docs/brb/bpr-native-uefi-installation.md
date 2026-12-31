@@ -39,7 +39,7 @@ około 511 MiB. Jądro o największym dopuszczalnym rozmiarze (64 MiB) mieści s
 | `installer.kernel` | `/BOOT/SYSTEM_OPERACYJNY.BIN` |
 
 Manifest powstaje przy pakowaniu ISO, więc jądro nie zależy od skrótu samego siebie. Parser BPR i instalator przyjmują
-dokładnie jeden komplet: natywny albo starszy z GRUB. Komplet niepełny lub mieszany jest odrzucany.
+dokładnie jeden komplet natywny. Komplet niepełny jest odrzucany, a obcy ładunek (`installer.efi`) nie jest używany.
 
 Manifest wykrywa uszkodzenie nośnika i pomyłkę przy budowie. Nie jest podpisem: kto może zmienić ISO, może zmienić też manifest.
 
@@ -75,6 +75,9 @@ ponownej instalacji na dysku ze starym, poprawnym stanem BPR może uruchomić j�
 nieukończonej BSP2. W obu przypadkach trzeba powtórzyć instalację.
 
 ## 7. Ograniczenia
+
+> Dwa punkty niżej opisują stan z dnia tego etapu. Aktualizacje A/B na dysku natywnym dodał `bpr-native-ab-updates.md`, a GRUB z budowy
+> i nośnika usunął `bpr-grub-decommission.md`. Obsługi instalacji z GRUB też już nie ma: wymagają instalacji od nowa.
 
 - **Aktualizacje A/B nie działają na dysku natywnym.** BPR odrzuca slot oczekujący i jądro o innym skrócie niż w `BRB.CFG`,
   więc taka aktualizacja zablokowałaby start. System odmawia jej przed pierwszym zapisem. Nową wersję trzeba na razie

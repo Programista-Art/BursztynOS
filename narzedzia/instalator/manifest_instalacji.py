@@ -5,7 +5,7 @@ Odtwarza liste plikow, ktore jadro planuje w kroku SYSTEMFILES instalatora
 (jadro/rdzen/kernel.cpp: instaluj_wbudowane_programy + bsf/bootstrap.inc), z tych samych bajtow:
   * pakiety .cebula (manifest z literalow C + program .bur rozpakowany z bloba BZB1),
   * bloby ld -b binary (_binary_<sciezka>_start -> plik zrodlowy repozytorium),
-  * moduly Multiboot2 z wpisu instalatora w isodir/boot/grub/grub.cfg (czcionki bsf/*, bsf-settings,
+  * moduly Multiboot2 z wpisu instalatora w isodir/boot/moduly.cfg (czcionki bsf/*, bsf-settings,
     pulpit/test*.bmp),
 oraz tapety z isodir/boot/tapety.pak (etap WALLPAPERS: /tapety/<nazwa>).
 
@@ -21,6 +21,8 @@ import zlib
 from pathlib import Path
 
 KORZEN = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(KORZEN / "narzedzia"))
+from inwentarz_modulow import INWENTARZ  # noqa: E402
 
 
 def blad(msg):
@@ -141,14 +143,14 @@ def stala_sciezki(wyrazenie):
     blad(f"nie rozwiazano stalej sciezki {wyrazenie}")
 
 
-def moduly_instalatora(grub_cfg):
-    tekst = grub_cfg.read_text(encoding="utf-8")
+def moduly_instalatora(inwentarz):
+    tekst = inwentarz.read_text(encoding="utf-8")
     m = re.search(r'menuentry "Bursztyn OS Instalator" \{(.*?)\n\}', tekst, re.S)
     if not m:
-        blad("brak wpisu instalatora w grub.cfg")
+        blad("brak wpisu instalatora w inwentarzu modulow")
     mods = {}
     for plik, etykieta in re.findall(r"module2\s+(\S+)\s+(\S+)", m.group(1)):
-        mods[etykieta] = grub_cfg.parents[2] / plik.lstrip("/")
+        mods[etykieta] = inwentarz.parents[1] / plik.lstrip("/")
     return mods
 
 
@@ -177,14 +179,14 @@ def manifest(isodir):
     kernel = (KORZEN / "jadro/rdzen/kernel.cpp").read_text(encoding="utf-8")
     cialo = bez_testow_psf(cialo_funkcji(kernel, "void instaluj_wbudowane_programy() {"))
     kandydaci = indeks_blobow()
-    mods = moduly_instalatora(isodir / "boot/grub/grub.cfg")
+    mods = moduly_instalatora(isodir / INWENTARZ)
     manifesty = {n: literal_c(f) for n, f in re.findall(r"(?:static )?const char (\w+)\[\]\s*=\s*((?:\s*\"(?:[^\"\\]|\\.)*\")+)\s*;", cialo)}
     nietrwale = nietrwale_zrodla(cialo)
     if nietrwale:
         blad("zrodlo planu instalacji na stosie (brak static): " + ", ".join(nietrwale))
     pliki = []   # (sciezka, bajty) w kolejnosci planu jadra
 
-    # bsf_import_fonts() jest wywolywane jako pierwsze; kolejnosc modulow jak w grub.cfg.
+    # bsf_import_fonts() jest wywolywane jako pierwsze; kolejnosc modulow jak w inwentarzu.
     for etykieta, plik in mods.items():
         if etykieta.startswith("bsf/"):
             nazwa = etykieta[4:]

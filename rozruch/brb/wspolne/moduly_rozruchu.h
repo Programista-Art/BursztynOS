@@ -3,8 +3,8 @@
  *
  * Audyt konsumentow (docs/brb/faza-4b-informacje-rozruchowe.md §2): zaden modul nie jest wymagany przez JADRO do
  * startu - tapety.pak (jadro/gui/tapety.cpp: magic BTPK1, brak = tlo jednolite), test8k.bmp (kernel.cpp,
- * tylko testy), bsf-settings (kernel.cpp, opcjonalny), installer.efi/installer.kernel (tryb instalatora - poza
- * zakresem 4B). Domyslny wpis produkcyjny grub.cfg ("Bursztyn OS", Makefile) laduje WYLACZNIE tapety.pak - BRB
+ * tylko testy), bsf-settings (kernel.cpp, opcjonalny), installer.brb/.manifest/.kernel (tryb instalatora - poza
+ * zakresem 4B). Domyslny wpis ISO laduje WYLACZNIE tapety.pak - BRB
  * odwzorowuje ten zestaw (bez usuwania zasobow) i traktuje tapety.pak jako wymagany przez polityke BRB.
  * Sciezki: /boot/tapety.pak i /boot/test8k.bmp - jak w ISO (Makefile: ISO_DIR/boot). Tylko wolumin BRB.
  *
@@ -37,7 +37,7 @@ struct OpisModulu {
     bool wymagany;
 };
 
-// Profil produkcyjny (domyslny): wpis "Bursztyn OS" produkcyjnego grub.cfg + opcjonalny zasob testowy.
+// Profil produkcyjny (domyslny): wpis "Bursztyn OS" produkcyjnego ISO + opcjonalny zasob testowy.
 extern const OpisModulu MODULY_DOMYSLNE[2];
 constexpr uint32_t LICZBA_MODULOW_DOMYSLNYCH = 2;
 // Profil minimalny (wylacznie wariant diagnostyczny BRB_PROFIL_MINIMALNY): tapety.pak opcjonalny - jadro startuje

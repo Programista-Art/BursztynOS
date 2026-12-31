@@ -115,7 +115,7 @@ class PostepLogu(unittest.TestCase):
     def test_complete_po_kontrolach(self):
         t = self.tekst()
         i = t.index("set_progress(100,POSTEP_COMPLETE,0,0,true)")
-        for kontrola in ("Storage::rozruch_odczytaj_sektory", "Storage::esp_odczytaj_grubenv",
+        for kontrola in ("Storage::rozruch_odczytaj_sektory", "esp_zweryfikowana=true", "if (!esp_zweryfikowana)",
                          "psf_znacznik_instalacji(disk_uuid,true)", "Storage::complete(layout.bsp,disk_uuid)"):
             self.assertLess(t.index(kontrola), i, kontrola)
         self.assertEqual(t.count(",true);stage=INST_KONIEC"), 1)

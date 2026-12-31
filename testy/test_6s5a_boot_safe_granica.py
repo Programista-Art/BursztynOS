@@ -208,9 +208,11 @@ def main(rob):
         sprawdz(False, 'L10 receptura bramki nieznaleziona w make -n')
     iso = subprocess.run(['make', '-n', '-W', 'jadro/mm/pamiec.h', 'iso'], cwd=REPO, capture_output=True, text=True, env=env)
     j_bram = iso.stdout.find('granica_obrazu_kvm3v4.py system_operacyjny.bin.tmp')
-    j_iso = max(iso.stdout.find('grub-mkrescue'), iso.stdout.find('xorriso'))
-    sprawdz(iso.returncode != 0 or (j_bram > -1 and (j_iso == -1 or j_bram < j_iso)),
-            'L9c ISO: bramka granicy wykonywana przed pakowaniem (jezeli cel iso istnieje)')
+    # Cel iso buduje jadro w osobnym drzewie tym samym Makefile (dev_workflow.py: make all, potem pakowanie).
+    potok = open(os.path.join(REPO, 'narzedzia/brb/dev_workflow.py'), encoding='utf-8').read()
+    j_all, j_iso = potok.find("'all'"), potok.find('zbuduj_iso_brb6.py')
+    sprawdz(iso.returncode == 0 and (j_bram > -1 or 'dev_workflow.py buduj' in iso.stdout) and -1 < j_all < j_iso,
+            'L9c ISO: jadro (z bramka granicy) budowane przed pakowaniem')
     (rob / 'wynik.json').write_text(json.dumps({'ok': ok, 'bledy': bledy, 'limit': LIM}, indent=1))
     print(f'[BS-GRANICA] WYNIK: PASS={ok} FAIL={bledy}')
     return 1 if bledy else 0

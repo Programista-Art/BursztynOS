@@ -2,7 +2,7 @@
  * BRB - Faza 4B: oryginalny, ograniczony serializator przejsciowej struktury informacji rozruchu w formacie
  * zgodnym z Multiboot2 (specyfikacja Multiboot2 1.0, rozdz. 3.6: naglowek 8 B {total_size, reserved}, tagi
  * wyrownane do 8 B, tag koncowy {0, 8}). To format DANYCH czytany przez obecnych konsumentow jadra (audyt:
- * docs/brb/faza-4b-informacje-rozruchowe.md §2) - nie zaleznosc od GRUB. Wejscie jadra pozostaje natywne
+ * docs/brb/faza-4b-informacje-rozruchowe.md §2). Wejscie jadra pozostaje natywne
  * (wejscie_jadra64, RSI = kontrakt); `_start` (MB2) nie jest uzywane.
  *
  * Tagi (wylacznie potrzebne konsumentom):

@@ -9,10 +9,10 @@
 //
 // Pokrywa (poziom hosta, jednowatkowo):
 //   1. dwa kolejne odczyty GPT (re-uzycie workspace bez zatrucia),
-//   2. zapis/odczyt grubenv w trakcie innych operacji storage,
+//   2. zapis/odczyt jadra slotu na ESP w trakcie innych operacji storage,
 //   3. zagniezdzone wejscie w GuardStorageFormatter (glebokosc PID-reentrant),
 //   4. blad backendu w srodku operacji (fail_after) bez zatrucia blokady,
-//   5. przeplot operacji PSF (pliki) i storage (GPT/grubenv),
+//   5. przeplot operacji PSF (pliki) i storage (GPT/ESP),
 //   6. diagnostyka wlascicielstwa blokady (owner/depth/site).
 //
 // Sciezki OTA (GuardOTA) wymagaja srodowiska jadra i sa weryfikowane
@@ -131,6 +131,13 @@ static bool tabele_rowne(const Table& a, const Table& b) {
     return true;
 }
 
+// Caly zapis ESP naraz, tak jak robia to kroki instalatora.
+static bool zapisz_esp(const Partition& p, BootFile bpr, BootFile jadro, BootFile cfg) {
+    FatInstallState s{};
+    if (!fat_install_start_natywny(p, bpr, jadro, cfg, &s)) return false;
+    while (!s.complete) if (!fat_install_step(&s)) return false;
+    return true;
+}
 int main() {
     Fake disk(4ULL * 1024 * 1024 * 1024 / 512);
     Layout l{};
@@ -153,27 +160,27 @@ int main() {
     CHECK(t1.count == 2);
     CHECK(formatter_blokada_glebokosc() == 0);
 
-    // 2. grubenv wsrod innych operacji storage (wspoldzielony workspace).
+    // 2. Jadro slotu na ESP wsrod innych operacji storage (wspoldzielony workspace).
     uint8_t efi_img[4096], kern_img[4096], cfg_img[512];
     for (unsigned i = 0; i < sizeof(efi_img); ++i) efi_img[i] = (uint8_t)(i * 7 + 1);
     for (unsigned i = 0; i < sizeof(kern_img); ++i) kern_img[i] = (uint8_t)(i * 13 + 5);
     for (unsigned i = 0; i < sizeof(cfg_img); ++i) cfg_img[i] = (uint8_t)(i + 3);
     BootFile fe{efi_img, sizeof(efi_img)}, fk{kern_img, sizeof(kern_img)}, fc{cfg_img, sizeof(cfg_img)};
-    CHECK(fat_install(l.esp, fe, fk, fc));
-    CHECK(esp_zapisz_grubenv(l.esp, "A", "BRAK", 0));
-    char potw[4]{}, oczek[16]{}; uint32_t proby = 99;
-    CHECK(esp_odczytaj_grubenv(l.esp, potw, oczek, &proby));
-    CHECK(potw[0] == 'A' && std::strcmp(oczek, "BRAK") == 0 && proby == 0);
-    // Kolejny odczyt GPT po operacjach FAT/grubenv: brak zatrucia workspace.
+    CHECK(zapisz_esp(l.esp, fe, fk, fc) && esp_natywny(l.esp));
+    uint8_t jadro_b[4096], z_dysku[4096]; uint32_t dl = 0;
+    for (unsigned i = 0; i < sizeof(jadro_b); ++i) jadro_b[i] = (uint8_t)(i * 29 + 11);
+    auto slot_ma = [&](uint8_t slot, const uint8_t* wzor) {
+        return esp_odczytaj_jadro_slotu(l.esp, slot, z_dysku, sizeof(z_dysku), &dl) && dl == sizeof(z_dysku) && !std::memcmp(z_dysku, wzor, dl);
+    };
+    CHECK(slot_ma(0, kern_img) && !slot_ma(1, jadro_b));
+    // Kolejny odczyt GPT po operacjach na ESP: brak zatrucia workspace.
     Table t3{};
     CHECK(gpt_read(&disk.dev, &t3));
     CHECK(tabele_rowne(t1, t3));
-    // I ponowny odczyt grubenv: brak przecieku miedzy operacjami.
-    CHECK(esp_odczytaj_grubenv(l.esp, potw, oczek, &proby));
-    CHECK(potw[0] == 'A' && std::strcmp(oczek, "BRAK") == 0 && proby == 0);
-    CHECK(esp_zapisz_grubenv(l.esp, "A", "B", 1));
-    CHECK(esp_odczytaj_grubenv(l.esp, potw, oczek, &proby));
-    CHECK(potw[0] == 'A' && std::strcmp(oczek, "B") == 0 && proby == 1);
+    // I ponowny odczyt slotu: brak przecieku miedzy operacjami.
+    CHECK(slot_ma(0, kern_img));
+    CHECK(esp_zapisz_jadro_slotu(l.esp, 1, jadro_b, sizeof(jadro_b)));
+    CHECK(slot_ma(1, jadro_b) && slot_ma(0, kern_img));
     CHECK(formatter_blokada_glebokosc() == 0);
 
     // 3. Zagniezdzone wejscie (ten sam watek): glebokosc 1 -> 2 -> 1 -> 0.
@@ -225,8 +232,7 @@ int main() {
     char odczyt[64]{}; uint32_t got = 0;
     CHECK(czytaj_fragment_pliku("/wsp", 0, odczyt, sizeof(tresc), &got));
     CHECK(got == sizeof(tresc) && std::memcmp(odczyt, tresc, sizeof(tresc)) == 0);
-    CHECK(esp_odczytaj_grubenv(l.esp, potw, oczek, &proby));
-    CHECK(potw[0] == 'A' && std::strcmp(oczek, "B") == 0 && proby == 1);
+    CHECK(slot_ma(1, jadro_b) && slot_ma(0, kern_img));
 
     // 6. Zagniezdzone wejscie OTA (recursive OTA entry): 1 -> 2 -> 1 -> 0
     {

@@ -300,21 +300,43 @@ class Linux(Unix):
         r = self.uruchom(wejscie='\n0\n', DZWIEK='0')                   # Enter = BPR
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('Bursztyn OS - BPR', self.wykonane())
-        self.assertIn('DOTYCHCZASOWE TRYBY GRUB', r.stdout)
+        self.assertIn('TRYBY Z DYSKIEM', r.stdout)
+        self.assertNotRegex(r.stdout, 'GRUB|BIOS|BursztynOS[.]iso')
         self.iso.unlink()
         r = self.uruchom(wejscie='B\n0\n', DZWIEK='0')                  # błąd wraca do menu
         self.assertEqual((r.returncode, r.stdout.count('Bursztyn OS - QEMU')), (0, 2))
 
-    def test_grub_bez_zmian(self):
-        obraz(self.kat / 'BursztynOS.iso', 'BURSZTYN_OS')
+    def test_tryb_z_dyskiem(self):
         r = self.uruchom('--dry-run', '--mode', '2', OVMF_MONO=self.fw / 'OVMF_CODE_4M.fd')
         self.assertEqual(r.returncode, 0, r.stderr)
         a = shlex.split(r.stdout.splitlines()[-1])
-        self.assertEqual(self.wartosc(a, '-cdrom'), str(self.kat / 'BursztynOS.iso'))
+        self.assertEqual(self.wartosc(a, '-cdrom'), str(self.iso))
         self.assertIn('tcg,thread=single', a)
         self.assertIn('virtio-vga,disable-legacy=on,xres=1280,yres=720', pary(a))
-        (self.kat / 'BursztynOS.iso').unlink()                          # GRUB nie sięga po obraz BPR
-        self.assertEqual(self.uruchom('--dry-run', '--mode', '2').returncode, 1)
+        self.assertEqual(self.wartosc(a, '-bios'), str(self.fw / 'OVMF_CODE_4M.fd'))
+        # Bez trybu dry-run obraz jest sprawdzany, zanim powstanie dysk: dawny obraz GRUB, brak pliku, zła suma.
+        obraz(self.iso, 'BURSZTYN_OS')
+        r = self.uruchom('--mode', '2')
+        self.assertEqual((r.returncode, 'To nie jest obraz BPR' in r.stderr), (1, True), r.stderr)
+        obraz(self.iso, 'BURSZTYN_BRB_DEV')
+        (self.kat / f'{ISO_BPR}.sha256').write_text('0' * 64 + f'  {ISO_BPR}\n')
+        r = self.uruchom('--mode', '15')
+        self.assertEqual((r.returncode, 'się nie zgadza' in r.stderr), (1, True), r.stderr)
+        self.iso.unlink()
+        r = self.uruchom('--mode', '17')
+        self.assertEqual((r.returncode, 'Nie znaleziono obrazu BPR' in r.stderr), (1, True), r.stderr)
+        self.assertFalse((self.kat / 'wirtualny_dysk.img').exists())
+        self.assertIsNone(self.wykonane())
+
+    def test_tryby_bios_odrzucone(self):
+        for tryb, uefi in (('1', '2'), ('3', '4'), ('5', '6'), ('7', '8'), ('9', '10'), ('11', '12'), ('16', '17')):
+            for dry in ((), ('--dry-run',)):
+                r = self.uruchom(*dry, '--mode', tryb)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn('wymaga UEFI', r.stderr)
+                self.assertIn(f'--mode {uefi}.', r.stderr)
+        self.assertFalse((self.kat / 'wirtualny_dysk.img').exists())
+        self.assertIsNone(self.wykonane())
 
 
 class LinuxRepozytorium(Unix):
@@ -551,10 +573,16 @@ class Windows(Srodowisko):
         self.assertEqual((r.returncode, 'Nie znaleziono firmware UEFI' in r.stdout), (1, True))
         self.assertIsNone(self.wykonane())
 
-    def test_grub_bez_zmian(self):
+    def test_tryby_bios_odrzucone(self):
+        for tryb in ('1', '3', '5', '7', '9', '16'):
+            r = self.uruchom('-Mode', tryb)
+            self.assertEqual((r.returncode, 'wymaga UEFI' in r.stdout), (2, True), r.stdout)
+        self.assertIsNone(self.wykonane())
+
+    def test_tryb_z_dyskiem(self):
         r = self.uruchom('-PrintArgv', '-Mode', '2', '-FirmwarePath', 'C:/QEMU/OVMF.fd')
         a = json.loads(r.stdout)['argv']
-        self.assertEqual(a[a.index('-cdrom') + 1], '.\\BursztynOS.iso')
+        self.assertEqual(a[a.index('-cdrom') + 1], '.\\' + ISO_BPR)
         self.assertEqual((a[a.index('-accel') + 1], a[a.index('-audiodev') + 1]), ('tcg,thread=single', 'dsound,id=snd'))
 
 

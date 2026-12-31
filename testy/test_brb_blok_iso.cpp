@@ -133,7 +133,8 @@ static std::vector<uint8_t> wczytaj(const std::string& p) {
 
 static std::vector<uint8_t> g_iso0, g_iso1;
 
-static void przygotuj(uint32_t bs1 = 2048, uint64_t rba = ~0ULL) {
+// partycja: false = wezel CD-ROM, true = wezel HardDrive (MBR na pendrive).
+static void przygotuj(uint32_t bs1 = 2048, uint64_t rba = ~0ULL, bool partycja = false) {
     std::memset(&g_bs, 0, sizeof(g_bs));
     g_bs.HandleProtocol = f_handle;
     g_bs.LocateDevicePath = f_locate;
@@ -171,11 +172,12 @@ static void przygotuj(uint32_t bs1 = 2048, uint64_t rba = ~0ULL) {
     // Obraz BRB: dziecko nosnika 1 (CD-ROM, wpis 1, RBA z katalogu El Torito).
     g_sciezka_obrazu.assign(g_nos[1].sciezka.begin(), g_nos[1].sciezka.end() - 4);
     const uint64_t r = rba == ~0ULL ? rba_el_torito(g_iso1) : rba;
-    std::vector<uint8_t> cd(20, 0);
+    std::vector<uint8_t> cd(partycja ? 38 : 20, 0);
     cd[0] = 1;
+    if (partycja) cd[36] = cd[37] = 1;                                    // MBR, podpis MBR
     for (int k = 0; k < 8; ++k) cd[4 + k] = uint8_t(r >> (8 * k));
     cd[12] = 0x40;
-    wezel(g_sciezka_obrazu, 0x04, 0x02, cd);
+    wezel(g_sciezka_obrazu, 0x04, partycja ? 0x01 : 0x02, cd);
     koniec(g_sciezka_obrazu);
 }
 
@@ -233,6 +235,19 @@ int main(int argc, char** argv) {
     f_zwolnij(b.adres, b.strony);
     SPRAWDZ(!g_nos[1].poza_zakresem);
 
+    std::printf("[test] pendrive: poczatek partycji w blokach 512 B, wezel CD-ROM i wezel HardDrive, nosnik wiekszy od obrazu\n");
+    for (int partycja = 0; partycja < 2; ++partycja)
+        for (size_t zapas : {size_t(0), size_t(512), size_t(5u << 20)}) {
+            przygotuj(512, uint64_t(rba_el_torito(g_iso1)) * 4, partycja);
+            g_nos[1].d.resize(g_nos[1].d.size() + zapas, 0xA5);          // dalsza czesc pendrive: stare dane
+            g_nos[1].media.LastBlock = g_nos[1].d.size() / 512 - 1;
+            g_nos[1].media.ReadOnly = 0;
+            SPRAWDZ(otworz_nosnik_rodzica(&g_bs, uch(H_OBRAZ), log, &n) == BladNosnika::Brak && n.otwarty && n.rodzic == uch(H_N1));
+            SPRAWDZ(wczytaj_plik_iso(n, "/BOOT/SYSTEM_OPERACYJNY.BIN", 64u << 20, &b, log).blad == BladPliku::Brak && wzor(b, 3 * 2048 + 17, 1));
+            if (b.adres) f_zwolnij(b.adres, b.strony);
+            SPRAWDZ(!g_nos[1].poza_zakresem && !g_zapis && g_nos[0].odczyty == 0);
+        }
+
     std::printf("[test] odmowy identyfikacji i Block I/O\n");
     struct Odmowa { const char* opis; BladNosnika ocz; void (*f)(); };
     const Odmowa od[] = {
@@ -246,6 +261,16 @@ int main(int argc, char** argv) {
         {"IoAlign 8192", BladNosnika::Wyrownanie, [] { g_nos[1].media.IoAlign = 8192; }},
         {"nosnik za maly", BladNosnika::ZaMalyNosnik, [] { g_nos[1].media.LastBlock = 10; }},
         {"El Torito: RBA niezgodne z wezlem CD-ROM", BladNosnika::ElTorito, [] { przygotuj(2048, 12345); }},
+        {"pendrive: partycja o blok dalej", BladNosnika::ElTorito, [] { przygotuj(512, uint64_t(rba_el_torito(g_iso1)) * 4 + 1, true); }},
+        {"pendrive: partycja w innej jednostce (RBA)", BladNosnika::ElTorito, [] { przygotuj(512, ~0ULL, true); }},
+        {"pendrive: partycja 0", BladNosnika::ElTorito, [] { przygotuj(512, 0, true); }},
+        {"pendrive: poczatek z przepelnieniem 64-bit", BladNosnika::ElTorito, [] { przygotuj(512, (1ULL << 62) + rba_el_torito(g_iso1), true); }},
+        {"pendrive: pliki skopiowane na partycje, bez obrazu ISO", BladNosnika::Iso, [] {
+            przygotuj(512, uint64_t(rba_el_torito(g_iso1)) * 4, true); std::memset(&g_nos[1].d[16 * 2048], 0, 2048); }},
+        {"pendrive uciety w polowie obrazu", BladNosnika::Iso, [] {
+            przygotuj(512, uint64_t(rba_el_torito(g_iso1)) * 4, true); g_nos[1].media.LastBlock /= 2; }},
+        {"partycja MBR na nosniku 2048 B", BladNosnika::RozmiarBloku, [] { przygotuj(2048, ~0ULL, true); }},
+        {"wezel HardDrive o zlej dlugosci", BladNosnika::NieCdrom, [] { g_sciezka_obrazu[g_sciezka_obrazu.size() - 4 - 23] = 0x01; }},
         {"ISO uszkodzone (PVD)", BladNosnika::Iso, [] { g_nos[1].d[16 * 2048 + 1] = 'X'; }},
         {"dlugosc wezla 0", BladNosnika::SciezkaNiepoprawna, [] { g_sciezka_obrazu[2] = 0; g_sciezka_obrazu[3] = 0; }},
         {"brak sciezki obrazu", BladNosnika::BrakSciezkiUrzadzenia, [] { g_bs.HandleProtocol = nullptr; }},

@@ -15,7 +15,7 @@ Czesci:
        6. Wskazniki FormatterWorkspace nie uciekaja poza guard (uzycie
           g_workspace wylacznie w funkcjach bioracych GuardStorageFormatter).
   B. Hostowy test regresyjny (kompilacja + uruchomienie):
-       podwojne gpt_read, grubenv wsrod operacji, zagniezdzenie guard,
+       podwojne gpt_read, jadro slotu wsrod operacji, zagniezdzenie guard,
        blad backendu, przeplot PSF/storage, diagnostyka owner/depth/site.
 """
 

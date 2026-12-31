@@ -1,6 +1,10 @@
 # 03. Proces Rozruchu (Boot Process) i Sekwencja Long Mode
 
-Niniejszy dokument opisuje krytyczną, najniższą fazę uruchamiania systemu Bursztyn OS. Sekwencja rozruchowa odpowiada za odebranie sterowania od programu rozruchowego (bootloadera) GRUB / środowiska UEFI, konfigurację wczesnego stronicowania, przełączenie architektury procesora w tryb 64-bitowy (Long Mode) oraz bezpieczne przekazanie sterowania do kodu Jądra napisanego w C++ (kernel_main).
+> **Program rozruchowy.** Jądro uruchamia Bursztynowy Program Rozruchowy (BPR) na UEFI x86-64. BPR wchodzi do jądra od razu w trybie
+> 64-bitowym, a informacje przekazuje w formacie Multiboot2 (`docs/brb/protokol-rozruchowy.md`). Opisane niżej 32-bitowe wejście
+> `_start` pozostaje w jądrze jako wejście Multiboot2. Instalacje z GRUB nie są obsługiwane.
+
+Niniejszy dokument opisuje krytyczną, najniższą fazę uruchamiania systemu Bursztyn OS. Sekwencja rozruchowa odpowiada za odebranie sterowania od programu rozruchowego (bootloadera) i środowiska UEFI, konfigurację wczesnego stronicowania, przełączenie architektury procesora w tryb 64-bitowy (Long Mode) oraz bezpieczne przekazanie sterowania do kodu Jądra napisanego w C++ (kernel_main).
 
 # 3.1 Standard Multiboot2 (Specyfikacja Nagłówka)
 

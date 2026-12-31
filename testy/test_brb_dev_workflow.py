@@ -109,6 +109,8 @@ class Atrapa(unittest.TestCase):
             self.krok('walidacja')
         elif 'verify_bsf_iso.py' in c[1]:
             self.krok('bsf')
+        elif 'sprawdz_zaufanie_tozsamosci.py' in c[1]:
+            self.krok('zaufanie')
         elif 'uruchom_obciazenie.py' in c[1]:
             self.start = c
             self.krok('start')
@@ -136,7 +138,7 @@ class Publikacja(Atrapa):
     def test_iso_w_katalogu_glownym_po_wszystkich_kontrolach(self):
         kod, tekst = self.main('buduj')
         self.assertEqual(kod, 0)
-        self.assertEqual(self.wywolania, ['make', 'pakowanie', 'walidacja', 'bsf', 'audyt'])
+        self.assertEqual(self.wywolania, ['make', 'pakowanie', 'walidacja', 'bsf', 'zaufanie', 'audyt'])
         self.assertIn(f'SHA-256: {W.sha(self.iso)}', tekst)
         self.assertEqual(json.loads(W.MANIFEST.read_text())['sha256_iso'], W.sha(self.iso))
         self.assertEqual(sorted(p.name for p in self.root.iterdir()),
@@ -146,7 +148,7 @@ class Publikacja(Atrapa):
         self.main('buduj')
         przed = self.iso.stat()
         self.assertEqual(self.main('buduj')[0], 0)
-        self.assertEqual(self.wywolania, ['walidacja', 'bsf', 'audyt'])
+        self.assertEqual(self.wywolania, ['walidacja', 'bsf', 'zaufanie', 'audyt'])
         self.assertEqual((przed.st_ino, przed.st_mtime_ns), (self.iso.stat().st_ino, self.iso.stat().st_mtime_ns))
 
     def test_zmiana_zrodla_bez_wymuszania_zmiana_makefile_z_wymuszeniem(self):
@@ -162,13 +164,13 @@ class Publikacja(Atrapa):
         self.main('buduj')
         self.iso.unlink()
         self.assertEqual(self.main('buduj')[0], 0)
-        self.assertEqual(self.wywolania, ['pakowanie', 'walidacja', 'bsf', 'audyt'])
+        self.assertEqual(self.wywolania, ['pakowanie', 'walidacja', 'bsf', 'zaufanie', 'audyt'])
         self.assertTrue(self.iso.is_file())
 
     def test_porazka_nie_publikuje_i_nie_uruchamia_starego_iso(self):
         self.main('buduj')
         stare = self.iso.read_bytes()
-        for i, etap in enumerate(('make', 'pakowanie', 'walidacja', 'bsf', 'audyt')):
+        for i, etap in enumerate(('make', 'pakowanie', 'walidacja', 'bsf', 'zaufanie', 'audyt')):
             with self.subTest(etap):
                 self.sources['jadro/a.cpp'] = f'zmiana {i}'
                 self.psuj = etap
@@ -353,14 +355,14 @@ class SiecDzwiek(Atrapa):
                 self.assertEqual([p for p in pary(a) if p not in nowe], [p for p in pary(bez) if p != ('-nic', 'none')])
                 self.assertEqual([p for p in pary(a) if p in nowe], nowe)
 
-    def test_te_same_urzadzenia_co_grub(self):
-        r = subprocess.run(['make', '-s', 'runuefi-argv'], cwd=ROOT, capture_output=True, text=True,
+    def test_te_same_urzadzenia_co_profil_virtio(self):
+        r = subprocess.run(['make', '-s', 'runuefi-virtio-argv'], cwd=ROOT, capture_output=True, text=True,
                            env={k: v for k, v in os.environ.items() if not k.startswith(('MAKE', 'MFLAGS', 'QEMU'))})
         self.assertEqual(r.returncode, 0, r.stderr)
-        grub = pary(json.loads(r.stdout)['argv'])
+        virtio = pary(json.loads(r.stdout)['argv'])
         for p in SIEC + HDA:
-            self.assertIn(p, grub)
-        self.assertIn(('-audiodev', 'alsa,id=snd'), grub)
+            self.assertIn(p, virtio)
+        self.assertIn(('-audiodev', 'alsa,id=snd'), virtio)
         self.assertEqual(list(W.ARG_SIEC), [x for p in SIEC for x in p])
         self.assertEqual(list(W.ARG_KARTA['hda']), [x for p in HDA for x in p])
 
@@ -434,7 +436,7 @@ class SiecDzwiek(Atrapa):
         przed = self.iso.stat()
         for arg in (('--siec=0',), ('--dzwiek=0',), ('--ram=1024',), ('--karta-dzwieku=ac97',), ()):
             self.assertEqual(self.main('uruchom', *arg)[0], 0)
-            self.assertEqual(self.wywolania, ['walidacja', 'bsf', 'audyt', 'start'])
+            self.assertEqual(self.wywolania, ['walidacja', 'bsf', 'zaufanie', 'audyt', 'start'])
         self.assertEqual((przed.st_ino, przed.st_mtime_ns), (self.iso.stat().st_ino, self.iso.stat().st_mtime_ns))
 
     def test_muzyka_niezalezna_od_dzwieku(self):
@@ -489,7 +491,7 @@ class Interfejs(Atrapa):
         return kod, list(self.wywolania), [x for x in self.pakowanie if 'interfejs' in x]
 
     def test_zmiana_tylko_pakuje(self):
-        pakuj, bez_zmian = ['pakowanie', 'walidacja', 'bsf', 'audyt'], ['walidacja', 'bsf', 'audyt']
+        pakuj, bez_zmian = ['pakowanie', 'walidacja', 'bsf', 'zaufanie', 'audyt'], ['walidacja', 'bsf', 'zaufanie', 'audyt']
         self.assertEqual(self.buduj()[2], ['--cfg-dodatkowe=--interfejs=auto'])
         self.assertEqual(self.buduj('--interfejs', 'auto')[:2], (0, bez_zmian))
         for i, klucz in (('tekst', []), ('grafika', ['--cfg-dodatkowe=--interfejs=grafika'])):
@@ -509,7 +511,7 @@ class Konfiguracja(unittest.TestCase):
 
     def generuj(self, *arg):
         with tempfile.TemporaryDirectory(prefix='brb-cfg-') as t:
-            inwentarz = Path(t) / 'grub.cfg'
+            inwentarz = Path(t) / 'moduly.cfg'
             inwentarz.write_text(''.join(f'menuentry "{n}" {{\n multiboot2 /boot/system_operacyjny.bin\n module2 /boot/tapety.pak tapety.pak\n}}\n'
                                          for n in ('Bursztyn OS', 'Instalator')), encoding='utf-8')
             r = subprocess.run([sys.executable, str(Path(W.__file__).parent / 'generuj_brb_cfg6.py'), '--inwentarz', str(inwentarz),
@@ -525,7 +527,7 @@ class Konfiguracja(unittest.TestCase):
 
 
 class Muzyka(Atrapa):
-    PAKOWANIE = ['pakowanie', 'walidacja', 'bsf', 'audyt']
+    PAKOWANIE = ['pakowanie', 'walidacja', 'bsf', 'zaufanie', 'audyt']
 
     def buduj(self, muzyka='1'):
         return self.main('buduj', '--muzyka', muzyka)
@@ -601,8 +603,8 @@ class PakietMuzyki(unittest.TestCase):
         self.t = Path(t.name)
         self.src = self.t / 'src'
         self.src.mkdir()
-        (self.t / 'st/boot/grub').mkdir(parents=True)
-        self.cfg = self.t / 'st/boot/grub/grub.cfg'
+        (self.t / 'st/boot').mkdir(parents=True)
+        self.cfg = self.t / 'st/boot/moduly.cfg'
 
     def pakuj(self, limit=None):
         self.cfg.write_text(self.B.SZABLON)
@@ -618,7 +620,7 @@ class PakietMuzyki(unittest.TestCase):
     def test_limity_z_naglowka_brb(self):
         self.assertEqual(self.B.limity_modulow(), (64 * MIB, 128 * MIB))
         wpisy = self.B.moduly_wpisow(self.B.SZABLON)
-        self.assertEqual([len(w) for w in wpisy], [1, 3])
+        self.assertEqual([len(w) for w in wpisy], [1, 4])
         for rozmiar, ile, ok in ((64 * MIB, 1, True), (64 * MIB + 1, 1, False), (64 * MIB, 2, True), (43 * MIB, 3, False)):
             for i in range(ile):
                 with (self.t / f'm{i}').open('wb') as f:
@@ -630,7 +632,7 @@ class PakietMuzyki(unittest.TestCase):
                 else:
                     self.assertRaises(SystemExit, self.B.sprawdz_limity, self.t, cfg)
 
-    def test_caly_kontener_w_limicie_a_grub_bez_zmian(self):
+    def test_caly_kontener_w_limicie_a_inwentarz_bez_zmian(self):
         for n, r in (('a.wav', 1000), ('b.mp3', 2000), ('c.wav', 3000)):
             (self.src / n).write_bytes(bytes([r % 251]) * r)
         pak = self.t / 'st/boot/muzyka.pak'
@@ -689,12 +691,12 @@ class PakietMuzyki(unittest.TestCase):
 class LadunekNatywny(unittest.TestCase):
     """Reguła walidatora ISO dla instalacji natywnej, na małym obrazie w pamięci."""
 
-    def bledy(self, zmien=None, moduly=('brb', 'manifest', 'kernel'), licencja=b'GNU GRUB, tekst licencji', inny=None):
+    def bledy(self, zmien=None, moduly=('brb', 'manifest', 'kernel'), inny=None):
         import hashlib
         import waliduj_iso_brb as V
         h = lambda b: hashlib.sha256(b).hexdigest()  # noqa: E731
         bpr, jadro = b'MZ\0program BPR', b'\x7fELF\0jadro'
-        pliki = {'/B.EFI': bpr, '/K.BIN': jadro, V.LICENCJA_GRUB: licencja,
+        pliki = {'/B.EFI': bpr, '/K.BIN': jadro,
                  '/M.TXT': f'BURSZTYN-ROZRUCH 1\nbpr {len(bpr)} {h(bpr)}\njadro {len(jadro)} {h(jadro)}\n'.encode()}
         pliki.update(inny or {})
         for sciezka in zmien or ():
@@ -706,20 +708,29 @@ class LadunekNatywny(unittest.TestCase):
         nazwy = {'brb': ('/B.EFI', 'installer.brb'), 'manifest': ('/M.TXT', 'installer.manifest'),
                  'kernel': ('/K.BIN', 'installer.kernel'), 'efi': ('/G.EFI', 'installer.efi')}
         wpisy = [{'rodzaj': 'instalator', 'moduly': [nazwy[m] for m in moduly]}]
-        grub = [{'plik': s, 'sygnatura_GNU_GRUB': b'GNU GRUB' in d} for s, d in pliki.items() if b'GNU GRUB' in d]
         wynik = []
-        V.sprawdz_ladunek_natywny(iso, drzewo, wpisy, h(bpr), grub, {}, lambda ok, opis: ok or wynik.append(opis))
+        V.sprawdz_ladunek_natywny(iso, drzewo, wpisy, h(bpr), {}, lambda ok, opis: ok or wynik.append(opis))
         return wynik
 
-    def test_poprawny_z_tekstem_licencji(self):
+    def test_poprawny(self):
         self.assertEqual(self.bledy(), [])
+
+    def test_slady_grub(self):
+        import waliduj_iso_brb as V
+        for sciezka, dane, oczekiwane in (
+                ('/G.EFI', b'MZ\0GNU GRUB', True), ('/OPIS.TXT', b'GNU GRUB', True), ('/LICENSES/GRUB.TXT', b'', True),
+                ('/BOOT/GRUB/X', b'', True), ('/A.BIN', b'load grubenv', True), ('/A.CFG', b'\0grub_cmd_linux\0', True),
+                ('/BOOT/SYSTEM_OPERACYJNY.BIN', b'\0GNU GRUB', True), ('/BOOT/SYSTEM_OPERACYJNY.BIN', b'\0grub_main', True),
+                ('/BOOT/SYSTEM_OPERACYJNY.BIN', b'# GRUB Environment Block\n', True),   # jadro bez obslugi grubenv
+                ('/BOOT/SYSTEM_OPERACYJNY.BIN', b'\x7fELF BPR (natywny)', False),
+                ('/EFI/BOOT/BOOTX64.EFI', b'MZ\0Bursztynowy Program Rozruchowy', False)):
+            with self.subTest(sciezka=sciezka, dane=dane):
+                self.assertEqual(bool(V.slady_grub(sciezka, dane)), oczekiwane)
 
     def test_odrzucone(self):
         for opis, kw in (('BPR', {'zmien': ['/B.EFI']}), ('jądro', {'zmien': ['/K.BIN']}), ('manifest', {'zmien': ['/M.TXT']}),
-                         ('bez manifestu', {'moduly': ('brb', 'kernel')}), ('mieszany', {'moduly': ('brb', 'manifest', 'kernel', 'efi')}),
-                         ('program GRUB', {'inny': {'/G.EFI': b'MZ\0GNU GRUB'}}),
-                         ('tekst poza licencją', {'inny': {'/OPIS.TXT': b'GNU GRUB'}}),
-                         ('program w miejscu licencji', {'licencja': b'MZ\0GNU GRUB'})):
+                         ('bez manifestu', {'moduly': ('brb', 'kernel')}), ('mieszany', {'moduly': ('brb', 'manifest', 'kernel', 'efi'), 'inny': {'/G.EFI': b'MZ'}}),
+                         ('sam dawny ładunek', {'moduly': ('kernel', 'efi'), 'inny': {'/G.EFI': b'MZ'}})):
             with self.subTest(przypadek=opis):
                 self.assertTrue(self.bledy(**kw))
 

@@ -46,7 +46,7 @@ RAM_ZWERYFIKOWANY = (2048,)
 NARZUT_QEMU_MIB = 512     # zmierzony szczyt całej scope (QEMU i używana pamięć gościa 2 GiB): 446 MiB
 REZERWA_HOSTA_MIB = 1280  # próg P1 strażnika (1,25 GiB)
 PULPIT = ('[SYSTEM] Pulpit gotowy.', 'System operacyjny gotowy!', '[WM] Initial Desktop ready')
-# Urządzenia dokładnie jak w `make runuefi` (GRUB). Sieć użytkownika QEMU: bez uprawnień, mostu, TAP i przekierowań portów.
+# Sieć użytkownika QEMU: bez uprawnień, mostu, TAP i przekierowań portów.
 ARG_SIEC = ('-netdev', 'user,id=n1', '-device', 'virtio-net-pci,netdev=n1,disable-legacy=on')
 ARG_KARTA = {'hda': ('-device', 'intel-hda', '-device', 'hda-output,audiodev=snd'),
              'ac97': ('-device', 'AC97,audiodev=snd')}
@@ -209,7 +209,7 @@ def build(o):
         if previous and any(inputs.get(key) != previous.get(key) for key in outputs):
             force = True
         print('[BRB-DEV] Budowa lokalnego jądra, aplikacji i BPR.', flush=True)
-        run(args + (['-B'] if force else []) + ['all', 'ustawienia_blob.o', 'brb-uefi'], WORK, env)
+        run(args + (['-B'] if force else []) + ['all', 'check-kernel', 'ustawienia_blob.o', 'brb-uefi'], WORK, env)
         inputs.update({key: sha(path) for key, path in outputs.items()})
         zapis(state, inputs)
     else:
@@ -226,7 +226,7 @@ def build(o):
         epoch = subprocess.check_output(['git', 'log', '-1', '--format=%ct'], cwd=ROOT, text=True).strip()
         candidate = PACK / ISO.name
         run([sys.executable, 'narzedzia/brb/zbuduj_iso_brb6.py', '--brb', EFI, '--jadro', PUBLIC,
-             '--tapety', WORK / 'tapety.pak', '--instalator-natywny', '--katalog', PACK, '--iso', candidate, '--epoka', epoch, '--wideo', o.wideo,
+             '--tapety', WORK / 'tapety.pak', '--katalog', PACK, '--iso', candidate, '--epoka', epoch, '--wideo', o.wideo,
              '--odswiezanie', o.odswiezanie, '--lokalne-dev',
              *([] if o.interfejs == 'tekst' else [f'--cfg-dodatkowe=--interfejs={o.interfejs}'])], WORK, env)
         validate(candidate, env, utwory)
@@ -297,6 +297,8 @@ def validate(iso, env, utwory):
          '--raport', PACK / 'walidacja-iso6.json'], WORK, env)
     sprawdz_muzyke(iso, utwory)
     run([sys.executable, 'narzedzia/verify_bsf_iso.py', iso, '--brb'], WORK, env)
+    # Historyczny klucz testowy tożsamości nie może trafić do jądra ani ISO.
+    run([sys.executable, 'narzedzia/sprawdz_zaufanie_tozsamosci.py', '--kernel', PUBLIC, '--iso', iso], WORK, env)
     audit_dev(iso, env)
 
 

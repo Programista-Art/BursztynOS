@@ -2,7 +2,6 @@
 """Inspect a final ISO (or extracted directory). Never emit secret values.
 Requires xorriso/file and mtools for ISO/EFI extraction and file typing.
 JSON is the audit baseline. EFI members use container.img!/member paths.
-Third-party GRUB relocatable modules require symbol tables: explicit path exception.
 """
 import argparse, hashlib, json, pathlib, re, struct, subprocess, sys, tempfile
 
@@ -23,7 +22,6 @@ PUBLIC_SOURCE_ALLOWLIST = {b'extronic16B_unicode.h'}
 DIAG = (b'[ABS MAP]', b'[VINPUT FORENSIC]', b'BURSZTYNDIAGABSMAP', b'BURSZTYNDIAGVIRTIOINPUTFORENSIC')
 BAD_SUFFIX = {'.o','.obj','.a','.map','.sym','.pdb','.debug','.dSYM','.gcda','.gcno','.log','.bak','.tmp','.cpp','.hpp','.c','.h','.asm','.S','.py','.su','.d'}
 BAD_DIR = {'tests','debug','tmp','logs','symbols','build','.bsf-test','.virtiotest','.wm-test','.husarz-test','.git','.release-private','.release-audit'}
-GRUB_RUNTIME_OBJECTS = {'boot/grub/i386-pc/efiemu32.o','boot/grub/i386-pc/efiemu64.o'}
 
 def elf(data):
  if not data.startswith(b'\x7fELF'): return None
@@ -103,7 +101,9 @@ def inspect(root, scan_efi=True, *, brb_gallery=None):
    e=None; portable=None
   inventory.append(dict(path=rel,size=len(data),sha256=sha(data),type=typ,magic=data[:16].hex(),executable=bool(e or data.startswith((b'MZ',b'BUR\0',b'BUR\x02'))),compression=next((x for x in ('gzip','XZ','bzip2','compressed') if x in typ),None)))
   def issue(kind,**kw):findings.append(dict(path=rel,kind=kind,**kw))
-  if (p.suffix in BAD_SUFFIX and rel not in GRUB_RUNTIME_OBJECTS) or BAD_DIR.intersection(pathlib.PurePosixPath(rel).parts):issue('development-file')
+  # Nosnik uruchamia wylacznie BPR (docs/brb/bpr-grub-decommission.md): plik lub program GRUB jest znaleziskiem.
+  if 'grub' in rel.lower() or b'GNU GRUB' in data:issue('grub-artifact')
+  if p.suffix in BAD_SUFFIX or BAD_DIR.intersection(pathlib.PurePosixPath(rel).parts):issue('development-file')
   # Kontener galerii BZP3 (boot/zdjecia.pak): naglowek, tabela i nazwy oraz segmenty metadanych zdjec sa skanowane
   # jak kazdy tekst; dane pikseli sa walidowane wg formatu zdjecia (galeria_skaner.py), nie skanowane jako tekst.
   # Niepoprawny kontener lub wpis => finding + skan SUROWYCH bajtow (nic nie jest pomijane po cichu).
@@ -134,11 +134,9 @@ def inspect(root, scan_efi=True, *, brb_gallery=None):
   if e:
    if e.get('unsupported'):issue('unsupported-elf')
    else:
-    parts=pathlib.PurePosixPath(rel).parts
-    grub_module=(e['type']==1 and len(parts)==4 and parts[:2]==('boot','grub') and parts[2] in ('i386-pc','x86_64-efi') and (p.suffix=='.mod' or rel in GRUB_RUNTIME_OBJECTS))
     for s in e['sections']:
      if s['name'].startswith(('.debug','.zdebug','.stab')) or s['name'] in ('.line','.gnu_debuglink','.gnu_debugdata'):issue('debug-section',section=s['name'],size=s['size'])
-     if s['type'] in (2,11) and not grub_module:issue('symbol-table',section=s['name'],count=s['entries'])
+     if s['type'] in (2,11):issue('symbol-table',section=s['name'],count=s['entries'])
   if portable:
    if portable['symbols']:issue('symbol-table',section='COFF',count=portable['symbols'])
    if portable['debug_bytes']:issue('debug-section',section='PE debug directory',size=portable['debug_bytes'])
@@ -148,7 +146,7 @@ def inspect(root, scan_efi=True, *, brb_gallery=None):
   ss=re.findall(rb'[\x20-\x7e]{4,}',scan_data)
   src_ext=sum(bool(any(m.group() not in PUBLIC_SOURCE_ALLOWLIST for m in SOURCE.finditer(s))) for s in ss)
   baselines.append(dict(path=rel,strings=len(ss),source_extensions=src_ext,paths=len(paths),likely_identifiers=sum(bool(re.search(rb'_Z\w+|\b\w+::\w+|\b(?:scheduler|paging|syscall|virtio|BursztynUI|Husarz|PZB|BWS)\w*',s)) for s in ss),debug_test_assert=sum(bool(re.search(rb'\b(?:DEBUG|TEST|ASSERT)\b',s)) for s in ss),private_repo=sum(b'/Burstzyn/BursztynOS' in s for s in ss),elf=e,pe=portable))
- # GRUB's EFI boot filesystem is a second shipped filesystem. Scanning only
+ # The EFI boot filesystem is a second shipped filesystem. Scanning only
  # its raw bytes misses file names, symbol tables and other member metadata.
  if scan_efi:
   for p in sorted(root.rglob('efi.img')):

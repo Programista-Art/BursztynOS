@@ -35,10 +35,6 @@ struct Fixture {
     std::vector<uint8_t> esp_nowe;
     bursztyn_rozruch_stan boot_state{};
     bool boot_state_written = false;
-    bool grubenv_written = false;
-    std::string grubenv_confirmed = "A";
-    std::string grubenv_pending = "";
-    uint32_t grubenv_attempts = 0;
     std::vector<std::string> logs;
 
     /* Fault injection knobs */
@@ -50,13 +46,12 @@ struct Fixture {
     size_t src_reads = 0, src_change_at = 0, src_change_off = 0;
     bool src_restore = false;   /* ...and put it back right after that read (transient change). */
 
-    bool esp_natywny = false;   /* older disk booted by BPR: no grubenv, no A/B kernel areas */
-    bool esp_layout_fail = false;
+    bool esp_natywny = true;    /* false: disk of the retired boot loader */
+    bool esp_ab = true;         /* false: older native disk without A/B kernel areas */
+    bool bsp_wskazana = true;   /* false: started without the disk identity passed by BPR */
     bool esp_read_fail = false;
     bool esp_read_partial = false;
     bool esp_read_corrupt_byte = false;
-    uint32_t esp_override_b_size = 0;
-    bool esp_override_b_size_active = false;
 
     size_t sha_starts_calls = 0, sha_starts_fail_at = 0;
     size_t sha_update_calls = 0, sha_update_fail_at = 0;
@@ -67,13 +62,10 @@ struct Fixture {
         kmalloc_fail_at = 0;
         src_reads = src_change_at = src_change_off = 0;
         src_restore = false;
-        esp_natywny = false;
-        esp_layout_fail = false;
+        esp_natywny = esp_ab = bsp_wskazana = true;
         esp_read_fail = false;
         esp_read_partial = false;
         esp_read_corrupt_byte = false;
-        esp_override_b_size = 0;
-        esp_override_b_size_active = false;
         sha_starts_calls = sha_starts_fail_at = 0;
         sha_update_calls = sha_update_fail_at = 0;
         sha_finish_calls = sha_finish_fail_at = 0;
@@ -84,12 +76,13 @@ struct Fixture {
         files.clear();
         esp_kernel_a.assign(2048, 0xA5);
         esp_kernel_b.assign(2048, 0x5A);
-        rozruch_stan_poczatkowy(&boot_state, 1, 0, 1);
+        files["/sloty/a/system/konfig/stary.cfg"] = {'a'};
+        files["/sloty/b/system/konfig/zbedny.cfg"] = {'b'};
+        reset_faults();
+        rozruch_stan_poczatkowy(&boot_state, 1, 0, 0);
+        assert(aktualizacja_sha256(esp_kernel_a.data(), esp_kernel_a.size(), boot_state.sha256_jadro_a));
+        rozruch_podpisz_rekord(&boot_state);
         boot_state_written = false;
-        grubenv_written = false;
-        grubenv_confirmed = "A";
-        grubenv_pending = "";
-        grubenv_attempts = 0;
         logs.clear();
         reset_faults();
     }
@@ -181,18 +174,37 @@ void bursztyn_crypto_yield_point(void) {}
 } // extern "C"
 uint32_t tcp_zapisano_bajtow = 0;
 
-/* Native A/B path: this fixture models an older native disk (no A/B kernel areas), which must be refused before writes.
- * The full native path runs in testy/test_bpr_ab_host.cpp on the real PSF/ESP code. */
+/* Controlled files and ESP. The same path on the real PSF/ESP code, with power loss, runs in testy/test_bpr_ab_host.cpp. */
 static const uint8_t g_bsp_guid[16] = {1};
-const uint8_t* instalator_bsp_wymagany() { return g_fx.esp_natywny ? g_bsp_guid : nullptr; }
+const uint8_t* instalator_bsp_wymagany() { return g_fx.bsp_wskazana ? g_bsp_guid : nullptr; }
 const Storage::Device* psf_urzadzenie_trwale() { return &g_dev; }
 bool blokowy_znajdz_bsp_guid(const uint8_t*, Storage::Partition* out, uint32_t* n) { *out = {}; out->device = &g_dev; *n = 1; return true; }
-extern "C" bool wylistuj_katalog(const char*, char*, uint32_t) { return false; }
-extern "C" bool pobierz_metadane_tworu(const char*, psf_metadane*) { return false; }
+extern "C" bool wylistuj_katalog(const char* sc, char* buf, uint32_t max) {
+    const std::string p = std::string(sc) + "/";
+    std::map<std::string, bool> dzieci;                                      /* name -> directory */
+    for (const auto& f : g_fx.files)
+        if (f.first.compare(0, p.size(), p) == 0) {
+            const size_t k = f.first.find('/', p.size());
+            dzieci[f.first.substr(p.size(), k == std::string::npos ? k : k - p.size())] |= k != std::string::npos;
+        }
+    std::string out;
+    for (const auto& d : dzieci) out += (d.second ? "[KAT]  " : "[PLIK] ") + d.first + "\n";
+    if (out.size() >= max) return false;
+    std::memcpy(buf, out.c_str(), out.size() + 1);
+    return true;
+}
+extern "C" bool pobierz_metadane_tworu(const char* sc, psf_metadane* m) {
+    auto it = g_fx.files.find(sc);
+    if (it == g_fx.files.end()) return false;
+    *m = {};
+    m->typ = TYP_PLIK;
+    m->rozmiar = it->second.size();
+    return true;
+}
 extern "C" bool psf_czy_gotowy() { return true; }
 extern "C" bool psf_zapis_trwaly_aktywny() { return true; }
-extern "C" bool psf_statystyki(PsfStatystyki*) { return false; }
-extern "C" bool psf_porzuc_czyste_bloki_cache() { return false; }
+extern "C" bool psf_statystyki(PsfStatystyki* s) { *s = {}; s->wolne_bajty = 1ULL << 30; s->wolne_wezly = 10000; return true; }
+extern "C" bool psf_porzuc_czyste_bloki_cache() { return true; }
 [[noreturn]] void akt_test_restart() { std::abort(); }
 
 bool blokowy_esp_systemowy(Storage::Partition* out) {
@@ -207,7 +219,7 @@ namespace Storage {
 const uint8_t EspType[16] = {};
 const uint8_t BspType[16] = {};
 bool equal(const void* a, const void* b, size_t n) { return std::memcmp(a, b, n) == 0; }
-bool gpt_read(Device*, Table*) { return false; }
+bool gpt_read(Device*, Table* t) { t->count = 2; t->entries[0].count = t->entries[1].count = 1; return true; }
 uint32_t formatter_blokada_glebokosc() { return 0; }
 int formatter_blokada_wlasciciel() { return -1; }
 bool rozruch_weryfikuj_uklad_dysku(Device*) { return true; }
@@ -222,17 +234,8 @@ bool rozruch_zapisz_sektory(Device*, const bursztyn_rozruch_stan* s) {
     g_fx.boot_state_written = true;
     return true;
 }
-bool esp_odczytaj_uklad(const Partition&, EspLayout* out) {
-    if (g_fx.esp_layout_fail || !out) return false;
-    *out = {};
-    out->jadro_a_size = static_cast<uint32_t>(g_fx.esp_kernel_a.size());
-    out->jadro_b_size = g_fx.esp_override_b_size_active
-                            ? g_fx.esp_override_b_size
-                            : static_cast<uint32_t>(g_fx.esp_kernel_b.size());
-    return true;
-}
 bool esp_natywny(const Partition&) { return g_fx.esp_natywny; }
-bool esp_natywny_ab(const Partition&, uint8_t) { return false; }
+bool esp_natywny_ab(const Partition&, uint8_t) { return g_fx.esp_ab; }
 bool esp_zapis_start(const Partition&, uint8_t slot, uint32_t rozmiar, EspZapisSlotu* s) {
     *s = {};
     s->slot = slot; s->rozmiar = rozmiar; s->otwarty = true;
@@ -250,7 +253,10 @@ bool esp_zapis_koniec(EspZapisSlotu* s) {
     ((s->slot == 0) ? g_fx.esp_kernel_a : g_fx.esp_kernel_b) = g_fx.esp_nowe;
     return true;
 }
-bool esp_kopiuj_jadro_slotu(const Partition&, uint8_t) { return false; }
+bool esp_kopiuj_jadro_slotu(const Partition&, uint8_t cel) {
+    (cel ? g_fx.esp_kernel_b : g_fx.esp_kernel_a) = cel ? g_fx.esp_kernel_a : g_fx.esp_kernel_b;
+    return true;
+}
 bool esp_przejdz_jadro_slotu(const Partition&, uint8_t slot, uint32_t* got, OdbiorPorcji odbior, void* ctx) {
     if (got) *got = 0;
     if (g_fx.esp_read_fail) return false;
@@ -262,14 +268,6 @@ bool esp_przejdz_jadro_slotu(const Partition&, uint8_t slot, uint32_t* got, Odbi
     if (got) *got = static_cast<uint32_t>(d.size());
     return true;
 }
-bool esp_zapisz_grubenv(const Partition&, const char* potw, const char* oczek, uint32_t proby) {
-    g_fx.grubenv_written = true;
-    g_fx.grubenv_confirmed = potw ? potw : "";
-    g_fx.grubenv_pending = oczek ? oczek : "";
-    g_fx.grubenv_attempts = proby;
-    return true;
-}
-bool esp_odczytaj_grubenv(const Partition&, char*, char*, uint32_t*) { return false; }
 } // namespace Storage
 
 /* ---- Wrapped vendored Mbed TLS SHA-256 hooks for fault injection ---- */
@@ -337,12 +335,7 @@ static bool instaluj(const std::vector<uint8_t>& pkt, const akt_wykaz_t& wykaz) 
 
 static void verify_unchanged_boot_state(const bursztyn_rozruch_stan& initial) {
     CHECK(!g_fx.boot_state_written);
-    CHECK(!g_fx.grubenv_written);
-    CHECK(g_fx.grubenv_confirmed == "A");
-    CHECK(g_fx.grubenv_pending.empty());
     CHECK(std::memcmp(&g_fx.boot_state, &initial, sizeof(initial)) == 0);
-    CHECK(g_fx.files.find("/aktualizacje/stan_rozruchu.k0") == g_fx.files.end());
-    CHECK(g_fx.files.find("/aktualizacje/stan_rozruchu.k1") == g_fx.files.end());
     CHECK(g_fx.kmalloc_live == 0);
 }
 
@@ -369,6 +362,14 @@ int main() {
     /* Prepare both update packages: WITH replacement kernel and WITHOUT replacement kernel. */
     std::vector<uint8_t> new_kernel(1024);
     for (size_t i = 0; i < new_kernel.size(); ++i) new_kernel[i] = static_cast<uint8_t>((i * 37 + 13) & 0xFF);
+    /* Minimal ELF64 with one PT_LOAD: the native path checks the headers before any write. */
+    std::memset(new_kernel.data(), 0, 64 + 56);
+    std::memcpy(new_kernel.data(), "\177ELF\2\1\1", 7);
+    new_kernel[32] = 64;                                       /* e_phoff */
+    new_kernel[54] = 56;                                       /* e_phentsize */
+    new_kernel[56] = 1;                                        /* e_phnum */
+    new_kernel[64] = 1;                                        /* PT_LOAD */
+    new_kernel[64 + 33] = 4;                                   /* p_filesz = 1024 */
     akt_wykaz_t wykaz_k{};
     auto pkt_k = build_bakt("jadro", "system_operacyjny.bin", new_kernel, wykaz_k);
     uint8_t expected_new_k_sha[32]{};
@@ -378,105 +379,94 @@ int main() {
     akt_wykaz_t wykaz_nok{};
     auto pkt_nok = build_bakt("konfig", "ustawienia.conf", cfg_data, wykaz_nok);
 
-    /* 2. Valid baseline: update WITH replacement kernel succeeds and publishes verified ESP kernel SHA. */
-    size_t k_kmalloc_esp = 0, k_sha_esp = 0;
+    auto has_log = [&](const char* needle) {
+        for (const auto& l : g_fx.logs) if (l.find(needle) != std::string::npos) return true;
+        return false;
+    };
+
+    /* 2. Valid baselines. WITH a kernel: the record gets the digest read back from the ESP. WITHOUT: the confirmed
+     *    kernel of the active slot is copied and checked against the record. Slot A stays confirmed in both cases. */
+    size_t alloc_calls[2]{}, sha_calls[2]{};
+    for (int nok = 0; nok < 2; ++nok) {
+        g_fx.reset_all();
+        CHECK(nok ? instaluj(pkt_nok, wykaz_nok) : instaluj(pkt_k, wykaz_k));
+        alloc_calls[nok] = g_fx.kmalloc_calls;
+        sha_calls[nok] = g_fx.sha_starts_calls;
+        CHECK(alloc_calls[nok] >= 3 && sha_calls[nok] >= 8);
+        const auto& st = g_fx.boot_state;
+        CHECK(g_fx.boot_state_written && rozruch_waliduj_rekord(&st));
+        CHECK(st.slot_potwierdzony == BURSZTYN_SLOT_A && st.slot_oczekujacy == BURSZTYN_SLOT_B && st.stan_oczekujacego == BURSZTYN_STAN_OCZEKUJACY);
+        CHECK(std::memcmp(st.sha256_jadro_b, nok ? st.sha256_jadro_a : expected_new_k_sha, 32) == 0);
+        CHECK(g_fx.esp_kernel_b == (nok ? g_fx.esp_kernel_a : new_kernel));
+        CHECK(g_fx.files.count("/sloty/b/system/wersja") && g_fx.files.count("/sloty/b/system/konfig/stary.cfg"));
+        CHECK(!g_fx.files.count("/sloty/b/system/konfig/zbedny.cfg") && g_fx.files.count("/sloty/b/system/pliki.slotu"));
+        CHECK(!g_fx.files.count("/aktualizacje/stan_rozruchu.k0") && !g_fx.files.count("/aktualizacje/stan_rozruchu.k1"));
+        CHECK(g_fx.kmalloc_live == 0);
+    }
+
+    /* 3. Every allocation and every SHA-256 start/update/finish of both paths may fail: the slot is never activated. */
+    size_t esp_sha_faults = 0;
+    for (int nok = 0; nok < 2; ++nok)
+        for (int kind = 0; kind < 4; ++kind)
+            for (size_t at = 1; at <= (kind ? sha_calls[nok] : alloc_calls[nok]); ++at) {
+                g_fx.reset_all();
+                const auto initial = g_fx.boot_state;
+                const auto kernel_a = g_fx.esp_kernel_a;
+                (kind == 0 ? g_fx.kmalloc_fail_at : kind == 1 ? g_fx.sha_starts_fail_at
+                 : kind == 2 ? g_fx.sha_update_fail_at : g_fx.sha_finish_fail_at) = at;
+                CHECK(!(nok ? instaluj(pkt_nok, wykaz_nok) : instaluj(pkt_k, wykaz_k)));
+                verify_unchanged_boot_state(initial);
+                CHECK(g_fx.esp_kernel_a == kernel_a);
+                CHECK(!has_log("BLAD sumy SHA-256 jadra na ESP."));
+                if (kind && has_log("BLAD obliczania SHA-256 jadra na ESP.")) ++esp_sha_faults;
+            }
+    CHECK(esp_sha_faults == 3);
+
+    /* 4. Kernel read back from the ESP: read error, short file, changed byte; a damaged kernel of the active slot. */
+    for (int mode = 0; mode < 7; ++mode) {
+        const bool nok = mode >= 3;
+        g_fx.reset_all();
+        const auto initial = g_fx.boot_state;
+        if (mode % 3 == 0) g_fx.esp_read_fail = true;
+        if (mode % 3 == 1) g_fx.esp_read_partial = true;
+        if (mode % 3 == 2) g_fx.esp_read_corrupt_byte = true;
+        if (mode == 6) { g_fx.esp_read_fail = false; g_fx.esp_kernel_a[100] ^= 1; }
+        CHECK(!(nok ? instaluj(pkt_nok, wykaz_nok) : instaluj(pkt_k, wykaz_k)));
+        verify_unchanged_boot_state(initial);
+        CHECK(has_log(nok ? "BLAD kopiowania jadra aktywnego slotu" : mode == 2 ? "BLAD sumy SHA-256 jadra na ESP." : "BLAD weryfikacji jadra na ESP."));
+    }
+
+    /* 5. Unsupported disks: both package kinds are refused before the first write and the status says why. */
+    for (int mode = 0; mode < 6; ++mode) {
+        const bool nok = mode % 2;
+        g_fx.reset_all();
+        if (mode / 2 == 0) g_fx.esp_natywny = false;          /* disk of the retired boot loader */
+        else if (mode / 2 == 1) g_fx.esp_ab = false;          /* older native disk: needs migration */
+        else g_fx.bsp_wskazana = false;
+        const auto initial = g_fx.boot_state;
+        auto files = g_fx.files;
+        files[PAKIET] = nok ? pkt_nok : pkt_k;
+        const auto kernel_a = g_fx.esp_kernel_a, kernel_b = g_fx.esp_kernel_b;
+        CHECK(!(nok ? instaluj(pkt_nok, wykaz_nok) : instaluj(pkt_k, wykaz_k)));
+        verify_unchanged_boot_state(initial);
+        CHECK(g_fx.files == files && g_fx.esp_kernel_a == kernel_a && g_fx.esp_kernel_b == kernel_b);
+        CHECK(has_log(mode / 2 == 0 ? "Odmowa: dysk nie ma ukladu rozruchu BPR." : mode / 2 == 1 ? "Odmowa: aktualizacje A/B wymagaja nowszego ukladu ESP."
+                                                                                            : "Odmowa: dysk systemowy nie jest jednoznaczny."));
+        CHECK(aktualizacja_okresl_dostepnosc() == (mode / 2 == 0 ? OTA_UNAVAILABLE_LEGACY_LAYOUT : OTA_AVAILABLE));
+    }
+
+    /* 5a. Start without the disk identity from BPR: a pending record is neither confirmed, rolled back nor rewritten. */
     {
         g_fx.reset_all();
         CHECK(instaluj(pkt_k, wykaz_k));
-        CHECK(g_fx.boot_state_written && g_fx.grubenv_written);
-        CHECK(g_fx.grubenv_confirmed == "A" && g_fx.grubenv_pending == "B");
-        CHECK(rozruch_waliduj_rekord(&g_fx.boot_state));
-        CHECK(std::memcmp(g_fx.boot_state.sha256_jadro_b, expected_new_k_sha, 32) == 0);
-        CHECK(g_fx.kmalloc_live == 0);
-        /* One bounded allocation (header, table, one chunk); no buffer grows with the package or the kernel.
-         * SHA calls: #1=pkg hash, #2=entry hash, #3+#4=stage source/readback, #5=ESP source, #6=ESP readback,
-         * #7+#8=commit source/readback. */
-        k_kmalloc_esp = 1;
-        k_sha_esp = 6;
-        CHECK(g_fx.kmalloc_calls == 1);
-        CHECK(g_fx.sha_starts_calls == 8);
-    }
-
-    /* 3. Replacement kernel ESP path faults: alloc, read, partial read, corrupt digest, SHA start/update/finish. */
-    for (int mode = 0; mode < 7; ++mode) {
-        g_fx.reset_all();
-        const auto initial = g_fx.boot_state;
-        if (mode == 0) g_fx.kmalloc_fail_at = k_kmalloc_esp;
-        else if (mode == 1) g_fx.esp_read_fail = true;
-        else if (mode == 2) g_fx.esp_read_partial = true;
-        else if (mode == 3) g_fx.esp_read_corrupt_byte = true;
-        else if (mode == 4) g_fx.sha_starts_fail_at = k_sha_esp;
-        else if (mode == 5) g_fx.sha_update_fail_at = k_sha_esp;
-        else if (mode == 6) g_fx.sha_finish_fail_at = k_sha_esp;
-        CHECK(!instaluj(pkt_k, wykaz_k));
-        verify_unchanged_boot_state(initial);
-        auto has_log = [&](const char* needle) {
-            for (const auto& s : g_fx.logs) if (s.find(needle) != std::string::npos) return true;
-            return false;
-        };
-        if (mode == 3) CHECK(has_log("BLAD sumy SHA-256 jadra na ESP."));
-        if (mode >= 4) CHECK(has_log("BLAD obliczania SHA-256 jadra na ESP.") && !has_log("BLAD sumy SHA-256 jadra na ESP."));
-    }
-
-    /* 4. Valid baseline: update WITHOUT replacement kernel measures existing target slot B kernel. */
-    size_t nok_kmalloc_cur = 0, nok_sha_cur = 0;
-    {
-        g_fx.reset_all();
-        uint8_t expected_cur_b[32]{};
-        CHECK(aktualizacja_sha256(g_fx.esp_kernel_b.data(), g_fx.esp_kernel_b.size(), expected_cur_b));
-        g_fx.reset_faults();
-        CHECK(instaluj(pkt_nok, wykaz_nok));
-        CHECK(g_fx.boot_state_written && g_fx.grubenv_written);
-        CHECK(rozruch_waliduj_rekord(&g_fx.boot_state));
-        CHECK(std::memcmp(g_fx.boot_state.sha256_jadro_b, expected_cur_b, 32) == 0);
-        CHECK(g_fx.kmalloc_live == 0);
-        /* SHA #1=pkg hash, #2=entry hash, #3+#4=stage source/readback, #5+#6=commit source/readback,
-         * #7=existing kernel in the target slot. */
-        nok_kmalloc_cur = 1;
-        nok_sha_cur = 7;
-        CHECK(g_fx.kmalloc_calls == 1);
-        CHECK(g_fx.sha_starts_calls == 7);
-    }
-
-    /* 5. Existing target slot kernel fallback faults: alloc, layout fail, zero size, oversize, read fail, partial read, SHA start/update/finish. */
-    for (int mode = 0; mode < 9; ++mode) {
-        g_fx.reset_all();
-        const auto initial = g_fx.boot_state;
-        if (mode == 0) g_fx.kmalloc_fail_at = nok_kmalloc_cur;
-        else if (mode == 1) g_fx.esp_layout_fail = true;
-        else if (mode == 2) { g_fx.esp_override_b_size_active = true; g_fx.esp_override_b_size = 0; }
-        else if (mode == 3) { g_fx.esp_override_b_size_active = true; g_fx.esp_override_b_size = 16U * 1024U * 1024U + 1; }
-        else if (mode == 4) g_fx.esp_read_fail = true;
-        else if (mode == 5) g_fx.esp_read_partial = true;
-        else if (mode == 6) g_fx.sha_starts_fail_at = nok_sha_cur;
-        else if (mode == 7) g_fx.sha_update_fail_at = nok_sha_cur;
-        else if (mode == 8) g_fx.sha_finish_fail_at = nok_sha_cur;
-        CHECK(!instaluj(pkt_nok, wykaz_nok));
-        verify_unchanged_boot_state(initial);
-        CHECK(g_fx.files.find("/sloty/b/system/wersja") == g_fx.files.end());
-        if (mode >= 6) {
-            bool saw = false;
-            for (const auto& s : g_fx.logs) if (s.find("BLAD obliczania SHA-256 istniejacego jadra na ESP.") != std::string::npos) saw = true;
-            CHECK(saw);
-        }
-    }
-
-    /* 5a. Native BPR disk: without A/B kernel areas both package kinds are refused before the first write. */
-    for (int mode = 0; mode < 2; ++mode) {
-        g_fx.reset_all();
-        g_fx.esp_natywny = true;
-        const auto initial = g_fx.boot_state;
-        auto files = g_fx.files;
-        files[PAKIET] = mode ? pkt_nok : pkt_k;
-        const auto kernel_a = g_fx.esp_kernel_a, kernel_b = g_fx.esp_kernel_b;
-        CHECK(!(mode ? instaluj(pkt_nok, wykaz_nok)
-                     : instaluj(pkt_k, wykaz_k)));
-        verify_unchanged_boot_state(initial);
-        CHECK(!g_fx.grubenv_written && g_fx.files == files && g_fx.kmalloc_live == 0);
-        CHECK(g_fx.esp_kernel_a == kernel_a && g_fx.esp_kernel_b == kernel_b);
-        bool saw = false;
-        for (const auto& s : g_fx.logs) if (s.find("Odmowa: aktualizacje A/B") != std::string::npos) saw = true;
-        CHECK(saw);
+        const auto pending = g_fx.boot_state;
+        const auto files = g_fx.files;
+        g_fx.boot_state_written = false;
+        g_fx.bsp_wskazana = false;
+        aktualizacja_sprawdz_rozruch(0);
+        CHECK(!aktualizacja_potwierdz_rozruch());
+        CHECK(!g_fx.boot_state_written && std::memcmp(&g_fx.boot_state, &pending, sizeof(pending)) == 0 && g_fx.files == files);
+        CHECK(has_log("Start bez dysku wskazanego przez BPR."));
     }
 
     /* 5b. The package file changes after its verification: whichever read sees the change, no other bytes get installed.

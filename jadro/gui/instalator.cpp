@@ -18,9 +18,9 @@ namespace {
 bool mode=false,installed=false,uefi=false;
 int owner=-1;
 uint64_t owner_cr3=0,mbi_saved=0,nonce=0;
-Storage::BootFile boot_efi{},boot_kernel{};
-// Ladunek natywny: installer.brb (program BPR) + installer.manifest (rozmiary i SHA-256 z budowy ISO). Zapis bez GRUB.
-// Ladunek starszy: installer.efi (GRUB), uklad ESP i grubenv bez zmian. Obecnosc obu naraz albo polowy = odmowa.
+Storage::BootFile boot_kernel{};
+// Ladunek natywny: installer.brb (program BPR) + installer.manifest (rozmiary i SHA-256 z budowy ISO).
+// Niepelny komplet = odmowa przed zapisem.
 Storage::BootFile boot_bpr{},boot_manifest{};
 RozruchNatywny::Manifest manifest{};
 char natywny_config[RozruchNatywny::KONFIGURACJA_MAKS];
@@ -32,7 +32,6 @@ Storage::EspKontrola esp_kontrola{};
 bool esp_kontrola_trwa=false,esp_zweryfikowana=false;
 uint64_t verify_esp_total=0;
 uint32_t skrot_pozycja=0;             // kontrola SHA-256 modulow przed zapisem
-bool natywny(){return boot_bpr.size||boot_manifest.size;}
 Storage::Layout layout{};
 Storage::Table table{};
 uint8_t disk_uuid[16]{};
@@ -58,12 +57,6 @@ uint64_t perf_stage_us=0,perf_longest_us=0,perf_irq=0,perf_switches=0;
 uint64_t perf_stage_irq_start=0,perf_stage_switch_start=0;
 uint32_t bsp_phase=0;uint64_t bsp_done=0,bsp_total=0;
 char error[256]{};   // = InstalatorOdpowiedz::blad
-const char config[]=
-    "set default=0\nset gfxmode=auto\nset gfxpayload=keep\n"
-    "insmod all_video\ninsmod gfxterm\nterminal_output gfxterm\n"
-    "menuentry 'Bursztyn OS' {\n multiboot2 /boot/system_operacyjny.bin bursztyn.installed=1\n boot\n}\n"
-    "menuentry 'Bursztyn OS testy automatyczne' {\n multiboot2 /boot/system_operacyjny.bin bursztyn.installed=1 bursztyn.test=automated\n boot\n}\n"
-    "set timeout_style=hidden\nset timeout=0\n";
 void text_copy(char*d,const char*s,size_t n){size_t i=0;for(;i+1<n&&s[i];++i)d[i]=s[i];d[i]=0;}
 uint32_t backend_id(const Storage::Device*d){
     if(!d)return INST_BACKEND_NIEZNANY;
@@ -180,8 +173,7 @@ void snapshot(InstalatorOdpowiedz*out,uint32_t id){
 }
 bool payloads(){
     if(!InstalacjaCel::elf_poprawny(boot_kernel))return false;
-    if(!natywny())return InstalacjaCel::efi_poprawny(boot_efi);
-    return !boot_efi.size&&InstalacjaCel::efi_poprawny(boot_bpr)&&
+    return InstalacjaCel::efi_poprawny(boot_bpr)&&
         RozruchNatywny::czytaj_manifest(boot_manifest.data,boot_manifest.size,&manifest)&&
         manifest.bpr.rozmiar==boot_bpr.size&&manifest.jadro.rozmiar==boot_kernel.size;
 }
@@ -192,7 +184,6 @@ uint32_t zbuduj_config(const uint8_t dysk[16],char*out){
     return RozruchNatywny::konfiguracja(dysk,esp,bsp,out,RozruchNatywny::KONFIGURACJA_MAKS);
 }
 bool esp_start(){
-    if(!natywny())return Storage::fat_install_start(layout.esp,boot_efi,boot_kernel,{(const uint8_t*)config,sizeof(config)-1},&fat_state);
     return natywny_config_size&&Storage::fat_install_start_natywny(layout.esp,boot_bpr,boot_kernel,
         {(const uint8_t*)natywny_config,natywny_config_size},&fat_state);
 }
@@ -253,13 +244,13 @@ bool przygotuj_zapis(){
                 kontrola_systemowe=wykonane;
                 if(!tapety_sprawdz_start(mbi_saved,&razem)){
                     fail(INST_PLIKI,"Pakiet tapet jest niekompletny lub uszkodzony.\nInstalacja przerwana, dysk bez zmian.");return false;}
-                kontrola_razem=kontrola_systemowe+razem+(natywny()?uint64_t(boot_bpr.size)+boot_kernel.size:0);kontrola_faza=1;
+                kontrola_razem=kontrola_systemowe+razem+uint64_t(boot_bpr.size)+boot_kernel.size;kontrola_faza=1;
             }
         }else if(kontrola_faza==1){
             if(!tapety_sprawdz_step(&wykonane,&gotowe)){
                 fail(INST_PLIKI,"Plik w pakiecie tapet jest uszkodzony (CRC-32).\nInstalacja przerwana, dysk bez zmian.");return false;}
             kontrola_wykonane=kontrola_systemowe+wykonane;
-            if(gotowe){kontrola_faza=natywny()?2:4;skrot_pozycja=0;}
+            if(gotowe){kontrola_faza=2;skrot_pozycja=0;}
         }else{
             const bool jadro=kontrola_faza==3;
             const Storage::BootFile&f=jadro?boot_kernel:boot_bpr;
@@ -274,14 +265,14 @@ bool przygotuj_zapis(){
     }
     progress_done=uint32_t(kontrola_wykonane);progress_total=uint32_t(kontrola_razem);
     if(kontrola_faza<4)return false;
-    // Rozmiary plikow rozruchowych i uklad ESP: fat_install_start tylko liczy, niczego nie zapisuje.
+    // Rozmiary plikow rozruchowych i uklad ESP: esp_start tylko liczy, niczego nie zapisuje.
     if(!payloads()||!esp_start()){
         fail(INST_BRAK_PLIKOW,"Pliki rozruchowe są uszkodzone lub nie mieszczą się na partycji ESP.\nDysk bez zmian.");return false;}
     fat_state={};
     if(!installer_backend_supported(layout.bsp.device)||Storage::source_iso(layout.bsp.device)){
         fail_celu("nośnik nie jest już obsługiwany");return false;}
     if(const char*powod=cel_zmieniony()){fail_celu(powod);return false;}
-    if(natywny())klog_serial("[INSTALL] BOOT PAYLOAD: BPR (natywny, bez GRUB), SHA-256 BPR i jadra zgodne z manifestem.");
+    klog_serial("[INSTALL] BOOT PAYLOAD: BPR (natywny), SHA-256 BPR i jadra zgodne z manifestem.");
     klog_serial("[INSTALL] SOURCES OK, TARGET OK: all sources verified, target identity unchanged; writes start now.");
     set_progress(0,POSTEP_GPT);
     return true;
@@ -402,7 +393,7 @@ void perform(){
             if(!psf_flush_cache()||!psf_weryfikuj_dysk_start(&verify_meta_total)||
                !kernel_weryfikuj_system_start(&verify_system_total)||!tapety_weryfikuj_start(&verify_wall_total)){
                 fail(INST_IO,"Weryfikacja: metadane / przygotowanie odczytu kontrolnego.");return;}
-            verify_esp_total=natywny()?uint64_t(boot_bpr.size)+boot_kernel.size+natywny_config_size:0;
+            verify_esp_total=uint64_t(boot_bpr.size)+boot_kernel.size+natywny_config_size;
             verify_phase=1;
         }else if(verify_phase==1){
             bool done=false;
@@ -424,7 +415,7 @@ void perform(){
                 if(!tapety_weryfikuj_step(&verify_wall_done,&done)){
                     fail(INST_IO,"Weryfikacja: tapety / CRC.");return;}
             }
-            if(done)verify_phase=natywny()?4:5;
+            if(done)verify_phase=4;
         }else{
             if(!esp_kontrola_trwa){
                 esp_kontrola_trwa=esp_kontrola_start();
@@ -440,7 +431,7 @@ void perform(){
             }
         }
         const uint64_t total=verify_meta_total*4096+verify_system_total+verify_wall_total+verify_esp_total;
-        const uint64_t done=verify_meta_done*4096+verify_system_done+verify_wall_done+(verify_esp_total?esp_kontrola.wykonane:0);
+        const uint64_t done=verify_meta_done*4096+verify_system_done+verify_wall_done+esp_kontrola.wykonane;
         if(total>UINT32_MAX||done>UINT32_MAX){fail(INST_IO,"Weryfikacja: licznik bajtów poza zakresem.");return;}
         set_progress(instalator_podpostep(92,99,uint32_t(done),uint32_t(total)),POSTEP_WERYFIKACJA,
                      uint32_t(done),uint32_t(total));
@@ -453,10 +444,9 @@ void perform(){
 
         struct bursztyn_rozruch_stan stan_poczatkowy{};
         rozruch_stan_poczatkowy(&stan_poczatkowy, 0, 1, 0);
-        if (natywny()) {   // BPR bierze skrot jadra z rekordu stanu; GRUB go nie sprawdza
-            for (unsigned i = 0; i < 32; ++i) stan_poczatkowy.sha256_jadro_a[i] = manifest.jadro.skrot[i];
-            rozruch_podpisz_rekord(&stan_poczatkowy);
-        }
+        // BPR bierze skrot jadra z rekordu stanu.
+        for (unsigned i = 0; i < 32; ++i) stan_poczatkowy.sha256_jadro_a[i] = manifest.jadro.skrot[i];
+        rozruch_podpisz_rekord(&stan_poczatkowy);
 
         if (!Storage::rozruch_zapisz_sektory(layout.bsp.device, &stan_poczatkowy)) {
             fail(INST_IO, "Zapis sektorów stanu rozruchu (LBA 2046/2047) nie powiódł się."); return;
@@ -468,22 +458,7 @@ void perform(){
         }
 
         (void)zapewnij_katalog("/aktualizacje");
-        (void)usun_twor("/aktualizacje/stan_rozruchu.k0");
-        (void)usun_twor("/aktualizacje/stan_rozruchu.k1");
-        if (!utworz_plik("/aktualizacje/stan_rozruchu.k0") ||
-            !zapisz_do_pliku("/aktualizacje/stan_rozruchu.k0", (const char*)&stan_poczatkowy, sizeof(stan_poczatkowy)) ||
-            !utworz_plik("/aktualizacje/stan_rozruchu.k1") ||
-            !zapisz_do_pliku("/aktualizacje/stan_rozruchu.k1", (const char*)&stan_poczatkowy, sizeof(stan_poczatkowy))) {
-            fail(INST_IO, "Zapis kopii stanu rozruchu na BSP2 nie powiódł się."); return;
-        }
-
-        char p_potw[4]{}, p_oczek[16]{}; uint32_t p_prob = 99;
-        if (natywny()) {
-            if (!esp_zweryfikowana) { fail(INST_IO, "Pliki rozruchowe na ESP nie zostały zweryfikowane."); return; }
-        } else if (!Storage::esp_odczytaj_grubenv(layout.esp, p_potw, p_oczek, &p_prob) ||
-            p_potw[0] != 'A' || p_prob != 0) {
-            fail(INST_IO, "Weryfikacja bloku grubenv na ESP nie powiodła się."); return;
-        }
+        if (!esp_zweryfikowana) { fail(INST_IO, "Pliki rozruchowe na ESP nie zostały zweryfikowane."); return; }
 
         if(!psf_znacznik_instalacji(disk_uuid,true)||!Storage::complete(layout.bsp,disk_uuid)){
             fail(INST_IO,"Znacznik ukończenia: FLUSH / CRC / odczyt kontrolny.");return;}
@@ -506,7 +481,7 @@ void instalator_boot(uint64_t mbi){
         if(typ==1){const char*s=(const char*)(p+2);size_t n=size-8;
             mode=token(s,n,"bursztyn.install=1");installed=token(s,n,"bursztyn.installed=1");wczytaj_bsp(s,n);}
         if(typ==3&&size>16&&p[3]>p[2]){const char*s=(const char*)(p+4);Storage::BootFile f{(const uint8_t*)uintptr_t(p[2]),p[3]-p[2]};
-            if(f.size<=64*Storage::MiB){if(name(s,size-16,"installer.efi"))boot_efi=f;if(name(s,size-16,"installer.kernel"))boot_kernel=f;
+            if(f.size<=64*Storage::MiB){if(name(s,size-16,"installer.kernel"))boot_kernel=f;
                 if(name(s,size-16,"installer.brb"))boot_bpr=f;
                 if(name(s,size-16,"installer.manifest"))boot_manifest=f;}}
         if(!typ)break;
@@ -544,7 +519,8 @@ bool instalator_obsluz(const proces_t&p,const InstalatorZadanie&r,InstalatorOdpo
         files_done=files_total=wallpapers_done=wallpapers_total=0;
         auto*d=blokowy_dysk(r.dysk);
         if(!uefi)validation_error(INST_BRAK_PLIKOW,"boot is not UEFI");
-        else if(!payloads())validation_error(INST_BRAK_PLIKOW,"boot payload missing/invalid (installer.brb+manifest or installer.efi, installer.kernel)");
+        else if(!payloads())
+            validation_error(INST_BRAK_PLIKOW,"boot payload missing/invalid (installer.brb, installer.manifest, installer.kernel)");
         else if(!d)validation_error(INST_DYSK_BLAD,"target disk not found");
         else if(!installer_backend_supported(d))validation_error(INST_DYSK_BLAD,"unsupported block backend, sector size, write, FLUSH, or revalidate capability");
         else if(!Storage::plan(d,&layout))validation_error(INST_ZA_MALY,"target disk too small or layout invalid");
@@ -556,7 +532,7 @@ bool instalator_obsluz(const proces_t&p,const InstalatorZadanie&r,InstalatorOdpo
         else {selected=r.dysk;uint32_t lo,hi;asm volatile("rdtsc":"=a"(lo),"=d"(hi));nonce=(uint64_t(hi)<<32|lo)|1;
             for(unsigned i=0;i<16;++i)disk_uuid[i]=uint8_t((nonce>>(i%8*8))^(cel.odcisk>>(i%4*8))^(i*37));
             disk_uuid[7]=(disk_uuid[7]&15)|0x40;disk_uuid[8]=(disk_uuid[8]&63)|0x80;
-            natywny_config_size=natywny()?zbuduj_config(disk_uuid,natywny_config):0;}
+            natywny_config_size=zbuduj_config(disk_uuid,natywny_config);}
     }else if(r.operacja==INST_POTWIERDZ && stage==INST_GOTOWY){
         const char*powod=nullptr;
         if(!nonce||r.token!=nonce||r.dysk!=selected||!r.zgoda_zrodlo||

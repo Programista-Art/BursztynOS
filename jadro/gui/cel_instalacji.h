@@ -64,7 +64,7 @@ inline const char* roznica(const Tozsamosc& a, const Tozsamosc& b) {
     return nullptr;
 }
 
-// --- pliki rozruchowe (moduly installer.efi i installer.kernel) ---
+// --- pliki rozruchowe (moduly installer.brb i installer.kernel) ---
 // Nie maja wlasnej sumy kontrolnej: sprawdzana jest cala budowa, wiec wykrywane jest uciecie i uszkodzenie naglowkow.
 inline uint64_t le(const uint8_t* p, unsigned n) {
     uint64_t v = 0;

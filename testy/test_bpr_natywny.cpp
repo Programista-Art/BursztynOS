@@ -88,11 +88,20 @@ static void test_esp() {
     CHECK(!esp_natywny(p) && !sprawdz());
     CHECK(zapisz() && sprawdz() && esp_natywny(p) && k.wykonane == k.razem && k.razem == a.size() + b.size() + c.size());
     CHECK(s.completed_units == s.total_units);
-    const uint64_t zapisow = g_zapisy;
-    // Natywna ESP nie jest nigdy brana za uklad GRUB i nie da sie do niej zapisac grubenv.
-    EspLayout l{}; CHECK(!esp_odczytaj_uklad(p, &l) && !esp_zapisz_grubenv(p, "A", "BRAK", 0) && g_zapisy == zapisow);
-    CHECK(fat_install(p, bpr, jadro, cfg) && !esp_natywny(p) && esp_odczytaj_uklad(p, &l) && !sprawdz());   // uklad GRUB: bez zmian
-    CHECK(zapisz() && sprawdz());
+    // Dysk bez katalogu BPR (dawny program rozruchowy): nierozpoznany, zadna operacja na slotach niczego nie zapisuje.
+    {
+        const uint64_t brb = (2048 + s.data_start + (3 - 2) * 8) * 512 + 96;        // wpis \\EFI\\BURSZTYN
+        const uint8_t pierwszy = g_dysk[brb]; CHECK(pierwszy == 'B');
+        for (uint8_t zmiana : {uint8_t(0xE5), uint8_t('G'), uint8_t(0)}) {
+            g_dysk[brb] = zmiana; const auto przed = g_dysk; const uint64_t zapisow = g_zapisy; uint32_t ile = 0; uint8_t bufor[16]; EspZapisSlotu z{};
+            CHECK(!esp_natywny(p) && !esp_natywny_ab(p, 0) && !esp_natywny_ab(p, 1) && !sprawdz());
+            for (uint8_t slot : {uint8_t(0), uint8_t(1)})
+                CHECK(!esp_zapisz_jadro_slotu(p, slot, b.data(), 4096) && !esp_zapis_start(p, slot, 4096, &z) && !z.otwarty && !esp_kopiuj_jadro_slotu(p, slot) &&
+                      !esp_odczytaj_jadro_slotu(p, slot, bufor, sizeof(bufor), &ile));
+            CHECK(g_zapisy == zapisow && g_dysk == przed);
+        }
+        g_dysk[brb] = pierwszy; CHECK(sprawdz());
+    }
     // Uszkodzenie jednego bajtu po zapisie: kazdy uzywany obszar.
     const uint32_t fat = s.fat_sectors, data = s.data_start;
     const uint64_t esp = 2048;

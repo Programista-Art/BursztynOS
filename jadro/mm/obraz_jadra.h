@@ -217,7 +217,7 @@ inline bool podklad_przecina(const Uklad& u, uint64_t pa, uint64_t n) {
 /*
  * Czy [pa, pa+n) przecina BAJTY nalezace do segmentow obrazu (p_memsz), a nie tylko strony podkladu. Luz strony
  * za koncem segmentu nie nalezy do obrazu w sensie ELF/Multiboot2 - program rozruchowy MB2 moze tam umiescic np. MBI
- * (GRUB 2.12 na BIOS: MBI pod 0x100080, tuz za 0x50-bajtowym segmentem .boot). Uklad niepoprawny = przecina.
+ * (np. pod 0x100080, tuz za 0x50-bajtowym segmentem .boot). Uklad niepoprawny = przecina.
  */
 inline bool bajty_segmentow_przecinaja(const Uklad& u, uint64_t pa, uint64_t n) {
     if (!u.poprawny) return true;

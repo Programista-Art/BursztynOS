@@ -2,6 +2,8 @@
 """Interaktywny test renderowania dialogów, menu i toastów Kontrolki 4 w QEMU."""
 import json, socket, subprocess, sys, time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import oprogramowanie_uefi  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SHOTS = ROOT / ".kontrolki4-qemu"
@@ -100,7 +102,7 @@ class QMP:
         return p
 
 def main():
-    iso = ROOT / "BursztynOS.iso"
+    iso = ROOT / "BursztynOS-BRB-Live-DEV.iso"
     if not iso.exists():
         print(f"[BLAD] Brak pliku ISO: {iso}", file=sys.stderr)
         sys.exit(1)
@@ -131,6 +133,7 @@ def main():
         "-global", "VGA.vgamem_mb=64",
         "-display", "none",
         "-qmp", f"unix:{QMP_PATH},server=on,wait=off",
+        *oprogramowanie_uefi(),
         "-cdrom", str(iso),
         "-boot", "d",
         "-serial", f"file:{boot_log_path}"
@@ -140,7 +143,7 @@ def main():
     proc = subprocess.Popen(qemu_cmd)
 
     try:
-        # Oczekiwanie na uruchomienie pulpitu z logu szeregowego (GRUB ładuje się i uruchamia jądro automatycznie)
+        # Oczekiwanie na uruchomienie pulpitu z logu szeregowego (BPR ładuje się i uruchamia jądro automatycznie)
         print("[INFO] Czekam na zaladowanie pulpitu Bursztyn OS...")
         deadline = time.time() + 120
         pulpit_gotowy = False

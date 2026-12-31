@@ -26,7 +26,7 @@ Podstawowe założenia:
 - **BursztynUI:** wspólne elementy graficzne i kontrolki dla rodzimych programów.
 - **Rozwój niezależnego ekosystemu:** sterowniki, system plików, narzędzia programistyczne oraz docelowa integracja z językiem Avocado.
 
-Do budowania obrazu rozruchowego aktualna gałąź projektu wykorzystuje **GRUB i Multiboot2** w trybie BIOS oraz UEFI/OVMF. Jest to narzędzie startowe, a nie jądro Linuksa. Własny **Bursztynowy Program Rozruchowy (BRB)** pozostaje planowanym kierunkiem rozwoju.
+System uruchamia własny **Bursztynowy Program Rozruchowy (BPR)** dla komputerów x86-64 z UEFI: z ISO, z dysku po instalacji i przy aktualizacjach A/B. Jądro przejmuje sterowanie w formacie Multiboot2. GRUB nie jest już używany ([szczegóły](docs/brb/bpr-grub-decommission.md)), a Legacy BIOS nie jest obsługiwany.
 
 ## Aktualne możliwości
 
@@ -35,7 +35,7 @@ Poniższy opis uwzględnia funkcje rozwijane i testowane do listopada 2026 r. Do
 | Obszar | Implementacja / stan |
 | --- | --- |
 | Jądro | x86-64, mechanizmy pamięci i procesów, Ring 3, obsługa przerwań, planista |
-| Rozruch | BIOS i UEFI z GRUB Multiboot2; OVMF w QEMU |
+| Rozruch | Własny BPR dla UEFI x86-64; menu graficzne i tekstowe; OVMF w QEMU |
 | Grafika | GOP/VESA oraz rozwijane sterowniki graficzne, w tym VirtIO-GPU |
 | Interfejs | Własny menedżer okien, pulpit, menu Start, pasek zadań, okna i kontrolki BursztynUI |
 | Tekst | UTF-8, polskie znaki, czcionki TTF/OTF oraz ustawienia czcionek |
@@ -111,10 +111,10 @@ To projekt eksperymentalny. Model PZB i obecność testów zabezpieczeń nie są
 
 ## Szybki start w QEMU
 
-Najprostszy sposób to uruchomienie przygotowanego `BursztynOS.iso` bez podłączania prywatnego dysku:
+Najprostszy sposób to uruchomienie przygotowanego `BursztynOS-BRB-Live-DEV.iso` bez podłączania prywatnego dysku. Launcher sam wybiera firmware UEFI i akcelerację:
 
 ```bash
-qemu-system-x86_64 -cdrom BursztynOS.iso -m 2G -serial stdio
+./rununix_virtio_latest.sh --bpr
 ```
 
 Polecenie uruchamia podstawową konfigurację. Nie wszystkie sterowniki i urządzenia wirtualne będą dostępne bez odpowiednich opcji QEMU. Szczegółowe scenariusze są obsługiwane przez cele `Makefile` oraz skrypty testowe projektu.
@@ -134,7 +134,6 @@ sudo apt install -y \
   gcc-13-x86-64-linux-gnu g++-13-x86-64-linux-gnu \
   binutils-x86-64-linux-gnu \
   xorriso mtools dosfstools \
-  grub-common grub-pc-bin grub-efi-amd64-bin \
   qemu-system-x86 qemu-system-gui qemu-utils ovmf \
   python3 python3-pil
 ```
@@ -154,50 +153,45 @@ Powinna pojawić się wersja **13.x**. Nie trzeba ustawiać GCC 13 globalnie prz
 
 **Ważne rozróżnienie:** obecny `Makefile` domyślnie wybiera docelowy toolchain **GCC/G++ 13** z prefiksem `x86_64-linux-gnu-` (`x86_64-linux-gnu-gcc-13`, `x86_64-linux-gnu-g++-13`) oraz hostowe `gcc-13` / `g++-13`, bez konieczności ręcznego podawania `CC` i `CXX` przy każdym wywołaniu ani zmiany systemowych dowiązań (`update-alternatives`). Przed kompilacją obiektów docelowych weryfikowana jest wersja kompilatora (GCC 13.x); wybranie niewspieranej wersji (np. GCC 15) powoduje czytelny błąd bez cichego fallbacku. Zmiana kompilatora lub wykrycie obiektów zbudowanych inną wersją GCC wymusza kontrolowaną przebudowę (`.build-config/toolchain`).
 
-### 2. Budowanie obrazu ISO (produkcyjny vs deweloperski)
+### 2. Budowanie obrazu ISO
 
-W katalogu projektu (tam, gdzie znajduje się `Makefile`) dostępne są dwa rozdzielone tryby budowania ISO:
-
-- **Obraz deweloperski (`make iso-dev` → `BursztynOS-dev.iso`)** — do codziennego rozwoju i testów lokalnych:
+Jest jeden potok budowy: ISO Live z Bursztynowym Programem Rozruchowym (BPR), zawierające także natywny instalator. Budowa nie wymaga GRUB na komputerze.
 
 ```bash
-make -j1 iso-dev
+make -j1 iso MUZYKA_W_ISO=0
 ```
 
-Obraz deweloperski przechodzi pełną kompilację jądra i aplikacji, walidację Multiboot2, weryfikację BSF, integralność pakietów oraz kompletny audyt metadanych (`narzedzia/verifyreleasemetadata.py`) z zachowaniem pełnego raportu w `.release-private/release-inventory-dev.json`. Jeśli audyt zakończy się poprawnie, ale wykaże znaleziska (np. ścieżki źródłowe w dystrybucyjnych binariach GRUB-a na hoście), cel `make iso-dev` zachowuje `BursztynOS-dev.iso` wraz z wyraźnym ostrzeżeniem. Błędy wykonania audytu, brak narzędzia, uszkodzony raport lub uszkodzony obraz ISO nadal przerywają budowanie.
+Wynik: `BursztynOS-BRB-Live-DEV.iso`. `make iso-brb-live`, `make iso-dev` i `make uefi` to inne nazwy tego samego celu. Opcje:
 
-> **Uwaga:** `BursztynOS-dev.iso` jest wyłącznie obrazem deweloperskim — **nie przechodzi akceptacji wydania produkcyjnego i nie wolno go publicznie rozpowszechniać jako wydania produkcyjnego**.
+- `INTERFEJS=auto|grafika|tekst` – menu rozruchu (domyślnie `auto`),
+- `MUZYKA_W_ISO=0|1` – `1` dołącza własne nagrania z `dane/muzyka/`; takiego obrazu nie rozpowszechniaj.
 
-- **Obraz produkcyjny (`make iso` → `BursztynOS.iso`)** — ścisła bramka wydania:
+Potok sprawdza nagłówek Multiboot2 i granicę obrazu jądra, zgodność plików ISO z artefaktami budowy, zasoby BSF, klucz zaufania, metadane oraz brak elementów GRUB. Znalezisko przerywa budowę, a poprzednie ISO zostaje.
+
+> **Uwaga:** obraz jest oznaczony `TYLKO-ROZWOJ.txt` i nie jest zatwierdzonym wydaniem publicznym.
+
+`-j1` oznacza kompilację sekwencyjną (zalecane przy małej pamięci). Jawne nadpisanie kompilatora (np. `make CC=... CXX=...`) podlega weryfikacji wersji (`make check-toolchain`).
+
+### 3. Uruchamianie
+
+**Bursztyn OS wymaga komputera x86-64 z UEFI.** Nie ma programu rozruchowego dla Legacy BIOS: dawne cele i tryby BIOS kończą się komunikatem ze wskazaniem odpowiednika UEFI. ISO uruchamia się jako płyta CD/DVD (także wirtualna) albo z pendrive'a, na który zapisano obraz bajt w bajt (`dd`, w Rufusie tryb „DD”). Skopiowanie samych plików nie wystarczy. Start z pendrive'a nie był jeszcze sprawdzony na sprzęcie.
 
 ```bash
-make -j1 iso
+make runuefi           # system Live bez dysku (to samo co make runuefi-brb)
+make runuefi-virtio    # ISO + dysk wirtualny, VirtIO Full
+make runuefi-legacy    # ISO + dysk wirtualny, urządzenia bez VirtIO
 ```
 
-Cel `make iso` zachowuje ścisły, obowiązkowy audyt metadanych (`.release-private/release-inventory.json`) i odrzuca obraz przy jakimkolwiek znalezisku.
+`make runuefi` przyjmuje `RAM=1024|2048|4096`, `SIEC=0|1`, `DZWIEK=auto|0|1`, `INTERFEJS` i `MUZYKA_W_ISO`. Menu z trybami dysku, instalacji i akceleracji mają `./rununix_virtio_latest.sh` (Linux, macOS) i `runwindows.ps1` (Windows).
 
-`-j1` oznacza kompilację sekwencyjną (zalecane w ograniczonych środowiskach wirtualnych). Makefile sam przygotowuje wymagane pliki rozruchowe i strukturę ISO; nie trzeba ręcznie kopiować jądra do `isodir` ani ręcznie wywoływać `grub-mkrescue`. Jawne nadpisanie kompilatora (np. `make CC=... CXX=...`) jest nadal respektowane i podlega weryfikacji wersji (`make check-toolchain`).
-
-### 3. Uruchamianie z Makefile
-
-Repozytorium zawiera osobne cele uruchomieniowe dla obrazu deweloperskiego oraz produkcyjnego (opcje urządzeń mogą się zmieniać między rewizjami):
-
-```bash
-make runuefi-dev     # QEMU UEFI/OVMF + VirtIO Full, BursztynOS-dev.iso, dysk deweloperski (wirtualny_dysk_dev.img)
-make run-dev         # QEMU BIOS + VirtIO Full, BursztynOS-dev.iso, dysk deweloperski (wirtualny_dysk_dev.img)
-make run             # QEMU BIOS + VirtIO Full, obraz produkcyjny BursztynOS.iso
-make runuefi         # QEMU UEFI/OVMF + VirtIO Full, obraz produkcyjny BursztynOS.iso
-make run-legacy      # QEMU BIOS z konfiguracją legacy (BursztynOS.iso)
-make runuefi-legacy  # QEMU UEFI z konfiguracją legacy (BursztynOS.iso)
-```
-
-**Ostrzeżenie o dyskach:** cele `run-dev` i `runuefi-dev` korzystają domyślnie z osobnego dysku deweloperskiego `wirtualny_dysk_dev.img` (`DEV_VIRTUAL_DISK`) i nie modyfikują istniejącego `wirtualny_dysk.img`. Produkcyjne cele `run` i `runuefi` korzystają z `VIRTUAL_DISK` (domyślnie `wirtualny_dysk.img`). Zanim podłączysz obraz dysku z ważnymi danymi, wykonaj jego kopię zapasową.
+**Ostrzeżenie o dyskach:** `runuefi-virtio` i `runuefi-legacy` używają `VIRTUAL_DISK` (domyślnie `wirtualny_dysk.img`). Zanim podłączysz obraz dysku z ważnymi danymi, wykonaj jego kopię zapasową.
 
 ### 4. Dodatkowe kontrole środowiska
 
 ```bash
 qemu-system-x86_64 --version
-grub-mkrescue --version
+make check-tools
+make test-bez-grub     # GRUB nie wrócił do ISO ani do zależności budowy
 python3 -c "from PIL import Image, ImageOps; print('Pillow OK')"
 ```
 
@@ -207,15 +201,15 @@ Instalacja `libsdl2-dev` nie jest wymagana do samego uruchomienia QEMU. To pakie
 
 ## Uruchamianie na Windows 11
 
-Zainstaluj QEMU i otwórz PowerShell w katalogu, gdzie znajduje się obraz `BursztynOS.iso`.
+Zainstaluj QEMU i otwórz PowerShell w katalogu, gdzie znajdują się `BursztynOS-BRB-Live-DEV.iso` i `runwindows.ps1`.
 
 Podstawowa próba bez wirtualnego dysku:
 
 ```powershell
-& "C:\Program Files\qemu\qemu-system-x86_64.exe" -cdrom .\BursztynOS.iso -m 2G -serial stdio
+.\runwindows.ps1 -Bpr
 ```
 
-Jeśli QEMU jest zainstalowane w innym miejscu, popraw ścieżkę programu. Konfiguracje UEFI wymagają firmware OVMF/EDK II odpowiedniego do instalacji QEMU. W przypadku pracy nad sterownikami VirtIO, siecią i HDA należy korzystać ze sprawdzonych konfiguracji testowych projektu.
+Jeśli QEMU jest zainstalowane w innym miejscu, podaj ścieżkę opcją `-QemuPath`. System wymaga firmware OVMF/EDK II odpowiedniego do instalacji QEMU. W przypadku pracy nad sterownikami VirtIO, siecią i HDA należy korzystać ze sprawdzonych konfiguracji testowych projektu.
 
 Nie podłączaj do eksperymentalnych testów istniejącego `wirtualny_dysk.img` bez kopii zapasowej.
 
@@ -242,7 +236,7 @@ Dokumenty techniczne przestażałe w repozytorium:
 | --- | --- |
 | [01 — Wstęp i filozofia](docs/01_wstep_i_filozofia.md) | Cele projektu i założenia |
 | [02 — Architektura systemu](docs/02_architektura_systemu.md) | Ring 0/Ring 3 oraz PZB |
-| [03 — Proces rozruchu](docs/03_proces_rozruchu.md) | BIOS, UEFI i Multiboot2 |
+| [03 — Proces rozruchu](docs/03_proces_rozruchu.md) | BPR, UEFI i Multiboot2 |
 | [04 — Zarządzanie sprzętem](docs/04_zarzadzanie_sprzetem.md) | Przerwania, urządzenia i sprzęt |
 | [05 — Bursztynowy system plików](docs/05_bursztynowy_system_plikow.md) | Warstwa plikowa |
 | [06 — Wywołania systemowe](docs/06_wywolania_systemowe.md) | BWS i granice uprawnień |

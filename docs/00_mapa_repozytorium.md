@@ -13,7 +13,7 @@ Korzeń repozytorium to **drzewo buildu**: `Makefile`, entrypointy użytkownika 
 | Pliki | Powód |
 |-------|--------|
 | `Makefile` | orchestracja buildu; artefakty `*.o` powstają w korzeniu |
-| `rununix.sh`, `rununix_virtio_latest.sh`, `runwindows.ps1`, `napraw_mbedtls.sh` | entrypointy użytkownika |
+| `rununix_virtio_latest.sh`, `runwindows.ps1`, `rununix.sh` (przekierowuje do `rununix_virtio_latest.sh`), `napraw_mbedtls.sh` | entrypointy użytkownika |
 | `README.md`, `.gitignore` | dokumentacja / ignore |
 
 Artefakty lokalne (`*.o`, `*.iso`, `isodir/`, katalogi `.*-test`) są w `.gitignore` — nie są częścią mapy źródłowej.

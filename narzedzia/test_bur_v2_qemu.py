@@ -13,6 +13,7 @@ import os
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "testy"))
 
 from test_bws_abuse_qemu import get_make_objs, run_cmd, ROOT
+from iso_testowe import zbuduj  # test_bws_abuse_qemu dodaje narzedzia/brb do sys.path
 from symbolicate_bur_v2_crash import symbolicate_line
 
 
@@ -67,21 +68,16 @@ def main():
     run_cmd(['x86_64-linux-gnu-g++','-T','jadro/arch/linker.ld','-Wl,-L,.granica-obrazu','-nostdlib','-no-pie','-static',
              '-Wl,-z,noexecstack','-Wl,-z,max-page-size=0x1000','-Wl,--build-id=none',
              '-o',str(out/'kernel.elf'),*objects,'-lgcc'])
-    stage = out/'iso'
-    if stage.exists(): shutil.rmtree(stage)
-    (stage/'boot/grub').mkdir(parents=True)
-    run_cmd(['objcopy','--strip-all',str(out/'kernel.elf'),str(stage/'boot/system_operacyjny.bin')])
-    (stage/'boot/grub/grub.cfg').write_text('set timeout=0\nmenuentry "BUR v2 guest test" {\ninsmod all_video\nset gfxmode=1280x720x32\nset gfxpayload=keep\nmultiboot2 /boot/system_operacyjny.bin\nboot\n}\n')
+    run_cmd(['objcopy','--strip-all',str(out/'kernel.elf'),str(out/'system_operacyjny.bin')])
     iso=out/'test.iso'
-    run_cmd(['grub-mkrescue','-o',str(iso),str(stage)])
+    zbuduj(iso,out/'system_operacyjny.bin')
     log=out/'serial.log'; log.write_text('')
     monitor=out/'monitor.sock'
     monitor.unlink(missing_ok=True)
     vm=subprocess.Popen(['qemu-system-x86_64','-machine','pc,hpet=on','-cpu','max',
         '-accel','tcg','-m','2048','-bios','/usr/share/ovmf/OVMF.fd','-display','none',
         '-vga','none','-device','virtio-vga,disable-legacy=on',
-        '-drive',f'file={iso},format=raw,if=none,id=boot,readonly=on',
-        '-device','virtio-blk-pci,drive=boot,disable-legacy=on,bootindex=1',
+        '-cdrom',str(iso),'-boot','d',
         '-device','virtio-rng-pci,disable-legacy=on','-serial',f'file:{log}','-monitor',f'unix:{monitor},server=on,wait=off','-no-reboot'],
         stdout=subprocess.DEVNULL,stderr=(out/'qemu.log').open('w'))
     try:

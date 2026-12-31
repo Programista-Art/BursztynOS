@@ -54,20 +54,16 @@ class ReleaseGateTests(unittest.TestCase):
                  str(self.root / 'report.json')], capture_output=True)
             self.assertNotEqual(result.returncode, 0)
 
-    def test_grub_exception_requires_relocatable_runtime_module(self):
+    def test_grub_module_has_no_exception(self):
         directory = self.root / 'boot/grub/x86_64-efi'
         directory.mkdir(parents=True)
-        module = directory / 'sample.mod'
-        subprocess.run(['cc', '-x', 'c', '-c', '-o', str(module), '-'],
+        subprocess.run(['cc', '-x', 'c', '-c', '-o', str(directory / 'sample.mod'), '-'],
                        input=b'int sample(void) { return 1; }', check=True)
-        self.assertEqual(self.kinds(), set())
-        shutil.copy2(module, directory / 'kernel.bin')
-        self.assertIn('symbol-table', self.kinds())
-        (directory / 'kernel.bin').unlink()
-        data = bytearray(module.read_bytes())
-        struct.pack_into('<H', data, 16, 2)  # ET_EXEC cannot use module exception.
-        module.write_bytes(data)
-        self.assertIn('symbol-table', self.kinds())
+        self.assertEqual(self.kinds(), {'grub-artifact', 'symbol-table'})
+
+    def test_grub_program_detected_under_any_name(self):
+        (self.root / 'boot.efi').write_bytes(b'MZ\0Welcome to GRUB!\0GNU GRUB  version %s\0')
+        self.assertIn('grub-artifact', self.kinds())
 
     def test_efi_debug_directory_and_coff_symbols(self):
         data = bytearray(512)

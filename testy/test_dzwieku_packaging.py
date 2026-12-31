@@ -38,11 +38,11 @@ def verify_image() -> None:
     app = (ROOT / "test_dzwieku.bin").read_bytes()
     kernel = (ROOT / "system_operacyjny.bin").read_bytes()
     staged = (ROOT / "isodir/boot/system_operacyjny.bin").read_bytes()
-    iso = ROOT / "BursztynOS.iso"
+    iso = ROOT / "BursztynOS-BRB-Live-DEV.iso"
     with tempfile.TemporaryDirectory(prefix="test-dzwieku-package-") as directory:
         extracted = Path(directory) / "kernel"
         subprocess.run(["xorriso", "-osirrox", "on", "-indev", str(iso), "-extract",
-                        "/boot/system_operacyjny.bin", str(extracted)],
+                        "/BOOT/SYSTEM_OPERACYJNY.BIN", str(extracted)],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         check(extracted.read_bytes() == staged, "ISO contains the final kernel byte for byte")
         check(staged == kernel or _pt_loads(staged) == _pt_loads(kernel),

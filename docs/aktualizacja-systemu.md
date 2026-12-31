@@ -1,6 +1,11 @@
 # Aktualizacja systemu Bursztyn OS
 
 Dokument opisuje architekturę, układ partycji, mechanizm podwójnych slotów A/B, automat stanu rozruchu, procedury weryfikacji kryptograficznej oraz automatycznego wycofywania zmian (**rollback**) systemu operacyjnego Bursztyn OS.
+
+> **Zakres (od 2026-12-30).** Dokument opisuje systemy uruchamiane przez BPR. Szczegóły układu ESP i kolejność zapisów:
+> `docs/brb/bpr-native-ab-updates.md`. Obsługa instalacji z GRUB i pliku `grubenv` została usunięta z jądra. Taki system trzeba
+> zainstalować od nowa z bieżącego ISO (`docs/brb/bpr-grub-decommission.md`, rozdział 5).
+
 Wszystkie nazwy użytkowe, ścieżki, statusy, komunikaty i formaty używają polskiego nazewnictwa.
 
 > **Zasada rzetelności:** Niniejszy dokument opisuje wyłącznie funkcjonalności, które faktycznie istnieją w kodzie źródłowym, kompilują się z zerową liczbą ostrzeżeń (`-Wall -Wextra -Wpedantic`) i zostały w pełni zweryfikowane w testach jednostkowych oraz testach akceptacyjnych w emulatorze QEMU UEFI.
@@ -22,11 +27,11 @@ Bezpieczna aktualizacja OTA w Bursztyn OS opiera się na pełnej separacji slotu
 │     Partycja ESP (FAT32)    │  │  Sektory stanu   │ │          Partycja systemowa (BSP2)      │
 │          (512 MiB)          │  │     rozruchu     │ │                                         │
 ├─────────────────────────────┤  ├──────────────────┤ ├─────────────────────────────────────────┤
-│ /EFI/BOOT/BOOTX64.EFI       │  │ LBA 2046: Kopia 0│ │ /sloty/a/           /sloty/b/           │
-│ /boot/jadro_a.bin   (Slot A)│  │ LBA 2047: Kopia 1│ │  ├── system/         ├── system/        │
-│ /boot/jadro_b.bin   (Slot B)│  │ (512 B, CRC32,   │ │  │    └── jadro/     │    └── jadro/    │
-│ /boot/grub/grub.cfg         │  │  generacja mon.) │ │  └── programy/       └── programy/      │
-│ /boot/grub/grubenv  (1024 B)│  │                  │ │ ─────────────────────────────────────── │
+│ /EFI/BOOT/BOOTX64.EFI (BPR) │  │ LBA 2046: Kopia 0│ │ /sloty/a/           /sloty/b/           │
+│ /EFI/BURSZTYN/BRB.CFG       │  │ LBA 2047: Kopia 1│ │  ├── system/         ├── system/        │
+│ /BOOT/JADRO_A.BIN   (Slot A)│  │ (512 B, CRC32,   │ │  │    └── jadro/     │    └── jadro/    │
+│ /BOOT/JADRO_B.BIN   (Slot B)│  │  generacja mon.) │ │  └── programy/       └── programy/      │
+│                             │  │                  │ │ ─────────────────────────────────────── │
 │                             │  │                  │ │ Dane uzytkownika (wspolne, stale):      │
 │                             │  │                  │ │ /uzytkownicy/   /dokumenty/   /obrazy/  │
 └─────────────────────────────┘  └──────────────────┘ └─────────────────────────────────────────┘
@@ -34,14 +39,12 @@ Bezpieczna aktualizacja OTA w Bursztyn OS opiera się na pełnej separacji slotu
 
 ### 1.1. Partycja rozruchowa ESP (FAT32, 512 MiB)
 Partycja ESP sformatowana w standardzie FAT32 (klastry 4 KiB, 2 kopie tablicy FAT) zawiera:
-- `/EFI/BOOT/BOOTX64.EFI` – bootloader GRUB x86_64-efi zbudowany samodzielnie (`grub-mkstandalone`) z wbudowanymi modułami `part_gpt`, `fat`, `loadenv`, `test`, `normal`, `multiboot2`.
-- `/boot/jadro_a.bin` – jądro systemu dla Slotu A (obraz Multiboot2).
-- `/boot/jadro_b.bin` – jądro systemu dla Slotu B (obraz Multiboot2).
-- `/boot/grub/grub.cfg` – wbudowany skrypt wyboru slotu i obsługi powrotu.
-- `/boot/grub/grubenv` – 1024-bajtowy blok środowiska GRUB przechowujący zmienne:
-  - `bursztyn_potwierdzony=A|B` – aktualnie potwierdzony, stabilny slot rozruchowy.
-  - `bursztyn_oczekujacy=BRAK|A|B|NIEUDANY` – slot oczekujący na pierwsze potwierdzenie rozruchu.
-  - `bursztyn_proby=0|1` – licznik prób rozruchu slotu oczekującego.
+- `/EFI/BOOT/BOOTX64.EFI` – BPR, ten sam program, z którego startuje ISO.
+- `/EFI/BURSZTYN/BRB.CFG` – konfiguracja zapisywana tylko przez instalator; aktualizacja jej nie zmienia.
+- `/BOOT/JADRO_A.BIN`, `/BOOT/JADRO_B.BIN` – jądra slotów w osobnych, stałych obszarach po 64 MiB. Po czystej instalacji plik slotu B
+  nie istnieje.
+
+Na ESP nie ma żadnego stanu rozruchu.
 
 ### 1.2. Zarezerwowane sektory stanu rozruchu (Bursztyn Boot State reserved sectors: LBA 2046 i 2047)
 W przestrzeni pomiędzy tablicą partycji GPT a początkiem pierwszej partycji (ESP na LBA 2048) zlokalizowane są dwa sektory fizyczne chronione sumą kontrolną:
@@ -114,7 +117,7 @@ Partycja BSP2 zawiera jednolity system plików, w którym:
   - Gdy aktywny jest Slot A: zapytania o `/programy/...` lub `/system/...` są kierowane do `/sloty/a/programy/...` i `/sloty/a/system/...`.
   - Gdy aktywny jest Slot B: zapytania o `/programy/...` lub `/system/...` są kierowane do `/sloty/b/programy/...` i `/sloty/b/system/...`.
 - Dane użytkownika (`/uzytkownicy/`, `/dokumenty/`, tapety, logi) znajdują się w korzeniu woluminu i **nie podlegają translacji ani nadpisywaniu podczas aktualizacji**. Użytkownik zachowuje wszystkie swoje pliki niezależnie od tego, który slot jest aktualnie uruchomiony.
-- Kopia zapasowa stanu rozruchu w systemie plików: `/aktualizacje/stan_rozruchu.k0` oraz `/aktualizacje/stan_rozruchu.k1`.
+- Stanu rozruchu nie ma w systemie plików. Dawne kopie `/aktualizacje/stan_rozruchu.k0` i `.k1` nie są już tworzone ani czytane.
 
 ---
 
@@ -126,38 +129,24 @@ Automat stanu rozruchu gwarantuje, że nowy system zostanie uznany za sprawny wy
 stateDiagram-v2
     [*] --> Slot_A_Potwierdzony: Swieza instalacja
     Slot_A_Potwierdzony --> Slot_B_Oczekujacy: Pobranie i weryfikacja .akt (Commit do B)
-    Slot_B_Oczekujacy --> Proba_Rozruchu_B: Restart (GRUB proby=1)
+    Slot_B_Oczekujacy --> Proba_Rozruchu_B: Restart (BPR zapisuje probe)
     Proba_Rozruchu_B --> Slot_B_Potwierdzony: Punkt kontrolny osiagniety (Sukces!)
     Proba_Rozruchu_B --> Rollback_Do_A: Awaria / Panika / Reset przed punktem kontrolnym
-    Rollback_Do_A --> Slot_A_Potwierdzony: GRUB proby>=1 -> Auto-fallback do A
+    Rollback_Do_A --> Slot_A_Potwierdzony: BPR widzi zuzyta probe -> powrot do A
     Slot_B_Potwierdzony --> Slot_A_Oczekujacy: Nastepna aktualizacja (Commit do A)
 ```
 
-### 2.1. Architektura prawdy: Autorytatywne sektory LBA 2046/2047 a bufor `grubenv`
+### 2.1. Jedyne źródło stanu: LBA 2046 i 2047
 
-W architekturze rozruchu Bursztyn OS istnieje ścisły, trójstopniowy podział ról:
-1. **Autorytatywne źródło prawdy (Authoritative Source of Truth):**
-   Sektory fizyczne LBA 2046 i LBA 2047 (wraz z lustrzanymi kopiami `/aktualizacje/stan_rozruchu.k0` i `.k1` na BSP2). To tutaj podejmowane i utrwalane są wszystkie decyzje o autoryzacji slotu, zatwierdzeniu nowej wersji, wersjach oprogramowania i sumach kontrolnych SHA-256 jąder.
-2. **Mutowalny bufor rozruchowy fazy przedjądrowej (Derived Mutable Pre-boot Scratchpad):**
-   Plik `/boot/grub/grubenv` na partycji ESP (FAT32). Jest to **jedyny zmienny nośnik stanu rozruchu przed załadowaniem jądra**. GRUB używa go do odczytu dyrektywy wyboru jądra oraz atomowej inkrementacji licznika prób rozruchu (`save_env bursztyn_proby`).
-3. **Statyczny skrypt bootloadera (Immutable Embedded Script):**
-   Skrypt `grub-embedded.cfg` jest statycznie wbudowany w obraz wykonywalny EFI (`BOOTX64.EFI`). Nie jest on mutowalnym buforem stanu – zawiera jedynie niezmienną logikę sprawdzania zmiennych z `grubenv` i ładowania odpowiedniego jądra Multiboot2.
+Rekord w sektorach LBA 2046 i 2047 zawiera slot potwierdzony i oczekujący, licznik prób, wersje i skróty SHA-256 obu jąder. Czytają go
+i zapisują tylko dwa programy:
 
-| Cecha | Sektory fizyczne LBA 2046 / LBA 2047 (wraz z `/aktualizacje/stan_rozruchu.k0/k1`) | Blok środowiska `/boot/grub/grubenv` (FAT32 w ESP) |
-|---|---|---|
-| **Rola w systemie** | **Jedyna autorytatywna instancja prawdy (Authoritative Source of Truth)** | **Pochodny, mutowalny bufor rozruchowy (Derived Mutable Pre-boot Scratchpad)** |
-| **Zarządca** | Jądro systemu Bursztyn OS | Bootloader GRUB oraz jądro systemu (samonaprawa) |
-| **Kluczowe dane** | `slot_potwierdzony`, `slot_oczekujacy`, `stan_oczekujacego`, wersje, skróty SHA-256 jądra, generacja | `bursztyn_potwierdzony`, `bursztyn_oczekujacy`, `bursztyn_proby` |
-| **Integralność** | 32-bitowe CRC32 + 10-punktowa walidacja semantyczna pól | Prosty tekstowy nagłówek blokowy `# GRUB Environment Block\n` |
-| **Redundancja** | Podwójny sektor (ping-pong) + dwie kopie w systemie plików | Pojedynczy plik (1024 B) na partycji FAT32 |
-| **Dostępność dla GRUB** | Niedostępne (GRUB nie parsuje struktur poza partycjami) | Odczytywane i zapisywane przez GRUB poleceniami `load_env` i `save_env` |
+| Program | Zapisuje |
+|---|---|
+| BPR | zużycie próby przed startem slotu oczekującego; wynik NIEUDANY |
+| Jądro | slot oczekujący po pełnej weryfikacji; potwierdzenie po gotowości pulpitu; wynik NIEUDANY |
 
-#### Dlaczego `grubenv` nie jest źródłem prawdy?
-Bootloader GRUB na etapie startu UEFI dysponuje jedynie sterownikiem FAT32 i prostym mechanizmem zmiennych środowiskowych. Nie posiada wbudowanej wiedzy o semantyce wersji, skrótach SHA-256 jądra ani strukturach poza partycjami. Blok `grubenv` służy GRUB-owi wyłącznie do:
-1. Podjęcia natychmiastowej decyzji, które jądro (`/boot/jadro_a.bin` czy `/boot/jadro_b.bin`) załadować do pamięci RAM.
-2. Zinkrementowania licznika prób (`save_env bursztyn_proby`) zanim jądro zostanie uruchomione.
-
-Wszelkie decyzje o prawomocności rozruchu, zatwierdzeniu nowej wersji i wycofaniu zmian podejmuje **wyłącznie jądro na podstawie autorytatywnych sektorów LBA 2046/2047**. W razie jakiejkolwiek niespójności jądro natychmiast przeprowadza samonaprawę `grubenv` lub odrzuca nieautoryzowany rozruch ze sprzętowym resetem.
+Nie ma drugiej kopii stanu, więc nie ma rozbieżności do uzgadniania.
 
 ### 2.2. Deterministyczny algorytm wyboru kopii LBA (Dual-Sector Selection)
 
@@ -193,62 +182,30 @@ Aby zagwarantować, że w żadnym momencie awaria zasilania nie zniszczy jedynej
 3. **Zapis do drugiego sektora:**
    - Dopiero po potwierdzeniu pomyślnego zapisu pierwszego sektora, identyczny rekord zapisywany jest do drugiego sektora.
    - Następuje ponowny zrzut buforów dysku.
-4. **Zapis kopii w systemie plików i grubenv:**
-   - Zapisywane są pliki `/aktualizacje/stan_rozruchu.k0` i `.k1`.
-   - Na samym końcu zapisywany jest blok `/boot/grub/grubenv`.
 
-### 2.4. Macierz rozwiązywania konfliktów i procedury samonaprawy (Conflict Resolution)
+### 2.4. Skutki przerwanego zapisu
 
-W przypadku rozbieżności pomiędzy autorytatywnymi sektorami LBA 2046/2047 a blokiem `grubenv` (np. wskutek utraty zasilania, uszkodzenia nośnika FAT32 lub manipulacji), system postępuje zgodnie z poniższą macierzą:
+| Zdarzenie | Skutek przy następnym starcie |
+|---|---|
+| Brak zasilania przed zapisem slotu oczekującego | startuje slot potwierdzony, aktualizacji nie ma |
+| Zapisana jedna z dwóch kopii | wybierana jest kopia nowsza; druga jest uzupełniana przy następnym zapisie |
+| Jedna kopia uszkodzona | używana jest druga |
+| Uszkodzone obie albo dwie różne kopie tej samej generacji | BPR odmawia startu |
+| Brak zasilania po zapisaniu próby | próba jest zużyta: powrót do slotu potwierdzonego |
+| BPR nie może trwale zapisać próby | slot oczekujący nie jest uruchamiany |
 
-| Scenariusz awarii | Stan LBA 2046/2047 | Stan `grubenv` | Działanie systemu | Rezultat rozruchu i samonaprawa |
-|---|---|---|---|---|
-| **Zapis LBA powiódł się, zapis grubenv przerwany** | `potw=A`, `oczek=B`, `stan=OCZEKUJACY` | `bursztyn_potw=A`, `bursztyn_oczek=BRAK` | GRUB ładuje jądro A. Jądro A stwierdza, że jest potwierdzone. | Bezpieczny rozruch ze Slotu A. Aktualizacja oczekuje na ponowną aktywację. |
-| **Zapis grubenv powiódł się, zapis LBA przerwany** | `potw=A`, `oczek=BRAK`, `stan=NIEAKTYWNY` | `bursztyn_potw=A`, `bursztyn_oczek=B` | GRUB ładuje jądro B. Jądro B czyta LBA i wykrywa brak autoryzacji! | **Odrzucenie nieautoryzowanego rozruchu.** Jądro B wymusza w `grubenv` powrót do A i wykonuje natychmiastowy reset. Następny rozruch ładuje A. |
-| **LBA 2046 zaktualizowany, zasilanie utracone przed 2047** | LBA 2046: gen 2 (nowy), LBA 2047: gen 1 (stary) | `grubenv` stary lub nowy | Algorytm wyboru kopii wybiera LBA 2046 (wyższa generacja). | Prawidłowe odczytanie nowszego stanu. Przy kolejnym zapisie Kopia 1 jest automatycznie uzupełniana. |
-| **Jeden z sektorów LBA uszkodzony (bad CRC)** | LBA 2046: uszkodzony, LBA 2047: poprawny | Zgodny z LBA 2047 | Algorytm wyboru kopii ignoruje uszkodzony LBA 2046 i ładuje LBA 2047. | Pełna ciągłość pracy; jądro samoczynnie odnawia uszkodzony sektor przy najbliższym zapisie. |
-| **Blok `grubenv` brakujący lub wyzerowany** | LBA: poprawne (`potw=A`) | Brak pliku lub nagłówka | GRUB stosuje regułę fallback: ładuje `jadro_a.bin` (`bursztyn.slot=A`). | Jądro Slotu A wykrywa brak `grubenv` i **samoczynnie regeneruje poprawny blok `grubenv`** z danych LBA! |
-| **Blok `grubenv` zawiera przedawniony stan (stale state)** | `potw=A`, `oczek=B`, `stan=NIEUDANY` | `bursztyn_potw=A`, `bursztyn_oczek=B` | GRUB ładuje jądro B. Jądro B widzi w LBA stan `NIEUDANY`. | **Odrzucenie rozruchu.** Jądro B zapisuje w `grubenv` status `NIEUDANY` i resetuje maszynę. GRUB ładuje A, a jądro A czyści `grubenv`. |
+### 2.5. Kontrola uruchomionego slotu w jądrze
 
-### 2.5. Rygorystyczna autoryzacja jądra (Unauthorized Boot Rejection)
+BPR przekazuje jądru identyfikator partycji BSP2 (`bursztyn.bsp`) i slot (`bursztyn.slot`). Jądro sprawdza rekord stanu:
 
-Najważniejszą gwarancją bezpieczeństwa w Bursztyn OS jest zasada, że **samo uruchomienie jądra przez bootloader nie oznacza zgody na jego działanie**.
+1. Slot potwierdzony: zwykły start.
+2. Slot oczekujący z zapisaną próbą: jądro sprawdza wykaz plików slotu, a po gotowości pulpitu potwierdza slot.
+3. Każdy inny slot jest odrzucany: jądro restartuje komputer, a BPR uruchamia slot potwierdzony.
 
-Podczas wczesnej fazy inicjalizacji funkcja `aktualizacja_sprawdz_rozruch(mbi)` weryfikuje zgodność uruchomionego slotu z autorytatywnym stanem w sektorach LBA:
-1. **Rozruch potwierdzony:** Jeśli uruchomiony slot zgadza się ze `stan.slot_potwierdzony`, jądro kontynuuje normalny start, a w razie potrzeby naprawia uszkodzony plik `grubenv`.
-2. **Autoryzowany rozruch próbny:** Jeśli uruchomiony slot zgadza się ze `stan.slot_oczekujacy` i w LBA pole `stan_oczekujacego` ma dokładnie wartość `BURSZTYN_STAN_OCZEKUJACY`, a licznik prób nie przekroczył limitu, jądro rozpoczyna fazę weryfikacji zdrowia systemu.
-3. **Nieautoryzowany rozruch (Critical Security Violation):**
-   Jeśli jądro wykryje, że zostało załadowane mimo braku potwierdzenia i braku autoryzacji oczekującej w LBA (np. z powodu zmanipulowanego lub przedawnionego pliku `grubenv`):
-   - Jądro rejestruje komunikaty ostrzegawcze:
-     ```
-     [ROZRUCH] BLAD KRYTYCZNY: Nieautoryzowany rozruch slotu!
-     [ROZRUCH] Odrzucenie na podstawie kanonicznych sektorow stanu rozruchu.
-     [ROZRUCH] Natychmiastowy powrot do potwierdzonego slotu.
-     ```
-   - Nadpisuje blok `grubenv` na partycji ESP, wymuszając powrót do slotu potwierdzonego:
-     ```
-     bursztyn_potwierdzony=<POTWIERDZONY>
-     bursztyn_oczekujacy=NIEUDANY
-     bursztyn_proby=0
-     ```
-   - Wyłącza przerwania (`cli`) i natychmiast wysyła sprzętowe polecenie resetu do kontrolera klawiatury standardu PC (`outb $0xFE, $0x64`), uniemożliwiając wykonanie jakichkolwiek dalszych procesów użytkownika.
+Bez `bursztyn.bsp` (dawny program rozruchowy) jądro zapisuje w logu, że potrzebna jest instalacja od nowa. Nie zmienia stanu rozruchu,
+nie potwierdza slotu i odrzuca aktualizacje przed pierwszym zapisem.
 
-### 2.6. Skrypt rozruchowy GRUB (`grub-embedded.cfg`)
-Bootloader GRUB wykonuje następującą sekwencję przy każdym włączeniu komputera:
-1. Wczytuje blok zmiennych z `/boot/grub/grubenv` przy użyciu polecenia `load_env`.
-2. Sprawdza poprawność zmiennej `bursztyn_potwierdzony` (awaryjny domyślny fallback na `A` w przypadku braku lub uszkodzenia pliku).
-3. Sprawdza obecność slotu oczekującego (`bursztyn_oczekujacy` równe `A` lub `B`):
-   - **Gdy `bursztyn_proby == 0` (pierwsza próba):**
-     - Ustawia `bursztyn_proby="1"`.
-     - Zapisuje licznik na dysk poleceniem `save_env bursztyn_proby`.
-     - Wybiera jądro slotu oczekującego (`/boot/jadro_b.bin` lub `/boot/jadro_a.bin`).
-     - Przekazuje w linii poleceń Multiboot2 parametr `bursztyn.slot=B` (lub `A`).
-   - **Gdy `bursztyn_proby > 0` (próba wyczerpana po resecie lub awarii):**
-     - Oznacza slot jako nieudany: `bursztyn_oczekujacy="NIEUDANY"`.
-     - Zapisuje zmianę: `save_env bursztyn_oczekujacy`.
-     - **Automatycznie wycofuje rozruch (rollback)** do slotu potwierdzonego: uruchamia jądro potwierdzone z parametrem `bursztyn.slot=A` (lub `B`).
-
-### 2.2. Punkt kontrolny w jądrze (Health Checkpoint)
+### 2.6. Punkt kontrolny w jądrze (Health Checkpoint)
 Jądro nie potwierdza rozruchu natychmiast po załadowaniu do pamięci. Potwierdzenie rozruchu (`aktualizacja_potwierdz_rozruch()`) następuje dopiero w punkcie kontrolnym po:
 1. Pomyślnej inicjalizacji pamięci fizycznej (PMM) i tablic stronicowania (VMM).
 2. Wykryciu urządzeń blokowych AHCI i zweryfikowaniu partycji systemowej BSP2.
@@ -259,21 +216,13 @@ Jądro nie potwierdza rozruchu natychmiast po załadowaniu do pamięci. Potwierd
 
 Dopiero w tym momencie jądro wykonuje:
 - Uaktualnienie sektorów LBA 2046/2047: `slot_potwierdzony = aktywny`, `slot_oczekujacy = NIEZNANY`, `stan_oczekujacego = POTWIERDZONY`, `licznik_prob = 0`, inkrementacja generacji monotonicznej, przeliczenie CRC32.
-- Zapis lustrzanych kopii w systemie plików: `/aktualizacje/stan_rozruchu.k0` i `.k1`.
-- Zapis bloku `grubenv`: `bursztyn_potwierdzony=<NOWY>`, `bursztyn_oczekujacy=BRAK`, `bursztyn_proby=0`.
 - Zalogowanie do konsoli i logów: `[ROZRUCH] Slot B potwierdzony.`
 
-### 2.3. Automatyczny powrót (Rollback) po nieudanym rozruchu
+### 2.7. Automatyczny powrót (Rollback) po nieudanym rozruchu
 Jeśli nowe jądro ulegnie panice, zawieszeniu, przerwaniu zasilania lub pętli restartu przed osiągnięciem punktu kontrolnego:
-1. Kolejny rozruch maszyny powoduje wczytanie GRUB-a z `bursztyn_proby=1`.
-2. GRUB wykrywa wyczerpanie limitu prób, ustawia `bursztyn_oczekujacy=NIEUDANY` i bez jakiejkolwiek interwencji użytkownika ładuje poprzednie, potwierdzone jądro (`jadro_a.bin`).
-3. Działające jądro A podczas startu wykrywa nieudany rozruch w `grubenv` / sektorach rozruchu:
-   - Rejestruje zdarzenie w logach systemowych:
-     `[ROZRUCH] Nieudane uruchomienie slotu B.`
-     `[ROZRUCH] Powrot do slotu A.`
-   - Oznacza slot B jako `BURSZTYN_STAN_NIEUDANY` w sektorach LBA 2046/2047.
-   - Czyści stan w `grubenv` (`bursztyn_oczekujacy=BRAK`, `bursztyn_proby=0`).
-   - System pozostaje w pełni sprawny, a użytkownik może normalnie pracować.
+1. Przy następnym starcie BPR widzi zużytą próbę, zapisuje slot B jako `BURSZTYN_STAN_NIEUDANY` w LBA 2046/2047 i uruchamia slot A.
+2. Uszkodzone jądro oczekujące BPR wykrywa przed startem i wraca do slotu A w tym samym uruchomieniu.
+3. Okno aktualizacji pokazuje informację o powrocie, a system działa normalnie.
 
 ---
 
@@ -292,7 +241,7 @@ Poniższy diagram przedstawia pełny cykl życia aktualizacji:
                         │ (ochrona przed downgrade - pakiety starsze/równe są odrzucane)
                         ▼
 [4. Wybór slotu]   Odczyt aktywnego slotu (np. A) ──> Wybór slotu nieaktywnego jako celu (B)
-                        │ (wykrycie starego układu bez /sloty = fail-closed)
+                        │ (układ ESP inny niż BPR albo brak /sloty = odmowa przed zapisem)
                         ▼
 [5. Pobieranie]    Pobranie pakietu bursztyn-X.Y.Z.akt do /aktualizacje/pobieranie.tmp
                         │
@@ -306,20 +255,18 @@ Poniższy diagram przedstawia pełny cykl życia aktualizacji:
                         │
                         ▼
 [8. Commit do B]   Kopiowanie plików do NIEAKTYWNEGO slotu (/sloty/b/...)
-                   + Zapis jądra na partycję ESP (/boot/jadro_b.bin)
+                   + Zapis jądra na partycję ESP (/BOOT/JADRO_B.BIN)
                    + Odczyt kontrolny z ESP i weryfikacja SHA-256 jądra
                    + Zapis wersji do /sloty/b/system/wersja
                    + psf_flush_cache()
                         │ (Slot A pozostaje w 100% nienaruszony!)
                         ▼
 [9. Aktywacja]     Zapis stanu oczekującego do LBA 2046/2047 (CRC32, nowa generacja)
-                   + Zapis stanu do /aktualizacje/stan_rozruchu.k0 i .k1
-                   + Zapis bloku grubenv (potwierdzony=A, oczekujacy=B, proby=0)
                    + Log: [AKTUALIZACJA] Slot B oczekuje na uruchomienie.
                    + Log: [AKTUALIZACJA] Wymagane ponowne uruchomienie.
                         │
                         ▼
-[10. Restart]      Restart systemu ──> GRUB proby=1 ──> Start Slotu B
+[10. Restart]      Restart systemu ──> BPR zapisuje próbę ──> Start Slotu B
                         │
             ┌───────────┴───────────┐
             ▼                       ▼
@@ -328,8 +275,8 @@ Poniższy diagram przedstawia pełny cykl życia aktualizacji:
             │                       │
             ▼                       ▼
   Potwierdzenie:          Kolejny restart:
-  LBA 2046/2047: potw=B   GRUB: wyczerpane próby
-  grubenv: potw=B, oczek=BRAK  Auto-boot Slotu A (Rollback)
+  LBA 2046/2047: potw=B   BPR: próba zużyta, zapis NIEUDANY
+                          Start Slotu A (Rollback)
   [ROZRUCH] Slot B potwierdzony.  [ROZRUCH] Powrot do slotu A.
 ```
 
@@ -343,15 +290,13 @@ W każdej fazie procesu aktualizacji system gwarantuje integralność danych:
 1. **Zanik zasilania podczas pobierania lub weryfikacji:**
    Plik `/aktualizacje/pobieranie.tmp` jest plikiem tymczasowym. Żadne pliki systemowe ani sektory rozruchu nie są zmieniane. Po restarcie plik tymczasowy jest ignorowany lub czyszczony.
 2. **Zanik zasilania podczas instalacji plików do slotu nieaktywnego:**
-   Slot aktywny (np. A) nie jest w ogóle modyfikowany. Nawet jeśli zapis do slotu B zostanie przerwany w połowie, stan rozruchu w LBA 2046/2047 oraz `grubenv` nadal wskazują wyłącznie slot A jako potwierdzony. System startuje ze slotu A bez jakichkolwiek zakłóceń.
+   Slot aktywny (np. A) nie jest w ogóle modyfikowany. Nawet jeśli zapis do slotu B zostanie przerwany w połowie, stan rozruchu w LBA 2046/2047 nadal wskazuje wyłącznie slot A jako potwierdzony. System startuje ze slotu A bez jakichkolwiek zakłóceń.
 3. **Zanik zasilania podczas zapisu jądra na ESP:**
-   Jądro zapisywane jest do nieaktywnego pliku (`jadro_b.bin`). Aktywne jądro (`jadro_a.bin`) pozostaje w 100% nienaruszone.
+   Jądro zapisywane jest do obszaru nieaktywnego slotu (`JADRO_B.BIN`). Aktywne jądro (`JADRO_A.BIN`) pozostaje w 100% nienaruszone.
 4. **Zanik zasilania podczas zapisu sektorów rozruchu (LBA 2046 / LBA 2047):**
    Sektory są zapisywane sekwencyjnie. Jeśli zasilanie zostanie odcięte podczas zapisu LBA 2046, jego suma CRC32 będzie niepoprawna. Podczas startu algorytm `rozruch_wybierz_poprawna_kopie()` wykryje błąd CRC kopii 0 i bezbłędnie załaduje kopię 1 (LBA 2047). Jeśli obie kopie są poprawne, wybierana jest kopia o wyższym liczniku generacji.
-5. **Zanik zasilania podczas zapisu `grubenv`:**
-   Skrypt rozruchowy GRUB posiada twarde zabezpieczenie awaryjne (`unconditional recovery fallback`): jeśli zmienna `bursztyn_potwierdzony` nie jest poprawną wartością `A` ani `B`, przyjmuje bezpieczną wartość domyślną `A`.
-6. **Zanik zasilania lub awaria podczas rozruchu nowego slotu:**
-   Licznik prób w `grubenv` został ustawiony na 1 przed startem jądra. Przy kolejnym włączeniu zasilania GRUB stwierdza `bursztyn_proby >= 1`, rezygnuje z ponownego uruchamiania uszkodzonego slotu i natychmiast wraca do slotu potwierdzonego.
+5. **Zanik zasilania lub awaria podczas rozruchu nowego slotu:**
+   BPR zapisuje próbę w LBA 2046/2047 przed startem jądra. Przy następnym starcie widzi, że próba jest zużyta, i uruchamia slot potwierdzony.
 
 ### 4.2. Rozgraniczenie ochrony przed downgrade a powrotu (Rollback)
 W systemie obowiązuje ścisłe rozróżnienie dwóch pojęć:
@@ -390,7 +335,7 @@ make test-rozruch
 ```
 Zakres pokrytych scenariuszy (52/52 PASS):
 1. Świeża instalacja (Slot A potwierdzony, Slot B nieaktywny).
-2. Początkowy stan sektorów LBA 2046/2047 i bloku `grubenv`.
+2. Początkowy stan sektorów LBA 2046/2047.
 3. Poprawna instalacja aktualizacji ze Slotu A do Slotu B.
 4. Potwierdzenie rozruchu Slotu B w punkcie kontrolnym.
 5. Druga aktualizacja ze Slotu B do Slotu A.
@@ -415,18 +360,18 @@ Zakres pokrytych scenariuszy (52/52 PASS):
 24. Odrzucenie nieprawidłowego podpisu cyfrowego.
 25. Odrzucenie pakietu podpisanego kluczem testowym w kompilacji RELEASE.
 26. Niezmiennik dysku wartowniczego (sentinel) – brak jakichkolwiek modyfikacji poza wyznaczonymi granicami.
-27. Sukces zapisu LBA przy niepowodzeniu zapisu `grubenv` (LBA succeeds / grubenv fails).
-28. Sukces zapisu `grubenv` przy niepowodzeniu zapisu LBA (grubenv succeeds / LBA fails).
+27. Slot oczekujący jest uruchamiany dokładnie raz.
+28. Niezapisany rekord aktywacji zostawia slot potwierdzony.
 29. LBA 2046 zaktualizowany, utrata zasilania przed zapisem LBA 2047.
 30. LBA 2047 zaktualizowany, LBA 2046 pozostaje w wersji poprzedniej.
 31. Uszkodzenie fizyczne jednego sektora rozruchu (CRC error).
 32. Różne poprawne generacje w obu sektorach – deterministyczny wybór nowszej.
 33. Równe generacje z różnymi danymi – deterministyczne rozstrzygnięcie remisu (tie-breaking).
 34. Zawinięcie 64-bitowego licznika generacji (modular 64-bit counter wrap).
-35. Całkowity brak pliku `grubenv` (missing grubenv) – awaryjny fallback do Slotu A.
-36. Obcięty plik `grubenv` (truncated grubenv) – awaryjny fallback do Slotu A.
-37. Uszkodzona zawartość pliku `grubenv` (corrupted grubenv) – awaryjny fallback do Slotu A.
-38. Przedawniony stan w `grubenv` (stale state) – odrzucenie przez autorytatywne LBA.
+35. Zniszczona pierwsza kopia rekordu.
+36. Zniszczona druga kopia rekordu.
+37. Jądro oczekujące niezgodne ze skrótem nie jest uruchamiane.
+38. Przedawniona kopia obok nowszej jest pomijana.
 39. Poprawne CRC przy semantycznie nieprawidłowym identyfikatorze slotu – odrzucenie.
 40. Poprawne CRC przy nieprawidłowej wartości licznika prób – odrzucenie.
 41. Poprawne CRC przy niemożliwym stanie: `slot_oczekujacy == slot_potwierdzony` – odrzucenie.
@@ -436,30 +381,19 @@ Zakres pokrytych scenariuszy (52/52 PASS):
 45. Poprawne CRC przy zerowej generacji (`generacja == 0`) – odrzucenie.
 46. Poprawne CRC przy próbie downgrade wersji w stanie oczekującym – odrzucenie.
 47. Utrata zasilania we wszystkich podfazach aktywacji slotu oczekującego.
-48. Utrata zasilania podczas inkrementacji licznika prób rozruchu przez GRUB.
+48. Utrata zasilania podczas zapisywania próby przez BPR.
 49. Utrata zasilania podczas potwierdzania nowego slotu w punkcie kontrolnym.
 50. Utrata zasilania podczas procedury wycofywania zmian (rollback).
 51. Gwarancja nienaruszalności danych użytkownika (`/uzytkownicy/`, dokumenty, obrazy).
 52. Niezmiennik nienaruszalności dysku wartowniczego w całym cyklu testowym.
 
-### 5.3. Kompleksowy test akceptacyjny w QEMU UEFI (`make test-rozruch-qemu`)
-Pełny test end-to-end w wirtualnej maszynie QEMU z oprogramowaniem układowym OVMF UEFI:
+### 5.3. Testy na kodzie produkcyjnym i próba w maszynie wirtualnej
 ```bash
-make test-rozruch-qemu
+make test-ota-s1-host      # instalacja pakietu, awarie pamięci i odczytu ESP, odmowa na nieobsługiwanym dysku
+make test-bpr-ab-host      # pełne aktualizacje na obrazie dysku z zanikami zasilania
+python3 narzedzia/brb/proba_ab.py przygotuj    # ręczna próba w maszynie wirtualnej
 ```
-Przebieg pełnego 9-etapowego testu akceptacyjnego:
-1. **Instalacja systemu:** Uruchomienie instalatora graficznego z obrazu ISO i instalacja systemu na wirtualnym dysku SATA AHCI.
-2. **Weryfikacja stanu początkowego:** Sprawdzenie spójności LBA 2046/2047, `grubenv` oraz hasha dysku wartowniczego.
-3. **Rozruch ze Slotu A:** Start zainstalowanego jądra ze Slotu A, osiągnięcie gotowości operacyjnej i pulpitu.
-4. **Instalacja i oznaczenie Slotu B:** Zastosowanie aktualizacji do Slotu B jako oczekującego na rozruch.
-5. **Rozruch próbny Slotu B i potwierdzenie:** Start jądra B, osiągnięcie punktu kontrolnego i zatwierdzenie Slotu B w LBA i `grubenv`.
-6. **Weryfikacja trwałości:** Restart systemu i potwierdzenie, że maszyna trwale startuje ze Slotu B.
-7. **Test awarii i automatyczny powrót (Rollback):** Celowa kontrolowana awaria Slotu B przed punktem kontrolnym; wykrycie wyczerpania prób przez GRUB i automatyczny powrót do Slotu A.
-8. **Test rozszczepionego zapisu (Split-Write):** Utrata zasilania po zapisie LBA, ale przed zapisem `grubenv`; bezpieczny rozruch potwierdzonego slotu A.
-9. **Samonaprawa (Self-Healing) i odrzucenie nieautoryzowanego rozruchu:**
-   - Celowe wyzerowanie `grubenv` na ESP -> GRUB ładuje fallback, a jądro ze Slotu A samoczynnie regeneruje `grubenv` z sektorów LBA.
-   - Wstrzyknięcie zmanipulowanego `grubenv` nakazującego start B, gdy LBA oznacza B jako `NIEUDANY` -> jądro B natychmiast odrzuca rozruch na podstawie LBA, naprawia `grubenv` i wykonuje sprzętowy reset powrotny do A.
-   - Weryfikacja nienaruszalności dysku wartowniczego (identyczny skrót SHA-256 przed i po wszystkich 9 etapach).
+Dawna próba `make test-rozruch-qemu` dotyczyła GRUB i jest oznaczona jako historyczna.
 
 ---
 
@@ -502,11 +436,11 @@ W systemie Bursztyn OS zaimplementowano dedykowaną, natywną aplikację graficz
 Aplikacja rygorystycznie wymusza sekwencyjny, świadomy przepływ czynności użytkownika. **System nigdy nie instaluje pakietu ani nie wykonuje restartu automatycznie bez wyraźnej akcji użytkownika:**
 1. **Sprawdź aktualizacje** (`BWS_OTA_CMD_SPRAWDZ`): pobiera i weryfikuje podpisany wykaz (`wykazaktualizacji.wykaz`), sprawdza wersję minimalną oraz obecność nowszego wydania.
 2. **Pobierz aktualizację** (`BWS_OTA_CMD_POBIERZ`): pobiera plik `.akt` do pamięci podręcznej `/aktualizacje/pobieranie.tmp` i sprawdza skrót SHA-256. Przycisk aktywny wyłącznie w stanie `BWS_OTA_STAN_DOSTEPNA`.
-3. **Zainstaluj aktualizację** (`BWS_OTA_CMD_INSTALUJ`): weryfikuje podpis pakietu kluczem RSA-2048, rozpakowuje pliki do nieaktywnego slotu (`/sloty/b/` lub `/sloty/a/`), aktualizuje jądro na ESP oraz zapisuje rekord rozruchu ze stanem oczekującym do LBA 2046/2047 i `grubenv`. Przycisk aktywny wyłącznie w stanie `BWS_OTA_STAN_POBRANA`.
+3. **Zainstaluj aktualizację** (`BWS_OTA_CMD_INSTALUJ`): weryfikuje podpis pakietu kluczem RSA-2048, rozpakowuje pliki do nieaktywnego slotu (`/sloty/b/` lub `/sloty/a/`), aktualizuje jądro na ESP oraz zapisuje rekord rozruchu ze stanem oczekującym do LBA 2046/2047. Przycisk aktywny wyłącznie w stanie `BWS_OTA_STAN_POBRANA`.
 4. **Uruchom ponownie** (`BWS_OTA_CMD_REBOOT`): zrzuca bufory dyskowe (`psf_flush_cache`) i inicjuje bezpieczny restart sprzętowy (ACPI / 8042 reset). Przycisk staje się aktywny dopiero po zakończeniu instalacji w stanie `BWS_OTA_STAN_WYMAGA_RESTARTU`.
 
 ### 6.2. Wycofanie zmian (Rollback Notice) i powiadomienia o awariach
-W przypadku wystąpienia nieudanego rozruchu i automatycznego powrotu przez GRUB do poprzedniego slotu:
+W przypadku wystąpienia nieudanego rozruchu i automatycznego powrotu przez BPR do poprzedniego slotu:
 - Struktura stanu zwraca `rollback_wykryty = 1` oraz `nieudane_proby > 0`.
 - Interfejs natychmiast wyświetla czerwony baner ostrzegawczy na samej górze okna:
   > **Ostrzeżenie: Wykryto automatyczny powrót (rollback) po nieudanym rozruchu!**

@@ -2,7 +2,7 @@
 // tapety.cpp, psf.cpp, storage_format.cpp oraz fragmenty kernel.cpp wyciagniete przez test_instalator_przebieg.py.
 // Sprzet to jednorazowy plik; kazdy scenariusz dziala w osobnym procesie. To test hosta, a nie instalacja w maszynie.
 //   test_instalator_przebieg <manifest.tsv> <isodir> <program.bin.bz> <katalog> <czesc 0..9> <brb-x64.efi>
-// Ladunek rozruchowy: natywny BPR (installer.brb + installer.manifest); czesc 7 - starszy ladunek GRUB (installer.efi).
+// Ladunek rozruchowy: natywny BPR (installer.brb + installer.manifest); czesc 7 - nosnik z samym innym ladunkiem (installer.efi).
 #include "jadro/gui/plan_instalacji.h"
 #include "jadro/gui/cel_instalacji.h"
 #include "jadro/gui/rozruch_natywny.h"
@@ -117,8 +117,6 @@ struct Modul { std::string nazwa; uint8_t* p; uint32_t n; };
 static std::vector<Modul> g_moduly;
 static uint8_t* nisko(size_t n) { void* p = mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0); CHECK(p != MAP_FAILED); return static_cast<uint8_t*>(p); }
 static void modul(const char* nazwa, const Bajty& d) { uint8_t* p = nisko(d.size()); std::memcpy(p, d.data(), d.size()); g_moduly.push_back({nazwa, p, uint32_t(d.size())}); }
-static bool g_natywny = true;
-static const char* program_rozruchowy() { return g_natywny ? "installer.brb" : "installer.efi"; }
 static void usun(const char* n) { for (size_t i = 0; i < g_moduly.size(); ++i) if (g_moduly[i].nazwa == n) { g_moduly.erase(g_moduly.begin() + long(i)); return; } std::abort(); }
 static Modul& znajdz(const char* n) { for (auto& m : g_moduly) if (m.nazwa == n) return m; std::abort(); }
 static void rozruch(const char* linia = "bursztyn.install=1") {
@@ -177,8 +175,11 @@ static void zainstaluj(uint64_t mib, const char* galeria_podglad, const char* ga
     psf_metadane m{}; unsigned jest = 0;
     char lista[32768]{}; if (wylistuj_katalog("/dane/zdjecia", lista, sizeof(lista))) for (const char* c = lista; *c; ++c) jest += *c == '\n';
     CHECK(!pobierz_metadane_tworu("/dane/zdjecia/zdjecie.bzp3tmp", &m) && jest == zdjecia);
-    for (const char* s : {"/aktualizacje/stan_rozruchu.k0", "/aktualizacje/stan_rozruchu.k1", "/ustawienia/tapetysystemowe.cfg", "/tapety/manifest.cfg"})
+    for (const char* s : {"/ustawienia/tapetysystemowe.cfg", "/tapety/manifest.cfg"})
         CHECK(pobierz_metadane_tworu(s, &m) && m.rozmiar);
+    // Stan rozruchu istnieje tylko w LBA 2046/2047; katalog aktualizacji jest pusty.
+    bursztyn_rozruch_stan rs{}; CHECK(Storage::rozruch_odczytaj_sektory(blokowy_dysk(0), &rs) && rs.slot_potwierdzony == BURSZTYN_SLOT_A && rs.generacja == 1);
+    CHECK(czy_katalog_istnieje("/aktualizacje") && !pobierz_metadane_tworu("/aktualizacje/stan_rozruchu.k0", &m) && !pobierz_metadane_tworu("/aktualizacje/stan_rozruchu.k1", &m));
     // Rzeczywiste zuzycie wezlow (katalogi, pliki, tapety, stan) wobec wyliczenia z podgladu.
     PsfStatystyki st{}; CHECK(psf_statystyki(&st)); const uint64_t uzyte = st.wezly - st.wolne_wezly, uzyte_b = st.bloki_danych - st.wolne_bajty / 4096;
     CHECK(uzyte <= wezly + zdjecia && st.wolne_wezly >= IP::WEZLY_UZYTKOWNIKA);
@@ -224,8 +225,8 @@ static void zle_zrodla() {
     w_podgladzie("uciety pakiet tapet", "tapety.pak", [] { znajdz("tapety.pak").n /= 2; });
     w_podgladzie("brak pakietu tapet", "tapety.pak", [] { znajdz("tapety.pak").p[0] = 'X'; });
     w_podgladzie("uciete jadro", "", [] { znajdz("installer.kernel").n /= 2; });
-    w_podgladzie("uciety program rozruchowy", "", [] { znajdz(program_rozruchowy()).n -= 70000; });
-    if (g_natywny) {
+    w_podgladzie("uciety program rozruchowy", "", [] { znajdz("installer.brb").n -= 70000; });
+    {
         // Zmiana w srodku pliku nie narusza naglowkow PE/ELF: wykrywa ja tylko SHA-256 z manifestu, przed pierwszym zapisem.
         po_potwierdzeniu("bajt w srodku BPR", "BPR", [] { auto& m = znajdz("installer.brb"); m.p[m.n / 2] ^= 1; });
         po_potwierdzeniu("ostatni bajt BPR", "BPR", [] { auto& m = znajdz("installer.brb"); m.p[m.n - 1] ^= 1; });
@@ -237,13 +238,12 @@ static void zle_zrodla() {
         w_podgladzie("brak jadra", "", [] { usun("installer.kernel"); });
         w_podgladzie("uciety manifest", "", [] { --znajdz("installer.manifest").n; });
         w_podgladzie("rozmiar w manifescie", "", [] { znajdz("installer.manifest").p[23] ^= 1; });
-        w_podgladzie("ladunek GRUB obok BPR", "", [] { auto m = znajdz("installer.brb"); m.nazwa = "installer.efi"; g_moduly.push_back(m); });
     }
     w_podgladzie("program bez naglowka", "kalkulator.bur", [] { g_lista[0].dane.resize(12); });
     w_podgladzie("za malo miejsca", "Za mało miejsca", [] { for (int i = 0; i < 40; ++i) g_lista.push_back({"/ikonki/duzy" + std::to_string(i), Bajty(4u << 20), false}); }, 130);
     w_podgladzie("za duzo plikow", "640 plików", [] { for (int i = 0; i < 640; ++i) g_lista.push_back({"/ikonki/p" + std::to_string(i), Bajty(3), false}); });
     // Jadro albo program rozruchowy uszkodzone juz po potwierdzeniu.
-    scenariusz("jadro uszkodzone po potwierdzeniu", [] { podglad_ok(1024); CHECK(!op(INST_POTWIERDZ)); znajdz("installer.kernel").p[56] = 0xFF; CHECK(!do_kontroli()); bez_zapisu(g_natywny ? "SHA-256" : "rozruchowe"); });
+    scenariusz("jadro uszkodzone po potwierdzeniu", [] { podglad_ok(1024); CHECK(!op(INST_POTWIERDZ)); znajdz("installer.kernel").p[56] = 0xFF; CHECK(!do_kontroli()); bez_zapisu("SHA-256"); });
     long razem = 0; { int fd[2]; CHECK(pipe(fd) == 0); scenariusz("liczba przydzialow", [&] { podlacz(1024); rozruch(); g_przydzialy = 0; CHECK(!op(INST_PODGLAD)); CHECK(write(fd[1], &g_przydzialy, sizeof(long)) == sizeof(long));
         g_blad_przydzialu = g_przydzialy; CHECK(!op(INST_POTWIERDZ) && do_kontroli()); }); CHECK(read(fd[0], &razem, sizeof(long)) == sizeof(long)); }
     CHECK(razem >= 4);
@@ -314,7 +314,7 @@ static void wybor_bsp() {
     std::string obcy = g; obcy[0] = obcy[0] == '0' ? '1' : '0';
     for (const std::string& s : {" bursztyn.bsp=" + obcy, std::string(" bursztyn.bsp="), " bursztyn.bsp=" + std::string(g, 35), " bursztyn.bsp=" + std::string(g) + "0", " bursztyn.bsp=" + std::string(g) + " bursztyn.bsp=" + g})
         scenariusz("odmowa dla" + s, [&] { rozruch((zwykla + s).c_str()); CHECK(!szukaj(&w, &n) && n == 0); });
-    scenariusz("starszy rozruch GRUB bez wskazania", [&] { rozruch(zwykla.c_str()); CHECK(!instalator_bsp_wymagany() && blokowy_znajdz_bsp(0, &w) && w.start == p.start); });
+    scenariusz("start bez wskazania dysku przez BPR", [&] { rozruch(zwykla.c_str()); CHECK(!instalator_bsp_wymagany() && blokowy_znajdz_bsp(0, &w) && w.start == p.start); });
     // Na koncu: zapisuje znacznik na wspolnym pliku dysku.
     scenariusz("wskazana BSP2 nieukonczona", [&] { CHECK(Storage::marker({&g_s.dev, p.start, p.count}, t.uuid, 1 << 20, false)); rozruch((zwykla + " bursztyn.bsp=" + g).c_str()); CHECK(!szukaj(&w, &n) && n == 1); });
 }
@@ -324,14 +324,13 @@ int main(int c, char** v) {
     g_kat = v[4]; const std::string iso = v[2]; const int czesc = std::atoi(v[5]);
     static Bajty ram(128u << 20); psf_ustaw_partycje(nullptr); inicjalizuj_psf(ram.data(), uint32_t(ram.size()));
     CHECK(utworz_plik("/x") && zapisz_do_pliku("/x", "x", 1) && psf_flush_cache()); (void)psf_wolne_bajty(); g_stale = g_zywe.size();
-    g_natywny = czesc != 7;
     const Bajty jadro = wczytaj(iso + "/boot/system_operacyjny.bin"), bpr = wczytaj(v[6]);
     modul("installer.kernel", jadro);
-    if (g_natywny) {
+    {
         auto wiersz = [](const char* n, const Bajty& d) { uint8_t h[32]; sha256_host(d.data(), d.size(), h); std::string s = n + std::to_string(d.size()) + " "; char x[3]; for (uint8_t b : h) { std::snprintf(x, 3, "%02x", b); s += x; } return s + "\n"; };
         const std::string m = "BURSZTYN-ROZRUCH 1\n" + wiersz("bpr ", bpr) + wiersz("jadro ", jadro);
         modul("installer.brb", bpr); modul("installer.manifest", Bajty(m.begin(), m.end()));
-    } else modul("installer.efi", wczytaj(iso + "/boot/installer/BOOTX64.EFI"));
+    }
     modul("tapety.pak", wczytaj(iso + "/boot/tapety.pak"));
     g_lista.push_back({"/programy/kalkulator.cebula/kalkulator.bur", wczytaj(v[3]), true});
     g_lista.push_back({"/programy/ustawienia.cebula/ustawienia.bur", wczytaj(iso + "/boot/ustawienia.bur"), false});
@@ -344,8 +343,8 @@ int main(int c, char** v) {
         const unsigned n = GaleriaPak::le32(g.data() + 8); zainstaluj(2048, "zostanie zainstalowana", "Zainstalowane zdjęcia galerii", n); });
     if (czesc == 3) {
         scenariusz("galeria wieksza niz dysk", [&] { modul("zdjecia.pak", pakiet("duza.pak")); zainstaluj(130, "za mało miejsca", "za mało miejsca", 0); });
-        scenariusz("bez galerii", [&] { zainstaluj(130, "", "", 0); CHECK(!g_o.blad[0]); Storage::EspLayout l{};
-            CHECK(log_ma("VERIFY ESP OK") && Storage::esp_natywny({blokowy_dysk(0), 2048, Storage::EspBytes / 512}) && !Storage::esp_odczytaj_uklad({blokowy_dysk(0), 2048, Storage::EspBytes / 512}, &l)); wybor_bsp(); });
+        scenariusz("bez galerii", [&] { zainstaluj(130, "", "", 0); CHECK(!g_o.blad[0]);
+            CHECK(log_ma("VERIFY ESP OK") && Storage::esp_natywny({blokowy_dysk(0), 2048, Storage::EspBytes / 512})); wybor_bsp(); });
     }
     if (czesc == 4) {
         scenariusz("galeria ponad limit wezlow", [&] { for (int i = 0; i < 530; ++i) g_lista.push_back({"/ikonki/p" + std::to_string(i), Bajty(3), false});
@@ -359,10 +358,15 @@ int main(int c, char** v) {
     }
     if (czesc == 6) scenariusz("obraz dla odczyt_obrazu_bsp", [&] { for (int i = 0; i < 12; ++i) { char n[64]; std::snprintf(n, sizeof(n), "PLAN_TEST_%02d.TXT", i + 1);
         g_lista.push_back({std::string("/czcionki/ttf/") + n, wczytaj(g_kat + "/plan_test/" + n), false}); } zainstaluj(130, "", "", 0); });
-    if (czesc == 7) {
-        zle_zrodla();
-        scenariusz("starszy ladunek GRUB", [&] { zainstaluj(130, "", "", 0); Storage::EspLayout l{}; const Storage::Partition esp{blokowy_dysk(0), 2048, Storage::EspBytes / 512};
-            char a[4]{}, b[16]{}; uint32_t n = 9; CHECK(!log_ma("VERIFY ESP OK") && !Storage::esp_natywny(esp) && Storage::esp_odczytaj_uklad(esp, &l) && Storage::esp_odczytaj_grubenv(esp, a, b, &n) && a[0] == 'A' && !n); });
+    if (czesc == 7) {   // nosnik z innym ladunkiem: zadnego zapisu i zadnego przejscia na niego
+        auto odmowa = [](const char* o, const std::function<void()>& f) { scenariusz(o, [&] { f(); podlacz(1024); rozruch(); CHECK(op(INST_PODGLAD) && !g_o.token && log_ma("boot payload missing/invalid")); bez_zapisu(""); }); };
+        auto inny = [&] { modul("installer.efi", bpr); };                                   // poprawny PE32+ pod obca etykieta
+        odmowa("installer.efi zamiast BPR", [&] { usun("installer.brb"); usun("installer.manifest"); inny(); });
+        odmowa("installer.efi zamiast samego BPR", [&] { usun("installer.brb"); inny(); });
+        odmowa("installer.efi bez jadra", [&] { usun("installer.kernel"); usun("installer.brb"); usun("installer.manifest"); inny(); });
+        // Obok kompletu nie jest czytany: na ESP trafia BPR z manifestu. Menu BPR i walidator ISO i tak odrzucaja taki nosnik.
+        scenariusz("installer.efi obok kompletu BPR", [&] { modul("installer.efi", Bajty(4096, 0xEE)); zainstaluj(130, "", "", 0);
+            CHECK(log_ma("VERIFY ESP OK") && Storage::esp_natywny({blokowy_dysk(0), 2048, Storage::EspBytes / 512})); });
     }
     if (czesc == 8) usterki_esp();
     if (czesc == 9) scenariusz("instalacja dla proby A/B", [&] { manifest(); modul("zdjecia.pak", wczytaj(iso + "/boot/zdjecia.pak")); const Bajty g = wczytaj(iso + "/boot/zdjecia.pak");

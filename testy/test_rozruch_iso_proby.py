@@ -70,7 +70,7 @@ def main():
 
         # Granice rozmiaru BRB.CFG: generator, walidator oraz czytnik i parser BPR (źródła i, gdy ISO ma bieżący BPR, obraz EFI).
         limit = V.limit_odczytu_cfg()
-        inw = (proba / 'inwentarz-grub-cfg.txt').read_text()
+        inw = (proba / 'inwentarz-modulow.txt').read_text()
         cfg = t / 'cfg'
 
         def generuj(*arg, inwentarz=inw):

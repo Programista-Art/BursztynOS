@@ -11,7 +11,7 @@ ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'.pointingtest/launcher-audit';OUT.mkdir(parents=True,exist_ok=True)
 pwsh=os.environ.get('PWSH','pwsh')
 def capture(command):return json.loads(subprocess.check_output(command,cwd=ROOT,text=True))
-linux=capture(['make','-s','runuefi-argv'])
+linux=capture(['make','-s','runuefi-virtio-argv'])
 if shutil.which(pwsh):
     windows=capture([pwsh,'-NoProfile','-File','./runwindows.ps1','-PrintArgv','-QemuPath','qemu-system-x86_64.exe','-FirmwarePath','C:/QEMU/OVMF.fd'])
 else:
@@ -39,7 +39,7 @@ else:
         "-device", "virtio-keyboard-pci",
         "-device", "virtio-mouse-pci",
         "-boot", "order=d,menu=on",
-        "-cdrom", ".\\BursztynOS.iso",
+        "-cdrom", ".\\BursztynOS-BRB-Live-DEV.iso",
         "-name", "Bursztyn OS - VirtIO UEFI (ISO)"
     ]
     windows = {
@@ -79,8 +79,8 @@ assert '-device' in l and l[l.index('-accel')+1]=='tcg,thread=single'
 assert topology(linux['argv'])[:7]==topology(windows['argv'])
 assert topology(linux['argv'])[7]['device']=='virtio-tablet-pci' and topology(linux['argv'])[7]['expected_bdf']=='00:09.0'
 assert all('virtio-tablet' not in a for a in w)
-# Dry-run of the real runuefi target must use precisely the audited arguments.
-text=subprocess.check_output(['make','-n','runuefi'],cwd=ROOT,text=True)
+# Dry-run of the real runuefi-virtio target must use precisely the audited arguments.
+text=subprocess.check_output(['make','-n','runuefi-virtio'],cwd=ROOT,text=True)
 import shlex
 commands=[shlex.split(line) for line in text.splitlines() if line.startswith(linux['argv'][0]+' ')]
 assert commands and commands[-1]==linux['argv']

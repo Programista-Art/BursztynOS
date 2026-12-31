@@ -8,6 +8,7 @@ lancuchy klastrow, dlugie nazwy VFAT), naglowki PE32+ BRB. Sprawdza:
   - Sector Count reprezentuje caly obraz (R-07) - albo 0/1 i rozmiar z katalogu ISO;
   - FAT: dokladnie oczekiwany zestaw plikow, SHA-256 kazdego = oczekiwany;
   - BOOTX64.EFI: PE32+ x86-64, podsystem 10 (EFI application), zadna sekcja W+X, DYNAMIC_BASE + NX_COMPAT;
+  - obszar systemowy: pusty albo (wymagane w Fazie 6) MBR z jedna partycja 0xEF rowna /efi.img, bez kodu startowego;
   - brak GRUB: zadnej nazwy *grub* w ISO9660 ani FAT, brak sygnatur GRUB w BOOTX64.EFI;
   - jadro: ELF64 x86-64 ET_EXEC; rozmiar woluminu PVD = rozmiar pliku ISO.
 Uzycie: waliduj_iso_brb.py ISO --oczekiwany SCIEZKA_FAT=PLIK ... [--raport raport.json]
@@ -173,6 +174,25 @@ def el_torito(iso, desk):
     return {'katalog_lba': kat, 'platforma_walidacyjna': platforma_glowna, 'wpisy': wpisy}
 
 
+# ------------------------------------------------------------------------------------------------- MBR (pendrive)
+def wady_mbr(iso, poczatek, rozmiar):
+    """Obszar systemowy: sama tablica z jedna partycja 0xEF rowna obrazowi El Torito. Zadnego kodu startowego BIOS."""
+    wady = []
+    if any(iso[:440]) or any(iso[444:446]):
+        wady.append('MBR: obszar kodu startowego nie jest pusty')
+    if any(iso[512:16 * SEKTOR]):
+        wady.append('ISO: dane w obszarze systemowym za sektorem MBR')
+    if iso[510:512] != b'\x55\xaa':
+        wady.append('MBR: brak sygnatury 55 AA')
+    if not any(iso[440:444]):
+        wady.append('MBR: brak podpisu dysku')
+    if iso[446] != 0 or iso[450] != 0xEF or any(iso[462:510]):
+        wady.append('MBR: oczekiwano jednej nieaktywnej partycji typu 0xEF')
+    if (u32(iso, 454) * 512, u32(iso, 458) * 512) != (poczatek, rozmiar):
+        wady.append('MBR: partycja EFI inna niz obraz El Torito /efi.img')
+    return wady
+
+
 # ------------------------------------------------------------------------------------------------- FAT
 def fat_pliki(img):
     if len(img) < 512 or img[510] != 0x55 or img[511] != 0xAA:
@@ -301,7 +321,7 @@ def elf_sprawdz(b):
 
 
 # ------------------------------------------------------------------------------------------------- calosc
-def waliduj(iso, oczekiwane, dopusc_grub_iso=False):
+def waliduj(iso, oczekiwane):
     bledy, raport = [], {}
 
     def kontrola(warunek, opis):
@@ -322,10 +342,7 @@ def waliduj(iso, oczekiwane, dopusc_grub_iso=False):
         root = pvd[156:190]
         drzewo = drzewo_iso(iso, u32(root, 2), u32(root, 10))
         raport['iso9660'] = [s for s, _ in drzewo]
-        # Faza 6: ladunek instalatora (GRUB) i jego informacje licencyjne sa dozwolone w ISO 9660 (inwentaryzowane);
-        # lancuch rozruchu (efi.img / BOOTX64.EFI) nadal bez GRUB.
-        if not dopusc_grub_iso:
-            kontrola(not any('grub' in s.lower() for s, _ in drzewo), 'ISO9660: nazwa zawierajaca grub')
+        kontrola(not any('grub' in s.lower() for s, _ in drzewo), 'ISO9660: nazwa zawierajaca grub')
         et = el_torito(iso, desk)
         raport['el_torito'] = et
         rozr = [w for w in et['wpisy'] if w['rozruchowy']]
@@ -344,6 +361,10 @@ def waliduj(iso, oczekiwane, dopusc_grub_iso=False):
         if w['sektory_512'] not in (0, 1):
             kontrola(w['sektory_512'] * 512 == efi['rozmiar'],
                      f"El Torito: Sector Count {w['sektory_512']}*512 != rozmiar efi.img {efi['rozmiar']} (R-07)")
+        raport['usb'] = any(iso[:16 * SEKTOR])
+        if raport['usb']:
+            for x in wady_mbr(iso, efi['lba'] * SEKTOR, efi['rozmiar']):
+                kontrola(False, x)
         img = iso[efi['lba'] * SEKTOR:efi['lba'] * SEKTOR + efi['rozmiar']]
         kontrola(len(img) == efi['rozmiar'], 'efi.img wychodzi poza ISO')
         typ, pliki = fat_pliki(img)
@@ -399,15 +420,18 @@ def cfg_sciezki(tekst):
     return wpisy
 
 
-LICENCJA_GRUB = '/LICENSES/GRUB_COPYRIGHT.TXT'
+ZNACZNIKI_GRUB = (b'GNU GRUB', b'GRUB ', b'grub_', b'grubenv', b'GRUBENV', b'grub.cfg', b'/grub/')
 
 
-def sprawdz_ladunek_natywny(iso, drzewo, wpisy, sha_bpr, grub, raport, kontrola):
-    """Instalacja natywna (installer.brb): ten sam BPR co w efi.img, manifest zgodny z plikami, zadnego programu GRUB."""
+def slady_grub(sciezka, dane):
+    """Slady GRUB w pliku nosnika; te same zasady dla jadra, BPR i pozostalych plikow."""
+    return (['nazwa'] if 'grub' in sciezka.lower() else []) + [z.decode() for z in ZNACZNIKI_GRUB if z in dane]
+
+
+def sprawdz_ladunek_natywny(iso, drzewo, wpisy, sha_bpr, raport, kontrola):
+    """Instalacja natywna (installer.brb): ten sam BPR co w efi.img, manifest zgodny z plikami."""
     inst = [dict((m[1], m[0]) for m in e['moduly']) for e in wpisy if e['rodzaj'] == 'instalator']
-    raport['instalator'] = 'natywny' if any('installer.brb' in m for m in inst) else 'grub' if inst else 'brak'
-    if raport['instalator'] != 'natywny':
-        return
+    raport['instalator'] = 'natywny' if inst and all('installer.brb' in m for m in inst) else 'niepoprawny' if inst else 'brak'
 
     def plik(sc):
         w = drzewo.get((sc or '').upper())
@@ -421,18 +445,17 @@ def sprawdz_ladunek_natywny(iso, drzewo, wpisy, sha_bpr, grub, raport, kontrola)
         kontrola(plik(m.get('installer.manifest')).decode('ascii', 'replace') ==
                  f'BURSZTYN-ROZRUCH 1\nbpr {len(bpr)} {h(bpr).hexdigest()}\njadro {len(jadro)} {h(jadro).hexdigest()}\n',
                  'ISO: manifest ladunku instalatora niezgodny z plikami')
-        kontrola(b'GRUB' not in bpr, 'ISO: BPR instalatora zawiera tresc GRUB')
-    # Tekst licencji wymienia nazwe GRUB; wyjatek tylko dla tego pliku i tylko dopoki jest tekstem (program ma bajty NUL).
-    kontrola(not any(g['sygnatura_GNU_GRUB'] and (g['plik'] != LICENCJA_GRUB or b'\0' in plik(g['plik'])) for g in grub), 'ISO: program GRUB w obrazie z instalacja natywna')
 
 
 def waliduj6(iso, manifest):
     """Faza 6: maly efi.img (BRB + BRB.CFG), sciezki BRB.CFG w ISO 9660 (przestrzen podstawowa), sumy, duplikaty, GRUB."""
     efi = manifest['efi_img']['pliki']
     ocz = {k: v['sha256'] for k, v in efi.items()}
-    bledy, raport = waliduj(iso, ocz, dopusc_grub_iso=True)
+    bledy, raport = waliduj(iso, ocz)
     if bledy:
         return bledy, raport
+    if not raport['usb']:
+        return ['ISO: brak tablicy MBR z partycja EFI (start z pendrive)'], raport
 
     def kontrola(w, opis):
         if not w:
@@ -488,17 +511,17 @@ def waliduj6(iso, manifest):
             sumy[sc] = h
             kontrola(sc in oczekiwane and oczekiwane[sc]['sha256'] == h, f'ISO: SHA-256 {sc} niezgodny z manifestem')
     kontrola(set(sumy) == set(oczekiwane), f'ISO: zestaw plikow modulow {sorted(set(oczekiwane) ^ set(sumy))} niezgodny')
-    # Inwentarz bajtow GRUB: lancuch rozruchu (BOOTX64.EFI w efi.img) - bez GRUB; ladunki - raport.
-    grub = []
+    # Zaden plik ISO 9660 ani efi.img nie moze pochodzic z GRUB ani go konfigurowac.
+    grub = [{'plik': 'EFI.IMG:' + sc, 'slady': x} for sc, d in pliki_fat if d is not None and (x := slady_grub(sc, d))]
     for sc, w in drzewo:
         if w['katalog']:
             continue
         dane = iso[w['lba'] * SEKTOR:w['lba'] * SEKTOR + w['rozmiar']]
-        if b'GNU GRUB' in dane or b'GRUB ' in dane or 'grub' in sc.lower():
-            grub.append({'plik': sc, 'rozmiar': w['rozmiar'], 'sha256': hashlib.sha256(dane).hexdigest(),
-                         'sygnatura_GNU_GRUB': b'GNU GRUB' in dane})
-    raport['inwentarz_grub'] = grub
-    sprawdz_ladunek_natywny(iso, widziane, wpisy, efi['/EFI/BOOT/BOOTX64.EFI']['sha256'], grub, raport, kontrola)
+        if x := slady_grub(sc, dane):
+            grub.append({'plik': sc, 'slady': x})
+    raport['slady_grub'] = grub
+    kontrola(not grub, 'ISO: slady GRUB: ' + ', '.join(f"{g['plik']} ({', '.join(g['slady'])})" for g in grub[:5]))
+    sprawdz_ladunek_natywny(iso, widziane, wpisy, efi['/EFI/BOOT/BOOTX64.EFI']['sha256'], raport, kontrola)
     raport['sumy_modulow'] = sumy
     return bledy, raport
 

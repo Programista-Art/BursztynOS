@@ -6,6 +6,8 @@ import sys
 import time
 import subprocess
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import oprogramowanie_uefi  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,6 +34,7 @@ def main():
         "-vga", "std",
         "-display", "none",
         "-serial", "stdio",
+        *oprogramowanie_uefi(),
         "-cdrom", str(iso)
     ]
 

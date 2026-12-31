@@ -4,7 +4,7 @@ Bursztyn OS — Izolowany test QEMU odpornosci BWS na zlosliwe wywolania z Ring 
 (testy/test_bws_abuse_qemu.py).
 
 Buduje jednorazowy obraz ISO w `.bws-test/` (bez dotykania produkcyjnego
-`BursztynOS.iso` ani `system_operacyjny.bin`) i uruchamia nieuprzywilejowany
+ISO Live ani `system_operacyjny.bin`) i uruchamia nieuprzywilejowany
 proces Ring 3 (`PZB_UZYTKOWNIK`), ktory wykonuje serie zlosliwych wywolan BWS:
   1. Wskazniki NULL (`0x0`) do wywolan odczytujacych i zapisujacych pamiec.
   2. Wskazniki do przestrzeni jadra (`0x100000`, `0xFFFFFFFF80000000`, HHDM `0xFFFF800000000000`)
@@ -31,6 +31,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import z_drzewa  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 BWS_DIR = ROOT / ".bws-test"
@@ -330,26 +332,8 @@ extern "C" __attribute__((noreturn)) void _start() {
     ])
     run_cmd(["x86_64-linux-gnu-strip", "--strip-debug", "--strip-unneeded", str(kernel_elf)])
 
-    iso_dir = BWS_DIR / "isodir_bws"
-    if iso_dir.exists():
-        shutil.rmtree(iso_dir)
-    shutil.copytree(ROOT / "isodir", iso_dir)
-    (iso_dir / "boot/tapety.pak").unlink(missing_ok=True)
-    shutil.copy2(kernel_elf, iso_dir / "boot/system_operacyjny.bin")
-    (iso_dir / "boot/grub/grub.cfg").write_text(
-        "set timeout=0\n"
-        "set default=0\n"
-        'menuentry "Bursztyn BWS Abuse Test" {\n'
-        "    insmod all_video\n"
-        "    set gfxmode=1920x1080x32,1280x720x32,1024x768x32,auto\n"
-        "    set gfxpayload=keep\n"
-        "    multiboot2 /boot/system_operacyjny.bin\n"
-        "    boot\n"
-        "}\n",
-        encoding="utf-8",
-    )
     iso_out = BWS_DIR / "bws_abuse_test.iso"
-    run_cmd(["grub-mkrescue", "-o", str(iso_out), str(iso_dir), "--xorriso=xorriso"])
+    z_drzewa(iso_out, ROOT / "isodir", parametry="", jadro=kernel_elf, pomin={"tapety.pak"})
 
     serial_log = BWS_DIR / "bws_abuse_serial.log"
     if serial_log.exists():

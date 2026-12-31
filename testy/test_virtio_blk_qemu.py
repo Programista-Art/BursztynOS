@@ -20,6 +20,8 @@ import argparse
 import tempfile
 import subprocess
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import oprogramowanie_uefi  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -89,6 +91,7 @@ def run_scenario(scenario_num, name, iso_path, marker_fn, expected_logs, forbidd
         "-vga", "std",
         "-display", "none",
         "-serial", "stdio",
+        *oprogramowanie_uefi(),
         "-cdrom", str(iso_path)
     ]
 

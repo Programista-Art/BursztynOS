@@ -38,6 +38,8 @@ import subprocess
 import threading
 import queue
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import oprogramowanie_uefi  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -179,6 +181,7 @@ def main():
         "-m", "2G",
         "-display", "none",
         "-serial", "stdio",
+        *oprogramowanie_uefi(),
         "-cdrom", str(iso),
         "-qmp", f"unix:{qmp_sock},server,nowait"
     ]

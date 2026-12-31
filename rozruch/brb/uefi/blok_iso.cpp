@@ -2,6 +2,8 @@
 
 #include "../wspolne/pamiec_podstawowa.h"
 
+#include <stddef.h>
+
 namespace brb {
 
 namespace {
@@ -13,7 +15,7 @@ constexpr UINT32 MAKS_DLUGOSC_SCIEZKI = 1024;
 
 // Bufor sektora czytnika (katalogi, deskryptory). Wyrownanie 4096 >= dopuszczalne IoAlign.
 alignas(4096) UINT8 g_sektor[ISO_SEKTOR];
-// Kopia sciezki rodzica (wezly przed CD-ROM + wezel konca).
+// Kopia sciezki rodzica (wezly przed ostatnim + wezel konca).
 alignas(8) UINT8 g_sciezka_rodzica[MAKS_DLUGOSC_SCIEZKI];
 
 UINT32 dlugosc_wezla(const EFI_DEVICE_PATH_PROTOCOL* w) { return UINT32(w->Length[0]) | (UINT32(w->Length[1]) << 8); }
@@ -44,7 +46,9 @@ BladIso czytaj_sektory(void* k, uint64_t lba, uint32_t sektory, uint8_t* bufor) 
 uint16_t le16(const UINT8* p) { return uint16_t(p[0] | (p[1] << 8)); }
 uint32_t le32(const UINT8* p) { return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24); }
 
-// Katalog El Torito na otwartym woluminie: czy istnieje rozruchowy wpis UEFI (0xEF) o RBA == rba.
+// Katalog El Torito na otwartym woluminie: dokladnie jeden rozruchowy wpis UEFI (0xEF), z ktorego wystartowal BRB.
+// Poczatek partycji w wezle jest w blokach nosnika (USB: 512 B, wiec RBA * 4); przy bloku 512 B czesc firmware podaje
+// w wezle CD-ROM wprost RBA.
 bool el_torito_zgodny(NosnikIso& n, LogSzeregowy& log) {
     static const char SYG[] = "EL TORITO SPECIFICATION";
     uint32_t katalog = 0;
@@ -69,7 +73,9 @@ bool el_torito_zgodny(NosnikIso& n, LogSzeregowy& log) {
     if (suma != 0) return false;
     uint32_t zgodne = 0;
     auto wpis = [&](const UINT8* e, UINT8 platforma) {
-        if (e[0] == 0x88 && platforma == 0xEF && le32(e + 8) == n.rba_obrazu) ++zgodne;
+        const UINT64 rba = le32(e + 8);
+        if (e[0] == 0x88 && platforma == 0xEF &&
+            (n.poczatek_obrazu == rba * (ISO_SEKTOR / n.rozmiar_bloku) || (!n.z_partycji && n.poczatek_obrazu == rba))) ++zgodne;
     };
     wpis(c + 32, c[1]);
     for (uint32_t o = 64; o + 32 <= ISO_SEKTOR;) {
@@ -82,8 +88,8 @@ bool el_torito_zgodny(NosnikIso& n, LogSzeregowy& log) {
     }
     log.tekst("[BRB] ISO: katalog El Torito LBA=");
     log.dziesietnie(katalog);
-    log.tekst(" wpisy UEFI zgodne z wezlem CD-ROM (RBA ");
-    log.dziesietnie(n.rba_obrazu);
+    log.tekst(" wpisy UEFI zgodne z partycja startowa (poczatek ");
+    log.dziesietnie(n.poczatek_obrazu);
     log.tekst(")=");
     log.dziesietnie(zgodne);
     log.znak('\n');
@@ -129,12 +135,13 @@ BladNosnika otworz_nosnik_rodzica(EFI_BOOT_SERVICES* bs, EFI_HANDLE obraz_urz, L
     }
     if (poprzedni == ~0u) return porazka(n, BladNosnika::NieCdrom, log, "pusta sciezka urzadzenia");
     const EFI_DEVICE_PATH_PROTOCOL* cd = reinterpret_cast<const EFI_DEVICE_PATH_PROTOCOL*>(p + poprzedni);
-    if (cd->Type != EFI_DP_TYP_MEDIA || cd->SubType != EFI_DP_PODTYP_CDROM || dlugosc_wezla(cd) != sizeof(EFI_CDROM_DEVICE_PATH))
-        return porazka(n, BladNosnika::NieCdrom, log, "ostatni wezel nie jest Media/CD-ROM");
-    EFI_CDROM_DEVICE_PATH wezel;
-    brb_memcpy(&wezel, cd, sizeof(wezel));
-    n->rba_obrazu = wezel.PartitionStart;
-    if (poprzedni == 0) return porazka(n, BladNosnika::BrakRodzica, log, "brak wezlow urzadzenia przed CD-ROM");
+    const bool cdrom = cd->SubType == EFI_DP_PODTYP_CDROM && dlugosc_wezla(cd) == sizeof(EFI_CDROM_DEVICE_PATH);
+    n->z_partycji = cd->SubType == EFI_DP_PODTYP_DYSK && dlugosc_wezla(cd) == sizeof(EFI_HARDDRIVE_DEVICE_PATH);
+    if (cd->Type != EFI_DP_TYP_MEDIA || (!cdrom && !n->z_partycji))
+        return porazka(n, BladNosnika::NieCdrom, log, "ostatni wezel nie jest Media/CD-ROM ani Media/HardDrive");
+    static_assert(offsetof(EFI_CDROM_DEVICE_PATH, PartitionStart) == offsetof(EFI_HARDDRIVE_DEVICE_PATH, PartitionStart));
+    brb_memcpy(&n->poczatek_obrazu, p + poprzedni + offsetof(EFI_CDROM_DEVICE_PATH, PartitionStart), sizeof(UINT64));
+    if (poprzedni == 0) return porazka(n, BladNosnika::BrakRodzica, log, "brak wezlow urzadzenia przed partycja startowa");
     // Sciezka rodzica: wezly [0, poprzedni) + koniec.
     brb_memcpy(g_sciezka_rodzica, p, poprzedni);
     EFI_DEVICE_PATH_PROTOCOL* kon = reinterpret_cast<EFI_DEVICE_PATH_PROTOCOL*>(g_sciezka_rodzica + poprzedni);
@@ -156,6 +163,8 @@ BladNosnika otworz_nosnik_rodzica(EFI_BOOT_SERVICES* bs, EFI_HANDLE obraz_urz, L
     if (!m->MediaPresent) return porazka(n, BladNosnika::BrakNosnika, log, nullptr);
     if (m->LogicalPartition) return porazka(n, BladNosnika::PartycjaLogiczna, log, "rodzic jest partycja, nie nosnikiem");
     if (m->BlockSize != 512 && m->BlockSize != 2048) return porazka(n, BladNosnika::RozmiarBloku, log, nullptr);
+    if (n->z_partycji && m->BlockSize != 512)
+        return porazka(n, BladNosnika::RozmiarBloku, log, "partycja MBR na nosniku o bloku innym niz 512 B");
     if (m->IoAlign > 1 && ((m->IoAlign & (m->IoAlign - 1)) || m->IoAlign > 4096))
         return porazka(n, BladNosnika::Wyrownanie, log, nullptr);
     const UINT64 mnoznik = ISO_SEKTOR / m->BlockSize;
@@ -166,7 +175,7 @@ BladNosnika otworz_nosnik_rodzica(EFI_BOOT_SERVICES* bs, EFI_HANDLE obraz_urz, L
     n->media_id = m->MediaId;
     n->rozmiar_bloku = m->BlockSize;
     n->ostatni_blok = m->LastBlock;
-    log.tekst("[BRB] nosnik ISO: rodzic zidentyfikowany (sciezka identyczna, bez wezla CD-ROM) blok=");
+    log.tekst("[BRB] nosnik ISO: rodzic zidentyfikowany (sciezka identyczna, bez wezla partycji) blok=");
     log.dziesietnie(m->BlockSize);
     log.tekst(" ostatni=");
     log.dziesietnie(m->LastBlock);
@@ -176,8 +185,8 @@ BladNosnika otworz_nosnik_rodzica(EFI_BOOT_SERVICES* bs, EFI_HANDLE obraz_urz, L
     log.dziesietnie(m->ReadOnly);
     log.tekst(" io_align=");
     log.dziesietnie(m->IoAlign);
-    log.tekst(" rba_obrazu_el_torito=");
-    log.dziesietnie(wezel.PartitionStart);
+    log.tekst(n->z_partycji ? " partycja_mbr=" : " obraz_el_torito=");
+    log.dziesietnie(n->poczatek_obrazu);
     log.znak('\n');
     const UrzadzenieIso u{n, czytaj_sektory, (m->LastBlock + 1) / mnoznik};
     n->blad_iso = iso_otworz(u, g_sektor, &n->wolumin);
@@ -244,7 +253,7 @@ const char* opis_bledu_nosnika(BladNosnika b) {
         case BladNosnika::Brak: return "brak bledu";
         case BladNosnika::BrakSciezkiUrzadzenia: return "brak sciezki urzadzenia obrazu BRB";
         case BladNosnika::SciezkaNiepoprawna: return "niepoprawna sciezka urzadzenia";
-        case BladNosnika::NieCdrom: return "BRB nie zostal uruchomiony z obrazu El Torito na CD";
+        case BladNosnika::NieCdrom: return "BPR nie zostal uruchomiony z plyty ani z pendrive z obrazem ISO";
         case BladNosnika::BrakRodzica: return "brak urzadzenia nadrzednego z Block I/O";
         case BladNosnika::RodzicNiedokladny: return "urzadzenie nadrzedne niejednoznaczne";
         case BladNosnika::BrakBlockIo: return "brak poprawnego Block I/O";

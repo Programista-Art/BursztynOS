@@ -17,13 +17,14 @@ import tempfile
 import shutil
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import zbuduj  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     kernel = ROOT / "system_operacyjny.bin"
     tapety = ROOT / "tapety.pak"
-    isodir_src = ROOT / "isodir"
 
     if not kernel.exists():
         print(f"[BLAD] Brak pliku jadra: {kernel}. Zbuduj najpierw 'make kernel'.", file=sys.stderr)
@@ -31,10 +32,6 @@ def main():
     if not tapety.exists():
         print(f"[BLAD] Brak pakietu tapet: {tapety}. Zbuduj najpierw 'make tapety.pak'.", file=sys.stderr)
         sys.exit(1)
-    if not isodir_src.exists():
-        print(f"[BLAD] Brak katalogu staging: {isodir_src}. Zbuduj najpierw 'make iso'.", file=sys.stderr)
-        sys.exit(1)
-
     ovmf = Path('/usr/share/ovmf/OVMF.fd')
     if not ovmf.is_file():
         print("[BLAD] Wymagany plik /usr/share/ovmf/OVMF.fd", file=sys.stderr)
@@ -46,35 +43,9 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_path = Path(tmpdir)
-        iso_dir = tmp_path / "isodir"
-        shutil.copytree(isodir_src, iso_dir)
-
-        grub_cfg = iso_dir / "boot" / "grub" / "grub.cfg"
-        grub_cfg.write_text(
-            'set timeout=0\n'
-            'set default=0\n'
-            'menuentry "Bursztyn OS - Guard Page Regression Test" {\n'
-            '    insmod all_video\n'
-            '    set gfxmode=1920x1080x32,1280x720x32,1024x768x32,auto\n'
-            '    set gfxpayload=keep\n'
-            '    multiboot2 /boot/system_operacyjny.bin bursztyn.test=stack_guard\n'
-            '    module2 /boot/tapety.pak tapety.pak\n'
-            '    boot\n'
-            '}\n'
-        )
-
         test_iso = tmp_path / "stack_guard_test.iso"
         print("[1/3] Budowanie testowego obrazu ISO z bursztyn.test=stack_guard...")
-        cmd_iso = [
-            "grub-mkrescue",
-            "-o", str(test_iso),
-            str(iso_dir),
-            "--xorriso=xorriso"
-        ]
-        res = subprocess.run(cmd_iso, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if res.returncode != 0 or not test_iso.exists():
-            print("[BLAD] grub-mkrescue zakonczyl sie bledem!", file=sys.stderr)
-            sys.exit(1)
+        zbuduj(test_iso, kernel, [(tapety, "tapety.pak")], "bursztyn.test=stack_guard")
 
         guest_ovmf = tmp_path / "OVMF.fd"
         shutil.copyfile(ovmf, guest_ovmf)
@@ -103,7 +74,7 @@ def main():
         test_completed = False
         full_log = ""
 
-        # Pelny rozruch TCG (OVMF + GRUB + kernel_main az do testu przy
+        # Pelny rozruch TCG (OVMF + BPR + kernel_main az do testu przy
         # pid 0) potrafi zajac ponad 3 minuty na wolnym hoscie; limit
         # uwzglednia margines, a postep jest raportowany co 10 s.
         limit_czasu = int(os.environ.get("BURSZTYN_GUARD_TIMEOUT", "420"))

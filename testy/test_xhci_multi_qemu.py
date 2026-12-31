@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boot the production kernel with two independent xHCI controllers and real USB HID.
 
-Uses a disposable UEFI ISO and read-only VirtIO boot medium; no user data disk.
+Uses a disposable UEFI ISO and read-only boot CD; no user data disk.
 Controller 0 has a boot keyboard, controller 1 a boot mouse. QMP injects input,
 checks per-controller decoded reports, then verifies visible cursor movement.
 """
@@ -15,6 +15,7 @@ import tempfile
 import time
 from pathlib import Path
 from test_hda_regression_qemu import Qmp
+from iso_testowe import przesuniecie_jadra, zbuduj  # test_hda_regression_qemu dodaje narzedzia/brb do sys.path
 from test_virtio_input_qemu import parse_ppm, check_cursor_at
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,18 +37,8 @@ def main():
     deadline = time.monotonic() + args.timeout
     with tempfile.TemporaryDirectory(prefix='bursztyn-usb-') as temporary:
         temporary = Path(temporary)
-        boot = temporary / 'staging' / 'boot'
-        (boot / 'grub').mkdir(parents=True)
-        shutil.copy2(kernel, boot / kernel.name)
-        shutil.copy2(ROOT / 'tapety.pak', boot / 'tapety.pak')
-        (boot / 'grub' / 'grub.cfg').write_text(
-            'set timeout=0\nset default=0\nmenuentry "USB multi controller regression" {\n'
-            'insmod all_video\nset gfxmode=1920x1080x32,1280x720x32,auto\nset gfxpayload=keep\n'
-            'multiboot2 /boot/system_operacyjny.bin\nmodule2 /boot/tapety.pak tapety.pak\nboot\n}\n')
         iso = temporary / 'usb.iso'
-        with (out / 'iso-build.log').open('w') as log:
-            subprocess.run(['grub-mkrescue', '-o', str(iso), str(boot.parent)],
-                           stdout=log, stderr=subprocess.STDOUT, check=True, timeout=45)
+        zbuduj(iso, kernel, [(ROOT / 'tapety.pak', 'tapety.pak')])
         serial = out / 'serial.log'
         serial.unlink(missing_ok=True)
         qmp_path = temporary / 'qmp.sock'
@@ -55,8 +46,7 @@ def main():
                    '-smp', '1', '-m', '2048', '-bios', str(firmware), '-display', 'none',
                    '-serial', 'file:' + str(serial), '-no-reboot', '-qmp', f'unix:{qmp_path},server=on,wait=off',
                    '-vga', 'none', '-device', 'virtio-vga,disable-legacy=on,xres=1280,yres=720',
-                   '-drive', f'file={iso},id=boot,if=none,format=raw,readonly=on',
-                   '-device', 'virtio-blk-pci,drive=boot,disable-legacy=on,bootindex=1',
+                   '-cdrom', str(iso), '-boot', 'd',
                    '-device', 'qemu-xhci,id=usb0', '-device', 'qemu-xhci,id=usb1',
                    '-device', 'usb-kbd,id=keyboard0,bus=usb0.0',
                    '-device', 'usb-mouse,id=mouse1,bus=usb1.0']
@@ -117,6 +107,7 @@ def main():
                     raise RuntimeError('PS/2 source verification symbol unavailable')
                 ps2_shift_address = int(ps2_symbol.group(1), 16) + 42
                 def read_kernel_byte(physical):
+                    physical += przesuniecie_jadra(evidence())
                     reply = qmp.call('human-monitor-command', {'command-line': f'xp /1bx 0x{physical:x}'})
                     value = re.search(r':\s*0x([0-9a-fA-F]+)', reply.get('return', ''))
                     if not value:

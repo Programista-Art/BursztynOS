@@ -47,7 +47,7 @@ def main():
                 assert time.monotonic()<deadline,'Xephyr startup';time.sleep(.05)
             d=display.Display(f':{number}');root=d.screen().root
             processes.append(subprocess.Popen(['metacity','--sm-disable'],env=env,stdout=log,stderr=log))
-            argv=json.loads(subprocess.check_output(['make','-s','runuefi-argv'],cwd=ROOT,text=True))['argv']
+            argv=json.loads(subprocess.check_output(['make','-s','runuefi-virtio-argv'],cwd=ROOT,text=True))['argv']
             sock=Path(f'/tmp/bursztyn-gtk-pointer-{os.getpid()}.sock')
             disk=out/'empty.img'
             with disk.open('wb') as f:f.truncate(256*1024*1024)

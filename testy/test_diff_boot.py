@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 testy/test_diff_boot.py - Automated Non-blocking Differential Boot Test Harness
-for Bursztyn OS (BIOS VirtIO vs UEFI VirtIO vs UEFI VirtIO 640).
+for Bursztyn OS (UEFI VirtIO vs UEFI VirtIO 640 vs UEFI no-VirtIO).
 
 Key features:
  - Non-blocking reader daemon thread + Queue (avoids any blocking readline)
@@ -23,6 +23,8 @@ import threading
 import queue
 import subprocess
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import zbuduj  # noqa: E402
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,50 +72,22 @@ class QmpClient:
 def ensure_diff_iso():
     OUT_DIR.mkdir(exist_ok=True)
     iso_path = OUT_DIR / "BursztynOS_diff.iso"
-    iso_dir = Path("/tmp/isodir_diff")
-    if iso_dir.exists():
-        shutil.rmtree(iso_dir)
-    shutil.copytree(ROOT / "isodir", iso_dir)
-
-    cfg = iso_dir / "boot/grub/grub.cfg"
-    content = cfg.read_text()
-    content = content.replace("set timeout=3", "set timeout=0")
-    cfg.write_text(content)
-
-    subprocess.check_call([
-        "grub-mkrescue", "-o", str(iso_path), str(iso_dir), "--xorriso=xorriso"
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    zbuduj(iso_path, ROOT / "system_operacyjny.bin", [(ROOT / "tapety.pak", "tapety.pak")])
     return iso_path
 
 def ensure_iso_640():
     OUT_DIR.mkdir(exist_ok=True)
     iso_640_path = OUT_DIR / "BursztynOS_640.iso"
-    iso_640_dir = Path("/tmp/isodir_640")
-    if iso_640_dir.exists():
-        shutil.rmtree(iso_640_dir)
-    shutil.copytree(ROOT / "isodir", iso_640_dir)
-
-    cfg = iso_640_dir / "boot/grub/grub.cfg"
-    content = cfg.read_text()
-    content = content.replace("set timeout=3", "set timeout=0")
-    content = content.replace("set gfxmode=1920x1080x32,1280x720x32,1024x768x32,auto", "set gfxmode=640x480x32,auto")
-    content = content.replace("set gfxpayload=keep", "set gfxpayload=640x480x32")
-    cfg.write_text(content)
-
-    # Patch Multiboot2 framebuffer tag to 640x480x32 in staging kernel
-    bin_path = iso_640_dir / "boot/system_operacyjny.bin"
-    if bin_path.exists():
-        b = bytearray(bin_path.read_bytes())
-        old_tag = struct.pack('<HHIiii', 5, 0, 20, 1280, 720, 32)
-        new_tag = struct.pack('<HHIiii', 5, 0, 20, 640, 480, 32)
-        idx = b.find(old_tag)
-        if idx != -1:
-            b[idx:idx+len(new_tag)] = new_tag
-            bin_path.write_bytes(b)
-
-    subprocess.check_call([
-        "grub-mkrescue", "-o", str(iso_640_path), str(iso_640_dir), "--xorriso=xorriso"
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Patch Multiboot2 framebuffer tag to 640x480x32 in a private kernel copy
+    b = bytearray((ROOT / "system_operacyjny.bin").read_bytes())
+    old_tag = struct.pack('<HHIiii', 5, 0, 20, 1280, 720, 32)
+    idx = b.find(old_tag)
+    if idx == -1:
+        raise RuntimeError("Kernel has no 1280x720x32 Multiboot2 framebuffer tag")
+    b[idx:idx+len(old_tag)] = struct.pack('<HHIiii', 5, 0, 20, 640, 480, 32)
+    kernel = OUT_DIR / "kernel_640.bin"
+    kernel.write_bytes(b)
+    zbuduj(iso_640_path, kernel, [(ROOT / "tapety.pak", "tapety.pak")])
     return iso_640_path
 
 def verify_screenshot(png_path):
@@ -194,7 +168,7 @@ def reader_worker(pipe, line_queue):
         line_queue.put(line)
     line_queue.put(None)
 
-def build_qemu_cmd(scenario_label, is_uefi, res, iso_path, qmp_sock, virtio):
+def build_qemu_cmd(scenario_label, res, iso_path, qmp_sock, virtio):
     w, h = res
     cmd = [
         "qemu-system-x86_64",
@@ -206,9 +180,8 @@ def build_qemu_cmd(scenario_label, is_uefi, res, iso_path, qmp_sock, virtio):
         "-serial", "stdio",
         "-cdrom", str(iso_path),
         "-qmp", f"unix:{qmp_sock},server,nowait",
+        "-bios", OVMF,
     ]
-    if is_uefi:
-        cmd.extend(["-bios", OVMF])
 
     if virtio:
         cmd.extend([
@@ -236,7 +209,7 @@ def build_qemu_cmd(scenario_label, is_uefi, res, iso_path, qmp_sock, virtio):
         ])
     return cmd
 
-def run_scenario(scenario_label, is_uefi=False, res=(1280, 720), iso_path=None, virtio=True):
+def run_scenario(scenario_label, res=(1280, 720), iso_path=None, virtio=True):
     OUT_DIR.mkdir(exist_ok=True)
     slug = scenario_label.lower().replace(" ", "_")
     qmp_sock = OUT_DIR / f"qmp_{slug}.sock"
@@ -250,7 +223,7 @@ def run_scenario(scenario_label, is_uefi=False, res=(1280, 720), iso_path=None, 
     if iso_path is None:
         iso_path = OUT_DIR / "BursztynOS_diff.iso"
 
-    cmd = build_qemu_cmd(scenario_label, is_uefi, res, iso_path, qmp_sock, virtio)
+    cmd = build_qemu_cmd(scenario_label, res, iso_path, qmp_sock, virtio)
 
     print(f"\n[TEST] START {scenario_label}", flush=True)
 
@@ -384,14 +357,12 @@ def main():
     print("[SETUP] Ready.", flush=True)
 
     scenarios = [
-        ("BIOS VirtIO", False, (1280, 720), iso_diff, True),
-        ("UEFI VirtIO", True, (1280, 720), iso_diff, True),
-        ("UEFI VirtIO 640", True, (640, 480), iso_640, True),
-        ("BIOS no-VirtIO", False, (1280, 720), iso_diff, False),
-        ("UEFI no-VirtIO", True, (1280, 720), iso_diff, False),
+        ("UEFI VirtIO", (1280, 720), iso_diff, True),
+        ("UEFI VirtIO 640", (640, 480), iso_640, True),
+        ("UEFI no-VirtIO", (1280, 720), iso_diff, False),
     ]
 
-    for label, is_uefi, res, iso, virtio in scenarios:
+    for label, res, iso, virtio in scenarios:
         if time.time() - suite_start >= SUITE_TIMEOUT:
             print(f"[TEST] FAIL {label} (Global suite timeout exceeded)", flush=True)
             results.append({
@@ -400,7 +371,7 @@ def main():
             })
             continue
 
-        res_dict = run_scenario(label, is_uefi=is_uefi, res=res, iso_path=iso, virtio=virtio)
+        res_dict = run_scenario(label, res=res, iso_path=iso, virtio=virtio)
         results.append(res_dict)
 
     total_suite_duration = time.time() - suite_start

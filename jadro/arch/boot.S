@@ -4,7 +4,7 @@
  * Wejscie Multiboot2 i bezpieczne przejscie z 32-bit protected mode
  * do x86_64 Long Mode.
  *
- * GRUB przekazuje:
+ * Program rozruchowy Multiboot2 przekazuje:
  *   EAX = 0x36D76289
  *   EBX = fizyczny adres struktury informacji Multiboot2
  *
@@ -386,7 +386,7 @@ boot_map_2m_loop:
     /* ---------------------------------------------------------------------
      * CR0.WP + CR0.PG
      *
-     * CR0.PE zostalo juz ustawione przez GRUB.
+     * CR0.PE zostalo juz ustawione przez program rozruchowy.
      * ------------------------------------------------------------------ */
 
     movl %cr0, %eax

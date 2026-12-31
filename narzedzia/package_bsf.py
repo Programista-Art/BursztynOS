@@ -6,6 +6,7 @@ the matching /czcionki/<dir> and announced as a Multiboot2 module labelled
 bsf/<name> (the kernel routes it by extension, bsf/bootstrap.inc)."""
 import pathlib,sys,shutil,re,os
 from bsf_release_assets import assets
+from inwentarz_modulow import INWENTARZ
 root=pathlib.Path(__file__).resolve().parents[1]
 stage=pathlib.Path(sys.argv[1])
 FONT={'.ttf':'ttf','.otf':'otf','.ttc':'ttc','.otc':'otc'}
@@ -32,7 +33,7 @@ for p in fonts+notices:
     shutil.copy2(p,target/p.name)
 settings=pathlib.Path(os.environ.get('BURSZTYN_SETTINGS_BINARY',str(root/'ustawienia.bin')))
 shutil.copy2(settings,stage/'boot/ustawienia.bur')
-cfg=stage/'boot/grub/grub.cfg';s=cfg.read_text();s=re.sub(r'^.*module2 /boot/ustawienia.bur.*\n','',s,flags=re.M);s=re.sub(r'^.*module2 /czcionki/(ttf|otf|ttc|otc)/.*\n','',s,flags=re.M)
+cfg=stage/INWENTARZ;s=cfg.read_text();s=re.sub(r'^.*module2 /boot/ustawienia.bur.*\n','',s,flags=re.M);s=re.sub(r'^.*module2 /czcionki/(ttf|otf|ttc|otc)/.*\n','',s,flags=re.M)
 staged=sorted((p for d in FONT.values() if (stage/'czcionki'/d).exists() for p in (stage/'czcionki'/d).iterdir() if p.is_file()),key=lambda p:p.name)
 modules='    module2 /boot/ustawienia.bur bsf-settings\n'+''.join('    module2 /czcionki/'+p.parent.name+'/'+p.name+' bsf/'+p.name+'\n' for p in staged)
 s=re.sub(r'(?m)^([ \t]*)boot\s*$',lambda m:modules+m.group(1)+'boot',s);cfg.write_text(s)

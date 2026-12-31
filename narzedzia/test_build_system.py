@@ -318,13 +318,13 @@ class DevIsoAuditWrapperTests(unittest.TestCase):
 
 
 class MakefileSeparationTests(unittest.TestCase):
-    def test_dev_targets_do_not_depend_on_production_iso(self):
-        for target in ('iso-dev', 'run-dev', 'runuefi-dev'):
+    def test_every_iso_target_uses_the_single_bpr_pipeline(self):
+        for target, akcja in (('iso', 'buduj'), ('iso-dev', 'buduj'), ('uefi', 'buduj'), ('iso-brb-live', 'buduj'),
+                              ('runuefi', 'uruchom'), ('runuefi-dev', 'uruchom'), ('runuefi-brb', 'uruchom')):
             out = subprocess.check_output(['make', '-n', target], cwd=ROOT, text=True)
+            # Jeden potok: kazda nazwa celu to jedno wywolanie dev_workflow.py.
+            self.assertEqual(out.count('narzedzia/brb/dev_workflow.py ' + akcja), 1, out)
             self.assertNotIn('BursztynOS.iso', out, f'{target} unexpectedly referenced BursztynOS.iso')
-            self.assertIn('BursztynOS-dev.iso', out)
-            self.assertIn('release-inventory-dev.json', out)
-            self.assertNotIn('release-inventory.json', out)
 
 
 if __name__ == '__main__':

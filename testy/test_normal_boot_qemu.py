@@ -40,6 +40,8 @@ import subprocess
 import threading
 import queue
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import oprogramowanie_uefi  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -142,9 +144,9 @@ def file_sha256(path):
     return h.hexdigest()
 
 def main():
-    iso = ROOT / "BursztynOS.iso"
+    iso = ROOT / "BursztynOS-BRB-Live-DEV.iso"
     if not iso.exists():
-        print("[INFO] Budowanie BursztynOS.iso...")
+        print("[INFO] Budowanie BursztynOS-BRB-Live-DEV.iso...")
         subprocess.run(["make", "iso"], cwd=str(ROOT), check=True)
 
     disk = ROOT / "wirtualny_dysk.img"
@@ -197,6 +199,7 @@ def main():
         "-display", "none",
         "-serial", "stdio",
         "-boot", "order=d,strict=on",
+        *oprogramowanie_uefi(),
         "-cdrom", str(iso),
         "-qmp", f"unix:{qmp_sock},server,nowait"
     ]

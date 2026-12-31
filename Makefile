@@ -2,27 +2,22 @@ HOST_CC ?= gcc-13
 HOST_CXX ?= g++-13
 # ============================================================================
 # Bursztyn OS - Makefile
-# x86_64, BIOS/GRUB Multiboot2 + UEFI/OVMF/GRUB Multiboot2
+# x86_64, UEFI; program rozruchowy: BPR (Bursztynowy Program Rozruchowy, rozruch/brb)
 #
 # Najwazniejsze cele:
 #
 #   make / make all     - buduje kernel (domyslnie GCC/G++ 13)
-#   make iso            - buduje produkcyjne hybrydowe ISO GRUB (BursztynOS.iso, scisly audyt)
-#   make iso-dev        - buduje deweloperskie hybrydowe ISO GRUB (BursztynOS-dev.iso)
-#   make bios           - alias do budowania ISO dla uruchomienia BIOS
-#   make uefi           - alias do budowania ISO dla uruchomienia UEFI
-#   make run            - QEMU BIOS + VirtIO Full (domyslnie, ISO produkcyjne)
-#   make run-dev        - QEMU BIOS + VirtIO Full (ISO deweloperskie + osobny dysk dev)
-#   make runuefi        - QEMU UEFI/OVMF + VirtIO Full (domyslnie, ISO produkcyjne)
-#   make runuefi-dev    - QEMU UEFI/OVMF + VirtIO Full (ISO deweloperskie + osobny dysk dev)
-#   make run-legacy     - QEMU BIOS bez VirtIO (AHCI/E1000/STD VGA/PS2)
-#   make runuefi-legacy - QEMU UEFI bez VirtIO (AHCI/E1000/GOP-STD VGA/PS2)
+#   make iso            - buduje ISO Live z BPR: BursztynOS-BRB-Live-DEV.iso (to samo co make iso-brb-live)
+#   make runuefi        - buduje i uruchamia to ISO w QEMU: KVM, OVMF, bez dysku (to samo co make runuefi-brb)
+#   make runuefi-virtio - to samo ISO, pelny zestaw VirtIO i dysk $(VIRTUAL_DISK)
+#   make runuefi-legacy - to samo ISO bez VirtIO (AHCI/E1000/GOP-STD VGA/PS2) i dysk $(VIRTUAL_DISK)
+#   make run-installed  - system zainstalowany na $(VIRTUAL_DISK), bez ISO
 #   make test / test-smoke / test-security / test-regression / test-nightly
 #                       - lokalna weryfikacja (bez GitHuba; docs/12_lokalna_weryfikacja.md)
 #   make test-local-suite MODE=smoke|security|regression|nightly
 #
-# Ten sam kernel Multiboot2 jest ladowany przez GRUB zarowno po starcie
-# legacy BIOS, jak i po starcie GRUB-a z firmware UEFI.
+# Wymagane jest UEFI. BPR nie ma wersji dla Legacy BIOS, wiec dawne cele BIOS koncza sie komunikatem i bledem.
+# Budowa nie uzywa GRUB (pilnuje tego make test-bez-grub). Opis: docs/brb/bpr-grub-decommission.md
 # ============================================================================
 
 .DELETE_ON_ERROR:
@@ -52,48 +47,31 @@ TOOLCHAIN_CONFIG := .build-config/toolchain
 QEMU     ?= qemu-system-x86_64
 QEMU_IMG ?= qemu-img
 
-GRUB_MKRESCUE ?= grub-mkrescue
-GRUB_FILE     ?= grub-file
-XORRISO       ?= xorriso
+XORRISO  ?= xorriso
 
 # ============================================================================
 # 2. PLIKI / OBRAZY
 # ============================================================================
 
 KERNEL := system_operacyjny.bin
-ISO    := BursztynOS.iso
-ISO_DEV := BursztynOS-dev.iso
-ISO8K  := BursztynOS_8k.iso
-RELEASE_AUDIT_REPORT := .release-private/release-inventory.json
-DEV_AUDIT_REPORT     := .release-private/release-inventory-dev.json
+# Jedyny obraz ISO; buduje go i publikuje narzedzia/brb/dev_workflow.py.
+ISO    := BursztynOS-BRB-Live-DEV.iso
 TAPETY_PAK := tapety.pak
 TAPETY_DIR ?= obrazy/tapety
 BURSZTYN_TAPETA_DOMYSLNA ?=
 TAPETY_SOURCES_MANIFEST := .tapety-sources.manifest
-TAPETY_ISO_CHECK := .tapety-iso-check.pak
-GRUB_ISO_CHECK := .grub-iso-check.cfg
 
-ISO_DIR     := isodir
-ISO8K_DIR   := isodir_8k
-GRUB_CFG    := $(ISO_DIR)/boot/grub/grub.cfg
-GRUB8K_CFG  := $(ISO8K_DIR)/boot/grub/grub.cfg
+# Drzewo plikow ISO dla testow hosta (make drzewo-testowe); samo ISO powstaje w drzewie BRB_DEV_DRZEWO.
+ISO_DIR := isodir
+INWENTARZ_ISO := $(ISO_DIR)/boot/moduly.cfg
+BRB_DEV_DRZEWO := .brb-build/local-brb-dev/workflow/budowa
 VIRTUAL_DISK ?= $(if $(VIRTUALDISK),$(if $(wildcard $(VIRTUALDISK)),$(VIRTUALDISK),$(if $(wildcard $(subst wirtualnydysk,wirtualny_dysk,$(VIRTUALDISK))),$(subst wirtualnydysk,wirtualny_dysk,$(VIRTUALDISK)),$(VIRTUALDISK))),wirtualny_dysk.img)
-ifneq ($(filter command line environment override,$(origin VIRTUAL_DISK)),)
-DEV_VIRTUAL_DISK ?= $(VIRTUAL_DISK)
-else ifneq ($(strip $(VIRTUALDISK)),)
-DEV_VIRTUAL_DISK ?= $(VIRTUAL_DISK)
-else
-DEV_VIRTUAL_DISK ?= wirtualny_dysk_dev.img
-endif
 
-CI_TEST_DIR := .isodir_ci_test
+# ISO testow QEMU: jadro z biezacego drzewa i BPR w wariancie diagnostycznym (narzedzia/brb/iso_testowe.py).
 CI_TEST_ISO := .bursztyn_ci_test.iso
-CI_BLK_DIR  := .isodir_ci_blk_destructive
 CI_BLK_DESTRUCTIVE_ISO := .bursztyn_ci_blk_destructive.iso
-CI_DEST_ONLY_DIR := .isodir_ci_dest_only
 CI_DESTRUCTIVE_ONLY_ISO := .bursztyn_ci_destructive_only.iso
-
-LARGE_TEST_BMP ?= $(firstword $(wildcard obrazy/test8k.bmp) $(wildcard obrazy/2test.bmp) obrazy/test8k.bmp)
+ISO_TESTOWE := .bursztyn_testowe.iso
 
 # ============================================================================
 # 3. OVMF / UEFI
@@ -106,11 +84,11 @@ LARGE_TEST_BMP ?= $(firstword $(wildcard obrazy/test8k.bmp) $(wildcard obrazy/2t
 #
 # Sciezki mozna zawsze nadpisac:
 #
-#   make runuefi OVMF_MONO=/moja/sciezka/OVMF.fd
+#   make runuefi-virtio OVMF_MONO=/moja/sciezka/OVMF.fd
 #
 # albo:
 #
-#   make runuefi OVMF_CODE=/.../OVMF_CODE.fd OVMF_VARS=/.../OVMF_VARS.fd
+#   make runuefi-virtio OVMF_CODE=/.../OVMF_CODE.fd OVMF_VARS=/.../OVMF_VARS.fd
 #
 
 OVMF_MONO ?= $(firstword \
@@ -131,7 +109,6 @@ OVMF_VARS ?= $(firstword \
 	$(wildcard /usr/share/edk2/ovmf/OVMF_VARS.fd))
 
 OVMF_VARS_RUNTIME := .bursztyn_ovmf_vars.fd
-OVMF_VARS_RUNTIME_DEV := .bursztyn_ovmf_vars_dev.fd
 
 # ============================================================================
 # 4. FLAGI KOMPILACJI
@@ -690,13 +667,6 @@ all: $(KERNEL) $(TAPETY_PAK)
 
 kernel: $(KERNEL)
 
-#
-# `bios` i `uefi` buduja to samo hybrydowe ISO GRUB.
-# Roznica jest w firmware QEMU podczas uruchamiania.
-#
-bios: iso
-
-uefi: iso
 
 # Compiler-generated header dependencies cover PSF, kernel and embedded Ring3.
 BURSZTYNDIAGVIRTIOINPUTINIT ?= 0
@@ -1356,27 +1326,12 @@ $(KERNEL): $(OBJS) jadro/arch/linker.ld $(GRANICA_LD) jadro/mm/pamiec.h narzedzi
 # ============================================================================
 
 check-kernel: $(KERNEL)
-	@if command -v $(GRUB_FILE) >/dev/null 2>&1; then \
-		if $(GRUB_FILE) --is-x86-multiboot2 $(KERNEL); then \
-			echo "[OK] $(KERNEL) jest poprawnym obrazem Multiboot2."; \
-		else \
-			echo "[BLAD] GRUB nie rozpoznaje $(KERNEL) jako Multiboot2."; \
-			exit 1; \
-		fi; \
-	else \
-		echo "[UWAGA] Brak grub-file - pomijam dodatkowa walidacje Multiboot2."; \
-	fi
+	@$(PYTHON) narzedzia/sprawdz_multiboot2.py $(KERNEL)
 
 # ============================================================================
-# 20. ISO GRUB - STANDARD (BEZ MODULU 8K) + DEVELOPERSKIE ISO8K
+# 20. ISO
 # ============================================================================
 
-#
-# Standardowe i jedyne kanoniczne ISO (BursztynOS.iso)
-# Zawiera dwa wpisy GRUB:
-# 1. Bursztyn OS (domyslny, czysty start bez autostartu testow)
-# 2. Bursztyn OS - testy automatyczne (multiboot2 bursztyn.test=automated)
-#
 # Zdjecia galerii (dane/zdjecia, nazwy moga zawierac spacje): odcisk listy plikow zamiast wildcard.
 GALERIA_STAMP := .galeria.stamp
 .PHONY: FORCE
@@ -1391,68 +1346,6 @@ export MUZYKA_W_ISO
 MUZYKA_STAMP := .muzyka.stamp
 $(MUZYKA_STAMP): FORCE narzedzia/package_muzyka.py narzedzia/package_galeria.py
 	@$(PYTHON) narzedzia/package_muzyka.py --stamp $@
-
-$(GRUB_CFG): narzedzia/package_release_kernel.py narzedzia/package_release_notices.py $(KERNEL) ustawienia_blob.o $(TAPETY_PAK) .installer-build/BOOTX64.EFI Makefile narzedzia/package_bsf.py narzedzia/package_support.py narzedzia/package_power_icons.py narzedzia/package_galeria.py $(GALERIA_STAMP) narzedzia/package_muzyka.py $(MUZYKA_STAMP) $(wildcard ikonki/przycisk*.png) $(wildcard dane/sponsorze/*.txt) dane/programisci/programisci.txt dane/testerzy/testerzy.txt czcionki/ttf czcionki/otf $(shell $(PYTHON) -c 'from pathlib import Path; from narzedzia.bsf_release_assets import assets; print(" ".join(str(p) for p in assets(Path("."))))')
-	@rm -rf $(ISO_DIR)
-	@mkdir -p $(ISO_DIR)/boot/grub
-	$(PYTHON) narzedzia/package_release_kernel.py $(KERNEL) $(ISO_DIR)/boot/system_operacyjny.bin $(OBJCOPY)
-	$(PYTHON) narzedzia/package_release_notices.py $(ISO_DIR)
-	@echo "[ISO] Kopiuje $(TAPETY_PAK) jako /boot/tapety.pak (modul Multiboot2)."
-	@cp $(TAPETY_PAK) $(ISO_DIR)/boot/tapety.pak
-	@mkdir -p $(ISO_DIR)/boot/installer
-	@cp .installer-build/BOOTX64.EFI $(ISO_DIR)/boot/installer/BOOTX64.EFI
-	@printf '%s\n' \
-		'set timeout=3' \
-		'set default=0' \
-		'' \
-		'menuentry "Bursztyn OS" {' \
-		'    insmod all_video' \
-		'    set gfxmode=1280x720x32' \
-		'    set gfxpayload=keep' \
-		'    multiboot2 /boot/system_operacyjny.bin bursztyn.refresh=$(BURSZTYN_REFRESH_HZ) bursztyn.video=$(BURSZTYN_VIDEO_MODE)' \
-		'    module2 /boot/tapety.pak tapety.pak' \
-		'    boot' \
-		'}' \
-		'' \
-		'menuentry "Bursztyn OS - testy automatyczne" {' \
-		'    insmod all_video' \
-		'    set gfxmode=1280x720x32' \
-		'    set gfxpayload=keep' \
-		'    multiboot2 /boot/system_operacyjny.bin bursztyn.test=automated bursztyn.refresh=$(BURSZTYN_REFRESH_HZ) bursztyn.video=$(BURSZTYN_VIDEO_MODE)' \
-		'    module2 /boot/tapety.pak tapety.pak' \
-		'    boot' \
-		'}' \
-		'menuentry "Bursztyn OS - testy automatyczne (niszczacy test dysku)" {' \
-		'    insmod all_video' \
-		'    set gfxmode=1280x720x32' \
-		'    set gfxpayload=keep' \
-		'    multiboot2 /boot/system_operacyjny.bin bursztyn.test=automated bursztyn.test.diskdestructive=1 bursztyn.refresh=$(BURSZTYN_REFRESH_HZ) bursztyn.video=$(BURSZTYN_VIDEO_MODE)' \
-		'    module2 /boot/tapety.pak tapety.pak' \
-		'    boot' \
-		'}' \
-		'menuentry "Bursztyn OS Instalator" {' \
-		'    insmod all_video' \
-		'    set gfxmode=1280x720x32' \
-		'    set gfxpayload=keep' \
-		'    echo "Ladowanie jadra..."' \
-		'    multiboot2 /boot/system_operacyjny.bin bursztyn.install=1 bursztyn.refresh=$(BURSZTYN_REFRESH_HZ) bursztyn.video=$(BURSZTYN_VIDEO_MODE)' \
-		'    echo "Ladowanie zasobow instalatora..."' \
-		'    module2 /boot/tapety.pak tapety.pak' \
-		'    module2 /boot/installer/BOOTX64.EFI installer.efi' \
-		'    module2 /boot/system_operacyjny.bin installer.kernel' \
-		'    echo "Uruchamianie instalatora..."' \
-		'    boot' \
-		'}' \
-		> $(GRUB_CFG)
-	$(PYTHON) narzedzia/package_bsf.py $(ISO_DIR)
-	$(PYTHON) narzedzia/package_support.py $(ISO_DIR)
-	$(PYTHON) narzedzia/package_power_icons.py $(ISO_DIR)
-	$(PYTHON) narzedzia/package_galeria.py $(ISO_DIR)
-	$(PYTHON) narzedzia/package_muzyka.py $(ISO_DIR)
-
-.installer-build/BOOTX64.EFI: narzedzia/instalator/grub-embedded.cfg Makefile
-	@mkdir -p .installer-build
-	grub-mkstandalone -O x86_64-efi --locales="" --fonts="" --modules="part_gpt fat loadenv test normal multiboot2 configfile search search_fs_file all_video gfxterm" -o $@ "boot/grub/grub.cfg=$<"
 
 .PHONY: test-network-device test-e1000-qemu test-virtio-pci test-virtio-qemu test-virtio-blk-qemu test-virtio-net-qemu test-virtio-gpu-qemu test-virtio-input-qemu test-normal-boot test-diff-boot installer-unit-test installer-test run-installer test-aktualizacje test-rozruch test-aktualizacje-gui test-bur-loader test-aktualizacja-qemu test-rozruch-qemu test-ota audit-stos-jadra test-stos-jadra test-wspolbieznosc test-guard-page test-16k-bws84 test-motywy test-motywy-unit test-motywy-gui test-motywy-qemu test-notatnik-gui test-kalkulator-gui test-przegladarka-gui test-bursztyn-ui-polecenia test-kontrolki4 test-kontrolki4-qemu
 
@@ -1503,7 +1396,7 @@ test-virtio-input-qemu: $(CI_TEST_ISO)
 test-normal-boot: iso
 	$(PYTHON) testy/test_normal_boot_qemu.py
 
-test-diff-boot: iso
+test-diff-boot: all $(TAPETY_PAK)
 	$(PYTHON) testy/test_diff_boot.py
 
 test-kontrolki4:
@@ -1539,10 +1432,8 @@ test-przegladarka-gui: przegladarka_blob.o husarz_worker_blob.o
 test-motywy: test-motywy-unit test-motywy-gui test-notatnik-gui test-kalkulator-gui
 
 test-motywy-qemu: $(CI_TEST_ISO) prepare-disk
-	$(PYTHON) testy/test_motywy_qemu.py
+	$(PYTHON) narzedzia/test_motywy_qemu.py
 
-test-16k-bws84:
-	$(PYTHON) narzedzia/aktualizacje/test_16k_bws84_irq.py
 test-bur-loader:
 	$(PYTHON) testy/test_bur_loader.py
 test-aktualizacje:
@@ -1551,11 +1442,18 @@ test-rozruch:
 	$(PYTHON) narzedzia/aktualizacje/test_rozruch.py
 test-aktualizacje-gui:
 	$(PYTHON) narzedzia/aktualizacje/test_gui_aktualizacje.py
-test-aktualizacja-qemu: iso
-	$(PYTHON) narzedzia/aktualizacje/qemu_aktualizacja_test.py $(QEMU_TEST_ARGS)
-test-rozruch-qemu: test-aktualizacja-qemu
-test-ota: test-bur-loader test-aktualizacje test-rozruch test-aktualizacje-gui test-aktualizacja-qemu
-test-guard-page: iso
+# Te proby dotyczyly instalacji z GRUB, ktorej system juz nie tworzy ani nie aktualizuje. Skrypty zostaja jako historia.
+.PHONY: test-aktualizacja-qemu test-rozruch-qemu test-16k-bws84
+test-aktualizacja-qemu test-rozruch-qemu test-16k-bws84:
+	@echo "[HISTORYCZNY] make $@: proba dotyczyla instalacji z GRUB, ktorej system juz nie obsluguje." >&2
+	@echo "              Aktualizacje A/B: make test-ota-s1-host i make test-bpr-ab-host." >&2
+	@exit 2
+test-ota: test-bur-loader test-aktualizacje test-rozruch test-aktualizacje-gui test-ota-s1-host test-bpr-ab-host
+# Bez QEMU i bez budowy; audyt ISO tylko wtedy, gdy make iso juz je utworzylo.
+.PHONY: test-bez-grub
+test-bez-grub:
+	$(PYTHON) testy/test_brak_grub_produkcja.py --iso $(ISO)
+test-guard-page: all $(TAPETY_PAK)
 	$(PYTHON) testy/test_guard_page.py
 # Audyt ramek stosu jadra: celowo NIE jest czescia normalnego `make`, poniewaz
 # wymaga czystej diagnostycznej przebudowy wszystkich obiektow jadra.
@@ -1575,9 +1473,9 @@ installer-unit-test:
 	@mkdir -p .installertest
 	$(HOST_CXX) -std=c++17 -O1 -g -Wall -Wextra $(HOST_INCLUDES) -DBURSZTYN_PSF_HOST_TEST -fsanitize=address,undefined narzedzia/instalator/test_storage.cpp jadro/fs/storage_format.cpp jadro/fs/psf.cpp -o .installertest/test-storage
 	ASAN_OPTIONS=detect_leaks=0 .installertest/test-storage
-installer-test: iso installer-unit-test
+installer-test: drzewo-testowe installer-unit-test bsf-installer-observer
 	$(PYTHON) narzedzia/instalator/qemu_install.py test
-run-installer: iso
+run-installer: drzewo-testowe
 	$(PYTHON) narzedzia/instalator/qemu_install.py run
 
 instalator_tmp.o: programy/instalator/instalator.cpp jadro/gui/instalator_format.h $(wildcard bursztyn_ui/*.h)
@@ -1588,135 +1486,29 @@ instalator_blob.o: instalator_tmp.o bursztyn_gui.o programy/instalator/instalato
 	$(PYTHON) narzedzia/kompresuj_blob.py instalator.bin instalator.bin.bz
 	$(LD) -r -b binary instalator.bin.bz -o $@
 
-define BUILD_AND_VERIFY_ISO_COMMON
-	$(GRUB_MKRESCUE) -o $@ $(ISO_DIR) --xorriso=$(XORRISO)
-	$(PYTHON) narzedzia/verify_bsf_iso.py $@
-	$(PYTHON) narzedzia/sprawdz_zaufanie_tozsamosci.py --kernel $(KERNEL) --iso $@
-	@cmp -s $(TAPETY_PAK) $(ISO_DIR)/boot/tapety.pak || { echo "[TAPETY BUILD] BLAD: staging ISO nie jest identyczny z $(TAPETY_PAK)"; exit 1; }
-	@rm -f $(TAPETY_ISO_CHECK)
-	@$(XORRISO) -osirrox on -indev $@ -extract /boot/tapety.pak $(TAPETY_ISO_CHECK) >/dev/null 2>&1
-	@cmp -s $(TAPETY_PAK) $(TAPETY_ISO_CHECK) || { echo "[TAPETY BUILD] BLAD: pakiet w ISO nie jest identyczny z $(TAPETY_PAK)"; exit 1; }
-	@rm -f $(GRUB_ISO_CHECK)
-	@$(XORRISO) -osirrox on -indev $@ -extract /boot/grub/grub.cfg $(GRUB_ISO_CHECK) >/dev/null 2>&1
-	@cmp -s $(GRUB_CFG) $(GRUB_ISO_CHECK) || { echo "[TAPETY BUILD] BLAD: grub.cfg w ISO nie jest identyczny ze stagingiem"; exit 1; }
-	@echo "[TAPETY BUILD] SHA256 host/staged/ISO:"
-	@sha256sum $(TAPETY_PAK) $(ISO_DIR)/boot/tapety.pak $(TAPETY_ISO_CHECK)
-	@echo "[TAPETY BUILD] Wpisy GRUB Multiboot2:"
-	@grep -E 'multiboot2|module2.*tapety\.pak' $(GRUB_ISO_CHECK)
-	@rm -f $(TAPETY_ISO_CHECK) $(GRUB_ISO_CHECK)
-endef
+# Jeden obraz i jedna implementacja: narzedzia/brb/dev_workflow.py (cel iso-brb-live na koncu pliku).
+.PHONY: iso iso-dev uefi drzewo-testowe iso-testowe
+iso iso-dev uefi: iso-brb-live
 
-$(ISO): check-kernel $(KERNEL) $(TAPETY_PAK) $(GRUB_CFG) narzedzia/verifyreleasemetadata.py
-	$(BUILD_AND_VERIFY_ISO_COMMON)
-	$(PYTHON) narzedzia/verifyreleasemetadata.py $@ --output $(RELEASE_AUDIT_REPORT)
+# Te same pliki, ktore trafily do ISO, jako katalog $(ISO_DIR): wejscie test-instalacja-host, test-instalator-* i testow QEMU.
+drzewo-testowe: iso
+	cd $(BRB_DEV_DRZEWO) && MUZYKA_W_ISO=0 $(PYTHON) narzedzia/brb/zbuduj_iso_brb6.py --brb .brb-build/uefi/brb-x64.efi \
+		--jadro lokalne/system_operacyjny.bin --tapety tapety.pak --tylko-staging $(abspath $(ISO_DIR))
 
-iso: $(ISO)
-
-$(ISO_DEV): check-kernel $(KERNEL) $(TAPETY_PAK) $(GRUB_CFG) narzedzia/verifyreleasemetadata.py narzedzia/verify_dev_iso_audit.py
-	$(BUILD_AND_VERIFY_ISO_COMMON)
-	$(PYTHON) narzedzia/verify_dev_iso_audit.py --iso $@ --report $(DEV_AUDIT_REPORT) --audit-script narzedzia/verifyreleasemetadata.py
-
-iso-dev: $(ISO_DEV)
-
-# Tymczasowy artefakt developerski/CI sluzacy wylacznie do bezobslugowego
-# uruchomienia drugiego wpisu (bursztyn.test=automated) w QEMU bez oczekiwania na menu.
-# Wykorzystuje dokladnie ten sam plik jadra $(KERNEL) co kanoniczny $(ISO).
-$(CI_TEST_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK)
-	@mkdir -p $(CI_TEST_DIR)/boot/grub
-	@cp $(KERNEL) $(CI_TEST_DIR)/boot/
-	@cp $(TAPETY_PAK) $(CI_TEST_DIR)/boot/tapety.pak
-	@printf '%s\n' \
-		'set timeout=0' \
-		'set default=0' \
-		'' \
-		'menuentry "Bursztyn OS - testy automatyczne" {' \
-		'    insmod all_video' \
-		'    set gfxmode=1280x720x32' \
-		'    set gfxpayload=keep' \
-		'    multiboot2 /boot/system_operacyjny.bin bursztyn.test=automated bursztyn.refresh=$(BURSZTYN_REFRESH_HZ) bursztyn.video=$(BURSZTYN_VIDEO_MODE)' \
-		'    module2 /boot/tapety.pak tapety.pak' \
-		'    boot' \
-		'}' \
-		> $(CI_TEST_DIR)/boot/grub/grub.cfg
-	@$(GRUB_MKRESCUE) -o $@ $(CI_TEST_DIR) --xorriso=$(XORRISO) >/dev/null 2>&1
-	@rm -rf $(CI_TEST_DIR)
-
-$(CI_BLK_DESTRUCTIVE_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK)
-	@mkdir -p $(CI_BLK_DIR)/boot/grub
-	@cp $(KERNEL) $(CI_BLK_DIR)/boot/
-	@cp $(TAPETY_PAK) $(CI_BLK_DIR)/boot/tapety.pak
-	@printf '%s\n' \
-		'set timeout=0' \
-		'set default=0' \
-		'' \
-		'menuentry "Bursztyn OS - testy automatyczne (niszczacy test dysku)" {' \
-		'    insmod all_video' \
-		'    set gfxmode=1280x720x32' \
-		'    set gfxpayload=keep' \
-		'    multiboot2 /boot/system_operacyjny.bin bursztyn.test=automated bursztyn.test.diskdestructive=1 bursztyn.refresh=$(BURSZTYN_REFRESH_HZ) bursztyn.video=$(BURSZTYN_VIDEO_MODE)' \
-		'    module2 /boot/tapety.pak tapety.pak' \
-		'    boot' \
-		'}' \
-		> $(CI_BLK_DIR)/boot/grub/grub.cfg
-	@$(GRUB_MKRESCUE) -o $@ $(CI_BLK_DIR) --xorriso=$(XORRISO) >/dev/null 2>&1
-	@rm -rf $(CI_BLK_DIR)
-
-$(CI_DESTRUCTIVE_ONLY_ISO): $(KERNEL) check-kernel $(GRUB_CFG) $(TAPETY_PAK)
-	@mkdir -p $(CI_DEST_ONLY_DIR)/boot/grub
-	@cp $(KERNEL) $(CI_DEST_ONLY_DIR)/boot/
-	@cp $(TAPETY_PAK) $(CI_DEST_ONLY_DIR)/boot/tapety.pak
-	@printf '%s\n' \
-		'set timeout=0' \
-		'set default=0' \
-		'' \
-		'menuentry "Bursztyn OS - flaga niszczaca bez trybu automatycznego" {' \
-		'    insmod all_video' \
-		'    set gfxmode=1280x720x32' \
-		'    set gfxpayload=keep' \
-		'    multiboot2 /boot/system_operacyjny.bin bursztyn.test.diskdestructive=1 bursztyn.refresh=$(BURSZTYN_REFRESH_HZ) bursztyn.video=$(BURSZTYN_VIDEO_MODE)' \
-		'    module2 /boot/tapety.pak tapety.pak' \
-		'    boot' \
-		'}' \
-		> $(CI_DEST_ONLY_DIR)/boot/grub/grub.cfg
-	@$(GRUB_MKRESCUE) -o $@ $(CI_DEST_ONLY_DIR) --xorriso=$(XORRISO) >/dev/null 2>&1
-	@rm -rf $(CI_DEST_ONLY_DIR)
-
-#
-# Developerskie ISO 8K (BursztynOS_8k.iso) - dolacza modul Multiboot2 test8k.bmp oraz tapety.pak
-#
-check-test8k:
-	@if [ ! -f "$(LARGE_TEST_BMP)" ]; then \
-		echo "[BLAD] Brak pliku duzego obrazu testowego: $(LARGE_TEST_BMP)"; \
-		echo "Umiesc obraz BMP pod sciezka obrazy/test8k.bmp (lub obrazy/2test.bmp) albo podaj LARGE_TEST_BMP=..."; \
-		exit 1; \
-	fi
-
-$(GRUB8K_CFG): $(KERNEL) check-test8k $(TAPETY_PAK)
-	@mkdir -p $(ISO8K_DIR)/boot/grub
-	@cp $(KERNEL) $(ISO8K_DIR)/boot/
-	@echo "[ISO-8K] Kopiuje $(LARGE_TEST_BMP) jako /boot/test8k.bmp (modul Multiboot2)."
-	@cp "$(LARGE_TEST_BMP)" $(ISO8K_DIR)/boot/test8k.bmp
-	@echo "[ISO-8K] Kopiuje $(TAPETY_PAK) jako /boot/tapety.pak (modul Multiboot2)."
-	@cp $(TAPETY_PAK) $(ISO8K_DIR)/boot/tapety.pak
-	@printf '%s\n' \
-		'set timeout=0' \
-		'set default=0' \
-		'' \
-		'menuentry "Bursztyn OS (8K Test)" {' \
-		'    insmod all_video' \
-		'    set gfxmode=1280x720x32' \
-		'    set gfxpayload=keep' \
-		'    multiboot2 /boot/system_operacyjny.bin bursztyn.refresh=$(BURSZTYN_REFRESH_HZ) bursztyn.video=$(BURSZTYN_VIDEO_MODE)' \
-		'    module2 /boot/tapety.pak tapety.pak' \
-		'    module2 /boot/test8k.bmp test8k.bmp' \
-		'    boot' \
-		'}' \
-		> $(GRUB8K_CFG)
-
-$(ISO8K): check-kernel check-test8k $(GRUB8K_CFG)
-	$(GRUB_MKRESCUE) -o $@ $(ISO8K_DIR) --xorriso=$(XORRISO)
-
-iso8k: $(ISO8K)
+# ISO testowe uruchamia od razu jeden wpis (bez menu). PARAMETRY: linia polecen jadra. Jadro pochodzi z biezacego drzewa,
+# wiec dzialaja flagi diagnostyczne, np. make iso-testowe BURSZTYN_DIAG_BOOT=1. Nie jest to obraz do instalacji.
+CI_PARAMETRY = bursztyn.refresh=$(BURSZTYN_REFRESH_HZ) bursztyn.video=$(BURSZTYN_VIDEO_MODE)
+PARAMETRY ?= $(CI_PARAMETRY)
+$(CI_TEST_ISO): TEST_PARAMETRY = bursztyn.test=automated $(CI_PARAMETRY)
+$(CI_BLK_DESTRUCTIVE_ISO): TEST_PARAMETRY = bursztyn.test=automated bursztyn.test.diskdestructive=1 $(CI_PARAMETRY)
+$(CI_DESTRUCTIVE_ONLY_ISO): TEST_PARAMETRY = bursztyn.test.diskdestructive=1 $(CI_PARAMETRY)
+$(ISO_TESTOWE): TEST_PARAMETRY = $(PARAMETRY)
+$(ISO_TESTOWE): FORCE
+$(CI_TEST_ISO) $(CI_BLK_DESTRUCTIVE_ISO) $(CI_DESTRUCTIVE_ONLY_ISO) $(ISO_TESTOWE): check-kernel $(KERNEL) $(TAPETY_PAK) \
+		brb-uefi-testowy narzedzia/brb/iso_testowe.py
+	@$(PYTHON) narzedzia/brb/iso_testowe.py --iso $@ --jadro $(KERNEL) --modul $(TAPETY_PAK)=tapety.pak \
+		--parametry '$(TEST_PARAMETRY)'
+iso-testowe: $(ISO_TESTOWE)
 
 # ============================================================================
 # 21. DYSK TESTOWY
@@ -1728,19 +1520,11 @@ $(VIRTUAL_DISK):
 prepare-disk: $(VIRTUAL_DISK)
 	@echo "[QEMU] Dysk przygotowany; bez zapisu zasobow pod surowe LBA."
 
-ifneq ($(DEV_VIRTUAL_DISK),$(VIRTUAL_DISK))
-$(DEV_VIRTUAL_DISK):
-	$(QEMU_IMG) create -f raw $@ 4G
-endif
-
-prepare-disk-dev: $(DEV_VIRTUAL_DISK)
-	@echo "[QEMU] Dysk deweloperski ($(DEV_VIRTUAL_DISK)) przygotowany; bez modyfikacji dysku uzytkownika ($(VIRTUAL_DISK))."
-
 # ============================================================================
 # 22. QEMU - PROFILE URUCHOMIENIOWE
 # ============================================================================
 #
-# Domyslne cele `make run` i `make runuefi` uruchamiaja pelny, aktualny stos
+# Cele `make runuefi-virtio` i `make run-installed` uruchamiaja pelny, aktualny stos
 # VirtIO Bursztyn OS:
 #   - VirtIO-BLK
 #   - VirtIO-NET
@@ -1756,7 +1540,7 @@ prepare-disk-dev: $(DEV_VIRTUAL_DISK)
 #
 # QEMU_DISPLAY_ARGS pozostaje puste domyslnie, aby Makefile nie wymagal GTK.
 # Przydatny wariant developerski:
-#   make runuefi QEMU_DISPLAY_ARGS="-display gtk,zoom-to-fit=off"
+#   make runuefi-virtio QEMU_DISPLAY_ARGS="-display gtk,zoom-to-fit=off"
 #
 
 BURSZTYN_VIDEO_MODE ?= 1280x720
@@ -1877,89 +1661,16 @@ QEMU_USB_HID_ARGS := \
 	-device usb-mouse,id=usbmouse,bus=xhci.0
 
 # ============================================================================
-# 23. RUN - BIOS
+# 23. LEGACY BIOS - NIEOBSLUGIWANY
 # ============================================================================
 
-# Domyslny start BIOS: pelny aktualny profil VirtIO.
-run: iso prepare-disk
-	@echo "[QEMU] Start BIOS / VirtIO Full: GPU+BLK+NET+RNG+INPUT."
-	$(QEMU) \
-		$(QEMU_BASE_ARGS) \
-		$(QEMU_VIRTIO_ARGS) \
-		-boot order=d,menu=on \
-		-cdrom $(ISO)
-
-# Start BIOS (obraz deweloperski + osobny dysk deweloperski; nie zalezy od produkcyjnego iso).
-run-dev: iso-dev prepare-disk-dev
-	@echo "[QEMU] Start BIOS / VirtIO Full (obraz deweloperski: $(ISO_DEV), dysk: $(DEV_VIRTUAL_DISK))."
-	$(QEMU) \
-		$(QEMU_BASE_ARGS) \
-		$(call QEMU_VIRTIO_ARGS_FOR,$(DEV_VIRTUAL_DISK)) \
-		-boot order=d,menu=on \
-		-cdrom $(ISO_DEV)
-
-# Start BIOS bez VirtIO: AHCI + E1000 + STD VGA/Bochs + PS/2.
-run-legacy: iso prepare-disk
-	@echo "[QEMU] Start BIOS bez VirtIO: AHCI + E1000 + STD VGA + PS/2."
-	$(QEMU) \
-		$(QEMU_BASE_ARGS) \
-		$(QEMU_LEGACY_ARGS) \
-		-boot order=d,menu=on \
-		-cdrom $(ISO)
-
-run8k: iso8k prepare-disk
-	$(QEMU) \
-		$(QEMU_BASE_ARGS) \
-		$(QEMU_VIRTIO_ARGS) \
-		-boot order=d,menu=on \
-		-cdrom $(ISO8K)
-
-run-test: $(CI_TEST_ISO) prepare-disk
-	$(QEMU) \
-		$(QEMU_BASE_ARGS) \
-		$(QEMU_VIRTIO_ARGS) \
-		-boot order=d,menu=on \
-		-cdrom $(CI_TEST_ISO)
-
-run-geom-trace: prepare-disk
-	@echo "[QEMU] UWAGA: zmiana flag kompilacji wymaga przebudowy obiektow."
-	$(MAKE) clean
-	$(MAKE) BURSZTYN_DIAG_GEOM_TRACE=1 run
-
-# Testy fallbacku USB korzystaja z profilu bez VirtIO-INPUT.
-runusb: iso prepare-disk
-	$(QEMU) \
-		$(QEMU_BASE_ARGS) \
-		$(QEMU_LEGACY_ARGS) \
-		-device qemu-xhci,id=xhci \
-		-boot order=d,menu=on \
-		-cdrom $(ISO)
-
-runusbkbd: iso prepare-disk
-	$(QEMU) \
-		$(QEMU_BASE_ARGS) \
-		$(QEMU_LEGACY_ARGS) \
-		-device qemu-xhci,id=xhci \
-		-device usb-kbd,id=usbkbd,bus=xhci.0 \
-		-boot order=d,menu=on \
-		-cdrom $(ISO)
-
-runusbmouse: iso prepare-disk
-	$(QEMU) \
-		$(QEMU_BASE_ARGS) \
-		$(QEMU_LEGACY_ARGS) \
-		-device qemu-xhci,id=xhci \
-		-device usb-mouse,id=usbmouse,bus=xhci.0 \
-		-boot order=d,menu=on \
-		-cdrom $(ISO)
-
-runusbhid: iso prepare-disk
-	$(QEMU) \
-		$(QEMU_BASE_ARGS) \
-		$(QEMU_LEGACY_ARGS) \
-		$(QEMU_USB_HID_ARGS) \
-		-boot order=d,menu=on \
-		-cdrom $(ISO)
+BIOS_CELE := bios run run-dev run-legacy run8k run-test run-geom-trace runusb runusbkbd runusbmouse runusbhid
+.PHONY: $(BIOS_CELE)
+$(BIOS_CELE):
+	@echo "[BLAD] make $@: Bursztyn OS wymaga UEFI. Program rozruchowy BPR nie ma wersji dla Legacy BIOS." >&2
+	@echo "       Uzyj: make runuefi (ISO Live), make runuefi-virtio (ISO i dysk) albo make run-installed." >&2
+	@echo "       Szczegoly: docs/brb/bpr-grub-decommission.md" >&2
+	@exit 2
 
 # ============================================================================
 # 24. RUNUEFI - UEFI / OVMF
@@ -1978,34 +1689,27 @@ check-ovmf:
 		exit 1; \
 	fi
 
-# Domyslny start UEFI: pelny aktualny profil VirtIO.
-QEMU_UEFI_FIRMWARE_ARGS_FOR = $(if $(strip $(OVMF_MONO)),-bios "$(OVMF_MONO)",-drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=pflash,format=raw,file="$(1)")
-QEMU_UEFI_FIRMWARE_ARGS = $(call QEMU_UEFI_FIRMWARE_ARGS_FOR,$(OVMF_VARS_RUNTIME))
-RUNUEFI_ISO ?= $(ISO)
-RUNUEFI_DEV_ISO ?= $(ISO_DEV)
-QEMU_RUNUEFI_ARGS = $(QEMU_UEFI_FIRMWARE_ARGS) $(QEMU_BASE_ARGS) $(QEMU_VIRTIO_ARGS) -boot order=d,menu=on -cdrom $(RUNUEFI_ISO)
-QEMU_RUNUEFI_DEV_ARGS = $(call QEMU_UEFI_FIRMWARE_ARGS_FOR,$(OVMF_VARS_RUNTIME_DEV)) $(QEMU_BASE_ARGS) $(call QEMU_VIRTIO_ARGS_FOR,$(DEV_VIRTUAL_DISK)) -boot order=d,menu=on -cdrom $(RUNUEFI_DEV_ISO)
-runuefi: uefi prepare-disk check-ovmf
+QEMU_UEFI_FIRMWARE_ARGS = $(if $(strip $(OVMF_MONO)),-bios "$(OVMF_MONO)",-drive if=pflash,format=raw,readonly=on,file="$(OVMF_CODE)" -drive if=pflash,format=raw,file="$(OVMF_VARS_RUNTIME)")
+QEMU_RUNUEFI_ARGS = $(QEMU_UEFI_FIRMWARE_ARGS) $(QEMU_BASE_ARGS) $(QEMU_VIRTIO_ARGS) -boot order=d,menu=on -cdrom $(ISO)
+.PHONY: runuefi runuefi-dev runuefi-argv runuefi-virtio runuefi-virtio-argv runuefi-virtio-audit
+# Zwykly start: to samo co runuefi-brb (KVM, bez dysku; RAM, SIEC, DZWIEK, INTERFEJS).
+runuefi runuefi-dev: runuefi-brb
+runuefi-argv: runuefi-brb-argv
+
+# ISO Live z pelnym zestawem VirtIO i dyskiem $(VIRTUAL_DISK), np. do instalacji systemu.
+runuefi-virtio: iso prepare-disk check-ovmf
 	@if [ -z "$(OVMF_MONO)" ]; then cp "$(OVMF_VARS)" "$(OVMF_VARS_RUNTIME)"; fi
 	@$(PYTHON) narzedzia/qemu_launcher_audit.py -- $(QEMU) $(QEMU_RUNUEFI_ARGS)
 	$(QEMU) $(QEMU_RUNUEFI_ARGS)
 
-# Start UEFI/OVMF (obraz deweloperski + osobny dysk deweloperski; nie zalezy od produkcyjnego iso).
-runuefi-dev: iso-dev prepare-disk-dev check-ovmf
-	@if [ -z "$(OVMF_MONO)" ]; then cp "$(OVMF_VARS)" "$(OVMF_VARS_RUNTIME_DEV)"; fi
-	@echo "[QEMU] Start UEFI/OVMF / VirtIO Full (obraz deweloperski: $(RUNUEFI_DEV_ISO), dysk: $(DEV_VIRTUAL_DISK))."
-	@$(PYTHON) narzedzia/qemu_launcher_audit.py -- $(QEMU) $(QEMU_RUNUEFI_DEV_ARGS)
-	$(QEMU) $(QEMU_RUNUEFI_DEV_ARGS)
-
 # These targets have no build/disk/firmware-copy prerequisites and never boot a VM.
-.PHONY: runuefi-argv runuefi-audit
-runuefi-argv:
+runuefi-virtio-argv:
 	@$(PYTHON) narzedzia/qemu_launcher_audit.py -- $(QEMU) $(QEMU_RUNUEFI_ARGS)
-runuefi-audit:
+runuefi-virtio-audit:
 	@$(PYTHON) narzedzia/qemu_launcher_audit.py --probe -- $(QEMU) $(QEMU_RUNUEFI_ARGS)
 
 # UEFI bez VirtIO: AHCI + E1000 + GOP/STD VGA + PS/2.
-runuefi-legacy: uefi prepare-disk check-ovmf
+runuefi-legacy: iso prepare-disk check-ovmf
 	@if [ -n "$(OVMF_MONO)" ]; then \
 		echo "[QEMU] Start UEFI/OVMF bez VirtIO (-bios)."; \
 		exec $(QEMU) \
@@ -2074,7 +1778,7 @@ check-tools: check-toolchain
 	@set -e; \
 	for narzedzie in \
 		$(CC) $(CXX) $(HOST_CC) $(HOST_CXX) $(LD) $(OBJCOPY) \
-		$(QEMU) $(QEMU_IMG) $(GRUB_MKRESCUE) $(XORRISO); \
+		$(QEMU) $(QEMU_IMG) $(XORRISO) mkfs.fat fsck.fat mcopy mmd; \
 	do \
 		if ! command -v $$narzedzie >/dev/null 2>&1; then \
 			echo "[BRAK] $$narzedzie"; \
@@ -2089,10 +1793,10 @@ check-tools: check-toolchain
 
 clean:
 	rm -f *.o *.bin *.elf *.iso .*.iso *.su
-	rm -f tapety.pak tapety.pak.d $(TAPETY_SOURCES_MANIFEST) $(TAPETY_ISO_CHECK) $(GRUB_ISO_CHECK) tapety_manifest.h tapetyzasoby.S tapetyzasoby.d tapety_zasoby.rsp tapety_zasoby.d tapety_zasoby.S tapety_zasoby.o
+	rm -f tapety.pak tapety.pak.d $(TAPETY_SOURCES_MANIFEST) tapety_manifest.h tapetyzasoby.S tapetyzasoby.d tapety_zasoby.rsp tapety_zasoby.d tapety_zasoby.S tapety_zasoby.o
 	rm -f biblioteki/mbedtls/library/*.o biblioteki/mbedtls/library/*.su
-	rm -f $(OVMF_VARS_RUNTIME) $(OVMF_VARS_RUNTIME_DEV)
-	rm -rf $(ISO_DIR) $(ISO8K_DIR) $(CI_TEST_DIR) $(CI_BLK_DIR) $(CI_DEST_ONLY_DIR) .build-config isodir_test
+	rm -f $(OVMF_VARS_RUNTIME)
+	rm -rf $(ISO_DIR) .build-config isodir_test
 
 #
 # Zachowanie starej nazwy `clear`.
@@ -2116,29 +1820,19 @@ rm: distclean
 help:
 	@echo "Bursztyn OS - cele Makefile (domyslny toolchain: GCC/G++ 13):"
 	@echo "  make all       - zbuduj kernel"
-	@echo "  make iso       - zbuduj produkcyjne hybrydowe ISO GRUB (BursztynOS.iso, scisly audyt)"
-	@echo "  make iso-dev   - zbuduj deweloperskie hybrydowe ISO GRUB (BursztynOS-dev.iso)"
-	@echo "  make iso-brb-live [INTERFEJS=auto|grafika|tekst] - lokalne ISO Live BRB: BursztynOS-BRB-Live-DEV.iso w katalogu głównym"
-	@echo "  make runuefi-brb [RAM=1024|2048|4096] [SIEC=1|0] [DZWIEK=auto|1|0] [INTERFEJS=auto|grafika|tekst] - lokalny start BRB"
-	@echo "                   (KVM, OVMF, standard VGA; domyślnie 2048 MiB, sieć włączona, dźwięk gdy host go obsługuje)"
-	@echo "  make runuefi-grub - dotychczasowy start UEFI przez GRUB"
-	@echo "  make runuefi-brb-argv - pokaż polecenie QEMU bez uruchamiania"
-	@echo "  make iso8k     - zbuduj developerskie ISO z modulem 8K BMP (~97 MiB)"
-	@echo "  make bios      - zbuduj ISO do startu BIOS"
-	@echo "  make uefi      - zbuduj ISO do startu UEFI"
-	@echo "  make run       - BIOS + VirtIO Full (ISO produkcyjne)"
-	@echo "  make run-dev   - BIOS + VirtIO Full (ISO deweloperskie + osobny dysk dev)"
-	@echo "  make runuefi   - UEFI/OVMF + VirtIO Full (ISO produkcyjne)"
-	@echo "  make runuefi-dev - UEFI/OVMF + VirtIO Full (ISO deweloperskie + osobny dysk dev)"
-	@echo "  make run-legacy - BIOS bez VirtIO (AHCI/E1000/STD VGA/PS2)"
-	@echo "  make runuefi-legacy - UEFI bez VirtIO (AHCI/E1000/GOP-STD VGA/PS2)"
+	@echo "  make iso [INTERFEJS=auto|grafika|tekst] [MUZYKA_W_ISO=0|1] - zbuduj ISO Live z BPR: $(ISO) (= make iso-brb-live)"
+	@echo "  make runuefi [RAM=1024|2048|4096] [SIEC=1|0] [DZWIEK=auto|1|0] [INTERFEJS=auto|grafika|tekst] - uruchom ISO (= make runuefi-brb)"
+	@echo "                   (KVM, OVMF, standard VGA, bez dysku; domyślnie 2048 MiB, sieć włączona, dźwięk gdy host go obsługuje)"
+	@echo "  make runuefi-argv - pokaż polecenie QEMU bez uruchamiania"
+	@echo "  make runuefi-virtio - ISO Live, VirtIO Full i dysk $(VIRTUAL_DISK) (instalacja)"
+	@echo "  make runuefi-legacy - ISO Live bez VirtIO (AHCI/E1000/GOP-STD VGA/PS2) i dysk $(VIRTUAL_DISK)"
 	@echo "  make run-installed - zainstalowany system UEFI z dysku przez VirtIO Full"
 	@echo "  make run-installed-legacy - zainstalowany system UEFI z dysku bez VirtIO"
-	@echo "  make run8k     - BIOS + VirtIO Full z ISO zawierajacym modul 8K"
-	@echo "  make run-test  - BIOS + VirtIO Full z automatyczna regresja (bursztyn.test=automated)"
-	@echo "  make run-geom-trace - czysta przebudowa + BIOS VirtIO z BURSZTYN_DIAG_GEOM_TRACE=1"
-	@echo "  make iso BURSZTYN_DIAG_BOOT=1 - build z telemetria BOOT/WM"
-	@echo "  make iso BURSZTYN_DEBUG_GUI_LAYERS=1 - build z diagnostyka warstw BWS"
+	@echo "  Wymagane UEFI: cele BIOS (run, run-legacy, bios, runusb*...) kończą się błędem z wyjaśnieniem."
+	@echo "  make drzewo-testowe - pliki ISO jako katalog $(ISO_DIR) dla testów hosta instalatora"
+	@echo "  make iso-testowe [PARAMETRY=...] - ISO testowe z jądrem z bieżącego drzewa: $(ISO_TESTOWE)"
+	@echo "  make iso-testowe BURSZTYN_DIAG_BOOT=1 - build z telemetria BOOT/WM"
+	@echo "  make iso-testowe BURSZTYN_DEBUG_GUI_LAYERS=1 - build z diagnostyka warstw BWS"
 	@echo "  make check-toolchain - zweryfikuj wersje GCC/G++ 13"
 	@echo "  make check-tools - sprawdz wymagane narzedzia i wersje kompilatorow"
 	@echo "  make clean     - usun artefakty kompilacji"
@@ -2815,10 +2509,10 @@ test-importer: $(IMPORTER_TEST_DIR)/psf_obraz_host $(IMPORTER_TEST_DIR)/grajek_e
 
 # Instalator: rzeczywisty manifest instalacji (z kernel.cpp + modulow wpisu instalatora w $(ISO_DIR)) na jednorazowych
 # obrazach w .installertest/ - produkcyjny PSF/GPT i modul kontroli plikow (jadro/gui/instalacja_plikow.h).
-# Wymaga zbudowanego katalogu ISO (make -j1 iso); nigdy nie dotyka wirtualny_dysk.img.
+# Wymaga katalogu plikow ISO (make -j1 drzewo-testowe); nigdy nie dotyka wirtualny_dysk.img.
 .PHONY: test-instalacja-host
 test-instalacja-host:
-	@test -f $(ISO_DIR)/boot/grub/grub.cfg && test -f $(ISO_DIR)/boot/zdjecia.pak || { echo "Brak $(ISO_DIR): uruchom najpierw make -j1 iso"; exit 1; }
+	@test -f $(INWENTARZ_ISO) && test -f $(ISO_DIR)/boot/zdjecia.pak || { echo "Brak $(INWENTARZ_ISO): uruchom najpierw make -j1 drzewo-testowe"; exit 1; }
 	@mkdir -p .installertest
 	rm -rf .installertest/manifest
 	$(PYTHON) testy/test_instalator_zrodla_planu.py
@@ -2832,7 +2526,7 @@ test-instalacja-host:
 .PHONY: test-instalator-pojemnosc
 test-instalator-pojemnosc:
 	@mkdir -p .installertest
-	@if test -f $(ISO_DIR)/boot/grub/grub.cfg; then rm -rf .installertest/manifest-pojemnosc; \
+	@if test -f $(INWENTARZ_ISO); then rm -rf .installertest/manifest-pojemnosc; \
 		$(PYTHON) narzedzia/instalator/manifest_instalacji.py $(ISO_DIR) .installertest/manifest-pojemnosc && \
 		HOST_CXX="$(HOST_CXX)" $(PYTHON) testy/test_instalator_pojemnosc.py .installertest/manifest-pojemnosc/manifest.tsv; \
 	else HOST_CXX="$(HOST_CXX)" $(PYTHON) testy/test_instalator_pojemnosc.py; fi
@@ -2841,7 +2535,7 @@ test-instalator-pojemnosc:
 # Wymaga zbudowanego $(ISO_DIR); nie uruchamia QEMU, obrazy dyskow sa jednorazowe.
 .PHONY: test-instalator-przebieg
 test-instalator-przebieg:
-	@test -f $(ISO_DIR)/boot/grub/grub.cfg || { echo "Brak $(ISO_DIR); najpierw zbuduj ISO"; exit 1; }
+	@test -f $(INWENTARZ_ISO) || { echo "Brak $(INWENTARZ_ISO): uruchom najpierw make -j1 drzewo-testowe"; exit 1; }
 	@mkdir -p .installertest && rm -rf .installertest/manifest-przebieg
 	$(PYTHON) narzedzia/instalator/manifest_instalacji.py $(ISO_DIR) .installertest/manifest-przebieg
 	HOST_CXX="$(HOST_CXX)" $(PYTHON) testy/test_instalator_przebieg.py .installertest/manifest-przebieg/manifest.tsv $(ISO_DIR) $(BRB_BUILD)/uefi/brb-x64.efi
@@ -2976,7 +2670,7 @@ test-husarz-runtime-host:
 
 .PHONY: test-husarz-qemu
 test-husarz-qemu: iso
-	$(PYTHON) testy/test_husarz_qemu.py
+	$(PYTHON) testy/test_husarz_qemu.py --kernel $(BRB_DEV_DRZEWO)/system_operacyjny.bin
 
 .PHONY: test-user-fault-policy test-user-fault-qemu-build
 
@@ -3266,12 +2960,12 @@ test-stack-protector-host:
 	$(HOST_CXX) -std=c++17 -O2 -g -Wall -Wextra -Wpedantic $(HOST_INCLUDES) -fstack-protector-strong -DBURSZTYN_SSP_DEATH_TEST=1 testy/test_stack_protector_host.cpp -o .ssp-test/test_ssp_death
 	.ssp-test/test_ssp_death
 
-test-stack-protector-qemu: iso
+test-stack-protector-qemu: all drzewo-testowe
 	$(PYTHON) testy/test_stack_protector_qemu.py
 
 test-stack-protector: test-stack-protector-host test-stack-protector-qemu
 
-test-bws-abuse-qemu: iso
+test-bws-abuse-qemu: all drzewo-testowe
 	$(PYTHON) testy/test_bws_abuse_qemu.py
 
 test-fuzz-smoke:
@@ -3339,7 +3033,6 @@ test-bsf-graphemes-host:
 	$(HOST_CXX) $(HOST_INCLUDES) -std=c++17 -O1 -g -fsanitize=address,undefined -fno-pie -no-pie narzedzia/test_bsf_graphemes.cpp bsf/bsf.cpp -o .bsf-test/graphemes
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 .bsf-test/graphemes
 
-$(GRUB_CFG): czcionki/release-fonts.txt narzedzia/bsf_release_assets.py
 bsf_core.o: bsf/unicode.inc bsf/unicode_data.inc
 
 .PHONY: test-notepad-unicode-host
@@ -3997,10 +3690,9 @@ test-settings-stage2b-host:
 	.bsf-test/settings-stage2-layout > $@
 
 # ============================================================================
-# BRB - Bursztynowy Program Rozruchowy (Faza 2, WYLACZNIE rozwojowo)
+# BRB (BPR) - Bursztynowy Program Rozruchowy: jedyny program rozruchowy ISO i systemu instalowanego
 # ============================================================================
-# Odizolowane od produkcji: zaden istniejacy cel (all, kernel, iso, instalator) nie zalezy od celow BRB,
-# a cele BRB nie zaleza od jadra ani ISO. Wyniki trafiaja wylacznie do .brb-build/.
+# Program buduje brb-uefi, a ISO sklada iso-brb-live (= iso). Pozostale cele to testy. Wyniki trafiaja do .brb-build/.
 #   make brb-uefi          -> .brb-build/uefi/brb-x64.efi (PE32+, IMAGE_SUBSYSTEM_EFI_APPLICATION)
 #   make test-brb-host     -> testy hosta (ASan/UBSan) + walidator PE (T-PE) + mutacje obrazu
 #   make brb-uefi-wolumin  -> .brb-build/wolumin-testowy/EFI/BOOT/BOOTX64.EFI (katalog testowy BRB)
@@ -4142,12 +3834,18 @@ $(BRB5_CFG): narzedzia/brb/generuj_brb_cfg.py Makefile
 	$(PYTHON) narzedzia/brb/generuj_brb_cfg.py --wyjscie $@ --wideo $(BRB5_WIDEO) --odswiezanie $(BRB5_ODSW) \
 		--modul '\boot\tapety.pak:tapety.pak:wymagany'
 
-test-brb-konfiguracja: $(BRB_HOST_DIR)/test-brb-konfiguracja $(BRB5_CFG)
+$(BRB_HOST_DIR)/test-brb-konfiguracja-testowa: testy/test_brb_konfiguracja.cpp $(BRB_KONF_ZRODLA) $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	g++ $(BRB_HOST_CXXFLAGS) -Wno-unused-function -DBRB_TEST_HOSTA -DBRB_KONFIGURACJA_DIAGNOSTYCZNA -I. testy/test_brb_konfiguracja.cpp \
+		$(BRB_KONF_ZRODLA) -o $@
+
+test-brb-konfiguracja: $(BRB_HOST_DIR)/test-brb-konfiguracja $(BRB_HOST_DIR)/test-brb-konfiguracja-testowa $(BRB5_CFG)
+	$(BRB_HOST_DIR)/test-brb-konfiguracja-testowa
 	BRB_FUZZ_CFG=$(BRB_FUZZ_CFG) ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 $(BRB_HOST_DIR)/test-brb-konfiguracja $(BRB5_CFG)
 
 # Menu rozruchu na modelu konsoli tekstowej (rozmiary, klawiatura, awarie konsoli). Opis: docs/brb/brb-boot-menu-ui.md
 #   make test-brb-menu [BRB_MENU_CFG=plik BRB.CFG w pelnym formacie]
-BRB_MENU_CFG ?= $(wildcard $(BRB_BUILD)/6/BRB.CFG)
+BRB_MENU_CFG ?= $(wildcard $(BRB_DEV_DRZEWO)/lokalne/BRB.CFG)
 BRB_MENU_ZRODLA := $(BRB_ZRODLA_MENU) rozruch/brb/wspolne/utf8.cpp rozruch/brb/wspolne/grafika_tryb.cpp \
 		rozruch/brb/uefi/mapa_uefi.cpp rozruch/brb/wspolne/mapa_pamieci.cpp \
 		rozruch/brb/wspolne/log_szeregowy.cpp $(BRB_KONF_ZRODLA)
@@ -4192,7 +3890,7 @@ iso-brb: $(BRB_EFI) $(TAPETY_PAK) $(BRB5_CFG) test-brb-konfiguracja
 		--oczekiwany '/EFI/BOOT/BOOTX64.EFI=$(BRB_EFI)' --oczekiwany '/EFI/BURSZTYN/BRB.CFG=$(BRB5_CFG)' \
 		--oczekiwany '/boot/system_operacyjny.bin=$(BRB5_JADRO)' --oczekiwany '/boot/tapety.pak=$(TAPETY_PAK)'
 	$(PYTHON) testy/test_waliduj_iso_brb.py $(BRB5_ISO) $(BRB_EFI) $(BRB5_CFG) $(BRB5_JADRO) $(TAPETY_PAK)
-	@echo "[ISO-BRB] Gotowe: $(BRB5_ISO) (BursztynOS.iso nie jest modyfikowany)"
+	@echo "[ISO-BRB] Gotowe: $(BRB5_ISO) (glowne ISO nie jest modyfikowane)"
 
 # Faza 6: pelne srodowisko Live z BRB - maly efi.img (BRB + BRB.CFG), jadro i WSZYSTKIE moduly Live w ISO 9660 czytane
 # przez czytnik BRB z urzadzenia nadrzednego. Opis: docs/brb/faza-6-pelne-srodowisko-live.md. Wynik wylacznie w .brb-build/6/.
@@ -4201,7 +3899,6 @@ iso-brb: $(BRB_EFI) $(TAPETY_PAK) $(BRB5_CFG) test-brb-konfiguracja
 BRB6_DIR    := $(BRB_BUILD)/6
 BRB6_ISO    := $(BRB6_DIR)/BursztynOS-BRB-eksperymentalny.iso
 BRB6_JADRO  ?= $(BRB_BUILD)/4c-s2/jadro-v1/system_operacyjny.stripped
-BRB6_INSTALATOR_EFI ?= .installer-build/BOOTX64.EFI
 BRB_FUZZ_ISO ?= 1000000
 BRB_FUZZ_CFG ?= 1000000
 BRB_FUZZ_ZIARNO ?= 0x42524236
@@ -4232,13 +3929,12 @@ test-brb-blok-iso: $(BRB_HOST_DIR)/test-brb-blok-iso $(BRB6_DIR)/fikstury/manife
 
 iso-brb6: $(BRB_EFI) $(TAPETY_PAK)
 	@test -f $(BRB6_JADRO) || { echo "[ISO-BRB6] BLAD: brak jadra $(BRB6_JADRO)"; exit 1; }
-	@test -f $(BRB6_INSTALATOR_EFI) || { echo "[ISO-BRB6] BLAD: brak ladunku instalatora $(BRB6_INSTALATOR_EFI) (make .installer-build/BOOTX64.EFI)"; exit 1; }
 	$(PYTHON) narzedzia/brb/zbuduj_iso_brb6.py --brb $(BRB_EFI) --jadro $(BRB6_JADRO) --tapety $(TAPETY_PAK) \
-		--instalator-efi $(BRB6_INSTALATOR_EFI) --katalog $(BRB6_DIR) --iso $(BRB6_ISO) --epoka $(BRB5_EPOKA) \
+		--katalog $(BRB6_DIR) --iso $(BRB6_ISO) --epoka $(BRB5_EPOKA) \
 		--wideo $(BRB5_WIDEO) --odswiezanie $(BRB5_ODSW)
 	$(PYTHON) narzedzia/brb/waliduj_iso_brb.py $(BRB6_ISO) --faza6 $(BRB6_DIR)/iso-brb6-manifest.json \
 		--raport $(BRB6_DIR)/walidacja-iso6.json
-	@echo "[ISO-BRB6] Gotowe: $(BRB6_ISO) (BursztynOS.iso i ISO Fazy 5 nie sa modyfikowane)"
+	@echo "[ISO-BRB6] Gotowe: $(BRB6_ISO) (glowne ISO i ISO Fazy 5 nie sa modyfikowane)"
 
 # Lokalne środowisko deweloperskie BRB (osobne drzewo budowy i ISO).
 BRB_DEV_CC = $(if $(filter command line,$(origin CC)),$(CC),x86_64-linux-gnu-gcc-13)
@@ -4250,8 +3946,11 @@ BRB_DEV_ARGS = --cc "$(BRB_DEV_CC)" --cxx "$(BRB_DEV_CXX)" --qemu "$(QEMU)" \
 # awaryjny). Dotyczy tylko iso-brb-live i runuefi-brb. Opis: docs/brb/brb-uefi-graphical-menu.md
 INTERFEJS ?= auto
 
-.PHONY: iso-brb-live runuefi-brb runuefi-grub runuefi-brb-argv
+.PHONY: iso-brb-live runuefi-brb runuefi-brb-argv
+# ISO powstaje w osobnym drzewie ze stalym zestawem flag; flaga diagnostyczna bylaby cicho pominieta.
+ISO_FLAGI_DIAG = $(filter-out %=0,$(filter BURSZTYN_DIAG% BURSZTYN_DEBUG% BURSZTYNDIAG% BURSZTYN_TESTY%,$(MAKEOVERRIDES)))
 iso-brb-live:
+	$(if $(ISO_FLAGI_DIAG),$(error ISO Live nie przyjmuje flag diagnostycznych: $(ISO_FLAGI_DIAG). Uzyj: make iso-testowe $(ISO_FLAGI_DIAG)))
 	$(PYTHON) narzedzia/brb/dev_workflow.py buduj $(BRB_DEV_ARGS)
 
 # Pamięć gościa [MiB]; wartości i limity sprawdza dev_workflow.py.
@@ -4271,7 +3970,7 @@ runuefi-brb:
 runuefi-brb-argv:
 	$(PYTHON) narzedzia/brb/dev_workflow.py polecenie $(BRB_DEV_MASZYNA) $(BRB_DEV_ARGS)
 
-runuefi-grub: runuefi
+
 
 # Faza R2: WARIANT DIAGNOSTYCZNY historycznej sciezki adresu stalego (Faza 4A) dla jader BEZ metadanych natywnych
 # (fixture'y syntetyczne, dowody 4A-R). Zwykly brb-x64.efi nigdy nie probuje adresu stalego.
@@ -4286,6 +3985,21 @@ $(BRB_DIAG4A_EFI): $(BRB_DIAG4A_OBIEKTY) $(BRB_LDS) Makefile
 	@echo "[BRB] Wariant diagnostyczny 4A (adres staly, jadra bez metadanych): $@"
 .PHONY: brb-uefi-diag-4a brb-uefi-test-r2
 brb-uefi-diag-4a: $(BRB_DIAG4A_EFI)
+
+# Wariant dla testow QEMU (nigdy w brb-x64.efi): przyjmuje wpisy rodzaj = diagnostyczny z parametrami bursztyn.test*.
+BRB_TEST_DIR      := $(BRB_BUILD)/uefi-testowy
+BRB_TEST_EFI      := $(BRB_TEST_DIR)/brb-x64-testowy.efi
+BRB_TEST_OBIEKTY  := $(patsubst rozruch/brb/%.cpp,$(BRB_TEST_DIR)/obj/%.o,$(BRB_ZRODLA))
+$(BRB_TEST_DIR)/obj/%.o: rozruch/brb/%.cpp $(BRB_NAGLOWKI) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(BRB_CXXFLAGS) -DBRB_KONFIGURACJA_DIAGNOSTYCZNA -c $< -o $@
+$(BRB_TEST_EFI): $(BRB_TEST_OBIEKTY) $(BRB_LDS) narzedzia/brb/sprawdz_obiekty_brb.py Makefile
+	$(PYTHON) narzedzia/brb/sprawdz_obiekty_brb.py --readelf $(READELF) --objdump $(BRB_OBJDUMP) \
+		--wynik $(BRB_TEST_DIR)/relokacje_elf.txt $(BRB_TEST_OBIEKTY)
+	$(LD) $(BRB_LDFLAGS) --strip-all -o $@ $(BRB_TEST_OBIEKTY)
+	@echo "[BRB] Wariant dla testow QEMU: $@"
+.PHONY: brb-uefi-testowy
+brb-uefi-testowy: $(BRB_TEST_EFI)
 
 # Faza R2: WARIANTY TESTOWE ze wstrzykiwaniem bledow (nigdy w brb-x64.efi). BRB_R2_TEST:
 #   1 = zadanie podkladu przekraczajace pamiec (prawdziwa odmowa firmware), 2 = wstrzyknieta odmowa podkladu,

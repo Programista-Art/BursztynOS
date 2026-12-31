@@ -259,7 +259,8 @@ static const char* PELNY =
     "modul = /BOOT/TAPETY.PAK tapety.pak\n"
     "modul = /BOOT/USTAWIENIA.BUR bsf-settings\n"
     "modul = /CZCIONKI/TTF/DEJAVUSANS.TTF bsf/DejaVuSans.ttf\n"
-    "modul = /BOOT/INSTALLER/BOOTX64.EFI installer.efi\n"
+    "modul = /BOOT/INSTALLER/BPRX64.EFI installer.brb\n"
+    "modul = /BOOT/INSTALLER/MANIFEST.TXT installer.manifest\n"
     "modul = /BOOT/SYSTEM_OPERACYJNY.BIN installer.kernel\n"
     "\n"
     "[wpis]\n"
@@ -283,8 +284,8 @@ static void test_pelny() {
     SPRAWDZ(std::strcmp(g_k.tytul, "Uruchom Bursztyn OS") == 0 && std::strcmp(g_k.jadro, "/BOOT/SYSTEM_OPERACYJNY.BIN") == 0);
     SPRAWDZ(g_k.liczba_modulow == 4 && g_k.liczba_parametrow == 2 && !g_k.opisy[3].wymagany && g_k.opisy[0].wymagany);
     SPRAWDZ(std::strcmp(g_k.opisy[2].etykieta, "bsf/DejaVuSans.ttf") == 0 && std::strcmp(g_k.opisy[2].sciezka_ascii, "/CZCIONKI/TTF/DEJAVUSANS.TTF") == 0);
-    SPRAWDZ(wybierz_wpis(&g_k, 1) && g_k.rodzaj == RodzajWpisu::Instalator && g_k.liczba_modulow == 5 &&
-            g_k.liczba_parametrow == 3 && std::strcmp(g_k.opisy[4].etykieta, "installer.kernel") == 0);
+    SPRAWDZ(wybierz_wpis(&g_k, 1) && g_k.rodzaj == RodzajWpisu::Instalator && g_k.liczba_modulow == 6 &&
+            g_k.liczba_parametrow == 3 && std::strcmp(g_k.opisy[5].etykieta, "installer.kernel") == 0);
     SPRAWDZ(wybierz_wpis(&g_k, 2) && g_k.rodzaj == RodzajWpisu::UruchomPonownie && !wpis_uruchamia_jadro(g_k.rodzaj) &&
             g_k.liczba_modulow == 0);
     SPRAWDZ(!wybierz_wpis(&g_k, 3) && g_k.wybrany == 2);
@@ -397,7 +398,9 @@ static void test_pelny() {
          "modul = /CZCIONKI/TTF/DEJAVUSANS.TTF bsf/DejaVuSans.ttf\nmodul = /BOOT/ZDJECIA", BladKonfiguracji::ModulPolityka},
         {"modul = /CZCIONKI/TTF/DEJAVUSANS.TTF bsf/DejaVuSans.ttf\nmodul = /BOOT/ZDJECIA",
          "modul = /CZCIONKI/TTF/DEJAVUSANS.TTF bsf/DejaVuSans.ttf opcjonalny\nmodul = /BOOT/ZDJECIA", BladKonfiguracji::ModulPolityka},
-        {"modul = /BOOT/INSTALLER/BOOTX64.EFI installer.efi\n", "", BladKonfiguracji::ModulPolityka},
+        {"modul = /BOOT/INSTALLER/BPRX64.EFI installer.brb\n", "", BladKonfiguracji::ModulPolityka},
+        {"modul = /BOOT/INSTALLER/MANIFEST.TXT installer.manifest\n", "", BladKonfiguracji::ModulPolityka},
+        {"modul = /BOOT/SYSTEM_OPERACYJNY.BIN installer.kernel\n", "", BladKonfiguracji::ModulPolityka},
         {"modul = /BOOT/ZDJECIA.PAK zdjecia.pak opcjonalny", "modul = /BOOT/ZDJECIA.PAK zdjecia.pak wymagany", BladKonfiguracji::ModulNiepoprawny},
         {"modul = /BOOT/ZDJECIA.PAK zdjecia.pak opcjonalny", "modul = /BOOT/ZDJECIA.PAK tapety.pak opcjonalny", BladKonfiguracji::EtykietaPowtorzona},
         {"modul = /BOOT/ZDJECIA.PAK zdjecia.pak opcjonalny", "modul = /BOOT/ZDJECIA.PAK Zdjecia.pak", BladKonfiguracji::EtykietaNiepoprawna},
@@ -417,14 +420,14 @@ static void test_pelny() {
                         opis_bledu_konfiguracji(b.ocz), opis_bledu_konfiguracji(r.blad), r.wiersz);
         }
     }
-    // Ladunek instalatora: dokladnie jeden komplet, natywny (BPR + manifest) albo starszy (GRUB).
+    // Ladunek instalatora: wylacznie natywny (BPR + manifest); modul GRUB odrzucany sam, w zastepstwie i obok kompletu.
     {
         const std::string grub = "modul = /BOOT/INSTALLER/BOOTX64.EFI installer.efi\n", bpr = "modul = /BOOT/INSTALLER/BPRX64.EFI installer.brb\n",
                           man = "modul = /BOOT/INSTALLER/MANIFEST.TXT installer.manifest\n", jadro = "modul = /BOOT/SYSTEM_OPERACYJNY.BIN installer.kernel\n";
-        SPRAWDZ(parsuj(zamien(PELNY, grub, bpr + man)).blad == BladKonfiguracji::Brak);
-        for (const std::string& z : {bpr, man, grub + bpr, grub + man, grub + bpr + man})
-            SPRAWDZ(parsuj(zamien(PELNY, grub, z)).blad == BladKonfiguracji::ModulPolityka);
-        SPRAWDZ(parsuj(zamien(zamien(PELNY, grub, bpr + man), jadro, "")).blad == BladKonfiguracji::ModulPolityka);
+        SPRAWDZ(parsuj(PELNY).blad == BladKonfiguracji::Brak);
+        for (const std::string& z : {std::string(), grub, bpr, man, grub + bpr, grub + man, grub + bpr + man})
+            SPRAWDZ(parsuj(zamien(PELNY, bpr + man, z)).blad == BladKonfiguracji::ModulPolityka);
+        SPRAWDZ(parsuj(zamien(PELNY, jadro, "")).blad == BladKonfiguracji::ModulPolityka);
     }
     // Limity rozmiaru: plik > 16 KiB, wiersz > 256 B, brak wpisow, klucz przed sekcja.
     std::string duzy = PELNY;
@@ -500,6 +503,26 @@ static void test_plik(const char* sciezka) {
                 g_k.linia);
 }
 
+#if defined(BRB_KONFIGURACJA_DIAGNOSTYCZNA)
+// Wariant testowy (make brb-uefi-testowy): przyjmuje wpisy testow QEMU, ale nie rozluznia pozostalych rodzajow.
+int main(int argc, char** argv) {
+    const auto cfg = [](const char* rodzaj, const char* parametry) {
+        return std::string("[globalne]\nwersja_formatu = 1\ndomyslny = 1\nlimit_czasu = 0\n[wpis]\nnazwa = \"Test\"\nrodzaj = ") + rodzaj +
+               "\njadro = /BOOT/JADRO.BIN\nparametry = \"" + parametry + "\"\nmodul = /BOOT/M0.BIN tapety.pak\n";
+    };
+    for (const char* p : {"bursztyn.test=automated", "bursztyn.test=stack_guard", "bursztyn.test=hda-pcm",
+                          "bursztyn.test=automated bursztyn.test.diskdestructive=1", "bursztyn.video=1280x720 bursztyn.test.gpu-capture=1"})
+        SPRAWDZ(parsuj(cfg("diagnostyczny", p)).blad == BladKonfiguracji::Brak);
+    SPRAWDZ(parsuj(cfg("diagnostyczny", "bursztyn.test=nieznany")).blad != BladKonfiguracji::Brak);
+    SPRAWDZ(parsuj(cfg("diagnostyczny", "bursztyn.nieznany=1")).blad != BladKonfiguracji::Brak);
+    SPRAWDZ(parsuj(BAZA).blad == BladKonfiguracji::Brak);
+    SPRAWDZ(parsuj(cfg("system", "bursztyn.test=automated")).blad != BladKonfiguracji::Brak);
+    SPRAWDZ(parsuj(cfg("system", "bursztyn.test.diskdestructive=1")).blad != BladKonfiguracji::Brak);
+    for (int i = 1; i < argc; ++i) test_plik(argv[i]);
+    std::printf("BRB testy konfiguracji, wariant testowy: sprawdzenia=%d bledy=%d\n", g_spr, g_bledy);
+    return g_bledy ? 1 : 0;
+}
+#else
 int main(int argc, char** argv) {
     test_wbudowana();
     test_poprawne();
@@ -515,3 +538,4 @@ int main(int argc, char** argv) {
     std::printf("BRB testy konfiguracji: sprawdzenia=%d bledy=%d\n", g_spr, g_bledy);
     return g_bledy ? 1 : 0;
 }
+#endif

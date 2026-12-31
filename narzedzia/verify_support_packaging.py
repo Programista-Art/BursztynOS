@@ -9,7 +9,7 @@ from package_support import NAMES,ROOT
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--iso',type=Path,default=ROOT/'BursztynOS.iso')
+    p.add_argument('--iso',type=Path,default=ROOT/'BursztynOS-BRB-Live-DEV.iso')
     p.add_argument('--kernel',type=Path,default=ROOT/'system_operacyjny.bin')
     p.add_argument('--disk',type=Path)
     args=p.parse_args()

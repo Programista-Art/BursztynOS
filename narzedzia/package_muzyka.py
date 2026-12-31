@@ -12,7 +12,7 @@ nic nie jest pakowane i dane/muzyka nie jest czytane. Wlaczenie: MUZYKA_W_ISO=1 
 Kontener jest binarny i bez kodowania (patrz jadro/fs/galeria_pak.h); skaner wydania skanuje go jak kazdy plik.
 MUZYKA_LIMIT_MODULU=<bajty> (ustawia budowniczy ISO BRB) ogranicza caly plik muzyka.pak do limitu programu rozruchowego;
 bez tej zmiennej (GRUB) obowiazuje MAKS_SUMA. Utwory sa dobierane od najmniejszych, tak jak importuje je jadro.
-Uzycie: package_muzyka.py <katalog-staging> [<grub.cfg>]   |   package_muzyka.py --stamp <plik>
+Uzycie: package_muzyka.py <katalog-staging> [<inwentarz modulow>]   |   package_muzyka.py --stamp <plik>
 """
 import os
 import re
@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import package_galeria  # noqa: E402  (wspolny budowniczy kontenera BZP3)
+from inwentarz_modulow import INWENTARZ  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 ZRODLO = ROOT / 'dane' / 'muzyka'
@@ -56,7 +57,7 @@ def zbierz(katalog=ZRODLO):
 
 def package(stage, cfg=None):
     stage = Path(stage)
-    cfg = Path(cfg) if cfg else stage / 'boot/grub/grub.cfg'
+    cfg = Path(cfg) if cfg else stage / INWENTARZ
     pliki = zbierz()
     cel = stage / 'boot/muzyka.pak'
     text = cfg.read_text()

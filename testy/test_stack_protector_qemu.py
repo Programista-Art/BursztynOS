@@ -3,7 +3,7 @@
 Bursztyn OS — Testy QEMU ochrony stosu kompilatora (-fstack-protector-strong).
 
 Ten skrypt wykonuje dwa izolowane eksperymenty w tymczasowym katalogu `.ssp-test/`
-(nigdy nie modyfikujac produkcyjnego obrazu `BursztynOS.iso` ani `system_operacyjny.bin`):
+(nigdy nie modyfikujac produkcyjnego obrazu ISO Live ani `system_operacyjny.bin`):
 
   1. Test Ring 3 (izolacja procesu):
      - Kompiluje jednorazowy program Ring 3 (`ssp_ring3_app.bur`) z
@@ -43,6 +43,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "narzedzia/brb"))
+from iso_testowe import z_drzewa  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SSP_DIR = ROOT / ".ssp-test"
@@ -79,26 +81,7 @@ def get_mbedtls_objs():
 
 def build_disposable_iso(kernel_elf: Path, iso_out: Path, cmdline_extra: str):
     run_cmd(["x86_64-linux-gnu-strip", "--strip-debug", "--strip-unneeded", str(kernel_elf)])
-    iso_dir = SSP_DIR / f"isodir_{iso_out.stem}"
-    if iso_dir.exists():
-        shutil.rmtree(iso_dir)
-    shutil.copytree(ROOT / "isodir", iso_dir)
-    (iso_dir / "boot/tapety.pak").unlink(missing_ok=True)
-    shutil.copy2(kernel_elf, iso_dir / "boot/system_operacyjny.bin")
-
-    grub_cfg = (
-        "set timeout=0\n"
-        "set default=0\n"
-        'menuentry "Bursztyn SSP Test" {\n'
-        "    insmod all_video\n"
-        "    set gfxmode=1920x1080x32,1280x720x32,1024x768x32,auto\n"
-        "    set gfxpayload=keep\n"
-        f"    multiboot2 /boot/system_operacyjny.bin {cmdline_extra}\n"
-        "    boot\n"
-        "}\n"
-    )
-    (iso_dir / "boot/grub/grub.cfg").write_text(grub_cfg, encoding="utf-8")
-    run_cmd(["grub-mkrescue", "-o", str(iso_out), str(iso_dir), "--xorriso=xorriso"])
+    z_drzewa(iso_out, ROOT / "isodir", parametry=cmdline_extra, jadro=kernel_elf, pomin={"tapety.pak"})
 
 
 def run_qemu_serial(

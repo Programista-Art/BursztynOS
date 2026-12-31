@@ -3,6 +3,10 @@
 Status: audyt **[FAKT]** + propozycje **[PROJEKT]**. Dokument nie jest poradą prawną. Opisuje stan
 repozytorium i obowiązki wynikające z treści licencji obecnych w repozytorium i na nośnikach.
 
+> **Stan od 2026-12-29:** nowe ISO i nowe instalacje nie zawierają GRUB, więc `GRUB-copyright.txt` nie jest już na nośniku. Teksty
+> licencji pozostałych składników są bez zmian. Binaria GRUB w śledzonych fiksturach testowych i na dawnych nośnikach nadal podlegają
+> GPL-3; ich informacje licencyjne zostają. Rozdział 1 opisuje stan sprzed wycofania; `grub-embedded.cfg` usunięto 2026-12-30. Szczegóły: `bpr-grub-decommission.md`.
+
 ---
 
 ## 1. Komponenty GRUB obecne w projekcie

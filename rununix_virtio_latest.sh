@@ -7,10 +7,11 @@
 #   ./rununix_virtio_latest.sh --bpr-dev       tryb deweloperski (Linux): make runuefi-brb (budowa przyrostowa,
 #                                              pelna walidacja, chroniona sesja KVM)
 #   ./rununix_virtio_latest.sh --bpr-buduj     tylko budowa ISO: make iso-brb-live
-# Brak ISO BPR to blad; launcher nigdy nie przechodzi po cichu na obraz GRUB i sam niczego nie buduje.
+# Brak ISO BPR to blad; launcher sam niczego nie buduje. Wszystkie tryby uzywaja tego samego ISO i firmware UEFI:
+# BPR nie ma wersji dla Legacy BIOS, wiec dawne tryby BIOS koncza sie bledem (docs/brb/bpr-grub-decommission.md).
 # Opis: docs/brb/bpr-cross-platform-launchers.md
 #
-# DOTYCHCZASOWE TRYBY GRUB (--mode 1-18): BIOS / UEFI + VirtIO Full + tryb zgodnosci Legacy, BursztynOS.iso.
+# TRYBY Z DYSKIEM (--mode 2-18): UEFI + VirtIO Full albo tryb zgodnosci Legacy + wirtualny_dysk.img.
 #
 # Domyslny profil "VirtIO Full" odpowiada najnowszej architekturze Bursztyn OS:
 #   - VirtIO 1.x Modern PCI
@@ -23,13 +24,14 @@
 #   - MSI/MSI-X obslugiwane przez Bursztyn OS
 #   - Intel HDA pozostaje aktualnym backendem audio
 #
-# Wymagane pliki w katalogu launchera (tylko tryby GRUB):
-#   BursztynOS.iso            (wynik `make -j1 iso`; brak = blad, bez cichego fallbacku)
+# Wymagane pliki w katalogu launchera (tryby --mode):
+#   BursztynOS-BRB-Live-DEV.iso  (wynik `make -j1 iso`; brak = blad; sprawdzana etykieta i suma .sha256)
 #   wirtualny_dysk.img        (TRWALY dysk uzytkownika; tworzony pusty tylko, gdy nie istnieje,
 #                              nigdy nie jest nadpisywany ani formatowany przez launcher)
 #
-# Opcjonalnie:
-#   .bursztyn_ci_test.iso
+# Opcjonalnie (tylko repozytorium, Linux):
+#   .bursztyn_ci_test.iso        (tryby 4 i 6: make .bursztyn_ci_test.iso)
+#   .bursztyn_testowe.iso        (tryb 12: make iso-testowe BURSZTYN_DIAG_GEOM_TRACE=1)
 #
 # Skrypt sam NIE kompiluje systemu (--bpr-dev i --bpr-buduj wywoluja istniejace cele make).
 # Uruchamia istniejace ISO lub zainstalowany system z wirtualny_dysk.img.
@@ -100,8 +102,8 @@ if [[ -z "${QEMU:-}" ]]; then
 fi
 QEMU_IMG="${QEMU_IMG:-qemu-img}"
 
-ISO_NORMAL="$SCRIPT_DIR/BursztynOS.iso"
 ISO_CI_TEST="$SCRIPT_DIR/.bursztyn_ci_test.iso"
+ISO_TESTOWE="$SCRIPT_DIR/.bursztyn_testowe.iso"
 DISK="$SCRIPT_DIR/wirtualny_dysk.img"
 DISK_SIZE="${DISK_SIZE:-4G}"
 
@@ -169,6 +171,7 @@ AUDIO_EXIT_CODE=3
 
 # ---- BPR
 ISO_BPR_DOMYSLNE="$SCRIPT_DIR/BursztynOS-BRB-Live-DEV.iso"
+ISO_NORMAL="$ISO_BPR_DOMYSLNE"
 BPR_AKCJA=""                 # uruchom | dev | buduj
 BPR_ISO_CLI=""; BPR_SHA_CLI=""; BPR_INTERFEJS_CLI=""; BPR_MUZYKA_CLI=""
 BPR_RAM="${RAM:-2048}"
@@ -198,8 +201,9 @@ BPR (Bursztynowy Program Rozruchowy) - sciezka podstawowa:
   --interfejs TRYB    auto (domyslnie), grafika, tekst                      zmienna INTERFEJS
   --muzyka-w-iso 1|0  dolacz utwory z dane/muzyka                           zmienna MUZYKA_W_ISO
 
-Tryby GRUB (BursztynOS.iso) i opcje wspolne:
-  --mode N, -m N      uruchom tryb N z menu (0-18) bez menu interaktywnego
+Tryby z dyskiem wirtualny_dysk.img (UEFI, to samo ISO BPR) i opcje wspolne:
+  --mode N, -m N      uruchom tryb N z menu (0-18) bez menu interaktywnego; tryby BIOS (1, 3, 5, 7, 9, 11, 16)
+                      koncza sie bledem 2, bo BPR wymaga UEFI
   --dry-run, -n       wypisz polecenie QEMU bez uruchamiania (bez tworzenia dysku i NVRAM)
   --print-argv        to samo co --dry-run
   --audio TRYB        wyjscie dzwieku hosta (gosc zawsze ma Intel HDA):
@@ -324,15 +328,14 @@ if [[ -n "$MODE" && ! "$MODE" =~ ^([0-9]|1[0-8])$ ]]; then
     exit 2
 fi
 if [[ -n "$MODE" && ( -n "$BPR_AKCJA" || -n "$BPR_OPCJA" ) ]]; then
-    echo "BLAD: ${BPR_OPCJA:---bpr} dotyczy BPR, a --mode uruchamia dotychczasowe tryby GRUB. Wybierz jedno." >&2
+    echo "BLAD: ${BPR_OPCJA:---bpr} dotyczy startu bez dysku (--bpr), a --mode uruchamia tryby z dyskiem. Wybierz jedno." >&2
     exit 2
 fi
 if [[ -z "$BPR_AKCJA" && -n "$BPR_OPCJA" ]]; then
     BPR_AKCJA="uruchom"
 fi
 if [[ "$DRY_RUN" == "true" && -z "$MODE" && -z "$BPR_AKCJA" ]]; then
-    MODE="2"
-    echo "UWAGA: --dry-run bez wyboru pokazuje dotychczasowy tryb GRUB 2. Dla BPR: --bpr --dry-run." >&2
+    BPR_AKCJA="uruchom"
 fi
 
 # Zadany tryb dzwieku: --audio > AUDIO_BACKEND > domyslny hosta. Nazwy zastepcze: off -> none,
@@ -1352,16 +1355,15 @@ bpr_sha256() {
     fi
 }
 
-# Naglowek ISO 9660: podpis, etykieta BPR i kompletnosc pliku. Obraz GRUB ma inna etykiete i jest odrzucany.
-bpr_sprawdz_iso() {
-    local iso="$1" podpis etykieta bloki rozmiar oczekiwana="" zrodlo="" jest
+# Naglowek ISO 9660: podpis, etykieta BPR i kompletnosc pliku. Obraz z innym programem rozruchowym jest odrzucany.
+bpr_sprawdz_iso() {      # iso [etykieta obrazu testowego]
+    local iso="$1" testowa="${2:-}" podpis etykieta bloki rozmiar oczekiwana="" zrodlo="" jest
     if [[ ! -f "$iso" ]]; then
         show_error "Nie znaleziono obrazu BPR: $iso"
         {
-            echo "Launcher nie uruchamia zastępczo obrazu GRUB i sam nie buduje ISO. Możliwości:"
+            echo "Launcher sam nie buduje ISO. Możliwości:"
             echo "  - gotowy obraz: skopiuj BursztynOS-BRB-Live-DEV.iso obok launchera albo podaj --iso PLIK,"
-            echo "  - repozytorium na Linuksie: ./rununix_virtio_latest.sh --bpr-buduj (make iso-brb-live),"
-            echo "  - dotychczasowy obraz GRUB, świadomie: --mode 2."
+            echo "  - repozytorium na Linuksie: ./rununix_virtio_latest.sh --bpr-buduj (make iso)."
         } >&2
         return 1
     fi
@@ -1371,9 +1373,9 @@ bpr_sprawdz_iso() {
         show_error "Plik nie jest obrazem ISO albo jest uszkodzony: $iso"
         return 1
     fi
-    if [[ "$etykieta" != "BURSZTYN_BRB" && "$etykieta" != "BURSZTYN_BRB_DEV" ]]; then
+    if [[ "$etykieta" != "BURSZTYN_BRB" && "$etykieta" != "BURSZTYN_BRB_DEV" && ( -z "$testowa" || "$etykieta" != "$testowa" ) ]]; then
         show_error "To nie jest obraz BPR (etykieta '$etykieta'): $iso"
-        echo "Obrazy GRUB uruchamiają tryby --mode 1-18." >&2
+        echo "Dawne obrazy z GRUB nie są już obsługiwane. Aktualny obraz: make iso (Linux)." >&2
         return 1
     fi
     bloki="$(od -An -tu4 -j 32848 -N 4 "$iso" | tr -d ' \n')"
@@ -1832,13 +1834,18 @@ print_qemu_result() {
 }
 
 run_qemu() {
-    local firmware="$1"
-    local iso="$2"
-    local mode_name="$3"
-    local save_log="$4"
-    local profile="${5:-virtio}"
+    local iso="$1"
+    local mode_name="$2"
+    local save_log="$3"
+    local profile="${4:-virtio}"
+    local testowa=""
 
-    require_file "$iso" "obrazu ISO"
+    [[ "$iso" == "$ISO_NORMAL" ]] || testowa="BURSZTYN_TEST"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        require_file "$iso" "obrazu ISO"
+    else
+        bpr_sprawdz_iso "$iso" "$testowa" || return
+    fi
     check_iso_fresh "$iso"
     # Dzwiek przed dyskiem: blad konfiguracji dzwieku nie tworzy dysku i nie uruchamia QEMU.
     resolve_audio || return "$AUDIO_EXIT_CODE"
@@ -1852,16 +1859,8 @@ run_qemu() {
         build_legacy_args "$iso"
     fi
 
-    local final_args=()
-
-    if [[ "$firmware" == "UEFI" ]]; then
-        uefi_args
-        final_args=( "${UEFI_ARGS[@]}" "${QEMU_ARGS[@]}" )
-    else
-        final_args=( "${QEMU_ARGS[@]}" )
-    fi
-
-    final_args+=( -name "Bursztyn OS - $mode_name" )
+    uefi_args
+    local final_args=( "${UEFI_ARGS[@]}" "${QEMU_ARGS[@]}" -name "Bursztyn OS - $mode_name" )
 
     if [[ "$DRY_RUN" == "true" ]]; then
         print_audio_summary >&2
@@ -1873,7 +1872,7 @@ run_qemu() {
     echo "============================================================"
     echo "Uruchamianie: $mode_name"
     echo "Host:         $HOST_NAME / $HOST_ARCH"
-    echo "Firmware:     $firmware"
+    echo "Firmware:     UEFI"
     echo "Profil:       $profile"
     echo "ISO:          $iso"
     echo "Dysk:         $DISK (trwaly, zapis wlaczony)"
@@ -1967,10 +1966,18 @@ run_installed() {
     print_qemu_result "$QEMU_RUN_CODE"
 }
 
-info_tests_canonical() {
-    echo
-    echo "Po pojawieniu sie GRUB wybierz:"
-    echo "Bursztyn OS - testy automatyczne"
+# BPR nie ma wersji dla Legacy BIOS; launcher nie zamienia po cichu trybu BIOS na UEFI.
+bios_nieobslugiwany() {
+    show_error "Tryb $1 (Legacy BIOS) nie jest obsługiwany: Bursztyn OS wymaga UEFI, a program rozruchowy BPR nie ma wersji BIOS."
+    echo "Odpowiednik z UEFI: --mode $2. Start bez dysku: --bpr." >&2
+    return 2
+}
+
+wymagaj_iso_testowego() {      # plik polecenie
+    [[ -f "$1" ]] && return 0
+    show_error "Nie znaleziono: $1"
+    echo "Obraz testowy powstaje w repozytorium na Linuksie: $2" >&2
+    return 1
 }
 
 info_tests_interactive() {
@@ -2000,15 +2007,14 @@ info_display() {
 info_geom_trace() {
     echo
     echo "UWAGA: GEOM-TRACE jest flaga KOMPILACJI."
-    echo "ISO musi byc zbudowane z:"
-    echo "BURSZTYN_DIAG_GEOM_TRACE=1"
+    echo "Obraz .bursztyn_testowe.iso: make iso-testowe BURSZTYN_DIAG_GEOM_TRACE=1"
 }
 
 info_installer() {
     echo
     echo "INSTALATOR BURSZTYN OS"
     echo
-    echo "Po pojawieniu sie GRUB wybierz wpis instalatora."
+    echo "W menu BPR wybierz: Instalator Bursztyn OS."
     echo "Dysk testowy ma domyslnie $DISK_SIZE."
     echo
     echo "UWAGA: instalator moze usunac zawartosc wirtualnego dysku."
@@ -2046,51 +2052,32 @@ delete_disk() {
 run_choice() {
     local choice="$1"
     case "$choice" in
-        1)
-            run_qemu "BIOS" "$ISO_NORMAL" "Normalny BIOS VirtIO Full" "false" "virtio"
-            ;;
+        1) bios_nieobslugiwany 1 2 ;;
+        3) bios_nieobslugiwany 3 4 ;;
+        5) bios_nieobslugiwany 5 6 ;;
+        7) bios_nieobslugiwany 7 8 ;;
+        9) bios_nieobslugiwany 9 10 ;;
+        11) bios_nieobslugiwany 11 12 ;;
+        16) bios_nieobslugiwany 16 17 ;;
         2)
-            run_qemu "UEFI" "$ISO_NORMAL" "Normalny UEFI VirtIO Full" "false" "virtio"
+            run_qemu "$ISO_NORMAL" "Normalny UEFI VirtIO Full" "false" "virtio"
             ;;
-        3)
-            info_tests_canonical
-            run_qemu "BIOS" "$ISO_NORMAL" "Testy GRUB BIOS VirtIO" "true" "virtio"
-            ;;
-        4)
-            info_tests_canonical
-            run_qemu "UEFI" "$ISO_NORMAL" "Testy GRUB UEFI VirtIO" "true" "virtio"
-            ;;
-        5)
-            require_file "$ISO_CI_TEST" ".bursztyn_ci_test.iso"
-            run_qemu "BIOS" "$ISO_CI_TEST" "CI BIOS VirtIO" "true" "virtio"
-            ;;
-        6)
-            require_file "$ISO_CI_TEST" ".bursztyn_ci_test.iso"
-            run_qemu "UEFI" "$ISO_CI_TEST" "CI UEFI VirtIO" "true" "virtio"
-            ;;
-        7)
-            info_tests_interactive
-            run_qemu "BIOS" "$ISO_NORMAL" "Interaktywne BIOS VirtIO" "true" "virtio"
+        4|6)
+            wymagaj_iso_testowego "$ISO_CI_TEST" "make .bursztyn_ci_test.iso" || return
+            run_qemu "$ISO_CI_TEST" "CI UEFI VirtIO" "true" "virtio"
             ;;
         8)
             info_tests_interactive
-            run_qemu "UEFI" "$ISO_NORMAL" "Interaktywne UEFI VirtIO" "true" "virtio"
-            ;;
-        9)
-            info_display
-            run_qemu "BIOS" "$ISO_NORMAL" "Ekran BIOS VirtIO-GPU" "true" "virtio"
+            run_qemu "$ISO_NORMAL" "Interaktywne UEFI VirtIO" "true" "virtio"
             ;;
         10)
             info_display
-            run_qemu "UEFI" "$ISO_NORMAL" "Ekran UEFI VirtIO-GPU" "true" "virtio"
-            ;;
-        11)
-            info_geom_trace
-            run_qemu "BIOS" "$ISO_NORMAL" "GEOM-TRACE BIOS VirtIO" "true" "virtio"
+            run_qemu "$ISO_NORMAL" "Ekran UEFI VirtIO-GPU" "true" "virtio"
             ;;
         12)
             info_geom_trace
-            run_qemu "UEFI" "$ISO_NORMAL" "GEOM-TRACE UEFI VirtIO" "true" "virtio"
+            wymagaj_iso_testowego "$ISO_TESTOWE" "make iso-testowe BURSZTYN_DIAG_GEOM_TRACE=1" || return
+            run_qemu "$ISO_TESTOWE" "GEOM-TRACE UEFI VirtIO" "true" "virtio"
             ;;
         13)
             delete_disk
@@ -2100,13 +2087,10 @@ run_choice() {
             ;;
         15)
             info_installer
-            run_qemu "UEFI" "$ISO_NORMAL" "Instalator UEFI VirtIO Full" "true" "virtio"
-            ;;
-        16)
-            run_qemu "BIOS" "$ISO_NORMAL" "BIOS Legacy" "false" "legacy"
+            run_qemu "$ISO_NORMAL" "Instalator UEFI VirtIO Full" "true" "virtio"
             ;;
         17)
-            run_qemu "UEFI" "$ISO_NORMAL" "UEFI Legacy" "false" "legacy"
+            run_qemu "$ISO_NORMAL" "UEFI Legacy" "false" "legacy"
             ;;
         18)
             run_installed "legacy"
@@ -2182,30 +2166,14 @@ while true; do
     echo "  D  - tryb deweloperski: zbuduj i uruchom (Linux, make runuefi-brb)"
     echo "  I  - tylko zbuduj ISO BPR (Linux, make iso-brb-live)"
     echo
-    echo "---------------- DOTYCHCZASOWE TRYBY GRUB (BursztynOS.iso) ----------------"
-    echo " VIRTIO FULL"
-    echo "  1  - BIOS + VirtIO Full"
-    echo "  2  - UEFI + VirtIO Full"
+    echo "---------------- TRYBY Z DYSKIEM wirtualny_dysk.img (UEFI, to samo ISO) ----------------"
+    echo "  2  - VirtIO Full"
+    echo "  8  - testy interaktywne / VirtIO, z logiem"
+    echo " 10  - ustawienia ekranu / VirtIO-GPU, z logiem"
     echo
-    echo " TESTY AUTOMATYCZNE - kanoniczne BursztynOS.iso / VirtIO"
-    echo "  3  - BIOS  (wybierz wpis testow w GRUB)"
-    echo "  4  - UEFI  (wybierz wpis testow w GRUB)"
-    echo
-    echo " TESTY CI - .bursztyn_ci_test.iso / VirtIO"
-    echo "  5  - BIOS"
-    echo "  6  - UEFI"
-    echo
-    echo " TESTY INTERAKTYWNE / VirtIO"
-    echo "  7  - BIOS"
-    echo "  8  - UEFI"
-    echo
-    echo " USTAWIENIA EKRANU / VIRTIO-GPU"
-    echo "  9  - BIOS"
-    echo " 10  - UEFI"
-    echo
-    echo " GEOM-TRACE / VirtIO"
-    echo " 11  - BIOS"
-    echo " 12  - UEFI"
+    echo " OBRAZY TESTOWE (repozytorium)"
+    echo "  6  - testy CI: .bursztyn_ci_test.iso"
+    echo " 12  - GEOM-TRACE: .bursztyn_testowe.iso"
     echo
     echo " NARZEDZIA"
     echo " 13  - Usun wirtualny_dysk.img"
@@ -2214,10 +2182,9 @@ while true; do
     echo " 14  - UEFI + VirtIO Full, bez ISO"
     echo
     echo " INSTALATOR"
-    echo " 15  - UEFI + VirtIO Full + BursztynOS.iso"
+    echo " 15  - UEFI + VirtIO Full (w menu BPR wybierz instalator)"
     echo
     echo " TRYB ZGODNOSCI / LEGACY"
-    echo " 16  - BIOS: AHCI + E1000 + std VGA + USB HID"
     echo " 17  - UEFI: AHCI + E1000 + std VGA + USB HID"
     echo " 18  - Zainstalowany UEFI Legacy, bez ISO"
     echo
@@ -2228,9 +2195,9 @@ while true; do
     echo "  0  - Wyjscie"
     echo
 
-    read -r -p "Wybierz tryb [Enter = BPR, 0-18, A, B, D, I]: " choice || exit 0
+    read -r -p "Wybierz tryb [Enter = BPR, numer, A, B, D, I]: " choice || exit 0
 
-    # Tryby GRUB wymagaja QEMU; brak konczy tylko ten wybor, nie menu.
+    # Tryby z dyskiem wymagaja QEMU; brak konczy tylko ten wybor, nie menu.
     if [[ "$choice" =~ ^([1-9]|1[0-24-8])$ ]] && ! command -v "$QEMU" >/dev/null 2>&1; then
         show_error "Brak programu: $QEMU"
         continue

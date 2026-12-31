@@ -6,6 +6,8 @@ import struct
 import sys
 from pathlib import Path
 
+from inwentarz_modulow import INWENTARZ
+
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = (('test.bmp', 'pulpit/test.bmp'), ('test1.bmp', 'pulpit/test1.bmp'))
 MAX_SIZE = 8 * 1024 * 1024  # mirrors obrazy_startowe::MaksRozmiar
@@ -22,7 +24,7 @@ def check(path):
 
 def package(stage, cfg=None):
     stage = Path(stage)
-    cfg = Path(cfg) if cfg else stage / 'boot/grub/grub.cfg'
+    cfg = Path(cfg) if cfg else stage / INWENTARZ
     target = stage / 'boot/pulpit'
     target.mkdir(parents=True, exist_ok=True)
     for name, _ in IMAGES:

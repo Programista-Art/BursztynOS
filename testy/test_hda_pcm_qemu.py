@@ -18,49 +18,16 @@ import time
 import wave
 
 from test_hda_regression_qemu import Qmp, ROOT
+from iso_testowe import z_obrazu  # test_hda_regression_qemu dodaje narzedzia/brb do sys.path
 
 PHASES = ("BOTH", "GAIN_A_25", "MASTER_MUTE", "MASTER_RESTORE", "ONLY_B", "SILENCE", "DONE")
 PREFIX = "[HDA-PCM] "
 TRANSITION_MARGIN_MS = 250
 
 
-def production_test_iso(source, target, work, out, test_token="hda-pcm"):
-    """Replace just the GRUB menu in a byte-for-byte copy of the production ISO."""
-    original = work / "grub-original.cfg"
-    guest_config = "/boot/grub/grub.cfg"
-    tools = ["xorriso", "-abort_on", "FAILURE"]
-    with (out / "iso-build.log").open("w") as log:
-        opts = {"stdout": log, "stderr": subprocess.STDOUT, "check": True, "timeout": 45}
-        subprocess.run(tools + ["-osirrox", "on", "-indev", str(source), "-extract",
-                                guest_config, str(original)], **opts)
-        config = original.read_bytes()
-        boot = config.decode()
-        kernel = "multiboot2 /boot/system_operacyjny.bin"
-        if kernel not in boot:
-            raise RuntimeError("The production GRUB menu lacks the normal boot entry")
-        boot = re.sub(r"^set timeout=.*$", "set timeout=0", boot, count=1, flags=re.M)
-        boot = boot.replace(kernel, kernel + f" bursztyn.test={test_token} bursztyn.splash=0", 1)
-        # Repacking a hybrid GRUB image can shift the appended EFI partition.
-        # Remove indentation from the menu commands to make room for the token.
-        updated = re.sub(r"^[ \t]+", "", boot, flags=re.M).encode()
-        layout = subprocess.check_output(tools + ["-indev", str(source), "-find", guest_config,
-                                                 "-exec", "report_lba", "--"], stderr=log,
-                                         timeout=45, text=True)
-        log.write(layout)
-        extents = re.findall(r"File data lba:\s*0\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,", layout)
-        if len(extents) != 1:
-            raise RuntimeError("Expected one contiguous GRUB menu extent in the production ISO")
-        lba, blocks, size = map(int, extents[0])
-        if len(updated) > len(config) or size != len(config) or blocks * 2048 < size:
-            raise RuntimeError("The test menu does not fit the production ISO extent")
-        shutil.copyfile(source, target)
-        with target.open("r+b") as image:
-            offset = lba * 2048
-            image.seek(offset)
-            if image.read(size) != config:
-                raise RuntimeError("The production ISO extent does not match the extracted GRUB menu")
-            image.seek(offset)
-            image.write(updated.ljust(size, b"\n"))
+def production_test_iso(source, target, out, test_token="hda-pcm"):
+    """Copy the Live ISO; only efi.img changes (test BPR variant and a BRB.CFG with the test token, no menu)."""
+    (out / "iso-build.log").write_text(z_obrazu(target, source, f"bursztyn.test={test_token} bursztyn.splash=0"))
     with source.open("rb") as image:
         digest = hashlib.file_digest(image, "sha256").hexdigest()
     (out / "production-iso-sha256.txt").write_text(f"{digest}  {source.name}\n")
@@ -354,7 +321,7 @@ def capture(out, args):
         work = Path(temp)
         iso = work / "pcm.iso"
         sock = work / "qmp.sock"
-        production_test_iso(args.iso.resolve(), iso, work, out, getattr(args, "test_token", "hda-pcm"))
+        production_test_iso(args.iso.resolve(), iso, out, getattr(args, "test_token", "hda-pcm"))
         cmd = ["qemu-system-x86_64", "-machine", "pc,hpet=on", "-cpu", "max",
                "-accel", "tcg,thread=single", "-smp", "1", "-m", "2G",
                "-name", "bursztyn-pcm,debug-threads=on",
@@ -482,7 +449,7 @@ def main():
     mode.add_argument("--out", type=Path, help="Record and analyze a new capture in this directory")
     mode.add_argument("--analyze", type=Path, help="Analyze an existing capture without starting QEMU")
     parser.add_argument("--timeout", type=float, default=120)
-    parser.add_argument("--iso", type=Path, default=ROOT / "BursztynOS.iso", help="Production ISO")
+    parser.add_argument("--iso", type=Path, default=ROOT / "BursztynOS-BRB-Live-DEV.iso", help="Production ISO")
     parser.add_argument("--ovmf", type=Path, default=Path("/usr/share/ovmf/OVMF.fd"))
     args = parser.parse_args()
     out = (args.out if args.out else args.analyze).resolve()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Próby offline lokalnej polityki BRB na ISO z rzeczywistym ładunkiem GRUB."""
+"""Próby offline lokalnej polityki BRB na małych ISO."""
 import json
 import os
 from pathlib import Path
@@ -21,34 +21,21 @@ SCANNER = ROOT / 'narzedzia/verifyreleasemetadata.py'
 
 
 class PolitykaLokalna(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        # Budowa tego samego standalone GRUB, którego używa reguła instalatora.
-        cls.temp = tempfile.TemporaryDirectory(prefix='brb-dev-metadane-')
-        cls.addClassCleanup(cls.temp.cleanup)
-        cls.base = Path(cls.temp.name)
-        target = cls.base / 'BOOTX64.EFI'
-        cfg = ROOT / 'narzedzia/instalator/grub-embedded.cfg'
-        subprocess.run(['grub-mkstandalone', '-O', 'x86_64-efi', '--locales=', '--fonts=',
-                        '--modules=part_gpt fat loadenv test normal multiboot2 configfile search search_fs_file all_video gfxterm',
-                        '-o', str(target), f'boot/grub/grub.cfg={cfg}'], check=True)
-        cls.installer = target.read_bytes()
-        if policy.digest(cls.installer) != policy.INSTALLER_SHA256:
-            raise AssertionError('Zmieniony ładunek testowy wymaga ponownej weryfikacji pochodzenia GRUB')
+    """Ładunkiem instalatora jest BPR z tej budowy, a audyt nie ma żadnych wyjątków."""
 
     def setUp(self):
-        self.temp_case = tempfile.TemporaryDirectory(dir=self.base)
-        self.addCleanup(self.temp_case.cleanup)
-        self.dev = Path(self.temp_case.name) / 'workflow'
+        temp = tempfile.TemporaryDirectory(prefix='brb-dev-metadane-')
+        self.addCleanup(temp.cleanup)
+        self.dev = Path(temp.name) / 'workflow'
         self.pack = self.dev / 'budowa/lokalne'
         self.pack.mkdir(parents=True)
         self.iso = self.pack / policy.ISO_NAME
-        self.stage = Path(self.temp_case.name) / 'staging'
-        self.stage.mkdir()
-        self.payload = self.stage / policy.INSTALLER
-        self.payload.parent.mkdir(parents=True)
-        self.payload.write_bytes(self.installer)
-        (self.stage / policy.MARKER).write_text(policy.MARKER_TEXT)
+        self.stage = Path(temp.name) / 'staging'
+        self.bpr = bytes(range(256)) * 64
+        for path, data in ((self.dev / policy.EFI, self.bpr), (self.stage / policy.INSTALLER_BPR, self.bpr),
+                           (self.stage / policy.MARKER, policy.MARKER_TEXT.encode())):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
         dev_patch = patch.object(policy, 'DEV', self.dev)
         dev_patch.start()
         self.addCleanup(dev_patch.stop)
@@ -72,70 +59,62 @@ class PolitykaLokalna(unittest.TestCase):
         self.assertEqual(self.decision()['status'], 'ODRZUCONE')
         self.assertIs(self.decision()['zatwierdzone_wydanie'], False)
 
-    def test_dwa_zweryfikowane_znaleziska_tylko_lokalnie(self):
+    def findings(self, code=1):
+        rc, report = self.strict()
+        self.assertEqual(rc, code)
+        return json.loads(report.read_text())['findings']
+
+    def test_bez_znalezisk_tylko_lokalnie(self):
         self.make_iso()
         rc, strict_report = self.strict()
-        self.assertEqual(rc, 1)
+        self.assertEqual(rc, 0)
         before = strict_report.read_bytes()
-        self.assertEqual(json.loads(before)['findings'], policy.EXPECTED)
         policy.audit_dev(self.iso, os.environ.copy())
         decision = self.decision()
         self.assertEqual(decision['status'], 'DOPUSZCZONE-LOKALNIE')
         self.assertIs(decision['zatwierdzone_wydanie'], False)
-        self.assertEqual(decision['kod_skanera_wydania'], 1)
-        self.assertEqual(len(decision['moduly_grub']), 2)
+        self.assertEqual(decision['kod_skanera_wydania'], 0)
+        self.assertNotIn('moduly_grub', decision)
         self.assertEqual((self.pack / 'release-inventory-dev-r.json').read_bytes(), before)
         self.assertEqual(decision['sha256_raportu_wydania'], policy.digest(before))
 
-    def test_galeria_brb_i_dwa_znaleziska_grub(self):
+    def test_galeria_brb(self):
         (self.stage / 'BOOT/ZDJECIA.PAK').write_bytes(_bzp3([('a.png', _png(idat=b'/home/dev/piksele'))]))
         self.make_iso()
-        rc, report = self.strict()
-        self.assertEqual(rc, 1)
-        findings = json.loads(report.read_text())['findings']
-        self.assertTrue(all(f in findings for f in policy.EXPECTED))
-        self.assertIn('BOOT/ZDJECIA.PAK', [f['path'] for f in findings])
+        self.assertEqual([f['path'] for f in self.findings()], ['BOOT/ZDJECIA.PAK'])      # tryb wydania nie zna tej nazwy
         policy.audit_dev(self.iso, os.environ.copy())
         self.assertEqual(self.decision()['status'], 'DOPUSZCZONE-LOKALNIE')
-        self.assertEqual(json.loads((self.pack / 'release-inventory-dev-r.json').read_text())['findings'], policy.EXPECTED)
+        self.assertEqual(json.loads((self.pack / 'release-inventory-dev-r.json').read_text())['findings'], [])
 
-    def test_dodatkowa_sciezka_nawet_z_modulu_grub(self):
-        mod = policy.MODULES[0]
-        start = mod['offset_efi'] + mod['offset_modulu']
-        (self.stage / 'DODATEK.BIN').write_bytes(self.installer[start:start + mod['dlugosc_wzorca']])
+    def test_bpr_inny_niz_z_budowy(self):
+        for dane in (self.bpr[:-1] + b'x', self.bpr + b'\0'):
+            (self.stage / policy.INSTALLER_BPR).write_bytes(dane)
+            self.make_iso()
+            self.assertEqual(self.findings(0), [])
+            self.reject()
+
+    def test_brak_bpr(self):
+        (self.stage / policy.INSTALLER_BPR).rename(self.stage / 'BOOT/BPRX64.EFI')
         self.make_iso()
-        rc, report = self.strict()
-        self.assertEqual(rc, 1)
-        self.assertEqual(len(json.loads(report.read_text())['findings']), 3)
         self.reject()
 
-    def test_zmieniony_odcisk_w_instalatorze(self):
-        data = bytearray(self.installer)
-        offset = policy.EXPECTED[0]['offset'] + 6
-        data[offset] = ord('X') if data[offset] != ord('X') else ord('Y')
-        self.payload.write_bytes(data)
-        self.make_iso()
-        rc, report = self.strict()
-        self.assertEqual(rc, 1)
-        findings = json.loads(report.read_text())['findings']
-        self.assertEqual(len(findings), 2)
-        self.assertNotEqual(findings[0]['fingerprint'], policy.EXPECTED[0]['fingerprint'])
-        self.reject()
-
-    def test_zmieniony_instalator_przy_tych_samych_znaleziskach(self):
-        self.payload.write_bytes(self.installer + b'\0')
-        self.make_iso()
-        rc, report = self.strict()
-        self.assertEqual(rc, 1)
-        self.assertEqual(json.loads(report.read_text())['findings'], policy.EXPECTED)
-        self.reject()
+    def test_ladunek_grub_zawsze_odrzucony(self):
+        for sciezka, dane in (('BOOT/INSTALLER/BOOTX64.EFI', b'inny program'), ('BOOT/GRUB/GRUB.CFG', b'set timeout=3'),
+                              ('BOOT/INNY.BIN', b'\0GNU GRUB  version %s\0')):
+            with self.subTest(sciezka=sciezka):
+                p = self.stage / sciezka
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(dane)
+                self.make_iso()
+                if sciezka != 'BOOT/INSTALLER/BOOTX64.EFI':
+                    self.assertIn('grub-artifact', {f['kind'] for f in self.findings()})
+                self.reject()
+                p.unlink()
 
     def test_sciezka_zrodlowa_bursztyna(self):
         (self.stage / 'BOOT/SYSTEM_OPERACYJNY.BIN').write_bytes(b'/home/developer/BursztynOS/jadro/rdzen/kernel.cpp\0')
         self.make_iso()
-        rc, report = self.strict()
-        self.assertEqual(rc, 1)
-        self.assertIn('BOOT/SYSTEM_OPERACYJNY.BIN', [f['path'] for f in json.loads(report.read_text())['findings']])
+        self.assertIn('BOOT/SYSTEM_OPERACYJNY.BIN', [f['path'] for f in self.findings()])
         self.reject()
 
     def test_brak_lub_uszkodzony_raport_nie_dziedziczy_zgody(self):
@@ -146,7 +125,7 @@ class PolitykaLokalna(unittest.TestCase):
                 def scanner(cmd, **kwargs):
                     if malformed is not None:
                         Path(cmd[-1]).write_bytes(malformed)
-                    return subprocess.CompletedProcess(cmd, 1)
+                    return subprocess.CompletedProcess(cmd, 0)
                 with patch.object(policy.subprocess, 'run', side_effect=scanner):
                     self.reject()
 
@@ -157,36 +136,20 @@ class PolitykaLokalna(unittest.TestCase):
         original['string_baseline'][0].pop('paths')
         def scanner(cmd, **kwargs):
             Path(cmd[-1]).write_text(json.dumps(original))
-            return subprocess.CompletedProcess(cmd, 1)
+            return subprocess.CompletedProcess(cmd, 0)
         with patch.object(policy.subprocess, 'run', side_effect=scanner):
             self.reject()
 
     def test_nieoczekiwany_kod_skanera(self):
         self.make_iso()
         _, report = self.strict()
-        for rc in (0, 2):
+        for rc in (1, 2):
             with self.subTest(kod=rc):
                 def scanner(cmd, **kwargs):
                     shutil.copyfile(report, cmd[-1])
                     return subprocess.CompletedProcess(cmd, rc)
                 with patch.object(policy.subprocess, 'run', side_effect=scanner):
                     self.reject()
-
-    def test_brak_weryfikacji_pochodzenia(self):
-        self.make_iso()
-        with patch.object(policy, 'MODULE_DIR', self.dev / 'brak-modulow'):
-            self.reject()
-
-    def test_zmieniony_modul_zainstalowany(self):
-        self.make_iso()
-        read_bytes = Path.read_bytes
-        def changed(path):
-            data = read_bytes(path)
-            if path == policy.MODULE_DIR / policy.MODULES[0]['nazwa']:
-                return data + b'\0'
-            return data
-        with patch.object(Path, 'read_bytes', changed):
-            self.reject()
 
     def test_etykieta_i_oznaczenie_deweloperskie_sa_wymagane(self):
         self.make_iso(label='BURSZTYN_BRB')
@@ -199,61 +162,12 @@ class PolitykaLokalna(unittest.TestCase):
         self.make_iso()
         renamed = self.dev / 'BursztynOS.iso'
         shutil.copyfile(self.iso, renamed)
-        rc, report = self.strict(renamed)
-        self.assertEqual(rc, 1)
-        self.assertEqual(json.loads(report.read_text())['findings'], policy.EXPECTED)
         with self.assertRaises(RuntimeError):
             policy.audit_dev(renamed, os.environ.copy())
         result = subprocess.run([sys.executable, str(SCANNER), str(renamed), '--brb-dev-iso9660',
                                  '--output', str(self.dev / 'niedozwolony.json')], capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.dev / 'niedozwolony.json').exists())
-
-
-class PolitykaNatywna(unittest.TestCase):
-    """ISO z instalacją natywną: ładunkiem jest BPR z tej budowy, a audyt nie ma żadnych wyjątków."""
-
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory(prefix='brb-natywne-')
-        self.addCleanup(temp.cleanup)
-        self.dev = Path(temp.name) / 'workflow'
-        self.pack = self.dev / 'budowa/lokalne'
-        self.pack.mkdir(parents=True)
-        self.iso = self.pack / policy.ISO_NAME
-        self.stage = Path(temp.name) / 'staging'
-        self.bpr = bytes(range(256)) * 64
-        for path, data in ((self.dev / policy.EFI, self.bpr), (self.stage / policy.INSTALLER_BPR, self.bpr),
-                           (self.stage / policy.MARKER, policy.MARKER_TEXT.encode())):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-        dev_patch = patch.object(policy, 'DEV', self.dev)
-        dev_patch.start()
-        self.addCleanup(dev_patch.stop)
-
-    make_iso = PolitykaLokalna.make_iso
-    decision = PolitykaLokalna.decision
-
-    def reject(self):
-        self.make_iso()
-        PolitykaLokalna.reject(self)
-
-    def test_bez_znalezisk(self):
-        self.make_iso()
-        policy.audit_dev(self.iso, os.environ.copy())
-        self.assertEqual(self.decision()['status'], 'DOPUSZCZONE-LOKALNIE')
-        self.assertEqual(self.decision()['moduly_grub'], [])
-
-    def test_bpr_inny_niz_z_budowy(self):
-        (self.stage / policy.INSTALLER_BPR).write_bytes(self.bpr[:-1] + b'x')
-        self.reject()
-
-    def test_dodatkowy_ladunek_grub(self):
-        (self.stage / policy.INSTALLER).write_bytes(b'inny program')
-        self.reject()
-
-    def test_sciezka_prywatna_nie_ma_wyjatku(self):
-        (self.stage / 'plik.txt').write_text('/home/ktos/projekt/plik.c')
-        self.reject()
 
 
 class SciezkiGalerii(unittest.TestCase):

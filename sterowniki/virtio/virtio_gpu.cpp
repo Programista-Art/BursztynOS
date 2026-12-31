@@ -2070,7 +2070,7 @@ bool virtio_gpu_init(VirtioPciDevice* dev) {
     log_append_u64_dec(bmsg, sizeof(bmsg), bp, boot_h);
     gpu_klog(bmsg);
 
-    // OVMF can silently fall back from GRUB's requested mode. Use the explicit
+    // OVMF can silently fall back from the boot loader's requested mode. Use the explicit
     // guest boot policy (default 720p); saved Display Settings apply afterwards.
     uint32_t target_w=display_mode_policy.initial_width;
     uint32_t target_h=display_mode_policy.initial_height;

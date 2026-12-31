@@ -5,17 +5,18 @@
 #   .\runwindows.ps1 -Bpr                 nie wymaga zrodel, kompilatora, Make, Pythona ani uprawnien administratora
 #   .\runwindows.ps1 -Bpr -Akceleracja tcg -Ram 1024 -Siec 0 -Dzwiek 0
 #   .\runwindows.ps1 -Bpr -PrintArgv      tylko raport JSON z argv
-# Brak ISO BPR to blad; launcher nigdy nie przechodzi po cichu na obraz GRUB. ISO buduje sie na Linuksie.
+# Brak ISO BPR to blad. ISO buduje sie na Linuksie. Wszystkie tryby uzywaja tego samego ISO i firmware UEFI:
+# BPR nie ma wersji dla Legacy BIOS, wiec dawne tryby BIOS koncza sie bledem (docs/brb/bpr-grub-decommission.md).
 # Opis: docs/brb/bpr-cross-platform-launchers.md
 #
-# DOTYCHCZASOWE TRYBY GRUB (-Mode 1-18, BursztynOS.iso):
+# TRYBY Z DYSKIEM (-Mode 2-18, to samo ISO BPR):
 # Profil VirtIO zgodny sprzetowo z dzialajacym launcherem Linux/macOS.
 # Windows zachowuje GTK jako domyslny frontend i lokalny sposob obslugi UEFI.
 #
 # Uzycie (Windows PowerShell 5.1 lub PowerShell 7):
 #   .\runwindows.ps1                      menu interaktywne (Enter = BPR)
 #   .\runwindows.ps1 -Mode 2              bez menu: tryb 2 (UEFI + VirtIO Full); kod wyjscia = kod QEMU
-#   .\runwindows.ps1 -PrintArgv -Mode 16  tylko raport JSON z argv QEMU (nic nie tworzy, nic nie uruchamia)
+#   .\runwindows.ps1 -PrintArgv -Mode 17  tylko raport JSON z argv QEMU (nic nie tworzy, nic nie uruchamia)
 #   .\runwindows.ps1 -Mode 2 -AudioMode sdl                       dzwiek przez SDL zamiast DirectSound
 #   .\runwindows.ps1 -Mode 2 -DisplayBackend gtk                  frontend okna QEMU: gtk (domyslny,
 #                                         -display gtk,zoom-to-fit=on) albo sdl (diagnostycznie)
@@ -110,13 +111,14 @@ Set-Location -LiteralPath $ScriptDir
 $script:LastQemuExitCode = 0
 
 $IsoNormal = if ([string]::IsNullOrWhiteSpace($Iso)) {
-    Join-Path $ScriptDir "BursztynOS.iso"
+    Join-Path $ScriptDir "BursztynOS-BRB-Live-DEV.iso"
 } elseif ([System.IO.Path]::IsPathRooted($Iso)) {
     [System.IO.Path]::GetFullPath($Iso)
 } else {
     [System.IO.Path]::GetFullPath((Join-Path $InvocationDir $Iso))
 }
 
+# Obrazy testowe powstaja w repozytorium na Linuksie: make .bursztyn_ci_test.iso
 $IsoCiTest = Join-Path $ScriptDir ".bursztyn_ci_test.iso"
 # Kontroler dzwieku goscia: -GuestAudio > zmienna GUEST_AUDIO > hda. Bez cichego powrotu: brak AC97 w QEMU = blad.
 $script:GuestAudio = if (-not [string]::IsNullOrWhiteSpace($GuestAudio)) { $GuestAudio }
@@ -133,7 +135,7 @@ $script:AudioWavSelection = $AudioWavPath
 $script:AudioExplicit = -not ([string]::IsNullOrWhiteSpace($AudioMode) -and [string]::IsNullOrWhiteSpace($AudioWavPath))
 $bprOnly = @(@("Ram", "Siec", "Dzwiek", "Akceleracja", "Interfejs", "MuzykaWIso") | Where-Object { $PSBoundParameters.ContainsKey($_) })
 if (-not [string]::IsNullOrWhiteSpace($Mode) -and ($Bpr -or $BprDev -or $bprOnly.Count -gt 0)) {
-    Write-Host "BLAD: -Bpr, -BprDev, -Ram, -Siec, -Dzwiek i -Akceleracja dotyczą BPR, a -Mode uruchamia dotychczasowe tryby GRUB. Wybierz jedno." -ForegroundColor Red
+    Write-Host "BLAD: -Bpr, -BprDev, -Ram, -Siec, -Dzwiek i -Akceleracja dotyczą startu bez dysku, a -Mode uruchamia tryby z dyskiem. Wybierz jedno." -ForegroundColor Red
     exit 2
 }
 if ($BprDev) {
@@ -870,7 +872,6 @@ public static class BursztynQemuWindowApi {
 function Start-BursztynQemu {
     param(
         [Parameter(Mandatory = $true)][string]$ModeName,
-        [Parameter(Mandatory = $true)][ValidateSet("BIOS", "UEFI")][string]$Firmware,
         [string]$IsoPath,
         [Parameter(Mandatory = $true)][bool]$VirtIoFull,
         [Parameter(Mandatory = $true)][bool]$SaveLog
@@ -894,26 +895,18 @@ function Start-BursztynQemu {
     # Dzwiek przed dyskiem: blad konfiguracji dzwieku nie tworzy dysku i nie uruchamia QEMU.
     $audio = Resolve-AudioConfig -Qemu $qemu -ReadOnly:($PrintArgv -or $Audit)
     if (-not ($PrintArgv -or $Audit)) { Assert-QemuGuestAudioDevice -Qemu $qemu }
-    # Suma ISO PRZED utworzeniem dysku testowego: niezgodne ISO nie zostawia pustego dysku i nie uruchamia QEMU.
-    if (-not ($PrintArgv -or $Audit) -and -not [string]::IsNullOrWhiteSpace($IsoSha256)) {
+    # Etykieta i suma ISO PRZED utworzeniem dysku: zly obraz nie zostawia pustego dysku i nie uruchamia QEMU.
+    if (-not ($PrintArgv -or $Audit)) {
         if ([string]::IsNullOrWhiteSpace($IsoPath)) {
-            Write-Host "-IsoSha256: ten tryb nie uzywa ISO - suma nie jest sprawdzana." -ForegroundColor Yellow
-        } else {
-            if (-not (Test-Path -LiteralPath $IsoPath -PathType Leaf)) { throw "Nie znaleziono obrazu ISO: $IsoPath" }
-            $actualSha = (Get-FileHash -LiteralPath $IsoPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actualSha -ne $IsoSha256.ToLowerInvariant()) {
-                throw "SHA-256 ISO niezgodne - przerwano przed utworzeniem dysku i uruchomieniem QEMU.`n  plik:       $IsoPath`n  oczekiwano: $($IsoSha256.ToLowerInvariant())`n  jest:       $actualSha"
-            }
-            Write-Host "SHA-256 ISO zgodne: $actualSha ($IsoPath)" -ForegroundColor Green
+            if ($IsoSha256) { Write-Host "-IsoSha256: ten tryb nie uzywa ISO - suma nie jest sprawdzana." -ForegroundColor Yellow }
         }
+        elseif ($IsoPath -eq $IsoCiTest) { Assert-BprIso -Path $IsoPath -TestLabel "BURSZTYN_TEST" }
+        else { Assert-BprIso -Path $IsoPath }
     }
     if (-not ($PrintArgv -or $Audit)) { Prepare-Disk }
 
     $hasIso = -not [string]::IsNullOrWhiteSpace($IsoPath)
     if ($hasIso) {
-        if (-not ($PrintArgv -or $Audit) -and -not (Test-Path -LiteralPath $IsoPath -PathType Leaf)) {
-            throw "Nie znaleziono obrazu ISO: $IsoPath"
-        }
         if (-not ($PrintArgv -or $Audit)) {
             $IsoPath = (Resolve-Path -LiteralPath $IsoPath).ProviderPath
             Test-IsoFreshness -IsoPath $IsoPath
@@ -991,11 +984,8 @@ function Start-BursztynQemu {
         )
     }
 
-    $ovmf = $null
-    if ($Firmware -eq "UEFI") {
-        $ovmf = if ($FirmwarePath) { $FirmwarePath } elseif ($PrintArgv -or $Audit) { Get-UefiFirmware -ReadOnly } else { Get-UefiFirmware }
-        $argsList = @("-bios", (ConvertTo-QemuPath -Path $ovmf)) + $argsList
-    }
+    $ovmf = if ($FirmwarePath) { $FirmwarePath } elseif ($PrintArgv -or $Audit) { Get-UefiFirmware -ReadOnly } else { Get-UefiFirmware }
+    $argsList = @("-bios", (ConvertTo-QemuPath -Path $ovmf)) + $argsList
 
     if ($hasIso) {
         # Zachowujemy windowsowy wymuszony start z ISO, aby istniejacy dysk nie przejal bootu.
@@ -1072,10 +1062,7 @@ function Start-BursztynQemu {
     Write-Host "============================================================"
     Write-Host "Uruchamianie: $ModeName"
     Write-Host "Launcher:     $LauncherVersion"
-    Write-Host "Firmware:     $Firmware"
-    if ($Firmware -eq "UEFI") {
-        Write-Host "UEFI image:   $ovmf"
-    }
+    Write-Host "Firmware:     UEFI ($ovmf)"
     Write-Host "Profil:       $(if ($VirtIoFull) { 'VirtIO Full - Linux parity' } else { 'Legacy/Standard' })"
     Write-Host "Display:      $($effectiveDisplay.ToUpperInvariant())"
     Write-Host "CPU:          TCG thread=single / 1 vCPU"
@@ -1223,14 +1210,15 @@ function Assert-BprOptions {
     }
 }
 
-# Naglowek ISO 9660: podpis, etykieta BPR i kompletnosc pliku; potem suma SHA-256. Obraz GRUB jest odrzucany.
+# Naglowek ISO 9660: podpis, etykieta BPR i kompletnosc pliku; potem suma SHA-256. Obraz z innym programem
+# rozruchowym jest odrzucany. TestLabel dopuszcza dodatkowo etykiete obrazu testowego.
 function Assert-BprIso {
-    param([Parameter(Mandatory = $true)][string]$Path)
+    param([Parameter(Mandatory = $true)][string]$Path, [string]$TestLabel = "")
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         throw ("Nie znaleziono obrazu BPR: $Path`n" +
-               "Launcher nie uruchamia zastępczo obrazu GRUB i sam nie buduje ISO.`n" +
+               "Launcher sam nie buduje ISO.`n" +
                "Skopiuj BursztynOS-BRB-Live-DEV.iso obok launchera albo podaj -Iso PLIK.`n" +
-               "Obraz powstaje na Linuksie: make iso-brb-live. Dotychczasowy obraz GRUB, świadomie: -Mode 2.")
+               "Obraz powstaje na Linuksie: make iso.")
     }
     $header = New-Object byte[] 2048
     $read = 0
@@ -1250,8 +1238,8 @@ function Assert-BprIso {
     $ascii = [System.Text.Encoding]::ASCII
     if ($read -ne 2048 -or $ascii.GetString($header, 1, 5) -cne "CD001") { throw "Plik nie jest obrazem ISO albo jest uszkodzony: $Path" }
     $label = $ascii.GetString($header, 40, 32).Trim([char]0, ' ')
-    if (@("BURSZTYN_BRB", "BURSZTYN_BRB_DEV") -cnotcontains $label) {
-        throw "To nie jest obraz BPR (etykieta '$label'): $Path`nObrazy GRUB uruchamiają tryby -Mode 1-18."
+    if (@("BURSZTYN_BRB", "BURSZTYN_BRB_DEV") -cnotcontains $label -and -not ($TestLabel -and $label -ceq $TestLabel)) {
+        throw "To nie jest obraz BPR (etykieta '$label'): $Path`nDawne obrazy z GRUB nie są już obsługiwane. Aktualny obraz: make iso (Linux)."
     }
     $declared = [Int64][System.BitConverter]::ToUInt32($header, 80) * 2048
     if ($declared -eq 0 -or $length -lt $declared) {
@@ -1573,29 +1561,29 @@ function Start-Bpr {
     else { Write-Host $verdict.Info }
 }
 
+# BPR nie ma wersji dla Legacy BIOS; launcher nie zamienia po cichu trybu BIOS na UEFI.
+function Stop-BiosMode {
+    param([Parameter(Mandatory = $true)][string]$Choice, [Parameter(Mandatory = $true)][string]$Uefi)
+    throw (New-Object System.ArgumentException(
+        "Tryb $Choice (Legacy BIOS) nie jest obsługiwany: Bursztyn OS wymaga UEFI, a program rozruchowy BPR nie ma wersji BIOS.`n" +
+        "Odpowiednik z UEFI: -Mode $Uefi. Start bez dysku: -Bpr."))
+}
+
 function Invoke-LauncherMode {
     param([Parameter(Mandatory = $true)][string]$Choice)
     switch ($Choice) {
-        "1"  { Start-BursztynQemu -ModeName "Normalny BIOS VirtIO Full" -Firmware "BIOS" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $false }
-        "2"  { Start-BursztynQemu -ModeName "Normalny UEFI VirtIO Full" -Firmware "UEFI" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $false }
+        "1"  { Stop-BiosMode -Choice "1" -Uefi "2" }
+        "3"  { Stop-BiosMode -Choice "3" -Uefi "4" }
+        "5"  { Stop-BiosMode -Choice "5" -Uefi "6" }
+        "7"  { Stop-BiosMode -Choice "7" -Uefi "8" }
+        "9"  { Stop-BiosMode -Choice "9" -Uefi "10" }
+        "16" { Stop-BiosMode -Choice "16" -Uefi "17" }
 
-        "3"  { Start-BursztynQemu -ModeName "Testy GRUB BIOS VirtIO" -Firmware "BIOS" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $true }
-        "4"  { Start-BursztynQemu -ModeName "Testy GRUB UEFI VirtIO" -Firmware "UEFI" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $true }
-
-        "5"  {
-            if (-not ($PrintArgv -or $Audit) -and -not (Test-Path -LiteralPath $IsoCiTest -PathType Leaf)) { throw "Nie znaleziono: $IsoCiTest" }
-            Start-BursztynQemu -ModeName "CI BIOS VirtIO" -Firmware "BIOS" -IsoPath $IsoCiTest -VirtIoFull $true -SaveLog $true
-        }
-        "6"  {
-            if (-not ($PrintArgv -or $Audit) -and -not (Test-Path -LiteralPath $IsoCiTest -PathType Leaf)) { throw "Nie znaleziono: $IsoCiTest" }
-            Start-BursztynQemu -ModeName "CI UEFI VirtIO" -Firmware "UEFI" -IsoPath $IsoCiTest -VirtIoFull $true -SaveLog $true
-        }
-
-        "7"  { Start-BursztynQemu -ModeName "Interaktywne BIOS VirtIO" -Firmware "BIOS" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $true }
-        "8"  { Start-BursztynQemu -ModeName "Interaktywne UEFI VirtIO" -Firmware "UEFI" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $true }
-
-        "9"  { Start-BursztynQemu -ModeName "Ekran BIOS VirtIO-GPU" -Firmware "BIOS" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $true }
-        "10" { Start-BursztynQemu -ModeName "Ekran UEFI VirtIO-GPU" -Firmware "UEFI" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $true }
+        "2"  { Start-BursztynQemu -ModeName "Normalny UEFI VirtIO Full" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $false }
+        "4"  { Start-BursztynQemu -ModeName "CI UEFI VirtIO" -IsoPath $IsoCiTest -VirtIoFull $true -SaveLog $true }
+        "6"  { Start-BursztynQemu -ModeName "CI UEFI VirtIO" -IsoPath $IsoCiTest -VirtIoFull $true -SaveLog $true }
+        "8"  { Start-BursztynQemu -ModeName "Interaktywne UEFI VirtIO" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $true }
+        "10" { Start-BursztynQemu -ModeName "Ekran UEFI VirtIO-GPU" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $true }
 
         "11" {
             $script:DisplayBackend = "gtk"
@@ -1607,12 +1595,11 @@ function Invoke-LauncherMode {
         }
         "13" { Write-Host "Tryb 13 nie istnieje w launcherze Windows (usuwanie dysku jest tylko w launcherze Linux, z potwierdzeniem)." -ForegroundColor Yellow }
 
-        "14" { Start-BursztynQemu -ModeName "Zainstalowany UEFI VirtIO Full" -Firmware "UEFI" -IsoPath "" -VirtIoFull $true -SaveLog $false }
-        "15" { Start-BursztynQemu -ModeName "Instalator UEFI VirtIO Full" -Firmware "UEFI" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $true }
+        "14" { Start-BursztynQemu -ModeName "Zainstalowany UEFI VirtIO Full" -IsoPath "" -VirtIoFull $true -SaveLog $false }
+        "15" { Start-BursztynQemu -ModeName "Instalator UEFI VirtIO Full" -IsoPath $IsoNormal -VirtIoFull $true -SaveLog $true }
 
-        "16" { Start-BursztynQemu -ModeName "BIOS Legacy" -Firmware "BIOS" -IsoPath $IsoNormal -VirtIoFull $false -SaveLog $false }
-        "17" { Start-BursztynQemu -ModeName "UEFI Legacy" -Firmware "UEFI" -IsoPath $IsoNormal -VirtIoFull $false -SaveLog $false }
-        "18" { Start-BursztynQemu -ModeName "Zainstalowany UEFI Legacy" -Firmware "UEFI" -IsoPath "" -VirtIoFull $false -SaveLog $false }
+        "17" { Start-BursztynQemu -ModeName "UEFI Legacy" -IsoPath $IsoNormal -VirtIoFull $false -SaveLog $false }
+        "18" { Start-BursztynQemu -ModeName "Zainstalowany UEFI Legacy" -IsoPath "" -VirtIoFull $false -SaveLog $false }
 
         "A" { Show-AudioMenu }   # switch PowerShell nie rozroznia wielkosci liter: "a" tez trafia tutaj
 
@@ -1649,6 +1636,10 @@ if (-not [string]::IsNullOrWhiteSpace($Mode)) {
     try {
         Invoke-LauncherMode -Choice $Mode
     }
+    catch [System.ArgumentException] {
+        Write-Host "BLAD: $($_.Exception.Message)" -ForegroundColor Red
+        exit 2
+    }
     catch {
         Write-Host ""
         Write-Host "BLAD: $($_.Exception.Message)" -ForegroundColor Red
@@ -1671,26 +1662,13 @@ while ($true) {
  BURSZTYNOWY PROGRAM ROZRUCHOWY (BPR) - PODSTAWOWY
   B  - uruchom gotowe ISO BPR (Enter)
 
----------- DOTYCHCZASOWE TRYBY GRUB (BursztynOS.iso) ----------
- VIRTIO FULL - PROFIL ZGODNY Z LINUX/macOS
-  1  - BIOS + VirtIO Full + BursztynOS.iso
-  2  - UEFI + VirtIO Full + BursztynOS.iso
+---------- TRYBY Z DYSKIEM (UEFI, to samo ISO BPR) ----------
+  2  - VirtIO Full, profil zgodny z Linux/macOS
+  8  - testy interaktywne / VirtIO, z logiem
+ 10  - ustawienia ekranu / VirtIO-GPU, z logiem
 
- TESTY AUTOMATYCZNE - kanoniczne BursztynOS.iso / VirtIO
-  3  - BIOS
-  4  - UEFI
-
- TESTY CI - .bursztyn_ci_test.iso / VirtIO
-  5  - BIOS
-  6  - UEFI
-
- TESTY INTERAKTYWNE / VirtIO
-  7  - BIOS
-  8  - UEFI
-
- USTAWIENIA EKRANU / VIRTIO-GPU
-  9  - BIOS
- 10  - UEFI
+ OBRAZ TESTOWY (z repozytorium na Linuksie)
+  6  - testy CI: .bursztyn_ci_test.iso
 
  FRONTEND WINDOWS (obecnie: $(if ([string]::IsNullOrWhiteSpace($script:DisplayBackend)) { "GTK" } else { $script:DisplayBackend.ToUpperInvariant() }))
  11  - GTK (zalecany, domyslny)
@@ -1700,10 +1678,9 @@ while ($true) {
  14  - UEFI + VirtIO Full, bez ISO
 
  INSTALATOR
- 15  - UEFI + VirtIO Full + BursztynOS.iso
+ 15  - UEFI + VirtIO Full (w menu BPR wybierz instalator)
 
  TRYB ZGODNOSCI / LEGACY
- 16  - BIOS: AHCI + E1000 + std VGA + USB HID
  17  - UEFI: AHCI + E1000 + std VGA + USB HID
  18  - Zainstalowany UEFI Legacy, bez ISO
 
@@ -1714,7 +1691,7 @@ while ($true) {
 
 "@
 
-    $choice = Read-Host "Wybierz tryb [Enter = BPR, 0-18, A, B]"
+    $choice = Read-Host "Wybierz tryb [Enter = BPR, numer, A, B]"
     if ([string]::IsNullOrWhiteSpace($choice)) { $choice = "B" }
 
     try {
